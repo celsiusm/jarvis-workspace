@@ -18,9 +18,14 @@ frontend/
 │   └── __tests__/themes.test.js  # Node suite for pure theme logic
 └── sections/
     ├── home/           # landing (home.js + home.css)
-    ├── terminals/      # terminal grid (terminal.js, terminal-layout.js)
+    ├── sidebar/        # left sidebar: nav, Bandeja/Agentes/Actividad flyouts, Recientes, account footer (sidebar.js + sidebar-pure.js)
+    ├── terminals/      # terminal grid (terminal.js, terminal-layout.js) + «Nuevo agente» (quick-picker.js)
+    ├── proyecto-nuevo/ # «Nuevo proyecto»: folder on your PC or GitHub link
+    ├── panel/          # right dock (panel.js) + «Actualizar Jarvis» (updater.js)
+    ├── files/          # dock tab «Archivos» (files.js — tree with git marks)
+    ├── editor-slide/   # code editor docked right of the terminals (editor-slide.js)
     ├── orchestrator/   # orchestrator panel (orchestrator.js + .css)
-    ├── editor/         # file editor Monaco (editor.js + .css)
+    ├── review/ tasks/ memory/ settings/ browser/ preview/ radio/
     └── mobile-preview/ # Expo preview in a phone frame
 ```
 
@@ -71,7 +76,7 @@ of its `<link>`/`<script>` in `shell/workspace.html` (or `index.html` for home).
 - **`shared/icons/`** — CLI SVGs (lobehub 1.91.0): `claude-color.svg`, `codex-color.svg`,
   `gemini-color.svg`, `opencode.svg`, `qwen-color.svg`, etc. Add new CLIs here.
 - **`window.cliLogo(tipo, size)`** in `shared/ui.js` — helper returning `<img>` of the logo
-  (or text fallback if missing). Use anywhere a CLI type is shown (cards, launcher, quick picker).
+  (or text fallback if missing). Use anywhere a CLI type is shown (cards, «Nuevo agente», sidebar).
 - **Accent/backgrounds**: ONLY via `var(--ob-*)` in `tokens.css`, including theme overrides
   under `[data-theme=<name>]`. Never hardcode hex in new sections.
 
