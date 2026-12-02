@@ -19,29 +19,29 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/shared/tokens.css?v=28">
-  <link rel="stylesheet" href="/static/shared/base.css?v=160">
-  <link rel="stylesheet" href="/static/shell/launcher-plus.css?v=21">
-  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=34">
+  <link rel="stylesheet" href="/static/shared/base.css?v=161">
+  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=35">
   <link rel="stylesheet" href="/static/shared/abrir-rapido.css?v=1">
   <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=17">
-  <link rel="stylesheet" href="/static/sections/mobile-preview/mobile-preview.css?v=37">
+  <link rel="stylesheet" href="/static/sections/mobile-preview/mobile-preview.css?v=38">
   <link rel="stylesheet" href="/static/sections/tasks/tasks.css?v=11">
   <link rel="stylesheet" href="/static/sections/memory/memory.css?v=20">
   <link rel="stylesheet" href="/static/sections/review/review.css?v=15">
-  <link rel="stylesheet" href="/static/sections/preview/preview.css?v=24">
-  <link rel="stylesheet" href="/static/sections/browser/browser.css?v=4">
-  <link rel="stylesheet" href="/static/sections/radio/radio.css?v=19">
-  <link rel="stylesheet" href="/static/sections/panel/panel.css?v=62">
-  <link rel="stylesheet" href="/static/sections/settings/settings.css?v=48">
+  <link rel="stylesheet" href="/static/sections/browser/browser.css?v=5">
+  <link rel="stylesheet" href="/static/sections/radio/radio.css?v=20">
+  <link rel="stylesheet" href="/static/sections/panel/panel.css?v=63">
+  <link rel="stylesheet" href="/static/sections/settings/settings.css?v=49">
   <link rel="stylesheet" href="/static/sections/settings/extensions.css?v=2">
   <link rel="stylesheet" href="/static/sections/settings/groq-setup.css?v=2">
-  <link rel="stylesheet" href="/static/sections/terminals/quick-picker.css?v=19">
+  <link rel="stylesheet" href="/static/sections/terminals/quick-picker.css?v=20">
+  <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css?v=1">
+  <link rel="stylesheet" href="/static/sections/proyecto-nuevo/proyecto-nuevo.css?v=1">
   <link rel="stylesheet" href="/static/sections/terminals/swarm.css?v=5">
-  <link rel="stylesheet" href="/static/sections/preview/dev-servers.css?v=10">
+  <link rel="stylesheet" href="/static/sections/preview/dev-servers.css?v=11">
   <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
        del CDN): las terminales no dependen de internet para renderizar. -->
   <link rel="stylesheet" href="/static/vendor/xterm/xterm.css?v=530">
-  <link rel="stylesheet" href="/static/shared/liquid-glass.css?v=8">
+  <link rel="stylesheet" href="/static/shared/liquid-glass.css?v=9">
   <link rel="stylesheet" href="/static/shared/fondo.css?v=6">
 </head>
 <body>
@@ -58,43 +58,74 @@
   <script src="/static/shared/escala.js?v=5"></script>
   <script>window.JarvisThemes?.init?.(); window.JarvisEscala?.init?.();</script>
 
-  <!-- ── Franja de proyectos (224px): conmutador Workspaces/Editor + panes ── -->
-  <aside class="jw-strip" id="jw-strip" data-fx="g-const" data-trans="gira" role="navigation" aria-label="Proyectos">
-    <div class="jw-strip-head">
-      <!-- Solo el pill Workspaces/Editor: la PUERTA se mudó al header (a la
-           izquierda de la marca), como en el mockup. -->
-      <div class="jw-seg" id="jw-seg" data-view="spaces" role="tablist" aria-label="Vista de la franja">
-        <button class="on" id="jw-seg-spaces" role="tab" aria-selected="true" type="button" title="Workspaces" aria-label="Workspaces">
-          <svg class="sg-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-          <span class="sg-lbl">Workspaces</span>
-        </button>
-        <button id="jw-seg-editor" role="tab" aria-selected="false" type="button" title="Editor" aria-label="Editor">
-          <svg class="sg-ic" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-          <span class="sg-lbl">Editor</span>
-        </button>
-      </div>
+  <!-- ── Sidebar (rediseño 2026-12, sections/sidebar/): marca · navegación
+       (Nuevo agente, Agentes, Jarvis, Bandeja, Revisar cambios, Actividad) ·
+       Proyectos · Recientes · Actualizar Jarvis · cuenta. La lista de proyectos
+       la pinta workspace.js (renderSidebar); lo demás, sidebar.js. ── -->
+  <aside class="jw-strip sb2" id="jw-strip" role="navigation" aria-label="Proyectos">
+    <div class="sb2-brand">
+      <span class="sb2-logo" aria-hidden="true">
+      <svg viewBox="0 0 64 64" fill="none">
+      <defs><linearGradient id="jw-brand-cinta" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#5b3fd6"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#b9a6ff"/>
+      </linearGradient></defs>
+      <path d="M12 46 L24 35 L32 41 L50 15" stroke="rgba(124,92,255,.35)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" filter="blur(4px)"/>
+      <path d="M12 46 L24 35 L32 41 L50 15" stroke="url(#jw-brand-cinta)" stroke-width="7" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="5"/>
+      <path d="M12 46 L24 35 L32 41 L50 15" stroke="rgba(255,255,255,.38)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" transform="translate(-0.7,-1.6)"/>
+      <circle cx="12" cy="46" r="3.4" fill="#4a30b8"/><circle cx="12" cy="46" r="1.6" fill="#c9bcff"/>
+      <circle cx="24" cy="35" r="1.7" fill="#2c1e63"/><circle cx="32" cy="41" r="1.7" fill="#2c1e63"/>
+      <g class="jw-brand-chispa">
+      <circle cx="50" cy="15" r="7.5" fill="rgba(185,166,255,.3)"/><circle cx="50" cy="15" r="3.4" fill="#fff"/>
+      <g stroke="#fff" stroke-width="1.6" stroke-linecap="round"><path d="M50 5.5 V9.5"/><path d="M50 20.5 V24.5"/><path d="M40.5 15 H44.5"/><path d="M55.5 15 H59.5"/></g>
+      </g>
+      </svg>
+      </span>
+      <b class="sb2-word">Jarvis</b>
     </div>
-
-    <div class="jws-panes" id="jw-panes" data-view="spaces">
-      <!-- Pane Workspaces: buscador + lista de proyectos (renderSidebar) -->
-      <div class="jws-pane jws-pane-spaces">
-        <div class="sb-search">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="7"/>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <input type="text" id="sb-search-input" placeholder="Buscar…" autocomplete="off" spellcheck="false" aria-label="Buscar proyectos">
-        </div>
-        <nav class="sb-list" id="sidebar-nav" data-i18n-skip></nav>
+    <nav class="sb2-nav" id="sb2-nav" aria-label="Navegación">
+      <button class="sb2-it" type="button" data-nav="nuevo" title="Nuevo agente" aria-label="Nuevo agente">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M12 8.5v7M8.5 12h7"/></svg><span class="sb2-lbl">Nuevo agente</span>
+      </button>
+      <button class="sb2-it" type="button" data-nav="agentes" title="Agentes" aria-label="Agentes">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="4"/><path d="M12 8V4.5M9 13.5v1M15 13.5v1M2 13v3M22 13v3"/></svg><span class="sb2-lbl">Agentes</span><span class="sb2-n" id="sb2-n-agentes"></span>
+      </button>
+      <button class="sb2-it" type="button" data-nav="jarvis" title="Jarvis" aria-label="Jarvis">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/><path d="M18.5 16.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></svg><span class="sb2-lbl">Jarvis</span>
+      </button>
+      <button class="sb2-it" type="button" data-nav="bandeja" title="Bandeja" aria-label="Bandeja">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5 6 5.5A2 2 0 0 1 7.9 4h8.2A2 2 0 0 1 18 5.5l2.5 8"/><path d="M3.5 13.5V18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4.5h-5l-1 2h-5l-1-2z"/></svg><span class="sb2-lbl">Bandeja</span><span class="sb2-badge wait" id="sb2-n-bandeja" hidden></span>
+      </button>
+      <button class="sb2-it" type="button" data-nav="review" title="Revisar cambios" aria-label="Revisar cambios">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.3"/><circle cx="6" cy="18" r="2.3"/><circle cx="18" cy="9" r="2.3"/><path d="M6 8.3v7.4M18 11.3c0 3.5-5 3.2-10.3 5.5"/></svg><span class="sb2-lbl">Revisar cambios</span><span class="sb2-badge" id="sb2-n-review" hidden></span>
+      </button>
+      <button class="sb2-it" type="button" data-nav="actividad" title="Actividad" aria-label="Actividad">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h3.5l2.5-7 4 14 2.5-7H21"/></svg><span class="sb2-lbl">Actividad</span>
+      </button>
+    </nav>
+    <div class="sb2-scroll" id="sb2-scroll">
+      <div class="sb2-sh" id="sb2-sh-proj">
+        <span class="sb2-sh-t">Proyectos</span>
+        <span class="sb2-sa">
+          <button type="button" id="sb2-filtrar" title="Filtrar proyectos (Ctrl+K)" aria-label="Filtrar proyectos"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5h17l-6.5 8v6l-4-2v-4z"/></svg></button>
+          <button type="button" id="sb2-nuevo-proy" title="Nuevo proyecto (Ctrl+T)" aria-label="Nuevo proyecto"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        </span>
       </div>
-      <!-- Pane Editor: acordeón de proyectos → árbol de archivos (renderEditorPane) -->
-      <div class="jws-pane jws-pane-editor">
-        <div class="fx-list" id="fx-list" data-i18n-skip></div>
-        <input type="file" id="fx-file" multiple hidden>
-        <input type="file" id="fx-dir" webkitdirectory directory multiple hidden>
-        <input type="file" id="fx-zip" accept=".zip,application/zip" multiple hidden>
+      <div class="sb2-filtro" id="sb2-filtro" hidden>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input type="text" id="sb-search-input" placeholder="Filtrar proyectos…" autocomplete="off" spellcheck="false" aria-label="Filtrar proyectos">
       </div>
+      <nav class="sb-list" id="sidebar-nav" data-i18n-skip></nav>
+      <div class="sb2-sh" id="sb2-sh-rec" hidden><span class="sb2-sh-t">Recientes</span></div>
+      <div class="sb2-rec" id="sb2-rec" data-i18n-skip></div>
     </div>
+    <!-- Banner de «Actualizar Jarvis» / «Optimizar tipeo» (los pone updater.js) -->
+    <div class="jw-strip-bottom" id="jw-strip-bottom"></div>
+    <div class="sb2-foot">
+      <button class="sb2-cuenta" id="sb2-cuenta" type="button" hidden aria-haspopup="dialog"></button>
+    </div>
+    <input type="file" id="fx-file" multiple hidden>
+    <input type="file" id="fx-dir" webkitdirectory directory multiple hidden>
+    <input type="file" id="fx-zip" accept=".zip,application/zip" multiple hidden>
   </aside>
 
   <!-- Context menu para click derecho sobre un proyecto (conservado) -->
@@ -124,33 +155,6 @@
       <span class="jw-semaphore" id="jw-semaphore" title="Estado de los agentes" hidden></span>
       <span class="jw-ws-dot" id="jw-ws-dot" hidden></span>
 
-      <!-- Cluster arriba-izquierda (al lado de WORKSPACES): chip de versión de
-           Jarvis. El chip lo puebla updater.js. El viejo pill de preview se
-           eliminó: los localhost vivos viven en la toolbar del Web Preview
-           (botón #jw-localhosts-btn, sección preview — salió de esta barra a
-           pedido del usuario 2026-07-09). -->
-      <div class="jw-bar-cluster" id="jw-bar-cluster">
-        <!-- Marca Jarvis (cinta del plot + chispa). Colores de marca FIJOS
-             (como el favicon), no siguen el tema. El nombre sigue siendo Jarvis. -->
-        <span class="jw-brand-mark" aria-hidden="true" title="Jarvis">
-          <svg viewBox="0 0 64 64" fill="none">
-            <defs><linearGradient id="jw-brand-cinta" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0" stop-color="#5b3fd6"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#b9a6ff"/>
-            </linearGradient></defs>
-            <path d="M12 46 L24 35 L32 41 L50 15" stroke="rgba(124,92,255,.35)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" filter="blur(4px)"/>
-            <path d="M12 46 L24 35 L32 41 L50 15" stroke="url(#jw-brand-cinta)" stroke-width="7" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="5"/>
-            <path d="M12 46 L24 35 L32 41 L50 15" stroke="rgba(255,255,255,.38)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" transform="translate(-0.7,-1.6)"/>
-            <circle cx="12" cy="46" r="3.4" fill="#4a30b8"/><circle cx="12" cy="46" r="1.6" fill="#c9bcff"/>
-            <circle cx="24" cy="35" r="1.7" fill="#2c1e63"/><circle cx="32" cy="41" r="1.7" fill="#2c1e63"/>
-            <g class="jw-brand-chispa">
-              <circle cx="50" cy="15" r="7.5" fill="rgba(185,166,255,.3)"/><circle cx="50" cy="15" r="3.4" fill="#fff"/>
-              <g stroke="#fff" stroke-width="1.6" stroke-linecap="round"><path d="M50 5.5 V9.5"/><path d="M50 20.5 V24.5"/><path d="M40.5 15 H44.5"/><path d="M55.5 15 H59.5"/></g>
-            </g>
-          </svg>
-        </span>
-        <b class="jw-brand-word">Jarvis</b>
-        <span class="jw-version-chip" id="jw-version-chip" hidden></span>
-      </div>
 
       <!-- Breadcrumb CENTRADO: nombre del proyecto › ruta (como el mockup). -->
       <nav class="gh-crumb-center" aria-label="Proyecto actual">
@@ -207,12 +211,12 @@
           <div class="terminals-empty" id="terminals-empty">
             <div class="tea-mark" aria-hidden="true"><img src="/static/shared/icons/jarvis-mark.png?v=1" alt=""></div>
             <h3 class="tea-title">¿Qué construimos hoy?</h3>
-            <p class="tea-sub">El proyecto está listo — elegí cómo arrancar.</p>
+            <p class="tea-sub">Este proyecto todavía no tiene terminales — agregá la primera para arrancar.</p>
             <div class="tea-launch">
               <button class="tea-card" id="terminals-empty-cta" type="button">
                 <i class="tea-shine" aria-hidden="true"></i>
                 <span class="tea-ico" aria-hidden="true"><svg viewBox="0 0 17 17" fill="none"><path d="m3 5.5 3.5 3L3 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path class="tea-caret" d="M9 12h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
-                <span class="tea-txt"><b>Nueva terminal</b>
+                <span class="tea-txt"><b>Agregar terminal</b>
                   <span class="tea-clis" aria-hidden="true">
                     <img src="/static/shared/icons/claude-color.svg" alt="" title="Claude Code">
                     <img src="/static/shared/icons/codex-color.svg" alt="" title="Codex">
@@ -329,127 +333,8 @@
   <section class="jw-settings" id="jw-settings" role="dialog" aria-modal="true" aria-label="Configuración" hidden></section>
 
 
-  <!-- ── Launcher de terminales / Nuevo proyecto ─────────────────── -->
-  <div class="modal-overlay tl2-overlay" id="modal-new-terminal" role="dialog" aria-modal="true" aria-label="Agregar proyecto" style="display:none">
-    <div class="tl2-modal">
-      <button type="button" class="tl2-x" id="modal-terminal-close" aria-label="Cerrar">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
-      <!-- Mientras el diálogo del SISTEMA está abierto (puede quedar detrás del navegador). -->
-      <div class="tl2-wait" id="tl-native-wait" role="status" aria-live="polite" hidden>
-        <span class="tl2-wait-spin" aria-hidden="true"></span>
-        <b>Elegí la carpeta en la ventana de tu sistema</b>
-        <span id="tl-native-hint"></span>
-      </div>
-      <div class="tl2-head">
-        <div class="tl2-eyebrow">Workspace</div>
-        <h2>Agregar proyecto</h2>
-      </div>
-
-      <div class="tl2-body">
-        <div class="tl2-seg" id="tl-modes" role="tablist" aria-label="Modo">
-          <button type="button" role="tab" data-mode="new" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H3z"/><path d="M12 12v5M9.5 14.5h5"/></svg>Crear nuevo</button>
-          <button type="button" role="tab" data-mode="open" aria-selected="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h6l2 2h10"/><path d="M3 7v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l1-7H8l-4 8"/></svg>Abrir de la PC</button>
-        </div>
-
-        <!-- Crear nuevo (default): campo compuesto  [~/base ▾] / [nombre]  + preview.
-             #tl-new-loc queda como input OCULTO (fuente de la ubicación: lo escribe
-             el explorador y lo leen _tlUpdatePrev/crear); el botón .tl2-path abre el
-             explorador (data-browse="loc") y muestra la base acortada. -->
-        <div class="tl2-mode on" data-mode="new">
-          <div class="tl2-field">
-            <label for="tl-new-name">Proyecto <span class="opt">· se crea la carpeta</span></label>
-            <div class="tl2-in tl2-proj">
-              <button type="button" class="tl2-path" id="tl-base-new" data-browse="loc" title="/home/user/projects">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H3z"/></svg>
-                <b data-i18n-skip>~/projects</b>
-                <svg class="chv" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4,6 8,10 12,6"/></svg>
-              </button>
-              <span class="tl2-sl">/</span>
-              <input type="text" id="tl-new-name" placeholder="my-app" autocomplete="off" spellcheck="false">
-            </div>
-            <input type="hidden" id="tl-new-loc" value="/home/user/projects">
-          </div>
-          <div class="tl2-prev">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
-            <span class="t"><b>Se guardará en</b><span id="tl-new-prev" data-i18n-skip>/home/user/projects/my-app</span></span>
-          </div>
-        </div>
-
-        <!-- Abrir de la PC: tarjeta de selección (vacía / elegida) + pegar ruta.
-             #tl-folder-input es el input de "pegar ruta" y la fuente de datos; la
-             tarjeta .tl2-pick refleja lo elegido (Explorar/pegar/reciente). -->
-        <div class="tl2-mode" data-mode="open">
-          <div class="tl2-field">
-            <label for="tl-folder-input">Carpeta del proyecto</label>
-            <div class="tl2-pick" id="tl-pick">
-              <div class="tl2-pick-empty" id="tl-pick-empty">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 7h6l2 2h10"/><path d="M3 7v11a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l1-7H8l-4 8"/></svg>
-                <span>Elegí la carpeta desde tu PC</span>
-                <button type="button" class="tl2-browse" data-browse="path">Explorar</button>
-              </div>
-              <div class="tl2-pick-sel" id="tl-pick-sel" hidden>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H3z"/></svg>
-                <span class="t" data-i18n-skip><b id="tl-pick-name">my-app</b><span id="tl-pick-path">/home/user/projects/my-app</span></span>
-                <button type="button" class="tl2-browse" data-browse="path">Cambiar</button>
-              </div>
-            </div>
-            <div class="tl2-in tl2-paste">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
-              <input type="text" id="tl-folder-input" placeholder="…o pegá la ruta directa" autocomplete="off" spellcheck="false">
-            </div>
-          </div>
-          <div class="tl2-recents">
-            <span class="tl2-rlabel">Recientes</span>
-            <div id="tl-rutas-recientes" data-i18n-skip></div>
-          </div>
-        </div>
-
-        <div class="tl2-field">
-          <label id="tl-grid-label">Terminales a lanzar <span class="tl-capacidad" id="tl-capacidad" aria-live="polite"></span><span id="tl-pend" hidden></span></label>
-          <div class="tl2-cli-grid" id="tl-grid" role="group" aria-labelledby="tl-grid-label"></div>
-        </div>
-
-        <div class="tl2-field">
-          <label id="tl-dist-label">Distribución <span class="opt">· <b id="tl-dist-n">1</b> terminales</span></label>
-          <div class="tl2-dist-modes" id="tl-dist-modes" role="radiogroup" aria-labelledby="tl-dist-label">
-            <button type="button" role="radio" data-dist="mosaico" aria-checked="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>Mosaico</button>
-            <button type="button" role="radio" data-dist="vertical" aria-checked="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="4.5" height="18" rx="1.5"/><rect x="9.75" y="3" width="4.5" height="18" rx="1.5"/><rect x="16.5" y="3" width="4.5" height="18" rx="1.5"/></svg>Vertical</button>
-          </div>
-          <div class="tl2-dist" id="tl-dist"></div>
-        </div>
-      </div>
-
-      <!-- Footer simétrico 50/50 (pedido 2026-07-10): sin hints de atajos —
-           Enter/Esc siguen funcionando, solo no se anuncian. -->
-      <div class="tl2-foot">
-        <button type="button" class="tl2-cancel" id="modal-terminal-cancel">Cancelar</button>
-        <button type="button" class="tl2-create" id="btn-create-terminal">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          <span id="tl-launch-label">Crear proyecto</span>
-        </button>
-      </div>
-
-      <!-- Explorador de carpetas de la PC (overlay sobre el modal) -->
-      <div class="tl2-fs" id="tl-fs" hidden>
-        <div class="tl2-fs-bar">
-          <button type="button" class="tl2-fs-up" id="tl-fs-up" aria-label="Subir un nivel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V6M5 12l7-7 7 7"/></svg></button>
-          <span class="tl2-fs-crumb" id="tl-fs-crumb" data-i18n-skip>/home/user</span>
-        </div>
-        <div class="tl2-fs-list" id="tl-fs-list"></div>
-        <div class="tl2-fs-foot">
-          <span class="tl2-fs-here" id="tl-fs-here"></span>
-          <div class="tl2-fs-btns">
-            <button type="button" class="tl2-fs-back" id="tl-fs-cancel">Volver</button>
-            <button type="button" class="tl2-fs-pick" id="tl-fs-pick">Elegir carpeta</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- (El modal "Nuevo Proyecto" fue eliminado: crear un workspace ahora
-       vive en el LAUNCHER de terminales — ruta absoluta = proyecto nuevo.) -->
+  <!-- «Nuevo proyecto» (sections/proyecto-nuevo/) y «Nuevo agente»
+       (sections/terminals/quick-picker.js) arman su propio DOM al abrirse. -->
 
   <!-- ── Modal: Historial de conversaciones ───────────────────── -->
   <div class="modal-overlay" id="modal-historial" style="display:none">
@@ -516,12 +401,12 @@
   <script src="/static/shared/audio-meter.js?v=2"></script>
   <script src="/static/shared/ws-status.js?v=2"></script>
   <script src="/static/shared/i18n.js?v=6"></script>
-  <script src="/static/shared/i18n-dict.js?v=96"></script>
+  <script src="/static/shared/i18n-dict.js?v=97"></script>
   <script src="/static/shared/notify.js?v=4"></script>
   <script src="/static/shared/atencion.js?v=1"></script>
   <script src="/static/shared/sonido-fin.js?v=1"></script>
   <script src="/static/shared/stt-jerga.js?v=7"></script>
-  <script src="/static/sections/orchestrator/orchestrator.js?v=35"></script>
+  <script src="/static/sections/orchestrator/orchestrator.js?v=36"></script>
   <script src="/static/sections/terminals/terminal-input-block.js?v=2"></script>
   <script src="/static/sections/terminals/terminal-flow.js?v=19"></script>
   <script src="/static/sections/terminals/attach-queue.js?v=1"></script>
@@ -536,8 +421,8 @@
   <script src="/static/sections/terminals/terminal-drop.js?v=1"></script>
   <script src="/static/sections/terminals/terminal-links.js?v=1"></script>
   <script src="/static/sections/terminals/terminal-consultas.js?v=1"></script>
-  <script src="/static/sections/terminals/terminal.js?v=175"></script>
-  <script src="/static/sections/terminals/terminal-layout.js?v=59"></script>
+  <script src="/static/sections/terminals/terminal.js?v=176"></script>
+  <script src="/static/sections/terminals/terminal-layout.js?v=60"></script>
   <script src="/static/sections/terminals/terminal-aura.js?v=2"></script>
   <script src="/static/sections/terminals/titulos-i18n.js?v=1"></script>
   <script src="/static/sections/terminals/agent-semaphore.js?v=2"></script>
@@ -545,21 +430,24 @@
   <script src="/static/sections/terminals/swarm-overlay.js?v=4"></script>
   <script src="/static/sections/panel/strip.js?v=1"></script>
   <script src="/static/sections/panel/panel.js?v=18"></script>
-  <script src="/static/sections/panel/launcher-state.js?v=11"></script>
+  <script src="/static/sections/panel/launcher-state.js?v=12"></script>
   <script src="/static/shell/diag-update.js?v=1"></script>
-  <script src="/static/sections/panel/updater.js?v=41"></script>
+  <script src="/static/sections/panel/updater.js?v=42"></script>
   <script src="/static/shared/presence.js?v=3"></script>
-  <script src="/static/sections/terminals/quick-picker.js?v=19"></script>
+  <script src="/static/sections/terminals/quick-picker.js?v=20"></script>
+  <script src="/static/sections/sidebar/sidebar-pure.js?v=1"></script>
+  <script src="/static/sections/sidebar/sidebar.js?v=1"></script>
+  <script src="/static/sections/proyecto-nuevo/proyecto-nuevo.js?v=1"></script>
   <script src="/static/sections/preview/preview-radio.js?v=6"></script>
   <script src="/static/sections/browser/browser.js?v=8"></script>
-  <script src="/static/sections/radio/radio.js?v=29"></script>
+  <script src="/static/sections/radio/radio.js?v=30"></script>
   <script src="/static/sections/radio/spotify.js?v=4"></script>
   <script src="/static/sections/preview/dev-servers.js?v=10"></script>
   <script src="/static/sections/settings/plugin-icons.js?v=3"></script>
   <script src="/static/sections/settings/extensions.js?v=3"></script>
-  <script src="/static/sections/settings/uso-cuentas.js?v=2"></script>
+  <script src="/static/sections/settings/uso-cuentas.js?v=3"></script>
   <script src="/static/sections/settings/fondo-ui.js?v=3"></script>
-  <script src="/static/sections/settings/settings.js?v=54"></script>
+  <script src="/static/sections/settings/settings.js?v=55"></script>
   <script src="/static/sections/settings/groq-setup.js?v=3"></script>
   <script src="/static/shell/ptt-fijado.js?v=4"></script>
   <script src="/static/shell/ptt-captura.js?v=1"></script>
@@ -567,7 +455,7 @@
   <script src="/static/shell/voice-target.js?v=1"></script>
   <script src="/static/shell/foco-hover.js?v=1"></script>
   <script src="/static/shell/window-chrome.js?v=6"></script>
-  <script src="/static/shell/workspace.js?v=336"></script>
+  <script src="/static/shell/workspace.js?v=337"></script>
   <script src="/static/shared/monaco.js?v=2"></script>
   <script src="/static/shared/abrir-rapido.js?v=1"></script>
   <script src="/static/sections/editor-slide/editor-slide.js?v=14"></script>

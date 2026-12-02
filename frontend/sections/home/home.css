@@ -688,7 +688,6 @@ body.saliendo { opacity: 0; transition: opacity 160ms var(--ease-out); }
 .bv-titulo { margin: 0 0 8px; font: 600 var(--text-lg) var(--font-ui); color: var(--ob-fg-1); }
 .bv-texto { margin: 0 0 20px; font: 400 var(--text-sm) var(--font-ui);
   line-height: 1.55; color: var(--ob-fg-2); }
-.bv-shell { font-family: var(--font-mono); color: var(--ob-fg-1); }
 .bv-lista { list-style: none; margin: 0 0 18px; padding: 0;
   display: flex; flex-direction: column; gap: 2px; }
 .bv-item { display: flex; align-items: center; gap: 10px;

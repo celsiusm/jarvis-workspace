@@ -8,10 +8,8 @@ if (!projectId && !_bootstrapNuevo) location.href = '/';
 
 // ─── Referencias DOM ──────────────────────────────────────────────
 const elTitulo         = document.getElementById('project-title');
-const elRuta           = document.getElementById('project-path');
 const elGrid           = document.getElementById('terminals-grid');
 const elVacio          = document.getElementById('terminals-empty');
-const modalTerminal    = document.getElementById('modal-new-terminal');
 const elSidebarNav     = document.getElementById('sidebar-nav');
 
 // CTA del empty state de terminales ("+ Nueva terminal") → abre el PICKER de
@@ -516,6 +514,7 @@ function conectarEventosWs() {
     // un agente lo refresca. La pestaña levanta su propio badge.
     if (_EVENTOS_AGENTES.has(data.type)) {
       window.JarvisTasks?.onAgentEvent?.(data);
+      _pingSidebar();   // Bandeja / Recientes / Agentes al instante (el poll de 4 s es la red)
     }
 
     if (data.type === 'task_event') {
@@ -872,22 +871,6 @@ function _sonarFinDedup(terminalId) {
   return true;
 }
 
-function _sincronizarBotonSonido() {
-  const btn = document.getElementById('terminals-sound-btn');
-  if (!btn) return;
-  btn.classList.toggle('muteado', !sonidoTareas);
-  btn.setAttribute('aria-pressed', sonidoTareas ? 'true' : 'false');
-  btn.title = sonidoTareas ? 'Sonido al terminar tareas: activado' : 'Sonido al terminar tareas: silenciado';
-}
-
-document.getElementById('terminals-sound-btn')?.addEventListener('click', () => {
-  sonidoTareas = !sonidoTareas;
-  localStorage.setItem('jarvis.sonidoTareas', sonidoTareas ? 'on' : 'off');
-  _sincronizarBotonSonido();
-  if (sonidoTareas) sonarEventoTarea('TASK_DONE');  // feedback inmediato al activar
-});
-_sincronizarBotonSonido();
-
 // Fuente de verdad del toggle de sonido, para que Configuración → Notificaciones
 // lo controle (el botón de la barra se movió allí, pedido UI/UX 2026-06-28).
 window.JarvisSonido = {
@@ -895,7 +878,6 @@ window.JarvisSonido = {
   set: (v) => {
     sonidoTareas = !!v;
     localStorage.setItem('jarvis.sonidoTareas', sonidoTareas ? 'on' : 'off');
-    _sincronizarBotonSonido();
     if (sonidoTareas) sonarEventoTarea('TASK_DONE');  // feedback al activar
   },
   // Tono + volumen del aviso "terminé" (Configuración → Voz → Avisos).
@@ -945,38 +927,6 @@ async function _reproducirBase64(audio_b64) {
   });
 }
 
-// Detecta el idioma de un texto del USUARIO (es|en) para que la VOZ de Jarvis
-// dependa de en qué idioma ESCRIBE, NO del toggle de la UI: si le escribís en
-// español (aunque la UI esté en inglés), te responde con voz en español.
-// Heurística liviana con sesgo a español (usuario rioplatense).
-function _detectarIdiomaTexto(texto) {
-  const raw = (texto || '').trim();
-  if (!raw) return null;
-  const t = ' ' + raw.toLowerCase() + ' ';
-  if (/[áéíóúñ¿¡]/.test(t)) return 'es';                 // señal definitiva de español
-  const en = (t.match(/ (the|is|are|do|does|did|make|build|create|please|want|need|show|you|your|this|that|these|with|for|and|what|how|hey|hello|hi|let|can|will|would|should|add|fix|change|remove|delete|open|close|run|new|button|page|website|landing) /g) || []).length;
-  const es = (t.match(/ (que|el|la|los|las|un|una|unos|unas|por|para|con|sin|pero|como|donde|hacer|hace|hacemos|hacé|quiero|necesito|dale|senor|mas|esta|estan|estoy|mostrame|arma|armar|armá|crear|crea|creá|pagina|página|sitio|yo|vos|tu|mi|se|le|del|al|una) /g) || []).length;
-  if (en > 0 && en >= es) return 'en';
-  return 'es';                                           // default rioplatense
-}
-
-async function reproducirVoz(texto) {
-  try {
-    // La voz DEPENDE del idioma en que escribió el usuario (no del toggle de UI):
-    // lo detectamos al enviar (window._orchLangConversacion). En 'en' el backend
-    // traduce el texto es→en y usa voz inglesa (el orquestador responde en español).
-    const lang = window._orchLangConversacion || window.JarvisI18n?.lang?.() || 'es';
-    const res = await fetch('/api/voice/speak', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ text: texto, lang }),
-    });
-    if (!res.ok) return;
-    const data = await res.json();
-    await _reproducirBase64(data.audio_base64);
-  } catch { /* TTS no rompe el flujo */ }
-}
-
 async function reproducirBienvenida() {
   try {
     // El saludo HABLADO sigue el idioma de la UI (voz + texto en/es).
@@ -990,9 +940,8 @@ async function reproducirBienvenida() {
 
 // ─── Inicialización ───────────────────────────────────────────────
 
-// Bootstrap: sin proyectos todavía. No cargamos workspace; abrimos el launcher
-// en modo "crear proyecto". Al lanzar, _tlResolverDestino crea el proyecto y
-// cambiarProyecto navega a /workspace?id=<nuevo>.
+// Bootstrap: sin proyectos todavía. No cargamos workspace; abrimos «Nuevo
+// proyecto». Al terminar, JarvisIrAProyecto navega a /workspace?id=<nuevo>.
 if (_bootstrapNuevo && !projectId) {
   window.addEventListener('DOMContentLoaded', () => {
     // Bienvenida de fondo (antes quedaba el empty de terminales + "cargando"):
@@ -1062,7 +1011,12 @@ async function inicializar() {
     // Adopta logins nativos (Grok, etc.) aunque nunca se tocó ⚙ → Cuentas.
     fetch('/api/cuentas', { credentials: 'same-origin' }).catch(() => {});
 
-    // ?launcher=nuevo (desde la home): abrir el launcher en modo workspace
+    // ?agentes=1: proyecto recién agregado desde la bienvenida → poner terminales
+    if (new URLSearchParams(location.search).get('agentes') === '1') {
+      history.replaceState({ projectId }, '', `/workspace?id=${projectId}`);
+      if (terminales.size === 0) setTimeout(_abrirQuickPicker, 300);
+    }
+    // ?launcher=nuevo (desde la home): abrir «Nuevo proyecto»
     if (new URLSearchParams(location.search).get('launcher') === 'nuevo') {
       history.replaceState({ projectId }, '', `/workspace?id=${projectId}`);
       setTimeout(() => abrirLauncher(), 150);
@@ -1161,14 +1115,13 @@ async function inicializar() {
     // Si "Traducir a inglés" ya está activado, pre-descargar el modelo on-device.
     if (_VOZ.traducir()) _precargarTraductorChrome();
 
-    // Picker rápido de terminal (Ctrl+\ — configurable)
+    // «Nuevo agente» (Ctrl+\ — configurable)
     window.QuickPicker?.init({ onPick: _quickCrearTerminal });
-    document.getElementById('btn-quick-terminal')?.addEventListener('click', _abrirQuickPicker);
 
     // Estado de instalación de CLIs AL ARRANCAR: queda cacheado en
-    // window.JarvisClisEstado para que picker/launcher pinten el aviso
-    // "Falta instalar" al instante cuando se abran (sin el "1 segundo de nada").
-    _tlEstadoFaltantes();
+    // window.JarvisClisEstado para que «Nuevo agente» pinte el aviso
+    // "Falta instalar" al instante cuando se abra (sin el "1 segundo de nada").
+    _cargarEstadoClis();
 
     // Menú de localhost activos (botón #jw-localhosts-btn con contador + popover
     // para ver los dev servers vivos del proyecto, abrirlos en el preview y
@@ -1323,33 +1276,18 @@ function _sbAplicarTrabajo(pid, trabajando) {
 
 // Aplica el estado YA, sin gracia (la capa de arriba decide el cuándo).
 // Actualiza el cache y la fila en el DOM sin re-render (para que el re-render
-// también quede correcto).
+// también quede correcto): el punto verde de la fila = trabajando.
 function _sbAplicarTrabajoAhora(pid, trabajando) {
   const p = _sbProyectos.find(x => String(x.id) === String(pid));
   const archived = p ? p.seccion === 'archived' : false;
   if (p) p.status = (archived ? 'idle' : (trabajando ? 'run' : 'idle'));
-  const row = elSidebarNav?.querySelector(`.sb-row[data-id="${CSS.escape(String(pid))}"]`);
+  const row = _sbRowById(pid);
   if (!row) return;
-  const esArch = row.dataset.section === 'archived';
-  const activo = trabajando && !esArch;
-  const yaTrabaja = row.classList.contains('status-run');
-  if (activo === yaTrabaja) return;   // sin cambio real → NO re-animar (el poller de 3s lo llama seguido)
-  if (row._sbTransTO) { clearTimeout(row._sbTransTO); row._sbTransTO = null; }
-  row.classList.remove('waking', 'sleeping', 'status-work', 'status-err');
-  if (activo) {
-    row.classList.add('status-run');   // ficha grande + haz del borde (CSS)
-    if (!row.querySelector('.sb-snake')) row.querySelector('.sb-icon')?.insertAdjacentHTML('afterend', _sbSnakeSVG());
-    if (!row.querySelector('.sb-glow')) row.insertAdjacentHTML('afterbegin', '<span class="sb-glow" aria-hidden="true"></span>');
-    row.classList.add('waking');   // transición Gira: la veta gira/sale, la figura entra girando
-    row._sbTransTO = setTimeout(() => { row.classList.remove('waking'); row._sbTransTO = null; }, 1300);
-    _sbSubirPorTrabajo(pid);       // orden vivo: el que trabaja sube sobre los quietos
-  } else {
-    row.classList.remove('status-run');   // vuelve a fila normal (la veta reaparece)
-    const snake = row.querySelector('.sb-snake');
-    const glow = row.querySelector('.sb-glow');
-    row.classList.add('sleeping');         // la figura sale girando; recién al terminar se quita
-    row._sbTransTO = setTimeout(() => { row.classList.remove('sleeping'); snake?.remove(); glow?.remove(); row._sbTransTO = null; }, 1000);
-  }
+  const activo = trabajando && !archived;
+  if (activo === row.classList.contains('status-run')) return;   // sin cambio real (el poller de 3s lo llama seguido)
+  row.classList.toggle('status-run', activo);
+  if (p) _sbPintarEstadoFila(row, p);
+  if (activo) _sbSubirPorTrabajo(pid);       // orden vivo: el que trabaja sube sobre los quietos
 }
 
 // ─── Orden vivo (pedido 2026-07-12): el que TRABAJA sube sobre los quietos ───
@@ -1421,13 +1359,6 @@ async function _sbSubirAhora(pid) {
   });
 }
 
-function _sbIniciales(nombre) {
-  const limpio = (nombre || '?').replace(/[^a-zA-Z0-9]/g, '');
-  if (limpio.length === 0) return '??';
-  if (limpio.length === 1) return (limpio[0].toUpperCase() + limpio[0].toLowerCase());
-  return limpio[0].toUpperCase() + limpio[1].toLowerCase();
-}
-
 function _sbMatch(proyecto, q) {
   if (!q) return true;
   const ql = q.toLowerCase();
@@ -1436,10 +1367,10 @@ function _sbMatch(proyecto, q) {
       || (proyecto.ruta   || '').toLowerCase().includes(ql);
 }
 
-// ─── Árbol de archivos inline por proyecto (dot desplegable) ──────
-// El dot de cada fila abre/cierra el árbol de /files/tree DENTRO de la franja.
-// Estado y cache sobreviven a los re-render del sidebar (poller de datos).
-const _sbExpandido = new Set();   // ids (String) con el árbol abierto
+// ─── Archivos del proyecto: cache del árbol + íconos ────────────────
+// El árbol vive en la pestaña «Archivos» del panel derecho (sections/files/);
+// acá quedan el cache de /files/tree y las acciones que comparte con el shell
+// (crear, subir, eliminar, abrir en el editor).
 const _sbTreeCache = {};          // id → JSON del árbol (lazy fetch)
 const _SB_CHEV   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
 const _SB_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H3z"/></svg>';
@@ -1486,6 +1417,10 @@ async function cargarSidebar() {
   } catch { /* silencioso */ }
 }
 
+// Archivados plegados por defecto (se recuerda): la lista queda corta.
+const _SB_ARCH_LS = 'jarvis.sb.archivados';
+let _sbArchAbiertos = (() => { try { return localStorage.getItem(_SB_ARCH_LS) === '1'; } catch { return false; } })();
+
 function renderSidebar() {
   if (!elSidebarNav) return;
   // FLIP: posiciones previas por id — la fila que se muda en el rebuild
@@ -1494,54 +1429,25 @@ function renderSidebar() {
   const _prevTop = new Map();
   elSidebarNav.querySelectorAll('.sb-row').forEach(r =>
     _prevTop.set(r.dataset.id, r.getBoundingClientRect().top));
-  // Stagger de entrada SOLO en el primer paint de la sesión: los re-renders
-  // (badge, pin, rename, cambio de proyecto) no deben re-animar las rows
-  // (era parte del "triple parpadeo").
-  elSidebarNav.classList.toggle('sb-anim', !elSidebarNav.dataset.animado);
-  elSidebarNav.dataset.animado = '1';
   const filtrados = _sbProyectos.filter(p => _sbMatch(p, _sbQuery));
 
-  // #sidebar-nav es zona i18n-skip (protege los nombres de proyecto), así que
-  // su chrome propio (headers de sección, empty state) se traduce ACÁ con t().
-  const _t = window.JarvisI18n?.t || ((s) => s);
-
   if (filtrados.length === 0) {
-    elSidebarNav.innerHTML = `<div class="sb-empty">${_t('Sin resultados')}</div>`;
+    elSidebarNav.innerHTML = `<div class="sb2-vacio">${_sbT(_sbQuery ? 'Sin resultados' : 'Todavía no hay proyectos')}</div>`;
     return;
   }
 
-  // Agrupar por sección
-  const grupos = { pinned: [], active: [], archived: [] };
-  for (const p of filtrados) {
-    const s = p.seccion || 'active';
-    if (grupos[s]) grupos[s].push(p);
-    else grupos.active.push(p);
-  }
-
-  // Construir HTML — SIN headers de sección (mock): la jerarquía por tamaño
-  // (fijados hero / activos / archivados mini) marca las secciones. Divisor
-  // mudo (caja) antes de archivados; fila fantasma "+ Nuevo workspace" tras activos.
-  let visibleIdx = 0; // para asignar shortcuts ⌘1-9
-  const html = [];
-  for (const seccion of ['pinned','active','archived']) {
-    const items = grupos[seccion];
-    if (seccion === 'archived' && items.length) {
-      html.push(`<div class="sb-arch-div" aria-hidden="true"><i></i>` +
-        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4"/></svg>` +
-        `<i></i></div>`);
-    }
-    for (const p of items) {
-      visibleIdx++;
-      html.push(_sbRowHTML(p, visibleIdx));
-    }
-    if (seccion === 'active') {
-      html.push(
-        `<button class="sb-new-ghost" type="button">` +
-          `<span class="sb-gplus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></span>` +
-          `${_t('Nuevo workspace')}` +
-        `</button>`
-      );
-    }
+  // Fijados y activos juntos (los fijados primero, como los da el server);
+  // archivados al final, plegados detrás de «Archivados (N)».
+  const vivos = filtrados.filter(p => p.seccion !== 'archived');
+  const archivados = filtrados.filter(p => p.seccion === 'archived');
+  const verArch = _sbArchAbiertos || !!_sbQuery;
+  let idx = 0;
+  const html = vivos.map(p => _sbRowHTML(p, ++idx));
+  if (archivados.length) {
+    html.push(`<button class="sb-arch" type="button" aria-expanded="${verArch}">` +
+      `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>` +
+      `${_sbT('Archivados')} <span>${archivados.length}</span></button>`);
+    if (verArch) html.push(...archivados.map(p => _sbRowHTML(p, ++idx)));
   }
   elSidebarNav.innerHTML = html.join('');
   // FLIP (2ª mitad): las filas que cambiaron de lugar deslizan desde su posición
@@ -1556,130 +1462,34 @@ function renderSidebar() {
                 { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)' });
     });
   }
-  elSidebarNav.querySelector('.sb-new-ghost')?.addEventListener('click', () => abrirLauncher());
+  elSidebarNav.querySelector('.sb-arch')?.addEventListener('click', () => {
+    _sbArchAbiertos = !_sbArchAbiertos;
+    try { localStorage.setItem(_SB_ARCH_LS, _sbArchAbiertos ? '1' : '0'); } catch {}
+    renderSidebar();
+  });
 
   // Cablear eventos (click, contextmenu, drag&drop)
   elSidebarNav.querySelectorAll('.sb-row').forEach(row => {
     const id = row.dataset.id;
     row.addEventListener('click', (e) => { if (e.target.isContentEditable) return; cambiarProyecto(id); });
+    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cambiarProyecto(id); } });
     row.addEventListener('contextmenu', e => {
       e.preventDefault();
       _sbAbrirContextMenu(e.clientX, e.clientY, id);
     });
-    row.querySelector('.sb-disc')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      _sbToggleFiles(row.dataset.id);
-    });
-    row.querySelector('.sb-row-x')?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      _sbEjecutarAccion('remove', row.dataset.id);
-    });
     _sbCablearDragDrop(row);
   });
-  _sbSyncTrees();
   _sbAplicarAtencion();   // el rebuild arma filas nuevas: re-marcar sin esperar al poll
 }
 
-// ─── Conmutador Workspaces ⇄ Editor + pane Editor (acordeón) ───────
-// El pane Editor lista TODOS los proyectos; el activo se abre mostrando su
-// árbol (reusa _sbFetchTree/_sbTreeChildrenHTML/_sbWireTree). Es la "pestaña
-// Editor" del rediseño; el árbol inline de la lista Workspaces se conserva.
-let _sbView = 'spaces';   // 'spaces' | 'editor'
-
+// ─── Archivos ─────────────────────────────────────────────────────
+// El árbol de archivos ya no vive en la franja (el conmutador Workspaces ⇄
+// Editor se fue con el rediseño 2026-12): está en la pestaña «Archivos» del
+// panel derecho (sections/files/files.js). setSidebarView('editor') quedó como
+// el pedido de «mostrame los archivos».
 function setSidebarView(v) {
-  _sbView = (v === 'editor') ? 'editor' : 'spaces';
-  const seg = document.getElementById('jw-seg');
-  const panes = document.getElementById('jw-panes');
-  if (panes) panes.dataset.view = _sbView;
-  if (seg) seg.dataset.view = _sbView;
-  document.getElementById('jw-seg-spaces')?.classList.toggle('on', _sbView === 'spaces');
-  document.getElementById('jw-seg-editor')?.classList.toggle('on', _sbView === 'editor');
-  document.getElementById('jw-seg-spaces')?.setAttribute('aria-selected', String(_sbView === 'spaces'));
-  document.getElementById('jw-seg-editor')?.setAttribute('aria-selected', String(_sbView === 'editor'));
-  _sbLayoutPill();   // desliza la gota de vidrio al segmento activo
-  if (_sbView === 'editor') renderEditorPane();
+  if (v === 'editor') window.JarvisArchivos?.mostrar?.();
 }
-
-// Posiciona la gota de vidrio (.jw-seg-thumb) sobre el segmento activo de la píldora.
-// Mide la geometría FINAL en un clon invisible (transiciones off) para que la gota
-// vaya directo al destino real, sin "pasar por el otro" a mitad del morph del rótulo.
-function _sbLayoutPill() {
-  const box = document.getElementById('jw-seg'); if (!box) return;
-  let thumb = box.querySelector('.jw-seg-thumb');
-  if (!thumb) { thumb = document.createElement('span'); thumb.className = 'jw-seg-thumb'; thumb.setAttribute('aria-hidden', 'true'); box.insertBefore(thumb, box.firstChild); }
-  const clone = box.cloneNode(true);
-  Object.assign(clone.style, { position: 'absolute', left: '-9999px', top: '0', visibility: 'hidden' });
-  clone.querySelectorAll('*').forEach(x => { x.style.transition = 'none'; x.style.animation = 'none'; });
-  box.parentNode.appendChild(clone);
-  const act = clone.querySelector('button.on');
-  const r = act ? { left: act.offsetLeft, width: act.offsetWidth } : null;
-  clone.remove();
-  if (!r) return;
-  thumb.style.width = r.width + 'px';
-  thumb.style.transform = `translateX(${r.left}px)`;
-}
-
-function renderEditorPane() {
-  const cont = document.getElementById('fx-list');
-  if (!cont) return;
-  const _t = window.JarvisI18n?.t || ((s) => s);
-  if (!_sbProyectos.length) {
-    cont.innerHTML = `<div class="sb-empty">${_t('Sin proyectos')}</div>`;
-    return;
-  }
-  const chv = `<svg class="chv" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4,6 8,10 12,6"/></svg>`;
-  cont.innerHTML = _sbProyectos.map(p => {
-    const activo = String(p.id) === String(projectId);
-    const tone   = _sbToneFor(p);
-    const status = p.status || 'idle';
-    return `<section class="fx-ws ${tone}${activo ? ' on' : ''}${status !== 'idle' ? ' working' : ''}" data-id="${esc(p.id)}">
-        <button class="fx-ws-head" type="button">
-          <span class="emark" aria-hidden="true"><i class="emk-veta"></i>${status !== 'idle' ? _sbSnakeSVG() : ''}</span>
-          <b>${esc(p.nombre)}</b>${chv}
-        </button>
-        <div class="fx-body"><div class="fx-clip" data-clip="${esc(p.id)}"></div></div>
-      </section>`;
-  }).join('');
-  cont.querySelectorAll('.fx-ws-head').forEach(h => h.addEventListener('click', () => {
-    const sec = h.closest('.fx-ws');
-    const id  = sec.dataset.id;
-    if (sec.classList.contains('on')) {           // re-click en el activo → plegar/desplegar
-      sec.classList.toggle('plegado');
-      if (!sec.classList.contains('plegado')) _sbEditorLoadTree(sec, id);
-      return;
-    }
-    cambiarProyecto(id);   // cambiar de proyecto (re-renderiza el pane con el nuevo activo)
-  }));
-  const act = cont.querySelector('.fx-ws.on');
-  if (act) _sbEditorLoadTree(act, act.dataset.id);
-}
-
-async function _sbEditorLoadTree(sec, id) {
-  const clip = sec.querySelector('.fx-clip');
-  if (!clip || clip.dataset.loaded) return;
-  const data = await _sbFetchTree(id);
-  const treeHTML = (data && Array.isArray(data.children) && data.children.length)
-    ? _sbTreeChildrenHTML(data.children, 0, data && data.protegido, new Set((data && data.creados) || []))
-    : `<div class="sb-ftree-empty">${_sbT('Sin archivos visibles')}</div>`;
-  const tools = `<div class="fx-tools">
-      <button class="fx-act" data-act="refresh" title="${_sbT('Refrescar')}" aria-label="${_sbT('Refrescar')}">${_SB_REFRESH}</button>
-      <button class="fx-act" data-act="upload" title="${_sbT('Subir archivos')}" aria-label="${_sbT('Subir archivos')}">${_SB_UPLOAD}</button>
-      <button class="fx-act" data-new="file" title="${_sbT('Nuevo archivo')}" aria-label="${_sbT('Nuevo archivo')}">${_SB_NEWFILE}</button>
-      <button class="fx-act" data-new="folder" title="${_sbT('Nueva carpeta')}" aria-label="${_sbT('Nueva carpeta')}">${_SB_NEWFOLDER}</button>
-    </div>`;
-  clip.innerHTML = `${tools}<div class="sb-files-inner">${treeHTML}</div>`;
-  clip.dataset.loaded = '1';
-  _sbWireTree(clip, id);
-  _sbCablearDropSubida(clip, id);   // drop de archivos/carpetas/zip del escritorio
-  clip.querySelectorAll('.fx-act').forEach(btn => btn.addEventListener('click', e => {
-    e.stopPropagation();
-    if (btn.dataset.act === 'refresh') { clip.dataset.loaded = ''; _sbTreeCache[id] && delete _sbTreeCache[id]; _sbEditorLoadTree(sec, id); }
-    else if (btn.dataset.act === 'upload') _sbMenuSubir(btn, id);   // menú: archivos / carpeta / zip
-    else _sbNuevoInput(clip, id, btn.dataset.new);
-  }));
-}
-
-// ─── Drag & drop para reordenar dentro y entre secciones ──────────
 
 let _sbDragged = null;  // row siendo arrastrada
 
@@ -1752,48 +1562,42 @@ function _sbLimpiarIndicadores() {
   });
 }
 
+// Fila de proyecto: inicial de color · nombre · «rama» (o «sin cuota») · punto
+// de estado (ámbar = te espera, verde = trabajando, rojo = error/sin cuota).
 function _sbRowHTML(p, idx) {
   const esActivo  = String(p.id) === String(projectId);
-  const tone      = _sbToneFor(p);
-  const status    = p.status || 'idle';
   const archivado = (p.seccion === 'archived');
-  const trabajando = status !== 'idle' && !archivado;   // muestra la figura de grilla
-  const count     = p.terminales_activas || 0;
-  const countHtml = count > 0
-    ? `<span class="sb-row-count" title="${_sbT(count !== 1 ? '{n} terminales activas' : '{n} terminal activa').replace('{n}', count)}">${count}</span>`
-    : '';
+  const e = _sbEstadoFila(p);
   const title = `${p.nombre}${p.branch ? ' · ' + p.branch : ''}${p.ruta ? '\n' + p.ruta : ''}`;
-  // Marcador "El Roster": VETA de color (.sb-icon, tono en la fila) que al trabajar
-  // se oculta y aparece la figura de grilla (.sb-snake, la inyecta _sbSnakeSVG /
-  // _sbAplicarTrabajo) + el aura (.sb-glow). La fila NO cambia de tamaño (pedido
-  // 2026-07-12). Inicial en mayúscula la fuerza el CSS (::first-letter).
-  const nombre = p.nombre;
+  const inicial = window.JarvisSidebarPure?.inicial?.(p.nombre) || '?';
   return `
-    <div class="sb-row ${tone}${esActivo ? ' activo' : ''}${archivado ? ' archived' : ''}${status !== 'idle' ? ' status-' + status : ''}"
+    <div class="sb-row ${_sbToneFor(p)}${esActivo ? ' activo' : ''}${archivado ? ' archived' : ''}${e.dot === 'work' ? ' status-run' : ''}"
          data-id="${esc(p.id)}" data-idx="${idx}" data-section="${esc(p.seccion || 'active')}"
-         style="--i:${Math.min(idx, 14)}"
          draggable="true" title="${esc(title)}" role="button" tabindex="0">
-      ${trabajando ? '<span class="sb-glow" aria-hidden="true"></span>' : ''}<span class="sb-icon"></span>${trabajando ? _sbSnakeSVG() : ''}
-      <span class="sb-row-name">${esc(nombre)}</span>
-      ${countHtml}
-      <button class="sb-row-x" data-id="${esc(p.id)}" title="${_sbT('Quitar de la lista')}" aria-label="${_sbT('Quitar de la lista')}" tabindex="-1">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-      </button>
+      <span class="sb-tile" aria-hidden="true">${esc(inicial)}</span>
+      <span class="sb-row-name">${esc(p.nombre)}</span>
+      <span class="sb-row-sub${e.subErr ? ' err' : ''}">${e.sub ? '· ' + esc(e.sub) : ''}</span>
+      <span class="sb-dot${e.dot ? ' ' + e.dot : ''}" aria-hidden="true"></span>
     </div>`;
 }
-// Figura de grilla 3×3 "Constante" (default): cada celda con su delay para la ola
-// diagonal (r+c). El color (fill) sale de --ic-fg (tono de la fila). Ver base.css.
-function _sbSnakeSVG() {
-  let cells = '';
-  for (let i = 0; i < 9; i++) {
-    const r = Math.floor(i / 3), c = i % 3;
-    const delay = ((r + c) * 0.42).toFixed(2);
-    cells += `<rect x="${(6 + c * 2.8).toFixed(2)}" y="${(6 + r * 2.8).toFixed(2)}" width="2.4" height="2.4" rx="0.6" style="animation-delay:${delay}s"/>`;   // origen 6: span pintado [6,14] = centrado exacto en el viewBox 20
+// Estado visible de la fila (lógica pura en sidebar-pure.js): los avisos de
+// atención de ESE proyecto (incluido el activo: la franja es el mapa de todo).
+function _sbEstadoFila(p) {
+  const avisos = _sbAtencionRaw[String(p.id)] || [];
+  return window.JarvisSidebarPure?.estadoFila?.(p, avisos, _sbT) || { dot: '', sub: p.branch || '', subErr: false };
+}
+function _sbPintarEstadoFila(row, p) {
+  const e = _sbEstadoFila(p);
+  const dot = row.querySelector('.sb-dot');
+  if (dot) dot.className = 'sb-dot' + (e.dot ? ' ' + e.dot : '');
+  const sub = row.querySelector('.sb-row-sub');
+  if (sub) {
+    sub.classList.toggle('err', !!e.subErr);
+    const txt = e.sub ? '· ' + e.sub : '';
+    if (sub.textContent !== txt) sub.textContent = txt;
   }
-  return `<svg class="sb-snake" viewBox="0 0 20 20" aria-hidden="true">${cells}</svg>`;
 }
 
-// ─── Motor del árbol de archivos inline ───────────────────────────
 function _sbRowById(id) {
   return elSidebarNav?.querySelector(`.sb-row[data-id="${CSS.escape(String(id))}"]`);
 }
@@ -1806,91 +1610,6 @@ async function _sbFetchTree(id) {
     _sbTreeCache[id] = data;
     return data;
   } catch { return null; }
-}
-async function _sbToggleFiles(id) {
-  id = String(id);
-  const row = _sbRowById(id);
-  if (!row) return;
-  if (_sbExpandido.has(id)) {
-    _sbExpandido.delete(id);
-    row.classList.remove('sb-open');
-    _sbRemoveTree(id, true);
-    return;
-  }
-  _sbExpandido.add(id);
-  row.classList.add('sb-open');
-  const data = await _sbFetchTree(id);
-  if (!_sbExpandido.has(id)) return;          // se cerró mientras cargaba
-  _sbInsertTree(id, _sbRowById(id) || row, data, false);
-}
-// Colapsa TODOS los árboles de archivos abiertos en la franja. Lo llama el editor
-// deslizante al cerrarse (window.JarvisStripFiles.colapsar), así el "cajón" de
-// carpetas se vuelve a esconder cuando salís del editor.
-function _sbColapsarArboles() {
-  for (const id of [..._sbExpandido]) {
-    _sbExpandido.delete(id);
-    _sbRowById(id)?.classList.remove('sb-open');
-    _sbRemoveTree(id, true);
-  }
-}
-window.JarvisStripFiles = { colapsar: _sbColapsarArboles };
-function _sbInsertTree(id, row, data, instant) {
-  if (!row) return;
-  _sbRemoveTree(id, false);
-  const wrap = document.createElement('div');
-  wrap.className = 'sb-files';
-  wrap.dataset.for = String(id);
-  const hijos = (data && Array.isArray(data.children) && data.children.length)
-    ? `<div class="sb-files-inner">${_sbTreeChildrenHTML(data.children, 0, data && data.protegido, new Set((data && data.creados) || []))}</div>`
-    : `<div class="sb-files-inner"><div class="sb-ftree-empty">${_sbT('Sin archivos visibles')}</div></div>`;
-  // Barra de acciones ARRIBA DE TODO: crear archivo / carpeta nuevos en el proyecto.
-  const barra = `<div class="sb-files-bar">
-      <span class="sb-files-title">${_sbT('Archivos')}</span>
-      <button class="sb-fnew" data-act="refresh" title="${_sbT('Refrescar')}" aria-label="${_sbT('Refrescar')}">${_SB_REFRESH}</button>
-      <button class="sb-fnew" data-act="upload" title="${_sbT('Subir archivos')}" aria-label="${_sbT('Subir archivos')}">${_SB_UPLOAD}</button>
-      <button class="sb-fnew" data-new="file" title="${_sbT('Nuevo archivo')}" aria-label="${_sbT('Nuevo archivo')}">${_SB_NEWFILE}</button>
-      <button class="sb-fnew" data-new="folder" title="${_sbT('Nueva carpeta')}" aria-label="${_sbT('Nueva carpeta')}">${_SB_NEWFOLDER}</button>
-    </div>`;
-  wrap.innerHTML = `<div class="sb-files-clip">${barra}${hijos}</div>`;
-  row.after(wrap);
-  _sbWireTree(wrap, id);
-  _sbCablearDropSubida(wrap, id);   // drop de archivos/carpetas/zip del escritorio
-  wrap.querySelectorAll('.sb-fnew').forEach(btn => btn.addEventListener('click', e => {
-    e.stopPropagation();
-    if (btn.dataset.act === 'refresh') _sbRefrescarArbol(id);                 // recarga el árbol
-    else if (btn.dataset.act === 'upload') _sbMenuSubir(btn, id);             // menú: archivos / carpeta / zip
-    else _sbNuevoInput(wrap, id, btn.dataset.new);
-  }));
-  if (instant) wrap.classList.add('open');
-  else requestAnimationFrame(() => wrap.classList.add('open'));
-}
-// Input inline para nombrar el archivo/carpeta nuevo (aparece arriba del árbol).
-function _sbNuevoInput(wrap, id, tipo) {
-  const inner = wrap.querySelector('.sb-files-inner');
-  if (!inner) return;
-  inner.querySelector('.sb-fnew-row')?.remove();          // un solo input a la vez
-  const empty = inner.querySelector('.sb-ftree-empty'); if (empty) empty.style.display = 'none';
-  const row = document.createElement('div');
-  row.className = 'sb-fnew-row';
-  row.innerHTML = `<span class="sb-fico">${tipo === 'folder' ? _SB_FOLDER : _SB_FILE}</span>` +
-    `<input class="sb-fnew-input" spellcheck="false" autocomplete="off" placeholder="${_sbT(tipo === 'folder' ? 'nombre-carpeta' : 'nombre.ext')}">`;
-  inner.prepend(row);
-  const input = row.querySelector('input');
-  input.focus();
-  let cerrado = false;
-  const cancel = () => { if (cerrado) return; cerrado = true; row.remove(); if (empty) empty.style.display = ''; };
-  const commit = () => {
-    if (cerrado) return;
-    const name = input.value.trim();
-    if (!name) { cancel(); return; }
-    cerrado = true; input.disabled = true;
-    _sbCrear(id, name, tipo);   // crea + refresca el árbol (el re-render se lleva el input)
-  };
-  input.addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(); }
-    else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-  });
-  input.addEventListener('blur', () => setTimeout(cancel, 120));   // clic afuera cancela
 }
 async function _sbCrear(id, name, tipo) {
   try {
@@ -1919,13 +1638,7 @@ async function _sbCrear(id, name, tipo) {
 }
 function _sbRefrescarArbol(id) {
   _sbTreeCache[id] = null;                                // invalidar cache
-  _sbFetchTree(id).then(data => {
-    if (_sbExpandido.has(String(id))) _sbInsertTree(id, _sbRowById(id), data, true);
-    // Si el pane Editor (fx) tiene el árbol de este proyecto cargado, recargarlo también
-    const sec = document.querySelector(`.fx-ws[data-id="${CSS.escape(String(id))}"]`);
-    const clip = sec?.querySelector('.fx-clip');
-    if (clip?.dataset.loaded) { clip.dataset.loaded = ''; _sbEditorLoadTree(sec, id); }
-  });
+  _sbFetchTree(id).then(data => window.JarvisArchivos?.refrescar?.(id, data));   // la pestaña Archivos, si muestra este proyecto
 }
 // ─── Subida al proyecto: archivos sueltos / carpeta entera / ZIP extraído ───
 // Carpetas ruidosas que NO se suben (espejo de IGNORE_DIRS del backend: no
@@ -2155,115 +1868,6 @@ async function _sbEliminar(id, path, tipo, name) {
     _sbRefrescarArbol(id);
   } catch (_) { window.toast?.(_sbT('No se pudo eliminar'), 'error'); }
 }
-function _sbRemoveTree(id, animate) {
-  const w = elSidebarNav?.querySelector(`.sb-files[data-for="${CSS.escape(String(id))}"]`);
-  if (!w) return;
-  if (animate) {
-    w.classList.remove('open');
-    let quitado = false;
-    const quitar = () => { if (!quitado) { quitado = true; w.remove(); } };
-    w.addEventListener('transitionend', quitar, { once: true });
-    setTimeout(quitar, 400);
-  } else {
-    w.remove();
-  }
-}
-function _sbSyncTrees() {
-  // tras un re-render del sidebar, re-insertar los árboles que estaban abiertos
-  for (const id of _sbExpandido) {
-    const row = _sbRowById(id);
-    if (!row) continue;
-    row.classList.add('sb-open');
-    _sbInsertTree(id, row, _sbTreeCache[id], true);
-  }
-}
-function _sbTreeChildrenHTML(nodes, depth, protegido, creados) {
-  const pad = 8 + depth * 12;
-  // ícono del archivo alineado con el de las carpetas: pad + chevron(11) + gap(6) = pad+17
-  // En un proyecto protegido (Jarvis) solo se puede borrar lo creado desde el editor (set `creados`).
-  const puedeBorrar = (p) => !protegido || (creados && creados.has(p));
-  const del = (tipo, p) => puedeBorrar(p)
-    ? `<button class="sb-fdel" data-del="${tipo}" title="${_sbT(tipo === 'dir' ? 'Eliminar carpeta' : 'Eliminar archivo')}" aria-label="${_sbT(tipo === 'dir' ? 'Eliminar carpeta' : 'Eliminar archivo')}" tabindex="-1">${_SB_TRASH}</button>`
-    : '';
-  return nodes.map(n => {
-    if (n.type === 'dir') {
-      return `<div class="sb-fold" data-path="${esc(n.path)}" style="--gx:${pad + 5}px">
-        <div class="sb-fnode sb-fdir" style="padding-left:${pad}px" role="button" tabindex="0" data-path="${esc(n.path)}" data-name="${esc(n.name)}">
-          <span class="sb-fchev">${_SB_CHEV}</span><span class="sb-fico">${_SB_FOLDER}</span><span class="sb-fnm">${esc(n.name)}</span>${del('dir', n.path)}
-        </div>
-        <div class="sb-fsub"><div class="sb-fsub-clip"></div></div>
-      </div>`;
-    }
-    // Color por tipo de archivo (extensión): el ícono toma el tono del lenguaje.
-    const ext = (n.name.split('.').pop() || '').toLowerCase();
-    const tipoCls = { js:'t-js', mjs:'t-js', jsx:'t-js', ts:'t-js', tsx:'t-js',
-      css:'t-css', scss:'t-css', html:'t-html', htm:'t-html', py:'t-py',
-      json:'t-json', md:'t-md', markdown:'t-md' }[ext] || '';
-    return `<div class="sb-fnode sb-ffile ${tipoCls}" style="padding-left:${pad + 17}px" role="button" tabindex="0" data-path="${esc(n.path)}" data-name="${esc(n.name)}">
-      <span class="sb-fico sb-fico-file">${_SB_FILE}</span><span class="sb-fnm">${esc(n.name)}</span>${del('file', n.path)}
-    </div>`;
-  }).join('');
-}
-function _sbFindNode(data, path) {
-  if (!data || !path) return null;
-  let nodes = data.children || [];
-  let node = null;
-  for (const part of path.split('/')) {
-    node = nodes.find(x => x.name === part);
-    if (!node) return null;
-    nodes = node.children || [];
-  }
-  return node;
-}
-function _sbWireTree(scope, projId) {
-  scope.querySelectorAll('.sb-fdir').forEach(el => {
-    if (el.dataset.wired) return; el.dataset.wired = '1';
-    const toggle = (e) => { e.stopPropagation(); _sbToggleFolder(el, projId); };
-    el.addEventListener('click', toggle);
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(e); } });
-  });
-  scope.querySelectorAll('.sb-fdel').forEach(btn => {
-    if (btn.dataset.wired) return; btn.dataset.wired = '1';
-    btn.addEventListener('click', e => {
-      e.stopPropagation(); e.preventDefault();          // no abrir/togglear el nodo
-      const node = btn.closest('.sb-fnode');
-      _sbEliminar(projId, node.dataset.path, btn.dataset.del, node.dataset.name || (node.dataset.path || '').split('/').pop());
-    });
-  });
-  scope.querySelectorAll('.sb-ffile').forEach(el => {
-    // re-pintar el dot de "sin guardar" al re-expandir el árbol (el editor conserva el buffer sucio)
-    if (window.JarvisSlideEditor?.isDirty?.(el.dataset.path)) el.classList.add('jw-dirty');
-    if (el.dataset.wired) return; el.dataset.wired = '1';
-    const abrir = (e) => { e.stopPropagation(); _sbSelArchivo(el); _sbAbrirArchivo(projId, el.dataset.path); };
-    el.addEventListener('click', abrir);
-    el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(e); } });
-    // Click derecho sobre un .zip → "Extraer en «nombre»/" (los demás conservan el menú nativo)
-    el.addEventListener('contextmenu', (e) => {
-      const nombre = el.dataset.name || (el.dataset.path || '').split('/').pop() || '';
-      if (!/\.zip$/i.test(nombre)) return;
-      e.preventDefault(); e.stopPropagation();
-      _sbMenuZip(e.clientX, e.clientY, projId, el.dataset.path, nombre);
-    });
-  });
-}
-function _sbToggleFolder(dirEl, projId) {
-  const fold = dirEl.closest('.sb-fold');
-  const sub  = fold.querySelector('.sb-fsub');
-  const clip = sub.querySelector('.sb-fsub-clip');
-  if (fold.classList.contains('open')) { fold.classList.remove('open'); return; }
-  if (!clip.dataset.loaded) {
-    const node  = _sbFindNode(_sbTreeCache[projId], dirEl.dataset.path);
-    const depth = dirEl.dataset.path.split('/').length;   // los hijos van un nivel más adentro
-    clip.innerHTML = _sbTreeChildrenHTML(node?.children || [], depth, _sbTreeCache[projId]?.protegido, new Set(_sbTreeCache[projId]?.creados || []));
-    clip.dataset.loaded = '1';
-    _sbWireTree(sub, projId);
-  }
-  fold.classList.add('open');
-}
-function _sbSelArchivo(el) {
-  elSidebarNav?.querySelectorAll('.sb-ffile.sel').forEach(x => x.classList.remove('sel'));
-  el.classList.add('sel');
-}
 async function _sbAbrirArchivo(projId, path, opts) {
   try {
     if (String(projId) !== String(projectId)) await cambiarProyecto(projId);
@@ -2290,40 +1894,13 @@ function actualizarSidebarActivo() {
   document.querySelectorAll('.sb-row').forEach(el => {
     el.classList.toggle('activo', String(el.dataset.id) === String(projectId));
   });
-  if (_sbView === 'editor') renderEditorPane();   // el pane Editor sigue al proyecto activo
 }
 
-// Actualiza SOLO el contador de terminales del proyecto activo, sin
-// reconstruir el sidebar. FIX del "triple parpadeo": antes esto llamaba a
-// cargarSidebar() (innerHTML completo) en cada cambio de vista, re-disparando
-// todas las animaciones de entrada de las rows en cascada.
+// Terminales vivas del proyecto activo: la fila ya no muestra un contador
+// (rediseño 2026-12: el estado lo da el punto); el número queda en el cache.
 function actualizarSidebarBadge(count) {
-  const row = document.querySelector(`.sb-row[data-id="${projectId}"]`);
-  _sbPintarBadge(row, count);
-}
-
-// Pinta/quita la píldora del contador en UNA fila cualquiera (el activo la
-// actualiza local con `terminales.size`; los demás, con el conteo del server
-// que llega en el poll de /api/projects/working).
-function _sbPintarBadge(row, count) {
-  if (!row) return;
-  let badge = row.querySelector('.sb-row-count');
-  if (count > 0) {
-    if (!badge) {
-      badge = document.createElement('span');
-      badge.className = 'sb-row-count';
-      // Antes del ✕ (última celda de la grilla) — el viejo ancla .sb-pip ya no
-      // existe (roster 2026-07): con ?. la píldora nunca aterrizaba y el
-      // contador desaparecía del proyecto activo.
-      const x = row.querySelector('.sb-row-x');
-      if (x) row.insertBefore(badge, x); else row.appendChild(badge);
-    }
-    if (badge.textContent === String(count)) return;   // el poll de 3s no debe tocar el DOM de gusto
-    badge.textContent = count;   // solo el número (formato roster, sin la "T")
-    badge.title = _sbT(count !== 1 ? '{n} terminales activas' : '{n} terminal activa').replace('{n}', count);
-  } else {
-    badge?.remove();
-  }
+  const p = _sbProyectos.find(x => String(x.id) === String(projectId));
+  if (p) p.terminales_activas = count;
 }
 
 // ─── Atención entre proyectos (core/atencion.py → shared/atencion.js) ───
@@ -2333,17 +1910,18 @@ function _sbPintarBadge(row, count) {
 // (self-healing) y al instante por el WS global `proyecto_atencion`. El proyecto
 // que estás mirando no se marca: ahí avisan sus propias cards.
 let _sbAtencionRaw = {};   // {pid: [avisos]} tal cual el server (incluye el activo)
-function _sbAplicarAtencion(activoId = projectId) {
+function _sbAplicarAtencion() {
+  window.JarvisSidebar?.setAtencion?.(_sbAtencionRaw);
+  if (!elSidebarNav) return;
   const A = window.JarvisAtencion;
-  if (!A || !elSidebarNav) return;
-  const marcar = A.porProyecto(_sbAtencionRaw, activoId);
   elSidebarNav.querySelectorAll('.sb-row').forEach(row => {
-    const lista = marcar[String(row.dataset.id)];
+    const p = _sbProyectos.find(x => String(x.id) === String(row.dataset.id));
+    if (!p) return;
+    _sbPintarEstadoFila(row, p);
+    // tooltip: quién te necesita en ese proyecto
     if (row.dataset.tituloBase === undefined) row.dataset.tituloBase = row.title || '';
-    const resumen = lista ? A.resumen(lista, _sbT) : '';
-    if (row.classList.contains('atencion') === !!lista && (row.dataset.atenResumen || '') === resumen) return;
-    row.classList.toggle('atencion', !!lista);
-    row.dataset.atenResumen = resumen;
+    const lista = _sbAtencionRaw[String(p.id)];
+    const resumen = (A && lista && lista.length) ? A.resumen(lista, _sbT) : '';
     row.title = row.dataset.tituloBase + (resumen ? '\n\n' + resumen : '');
   });
 }
@@ -2495,9 +2073,32 @@ async function _sbBorrarProyecto(projId, opts = {}) {
   await cargarSidebar();
 }
 
-// ─── Búsqueda en el sidebar (input + shortcuts) ───────────────────
+// ─── Filtro de proyectos (botón del encabezado «Proyectos» / Ctrl+K) ───────
 
 const _sbSearchInput = document.getElementById('sb-search-input');
+const _sbFiltroBox = document.getElementById('sb2-filtro');
+function _sbAbrirFiltro() {
+  if (!_sbFiltroBox) return;
+  _sbFiltroBox.hidden = false;
+  document.getElementById('sb2-filtrar')?.classList.add('on');
+  _sbSearchInput?.focus();
+  _sbSearchInput?.select();
+}
+function _sbCerrarFiltro() {
+  if (!_sbFiltroBox) return;
+  clearTimeout(_sbSearchDeb);
+  if (_sbSearchInput) _sbSearchInput.value = '';
+  const habia = !!_sbQuery;
+  _sbQuery = '';
+  _sbFiltroBox.hidden = true;
+  document.getElementById('sb2-filtrar')?.classList.remove('on');
+  if (habia) renderSidebar();
+  _sbSearchInput?.blur();
+}
+document.getElementById('sb2-filtrar')?.addEventListener('click', () => {
+  if (_sbFiltroBox?.hidden) _sbAbrirFiltro(); else _sbCerrarFiltro();
+});
+document.getElementById('sb2-nuevo-proy')?.addEventListener('click', () => abrirLauncher());
 // Debounce del filtrado: renderSidebar() rehace innerHTML y re-cablea
 // click/contextmenu/drag&drop por fila, caro de hacer en cada tecla.
 let _sbSearchDeb = 0;
@@ -2510,13 +2111,10 @@ _sbSearchInput?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     clearTimeout(_sbSearchDeb); renderSidebar();   // forzar el filtrado pendiente: Enter actúa sobre la lista YA filtrada
     const primero = elSidebarNav?.querySelector('.sb-row');
-    if (primero) cambiarProyecto(primero.dataset.id);
+    if (primero) { cambiarProyecto(primero.dataset.id); _sbCerrarFiltro(); }
   } else if (e.key === 'Escape') {
-    clearTimeout(_sbSearchDeb);  // cancelar render pendiente: limpiamos ya
-    _sbSearchInput.value = '';
-    _sbQuery = '';
-    renderSidebar();
-    _sbSearchInput.blur();
+    e.preventDefault();
+    _sbCerrarFiltro();
   }
 });
 
@@ -2530,7 +2128,7 @@ window.addEventListener('jarvis:lang', () => renderSidebar());
 //  terminal, el modal era redundante.)
 
 
-// Shortcuts globales: ⌘P palette · ⌘K / Ctrl+K = focus search · ⌘1-9 = jump al N-ésimo
+// Shortcuts globales: ⌘P panel · ⌘K / Ctrl+K = filtrar proyectos · ⌘1-9 = jump al N-ésimo
 // Registrado en CAPTURE para que ⌘P le gane al diálogo de impresión nativo.
 document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
@@ -2561,8 +2159,7 @@ document.addEventListener('keydown', (e) => {
     const enTerminal = ae?.classList?.contains('xterm-helper-textarea');
     if (ae?.closest?.('.monaco-editor') || (_editando && !enTerminal && ae !== _sbSearchInput)) return;
     e.preventDefault();
-    _sbSearchInput?.focus();
-    _sbSearchInput?.select();
+    _sbAbrirFiltro();
     return;
   }
   if (e.key >= '1' && e.key <= '9') {
@@ -2602,7 +2199,7 @@ let _cambioPendiente = null;
 function _sbMarcarActivo(id) {
   document.querySelectorAll('.sb-row').forEach(el =>
     el.classList.toggle('activo', String(el.dataset.id) === String(id)));
-  _sbAplicarAtencion(id);   // el que pasás a mirar deja de marcarse; el que dejás, sí
+  _sbAplicarAtencion();
 }
 
 async function cambiarProyecto(nuevoId) {
@@ -2648,6 +2245,7 @@ async function cambiarProyecto(nuevoId) {
   window.JarvisMemory?.onProjectChanged(projectId);
   window.JarvisReview?.onProjectChanged(projectId);
   window.JarvisSettings?.onProjectChanged(projectId);
+  window.JarvisSidebar?.onProjectChanged?.(projectId);
   window.WebPreview?.onProjectChanged?.(projectId);
   // Re-apuntar el mobile preview ANTES de que el dock restaure: si restaura
   // DIRECTO a Móvil (sin flash), dispara onTabShown('mobile') → abrir(), que
@@ -2693,6 +2291,38 @@ async function cambiarProyecto(nuevoId) {
   }
 }
 
+// ─── Saltos desde el sidebar (Bandeja · Recientes · Agentes · Nuevo proyecto) ──
+// Ir a un proyecto. Con {nuevo: true} (recién agregado): si todavía no tiene
+// terminales, abre «Nuevo agente» para ponerlas.
+window.JarvisIrAProyecto = async (id, opts = {}) => {
+  if (id == null) return;
+  if (!projectId) {   // bienvenida sin workspace: no hay shell cargado, se navega
+    location.href = `/workspace?id=${encodeURIComponent(id)}${opts.nuevo ? '&agentes=1' : ''}`;
+    return;
+  }
+  await cargarSidebar();   // el proyecto recién agregado tiene que estar en la lista
+  if (String(id) !== String(projectId)) await cambiarProyecto(id);
+  if (opts.nuevo && String(id) === String(projectId) && terminales.size === 0) setTimeout(_abrirQuickPicker, 150);
+};
+// Ir a la terminal `tid` del proyecto `pid`: cambia de proyecto si hace falta,
+// espera a que su card exista, la destella y le da el foco.
+window.JarvisIrATerminal = async (pid, tid) => {
+  if (pid != null && String(pid) !== String(projectId)) await cambiarProyecto(pid);
+  for (let i = 0; i < 30; i++) {
+    const card = document.getElementById(`terminal-card-${tid}`);
+    if (card) {
+      if (terminalMaximizadaId != null && String(terminalMaximizadaId) !== String(tid)) toggleMaximizarTerminal(terminalMaximizadaId);
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      card.classList.remove('t-destello'); void card.offsetWidth; card.classList.add('t-destello');
+      (terminales.get(Number(tid)) || terminales.get(String(tid)))?.term?.focus();
+      return;
+    }
+    await new Promise(r => setTimeout(r, 100));
+  }
+};
+// Los proyectos en el orden de la franja (el panel Agentes agrupa con este orden).
+window.JarvisProyectos = () => _sbProyectos.slice();
+
 // Manejo del botón "Atrás" del browser
 window.addEventListener('popstate', async e => {
   const id = new URLSearchParams(location.search).get('id');
@@ -2715,6 +2345,7 @@ window.addEventListener('popstate', async e => {
     window.JarvisMemory?.onProjectChanged(projectId);
     window.JarvisReview?.onProjectChanged(projectId);
     window.JarvisSettings?.onProjectChanged(projectId);
+    window.JarvisSidebar?.onProjectChanged?.(projectId);
     window.WebPreview?.onProjectChanged?.(projectId);
     window.MobilePreview?.init?.(projectId);   // re-apuntar antes del restore directo a Móvil (ver cambiarProyecto)
     window.JarvisDock?.onProjectChanged(projectId);
@@ -3381,10 +3012,6 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
   if (!texto && !imagenBase64) return;
   if (sphereState === 'recording' || sphereState === 'processing') return;
 
-  // Recordá en qué idioma ESCRIBE el usuario → la VOZ de Jarvis le responde en
-  // ESE idioma, independiente del toggle de la UI (ver _detectarIdiomaTexto).
-  if (texto) window._orchLangConversacion = _detectarIdiomaTexto(texto) || window._orchLangConversacion;
-
   // Capturar el proyecto AL ENVIAR: la respuesta tarda y el usuario puede navegar a otro
   // proyecto mientras tanto. Todo (request, historial, render) va a ESTE pid, no al actual.
   const pid = projectId;
@@ -3853,16 +3480,6 @@ function cerrarTodasLasTerminales() {
   [...terminales.keys()].forEach(id => eliminarTerminal(id));
 }
 
-async function patchTerminal(id, datos) {
-  try {
-    await fetch(`/api/terminals/${id}`, {
-      method:  'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify(datos),
-    });
-  } catch (err) { console.error('Error actualizando terminal:', err); }
-}
-
 // ─── Títulos vivos: la card dice QUÉ está haciendo el agente ──────
 // Claude Code (y toda CLI que publique OSC title) escribe en el título del
 // pane de tmux un resumen corto de su tarea actual. El backend lo sirve ya
@@ -3955,8 +3572,7 @@ async function _reconciliarAnillos() {
   if (counts) for (const p of _sbProyectos) {
     if (String(p.id) === String(projectId)) continue;
     const n = counts[String(p.id)] || 0;
-    p.terminales_activas = n;    // el cache también, para que un re-render no revierta
-    _sbPintarBadge(_sbRowById(p.id), n);
+    p.terminales_activas = n;
   }
   // Persistir qué fichas están grandes AHORA (señal + gracias en curso): el
   // próximo page load (reload / update del server) arranca de acá, no de cero.
@@ -3971,623 +3587,58 @@ async function _reconciliarAnillos() {
 setInterval(_reconciliarAnillos, 3000);
 let _anillosDeb = 0;
 function _pingAnillos() { clearTimeout(_anillosDeb); _anillosDeb = setTimeout(_reconciliarAnillos, 250); }
+let _sidebarDeb = 0;
+function _pingSidebar() { clearTimeout(_sidebarDeb); _sidebarDeb = setTimeout(() => window.JarvisSidebar?.refrescar?.(), 300); }
 
-// ─── Modal: nuevas terminales (creación en lote) ──────────────────
-
-// ═══ LAUNCHER — modal "Agregar proyecto": modos Crear/Abrir + grid de CLIs ═══
-// Lógica pura en launcher-state.js (JarvisLauncherState); render aquí.
-// Persistencia: jarvis.launcher.rutas (últimas rutas lanzadas) en localStorage.
-// (La UI de templates del launcher viejo se retiró con el rediseño 2026-07-10.)
-
-// The full shape is defined by CLI_ORDEN (countsIniciales); this literal only
-// exists for the first parse (launcher-state.js loads later). All zero: the
-// launcher does NOT preselect agents, the user picks them.
-const _tlCounts = { claude: 0, codex: 0, opencode: 0, qwen: 0, antigravity: 0, grok: 0, cursor: 0, pi: 0, manual: 0 };
-const _TL_RUTAS_KEY = 'jarvis.launcher.rutas';
-
-function _tlLeerRutas() {
-  let raw = null;
-  try { raw = JSON.parse(localStorage.getItem(_TL_RUTAS_KEY) || '[]'); } catch {}
-  return Array.isArray(raw) ? raw.filter(r => typeof r === 'string' && r).slice(0, 4) : [];
+// ─── Nuevo proyecto · Nuevo agente ──────────────────────────────────
+// «Nuevo proyecto» (Ctrl+T, el + de Proyectos, la bienvenida) = buscar la
+// carpeta en tu PC o pegar el link de GitHub (sections/proyecto-nuevo/). Al
+// terminar entra al proyecto y abre «Nuevo agente» para poner las terminales.
+// «Nuevo agente» (Ctrl+\, la franja, el estado vacío) = elegir qué terminal
+// crear en el proyecto actual (sections/terminals/quick-picker.js).
+function abrirLauncher() {
+  window.JarvisProyectoNuevo?.abrir?.();
 }
-function _tlRecordarRuta(ruta) {
-  if (!ruta) return;
-  const rutas = [ruta, ..._tlLeerRutas().filter(r => r !== ruta)].slice(0, 4);
-  try { localStorage.setItem(_TL_RUTAS_KEY, JSON.stringify(rutas)); } catch {}
-}
+window.abrirLauncher = abrirLauncher;
 
-// Cambia un contador y sincroniza la UI en el lugar (sin re-render del grid,
-// para no reiniciar la animación de entrada de las cards).
-function _tlSetCount(tipo, n) {
-  // CLI sin instalar no se puede sumar (el estado viene cacheado del arranque).
-  const st = (_tlEstadoClis?.clis || []).find(c => c.id === tipo);
-  if (st && !st.instalado) return;
-  _tlCounts[tipo] = window.JarvisLauncherState.clampContador(n, _tlUsadas(), _tlCounts, tipo);
-  _tlSync();
-}
-
-// Terminales ya vivas en el proyecto al que va a parar el lanzamiento. El cupo
-// se mide contra ESE proyecto: un proyecto nuevo arranca con las 12 libres,
-// aunque el que tenés abierto esté lleno.
-function _tlRutaDestino() {
-  if (_tlMode === 'new') {
-    const nm = document.getElementById('tl-new-name')?.value.trim() || '';
-    const loc = (document.getElementById('tl-new-loc')?.value || '').trim() || _TL_LOC_DEF;
-    return loc.replace(/\/+$/, '') + '/' + (_tlSlug(nm) || '_');
-  }
-  return document.getElementById('tl-folder-input')?.value.trim() || '';
-}
-function _tlUsadas() {
-  return window.JarvisLauncherState.usadasDestino(_tlRutaDestino(), _sbProyectos, projectId, terminales.size);
-}
-
-// ── Grid COMPACTO de cards por CLI (estilo prototipo) ──
-const _TL_CLI_SUB = { claude: 'anthropic', codex: 'openai', opencode: 'sst', qwen: 'alibaba', antigravity: 'google', grok: 'xai', cursor: 'anysphere', pi: 'earendil', manual: 'bash' };
-let _tlEstadoClis = null;   // GET /api/clis → qué CLIs faltan instalar (null = no lo sé aún)
-
-// Los CLIs sin instalar YA NO se pliegan: se ven en su lugar, atenuados, con «Falta
-// instalar» y, al pasar el mouse, el comando exacto y la pastilla «Instalar» (abre una
-// terminal con el comando). Lo decide shared/cli-instalar.js; esto solo pinta.
-const _ICO_BAJAR = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7.2 8 10.4l3.2-3.2M3 13h10"/></svg>';
-const _ICO_SITIO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5H4A1.5 1.5 0 0 0 2.5 5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V9.5M9.5 2.5h4v4M13.5 2.5 7.5 8.5"/></svg>';
-function _tlPintarFalta() {
-  const I = window.JarvisCliInstalar;
-  let pendientes = 0;
-  document.querySelectorAll('#tl-grid .tl2-cli-card').forEach(card => {
-    const tipo = card.dataset.tipo;
-    if (tipo === 'manual') return;               // el shell no se instala
-    const cli = (_tlEstadoClis?.clis || []).find(c => c.id === tipo) || null;
-    const e = I ? I.estadoFila(cli, { hayProyecto: I.hayProyecto(), enCurso: I.enCurso(tipo) })
-                : { falta: !!cli && !cli.instalado, instalando: false, accionable: false };
-    const falta = !!e.falta;
-    if (falta) pendientes++;
-    card.classList.toggle('off', falta);
-    card.classList.toggle('instalando', !!e.instalando);
-    const chip = card.querySelector('.tl2-cli-falta');
-    if (chip) {
-      chip.hidden = !falta;
-      chip.textContent = e.instalando ? _sbT('Instalando…') : _sbT('Falta instalar');
-    }
-    const cmd = card.querySelector('.tl2-cli-cmd');
-    if (cmd) { cmd.textContent = e.comando || ''; cmd.title = e.comando || ''; cmd.hidden = !e.comando; }
-    // sin instalar no se suma: en lugar del stepper, la pastilla «Instalar»
-    const step = card.querySelector('.tl2-cli-step');
-    if (step) step.hidden = falta;
-    card.querySelectorAll('.inc').forEach(b => { b.disabled = falta; });
-    const btn = card.querySelector('.cli-inst');
-    if (!btn) return;
-    const ver = falta && (e.accionable || e.instalando);
-    btn.hidden = !ver;
-    if (!ver) return;
-    const sitio = e.plan && e.plan.accion === 'sitio';
-    btn.dataset.estado = e.instalando ? 'instalando' : (sitio ? 'sitio' : 'instalar');
-    const txt = e.instalando ? _sbT('Instalando…') : (sitio ? _sbT('Cómo instalar') : _sbT('Instalar'));
-    btn.innerHTML = (e.instalando ? '<i class="cli-inst-spin" aria-hidden="true"></i>' : (sitio ? _ICO_SITIO : _ICO_BAJAR))
-      + `<span class="cli-inst-t">${txt}</span>`;
-    btn.setAttribute('aria-label', `${txt} ${window.JarvisLauncherState.CLI_LABELS[tipo] || tipo}`);
-    btn.title = sitio ? _sbT('Se instala desde su sitio oficial')
-      : (e.comando ? `${_sbT('Abre una terminal y corre:')} ${e.comando}` + (e.conNode ? `\n${_sbT('Incluye instalar Node.js.')}` : '') : '');
-  });
-  // Usables primero (orden de siempre) y los que faltan después; al instalarse, sube a su lugar
-  // deslizándose. La 1.ª pasada tras (re)dibujar el grid acomoda sin animar.
-  const grid = document.getElementById('tl-grid');
-  if (grid && I && I.reordenar) {
-    I.reordenar(grid, I.ordenarClis(window.JarvisLauncherState.CLI_ORDEN, _tlEstadoClis?.clis), grid.dataset.ord === '1');
-    grid.dataset.ord = '1';
-  }
-  const pend = document.getElementById('tl-pend');
-  if (pend) {
-    pend.hidden = pendientes === 0;
-    pend.textContent = pendientes ? _sbT('{n} por instalar').replace('{n}', pendientes) : '';
-  }
-}
-// Cambió el estado de instalación (terminó una, empezó otra): repintar el grid.
-window.addEventListener('clis-estado', (e) => {
-  if (e.detail && Array.isArray(e.detail.clis)) { _tlEstadoClis = e.detail; _tlPintarFalta(); _tlSync(); }
-});
-
-function _tlEstadoFaltantes() {
-  // Hidratación inmediata desde la última detección guardada: el aviso "Falta
-  // instalar" sale YA al abrir el picker/launcher, sin esperar a la red (la
-  // detección mira el PATH y en WSL tarda segundos). Después se refresca.
-  if (!_tlEstadoClis) {
+// Estado de instalación de los CLIs AL ARRANCAR: queda en window.JarvisClisEstado
+// (+ localStorage) para que «Nuevo agente» pinte «Falta instalar» al instante.
+function _cargarEstadoClis() {
+  if (!window.JarvisClisEstado) {
     try {
       const prev = JSON.parse(localStorage.getItem('jarvis_clis_estado') || 'null');
-      if (prev && Array.isArray(prev.clis)) {
-        _tlEstadoClis = prev;
-        window.JarvisClisEstado = prev;        // cache compartida con QuickPicker
-        _tlPintarFalta();
-      }
-    } catch { /* localStorage roto o JSON inválido: seguimos por red */ }
+      if (prev && Array.isArray(prev.clis)) window.JarvisClisEstado = prev;
+    } catch { /* localStorage roto: seguimos por red */ }
   }
   fetch('/api/clis')
     .then(r => (r.ok ? r.json() : null))
     .then(d => {
       if (!d) return;
-      _tlEstadoClis = d;
-      // publica en la cache compartida + localStorage + evento `clis-estado` (repinta pickers)
+      // publica en la cache compartida + localStorage + evento `clis-estado`
       if (window.JarvisCliInstalar?.aplicarEstado) window.JarvisCliInstalar.aplicarEstado(d);
       else { window.JarvisClisEstado = d; try { localStorage.setItem('jarvis_clis_estado', JSON.stringify(d)); } catch { /* cuota */ } }
-      _tlPintarFalta();
     })
     .catch(() => {});
 }
 
-function _tlRenderGrid() {
-  const L = window.JarvisLauncherState;
-  const cont = document.getElementById('tl-grid');
-  if (!cont || !L) return;
-  delete cont.dataset.ord;
-  cont.innerHTML = L.CLI_ORDEN.map(tipo => `
-    <div class="tl2-cli-card cli-fila" data-tipo="${tipo}">
-      <span class="tl2-cli-badge">${window.cliLogo ? cliLogo(tipo, 18) : tipo}</span>
-      <span class="tl2-cli-info"><span class="tl2-cli-name">${L.CLI_LABELS[tipo]}</span><span class="tl2-cli-row"><span class="tl2-cli-sub">${_TL_CLI_SUB[tipo] || ''}</span>${tipo !== 'manual' ? '<i class="tl2-cli-falta" hidden>Falta instalar</i><small class="tl2-cli-cmd" hidden></small>' : ''}</span></span>
-      <span class="tl2-cli-step">
-        <button type="button" class="dec" aria-label="Menos ${L.CLI_LABELS[tipo]}">−</button>
-        <span class="cnt">0</span>
-        <button type="button" class="inc" aria-label="Más ${L.CLI_LABELS[tipo]}">+</button>
-      </span>
-      ${tipo !== 'manual' ? '<span class="cli-inst" role="button" tabindex="0" hidden></span>' : ''}
-    </div>`).join('');
-  cont.querySelectorAll('.tl2-cli-card').forEach(card => {
-    const tipo = card.dataset.tipo;
-    card.querySelector('.inc').addEventListener('click', () => _tlSetCount(tipo, _tlCounts[tipo] + 1));
-    card.querySelector('.dec').addEventListener('click', () => _tlSetCount(tipo, _tlCounts[tipo] - 1));
-    // «Instalar»: abre una terminal con el comando (o el sitio oficial). El modal queda
-    // abierto: la config del proyecto que estás armando no se pierde.
-    const inst = card.querySelector('.cli-inst');
-    inst?.addEventListener('click', (e) => { e.stopPropagation(); window.JarvisCliInstalar?.instalar(tipo); });
-    inst?.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault(); e.stopPropagation(); window.JarvisCliInstalar?.instalar(tipo);
-    });
-  });
-  _tlPintarFalta();
-}
-
-// ── Sincroniza contadores, badges, capacidad y CTA (en el lugar) ──
-function _tlSync() {
-  const L = window.JarvisLauncherState;
-  const usadasDest = Math.min(_tlUsadas(), L.MAX_TERMINALES);
-  // Cambió el destino (modo, nombre o carpeta) y ya no entra lo elegido → recorta.
-  if (usadasDest + L.totalContadores(_tlCounts) > L.MAX_TERMINALES) {
-    Object.assign(_tlCounts, L.aplicarTemplate(_tlCounts, usadasDest));
-  }
-  const total = L.totalContadores(_tlCounts);
-  const lleno = (usadasDest + total) >= L.MAX_TERMINALES;
-  document.querySelectorAll('#tl-grid .tl2-cli-card').forEach(card => {
-    const n = _tlCounts[card.dataset.tipo] | 0;
-    card.classList.toggle('active', n > 0);
-    card.querySelector('.cnt').textContent = n;
-    card.querySelector('.dec').disabled = n === 0;
-    card.querySelector('.inc').disabled = lleno || card.classList.contains('off');
-  });
-  _tlSyncCTA();
-
-  // Capacidad: MAX_TERMINALES segmentos — ocupadas + seleccionadas + libres.
-  // Al llegar al tope aparece el porqué de los + apagados ("límite alcanzado").
-  const cap = document.getElementById('tl-capacidad');
-  if (cap) {
-    const usadas = usadasDest;
-    const sel = Math.min(L.totalContadores(_tlCounts), L.MAX_TERMINALES - usadas);
-    const segs = Array.from({ length: L.MAX_TERMINALES }, (_, i) =>
-      `<i class="${i < usadas ? 'u' : (i < usadas + sel ? 's' : '')}"></i>`).join('');
-    cap.innerHTML = `<span class="tl-cap-segs">${segs}</span><span class="tl-cap-n">${usadas + sel}/${L.MAX_TERMINALES}</span>`
-      + (lleno ? '<span class="tl-cap-lleno">límite alcanzado</span>' : '');
-    cap.title = _sbT('{n} en uso · {m} a crear · {k} libres').replace('{n}', usadas).replace('{m}', sel).replace('{k}', L.MAX_TERMINALES - usadas - sel);
-  }
-  _tlRenderDist();
-  _tlSyncScrollHint();
-}
-
-// CTA del footer según modo: "Crear…" o "Abrir…", y en Abrir se deshabilita
-// sin carpeta elegida (antes actuaba silencioso sobre el proyecto ACTUAL —
-// modelo mental roto: el modal se llama "Agregar proyecto").
-let _tlLanzando = false;
-function _tlSyncCTA() {
-  const L = window.JarvisLauncherState;
-  const btn = document.getElementById('btn-create-terminal');
-  const lbl = document.getElementById('tl-launch-label');
-  if (!btn || !lbl || !L) return;
-  if (_tlMode === 'open') {
-    lbl.textContent = L.etiquetaAbrir(_tlCounts);
-    btn.disabled = _tlLanzando || !(document.getElementById('tl-folder-input')?.value || '').trim();
-  } else {
-    lbl.textContent = L.etiquetaCrear(_tlCounts);
-    btn.disabled = _tlLanzando;
-  }
-}
-
-// Affordance de scroll del body (viewport bajo): fade abajo mientras quede
-// contenido por scrollear (clase .tl2-more en launcher-plus.css).
-function _tlSyncScrollHint() {
-  const b = document.querySelector('#modal-new-terminal .tl2-body');
-  if (b) b.classList.toggle('tl2-more', b.scrollHeight - b.clientHeight - b.scrollTop > 4);
-}
-document.querySelector('#modal-new-terminal .tl2-body')?.addEventListener('scroll', _tlSyncScrollHint, { passive: true });
-window.addEventListener('resize', () => {
-  if (modalTerminal && modalTerminal.style.display !== 'none') _tlSyncScrollHint();
-});
-
-// ── Rutas recientes (chips bajo el input) ──
-function _tlRenderRutas() {
-  const cont = document.getElementById('tl-rutas-recientes');
-  const input = document.getElementById('tl-folder-input');
-  if (!cont) return;
-  // Recientes = rutas que YA usaste (localStorage), EXCLUYENDO las que hoy son un
-  // proyecto agregado: nunca re-ofrecer algo que ya está en el workspace. Al quitar
-  // el proyecto, su ruta vuelve a aparecer acá para poder agregarlo de nuevo.
-  const yaProyecto = new Set((_sbProyectos || []).map(p => (p.ruta || '').replace(/\/+$/, '')).filter(Boolean));
-  const rutas = _tlLeerRutas().filter(r => r && !yaProyecto.has(r.replace(/\/+$/, '')));
-  cont.hidden = rutas.length === 0;
-  // Sin rutas se oculta el BLOQUE entero: el label "Recientes" suelto confundía.
-  const wrap = cont.closest('.tl2-recents'); if (wrap) wrap.hidden = rutas.length === 0;
-  cont.innerHTML = rutas.map(r => {
-    const base = r.split('/').filter(Boolean).pop() || r;
-    return `<button type="button" class="tl-ruta-chip" data-ruta="${esc(r)}" title="${esc(r)}">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H3z"/></svg>${esc(base)}</button>`;
-  }).join('');
-  cont.querySelectorAll('.tl-ruta-chip').forEach(ch => ch.addEventListener('click', () => {
-    if (input) { input.value = ch.dataset.ruta; input.focus(); }
-    _tlSyncPick();
-  }));
-}
-
-// ── Distribución (mosaico/vertical): preview animado + setDist post-batch ──
-// Replica los layouts reales de terminal-layout.js: MOSAICO = balancedGrid
-// (cols=ceil(√N), última fila estira); VERTICAL = tile2col (columnas, máx 2 filas).
-let _tlDist = 'mosaico';
-let _tlDistCells = [];
-function _tlLayoutRects(mode, n) {
-  const out = [];
-  if (mode === 'vertical') {
-    const perRow = 6, MAXA = 3;
-    const abajo = n <= perRow ? 0 : Math.min(MAXA, n - perRow);
-    const counts = abajo ? [n - abajo, abajo] : [n];
-    const h = 1 / counts.length;
-    counts.forEach((cnt, r) => { const w = 1 / cnt; for (let c = 0; c < cnt; c++) out.push({ x: c * w, y: r * h, w, h }); });
-  } else {
-    const cols = Math.ceil(Math.sqrt(n)), nRows = Math.ceil(n / cols); let i = 0;
-    for (let r = 0; r < nRows; r++) {
-      const remaining = n - i, count = (r === nRows - 1) ? remaining : Math.min(cols, remaining);
-      const h = 1 / nRows, y = r / nRows;
-      for (let c = 0; c < count; c++) { out.push({ x: c * (1 / count), y, w: 1 / count, h }); i++; }
-    }
-  }
-  return out;
-}
-function _tlRenderDist() {
-  const cont = document.getElementById('tl-dist');
-  if (!cont) return;
-  const L = window.JarvisLauncherState;
-  const list = L.loteDesdeContadores(_tlCounts, 0).map(x => x.tipo_ia);   // las que se crearán
-  const n = list.length;
-  const nEl = document.getElementById('tl-dist-n'); if (nEl) nEl.textContent = n;
-  cont.querySelector('.tl2-dist-empty')?.remove();
-  if (!n) { _tlDistCells.forEach(e => e.remove()); _tlDistCells = []; cont.innerHTML = '<div class="tl2-dist-empty">Elegí al menos una terminal</div>'; return; }
-  const rects = _tlLayoutRects(_tlDist, n);
-  while (_tlDistCells.length < n) {
-    const el = document.createElement('div'); el.className = 'tl2-cell'; el.innerHTML = '<div class="p"></div>';
-    cont.appendChild(el); _tlDistCells.push(el);
-    const cell = el; requestAnimationFrame(() => requestAnimationFrame(() => cell.classList.add('in')));
-  }
-  while (_tlDistCells.length > n) _tlDistCells.pop().remove();
-  _tlDistCells.forEach((el, i) => {
-    const r = rects[i];
-    el.style.left = (r.x * 100) + '%'; el.style.top = (r.y * 100) + '%';
-    el.style.width = (r.w * 100) + '%'; el.style.height = (r.h * 100) + '%';
-    const p = el.firstElementChild;
-    if (p.dataset.cli !== list[i]) { p.innerHTML = window.cliLogo ? cliLogo(list[i], 16) : list[i]; p.dataset.cli = list[i]; }
-  });
-}
-function _tlSetDist(mode) {
-  _tlDist = mode;
-  document.querySelectorAll('#tl-dist-modes button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dist === mode)));
-  _tlRenderDist();
-}
-function _tlAplicarDist() {
-  try {
-    const total = terminales.size;
-    if (!total) return;
-    // vertical = auto (tile2col: columnas / máx 2 filas) · mosaico = r filas balanceadas
-    const r = Math.max(1, Math.ceil(total / Math.ceil(Math.sqrt(total))));
-    window.TerminalLayout?.setDist?.(_tlDist === 'vertical' ? null : { k: 'rows', r });
-  } catch {}
-}
-document.querySelectorAll('#tl-dist-modes button').forEach(b => b.addEventListener('click', () => _tlSetDist(b.dataset.dist)));
-
-// ── Explorador de carpetas de la PC (GET /api/fs/list) ──
-let _tlFsPath = '/home/user', _tlFsParent = null, _tlFsTarget = 'path';
-// ── Rutas base de ESTA máquina (hogar del usuario, no el de Jarvis) ──
-// El front NO hardcodea /home/user de la máquina del autor: se lo pide al
-// backend (expanduser) y siembra con eso. Fallback final: solo antes de
-// que la API responda.
-const _TL_LOC_DEF = '/home/user/projects';
-let _tlEnvP = null;
-function _tlEnviron() {
-  _tlEnvP ||= (async () => {
-    try {
-      const d = await (await fetch('/api/fs/hogar')).json();
-      return d && d.home ? d : null;
-    } catch { return null; }
-  })();
-  return _tlEnvP;
-}
-// ── Selector del SISTEMA (nativo) primero; el explorador de Jarvis es el respaldo ──
-// El servidor abre el diálogo del SO en esta máquina (macOS Finder · zenity/kdialog en
-// Linux · el de Windows desde WSL) y devuelve la ruta (GET /api/fs/nativo · POST
-// /api/fs/elegir). Si no hay (servidor sin pantalla, falta zenity, acceso remoto…) se
-// cae al explorador propio, que sigue abajo.
-let _tlNativoP = null, _tlAvisoSelector = false, _tlEligiendo = false;
-function _tlNativo() {
-  _tlNativoP ||= fetch('/api/fs/nativo').then(r => (r.ok ? r.json() : null)).catch(() => null)
-    .then(d => d || { disponible: false, razon: 'error' });
-  return _tlNativoP;
-}
-// La ruta elegida (por el selector del sistema o por el explorador de Jarvis) entra al
-// formulario igual: campo oculto/visible del modo + refresco de tarjeta o preview.
-function _tlAplicarRuta(target, ruta) {
-  const esLoc = target === 'loc';
-  const input = document.getElementById(esLoc ? 'tl-new-loc' : 'tl-folder-input');
-  if (input) input.value = ruta;
-  if (esLoc) _tlUpdatePrev();     // 'loc' → base oculta: refresca botón + preview
-  else _tlSyncPick();             // 'path' → refleja la carpeta en la tarjeta
-  // El foco va al campo VISIBLE (en 'loc' el input es oculto → al nombre).
-  setTimeout(() => document.getElementById(esLoc ? 'tl-new-name' : 'tl-folder-input')?.focus(), 20);
-}
-async function _tlElegirNativo(cap) {
-  const target = _tlFsTarget;
-  _tlEligiendo = true;
-  const wait = document.getElementById('tl-native-wait');
-  const pistas = {
-    wsl: 'Se abre en Windows. Si no la ves, buscá la ventana detrás del navegador.',
-    macos: 'Se abre como una ventana de Finder. Si no la ves, buscala en el Dock.',
-    linux: 'Se abre como una ventana de tu sistema. Si no la ves, buscala detrás del navegador.',
-  };
-  const hint = document.getElementById('tl-native-hint');
-  if (hint) hint.textContent = _sbT(pistas[window.JarvisLauncherState.pistaEspera(cap.entorno)]);
-  wait?.removeAttribute('hidden');
-  try {
-    const env = (await _tlEnviron()) || {};
-    const src = document.getElementById(target === 'loc' ? 'tl-new-loc' : 'tl-folder-input');
-    const inicio = window.JarvisLauncherState.inicioSelector(src?.value, env, target);
-    const res = await fetch('/api/fs/elegir', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ inicio }),
-    });
-    if (res.status === 409) return 'cancelado';       // ya hay un diálogo abierto: no abrir otro
-    if (!res.ok) return 'fallback';                   // 503/500/403: usar el explorador de Jarvis
-    const d = await res.json();
-    if (d.cancelado || !d.ruta) return 'cancelado';
-    _tlAplicarRuta(target, d.ruta);
-    if (d.aviso === 'mnt') {
-      toast(_sbT('Esa carpeta está en Windows (/mnt): funciona, pero va más lento. Para trabajar mejor elegí una dentro de Linux (tu home).'), 'warning', 9000);
-    }
-    return 'ok';
-  } catch { return 'fallback'; }
-  finally { _tlEligiendo = false; wait?.setAttribute('hidden', ''); }
-}
-async function _tlOpenFS(target) {
-  _tlFsTarget = target || 'path';
-  if (_tlEligiendo) return;
-  const cap = await _tlNativo();
-  const plan = window.JarvisLauncherState.planSelector(cap, _tlAvisoSelector);
-  if (plan.avisar) { _tlAvisoSelector = true; toast(cap.ayuda, 'info', 10000); }
-  if (plan.usar === 'nativo') {
-    const r = await _tlElegirNativo(cap);
-    if (r !== 'fallback') return;
-    _tlNativoP = null;           // falló: la próxima vez vuelve a preguntar
-  }
-  await _tlAbrirExplorerWeb();
-}
-async function _tlAbrirExplorerWeb() {
-  const src = _tlFsTarget === 'loc' ? 'tl-new-loc' : 'tl-folder-input';
-  const seed = (document.getElementById(src)?.value || '').trim();
-  const env = (await _tlEnviron()) || {};
-  _tlFsPath = seed.startsWith('/') ? seed.replace(/\/+$/, '') : (env.home || '/home/user');
-  document.getElementById('tl-fs')?.removeAttribute('hidden');
-  _tlRenderFS();
-}
-async function _tlRenderFS() {
-  const list = document.getElementById('tl-fs-list');
-  if (!list) return;
-  const crumb = document.getElementById('tl-fs-crumb');
-  if (crumb) crumb.textContent = _tlFsPath;
-  list.innerHTML = '<div class="tl2-fs-load">Cargando…</div>';
-  let data = null;
-  try { const res = await fetch('/api/fs/list?path=' + encodeURIComponent(_tlFsPath)); if (res.ok) data = await res.json(); } catch {}
-  if (!data) {
-    list.innerHTML = '<div class="tl2-fs-empty">No se pudo leer la carpeta<br><button type="button" class="tl2-browse tl2-fs-retry">Reintentar</button></div>';
-    list.querySelector('.tl2-fs-retry')?.addEventListener('click', () => _tlRenderFS());
-    return;
-  }
-  _tlFsPath = data.path; _tlFsParent = data.parent;
-  if (crumb) crumb.textContent = data.path;
-  // El prefijo se traduce; la RUTA jamás (data-i18n-skip — el i18n renombraba
-  // carpetas reales del filesystem, ej. proyectos→projects).
-  const here = document.getElementById('tl-fs-here');
-  if (here) here.innerHTML = `Elegir: <span data-i18n-skip>${esc(data.path)}</span>`;
-  const up = document.getElementById('tl-fs-up'); if (up) up.disabled = !data.parent;
-  const chev = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-  const folder = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H3z"/></svg>';
-  list.innerHTML = data.dirs.length
-    ? data.dirs.map(d => `<button type="button" class="tl2-fs-row" data-path="${esc(d.path)}">${folder}<span class="nm" data-i18n-skip>${esc(d.name)}</span>${d.git ? '<span class="git">git</span>' : ''}${chev}</button>`).join('')
-    : '<div class="tl2-fs-empty">Carpeta vacía — igual podés elegirla</div>';
-  list.querySelectorAll('.tl2-fs-row').forEach(r => r.addEventListener('click', () => { _tlFsPath = r.dataset.path; _tlRenderFS(); }));
-}
-document.querySelectorAll('#modal-new-terminal [data-browse]').forEach(b => b.addEventListener('click', () => _tlOpenFS(b.dataset.browse)));
-document.getElementById('tl-fs-up')?.addEventListener('click', () => { _tlFsPath = _tlFsParent || _tlFsPath; _tlRenderFS(); });
-// Cierra SOLO el explorador (Volver / Esc): el modal y su config quedan; el
-// foco vuelve al campo visible del modo que lo abrió.
-function _tlCerrarFS() {
-  document.getElementById('tl-fs')?.setAttribute('hidden', '');
-  const foco = _tlFsTarget === 'loc' ? 'tl-new-name' : 'tl-folder-input';
-  setTimeout(() => document.getElementById(foco)?.focus(), 20);
-}
-document.getElementById('tl-fs-cancel')?.addEventListener('click', _tlCerrarFS);
-document.getElementById('tl-fs-pick')?.addEventListener('click', () => {
-  document.getElementById('tl-fs')?.setAttribute('hidden', '');
-  _tlAplicarRuta(_tlFsTarget, _tlFsPath);
-});
-
-// ── Modos Abrir/Crear + preview de creación + ubicaciones recientes ──
-let _tlMode = 'open';
-function _tlSlug(s) { return (s || '').trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9._-]/g, ''); }
-async function _tlUpdatePrev() {
-  const env = (await _tlEnviron()) || {};
-  const loc = ((document.getElementById('tl-new-loc')?.value || '').trim() || env.proyectos || _TL_LOC_DEF).replace(/\/+$/, '');
-  const nm = _tlSlug(document.getElementById('tl-new-name')?.value) || 'my-app';
-  const el = document.getElementById('tl-new-prev'); if (el) el.textContent = loc + '/' + nm;
-  // Botón de base (.tl2-path): muestra la ubicación acortada (~) y su ruta completa
-  // en el tooltip. La fuente sigue siendo el input oculto #tl-new-loc.
-  // El acortamiento usa el HOGAR REAL (Linux /home/x, macOS /Users/x), no un
-  // regex de /home/ embebido.
-  const baseB = document.querySelector('#tl-base-new b');
-  if (baseB) {
-    const home = env.home;
-    baseB.textContent = home && loc.startsWith(home + '/') ? '~' + loc.slice(home.length)
-      : home && loc === home ? '~' : (loc || '/');
-  }
-  document.getElementById('tl-base-new')?.setAttribute('title', loc);
-}
-// Sincroniza la tarjeta de "Abrir de la PC" desde #tl-folder-input (fuente): con
-// ruta muestra la selección (nombre + ruta), vacía muestra el estado inicial.
-function _tlSyncPick() {
-  const val = (document.getElementById('tl-folder-input')?.value || '').trim();
-  const empty = document.getElementById('tl-pick-empty');
-  const sel = document.getElementById('tl-pick-sel');
-  if (!empty || !sel) return;
-  if (val) {
-    const base = val.replace(/\/+$/, '').split('/').filter(Boolean).pop() || val;
-    const nEl = document.getElementById('tl-pick-name'); if (nEl) nEl.textContent = base;
-    const pEl = document.getElementById('tl-pick-path'); if (pEl) pEl.textContent = val;
-    empty.hidden = true; sel.hidden = false;
-  } else {
-    empty.hidden = false; sel.hidden = true;
-  }
-  _tlSync();   // otra carpeta = otro proyecto destino → otro cupo (llama _tlSyncCTA)
-}
-function _tlSetMode(m) {
-  _tlMode = m;
-  document.querySelectorAll('#tl-modes button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === m)));
-  document.querySelectorAll('#modal-new-terminal .tl2-mode').forEach(el => el.classList.toggle('on', el.dataset.mode === m));
-  const focoId = m === 'new' ? 'tl-new-name' : 'tl-folder-input';
-  setTimeout(() => document.getElementById(focoId)?.focus(), 40);
-  _tlSync();   // el cupo depende del destino (proyecto nuevo vs. carpeta abierta)
-}
-document.querySelectorAll('#tl-modes button').forEach(b => b.addEventListener('click', () => _tlSetMode(b.dataset.mode)));
-document.getElementById('tl-new-name')?.addEventListener('input', () => { _tlUpdatePrev(); _tlSync(); });
-document.getElementById('tl-new-loc')?.addEventListener('input', () => { _tlUpdatePrev(); _tlSync(); });
-// Pegar ruta directa (modo Abrir) → reflejar en la tarjeta de selección.
-document.getElementById('tl-folder-input')?.addEventListener('input', _tlSyncPick);
-document.getElementById('modal-terminal-cancel')?.addEventListener('click', () => cerrarModalTerminal());
-
-function abrirLauncher(opts = {}) {
-  // Resetear contadores — shape completo desde CLI_ORDEN (enumerar a mano
-  // dejaba a grok pegado entre aperturas).
-  Object.assign(_tlCounts, window.JarvisLauncherState.countsIniciales());
-
-  const input = document.getElementById('tl-folder-input');
-  if (input) {
-    input.value = opts.ruta || '';
-  }
-
-  const nombreEl = document.getElementById('tl-new-name'); if (nombreEl) nombreEl.value = '';
-  const locEl = document.getElementById('tl-new-loc'); if (locEl) locEl.value = '';
-  // Default = carpeta de proyectos del usuario de ESTA máquina (/api/fs/hogar).
-  // Si la API todavía no respondió, el preview corrige al cargarla.
-  _tlEnviron().then(env => {
-    const el = document.getElementById('tl-new-loc');
-    if (el && !el.value) el.value = (env?.proyectos) || _TL_LOC_DEF;
-    _tlUpdatePrev();
-  }).catch(() => _tlUpdatePrev());
-  _tlUpdatePrev();
-  _tlDist = 'mosaico';
-  document.getElementById('tl-fs')?.setAttribute('hidden', '');
-  _tlNativoP = null; _tlNativo();     // ¿hay selector del sistema? (precargado: el click responde al instante)
-  document.querySelectorAll('#tl-dist-modes button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dist === 'mosaico')));
-
-  modalTerminal.style.display = 'flex';
-  // Default: "Crear nuevo" (como el mockup). Si viene con una ruta pre-elegida
-  // (opts.ruta), arranca en "Abrir de la PC". El foco lo pone _tlSetMode.
-  _tlSetMode(opts.ruta ? 'open' : 'new');
-  _tlRenderGrid();
-  _tlEstadoFaltantes();
-  _tlRenderRutas();
-  _tlUpdatePrev();
-  _tlSyncPick();            // refleja opts.ruta (o vacío) en la tarjeta de Abrir
-  _tlSync();                // _tlSync() llama _tlRenderDist() al final
-  requestAnimationFrame(_tlSyncScrollHint);   // el layout recién queda tras el 1er frame
-}
-window.abrirLauncher = abrirLauncher;
-
-// Atajos del launcher: Enter lanza (también DESDE los inputs — tipear nombre →
-// Enter es EL gesto del caso feliz, y el hint del footer lo promete), Escape
-// cierra POR NIVELES (explorador abierto → solo el explorador; la config del
-// modal queda) y Tab queda atrapado en el diálogo (aria-modal real: antes el
-// foco escapaba al fondo). Esc cede a un .ob-confirm-overlay abierto — mismo
-// patrón que el Web Builder.
-document.addEventListener('keydown', (e) => {
-  if (!modalTerminal || modalTerminal.style.display === 'none') return;
-  if (document.querySelector('.ob-confirm-overlay')) return;
-  if (_tlEligiendo) return;      // el diálogo del sistema está abierto: el modal espera
-  const fs = document.getElementById('tl-fs');
-  const fsAbierto = !!fs && !fs.hidden;
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    if (fsAbierto) { _tlCerrarFS(); return; }
-    cerrarModalTerminal();
-    return;
-  }
-  if (e.key === 'Tab') {
-    const scope = fsAbierto ? fs : modalTerminal;
-    const focos = [...scope.querySelectorAll('button, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])')]
-      .filter(el => !el.disabled && el.offsetParent !== null);
-    if (!focos.length) return;
-    e.preventDefault();
-    const dir = e.shiftKey ? -1 : 1;
-    const i = focos.indexOf(document.activeElement);
-    (focos[(i + dir + focos.length) % focos.length] || focos[0]).focus();
-    return;
-  }
-  if (e.key !== 'Enter') return;
-  if (document.activeElement?.tagName === 'BUTTON') return;   // Enter activa ESE botón (nativo)
-  e.preventDefault();
-  if (fsAbierto) { document.getElementById('tl-fs-pick')?.click(); return; }   // Enter = Elegir carpeta
-  _tlLanzar();
-});
-
-document.getElementById('modal-terminal-close')?.addEventListener('click', cerrarModalTerminal);
-modalTerminal?.addEventListener('click', e => { if (e.target === modalTerminal) cerrarModalTerminal(); });
-
-function cerrarModalTerminal() {
-  if (modalTerminal) modalTerminal.style.display = 'none';
-}
-
-// ─── Picker rápido de terminal (Ctrl+\) ──────────────────────────
-function _quickCrearTerminal(counts, preset) {
+function _quickCrearTerminal(counts) {
   const lote = window.JarvisLauncherState.loteDesdeContadores(counts || {}, terminales.size);
   if (!lote.length) return;
-  // Batch primero (cada add() entra barato en auto) y el preset UNA sola vez al
-  // final — mismo patrón que _tlLanzar/_tlAplicarDist. "Auto" llega como null:
-  // no tocamos la distribución recordada del proyecto.
-  _tlEjecutarBatch(lote, null)
-    .then(() => { if (preset) window.TerminalLayout?.aplicarPreset?.(preset); })
+  _crearTerminalesEnLote(lote, null)
     .catch(err => toast(_sbT('No se pudo crear la terminal: {m}').replace('{m}', _sbT(err.message)), 'error'));
 }
 
-
 function _abrirQuickPicker() {
+  if (!projectId) { abrirLauncher(); return; }
   const max = window.JarvisLauncherState?.MAX_TERMINALES ?? 12;
-  // El tope de aquí es solo UX (evita abrir el picker cuando ya estás lleno);
-  // el backend reimpone MAX_TERMINALES en el batch → 400 → el frontend muestra un toast.
+  // El tope de aquí es solo UX; el backend reimpone MAX_TERMINALES en el batch.
   if (terminales.size >= max) { toast(_sbT('Máximo {n} terminales').replace('{n}', max), 'warning'); return; }
   window.QuickPicker?.abrir({
     proyecto: document.getElementById('project-title')?.textContent || '',
     onPick: _quickCrearTerminal,
-    disponibles: max - terminales.size,  // los contadores no ofrecen más que el cupo
-    existentes: terminales.size,         // para que los presets tejan el N FINAL
   });
 }
+window.JarvisNuevoAgente = _abrirQuickPicker;
 
 // Listener independiente del engine hold — Ctrl+\ (configurable) en capture phase.
 // Invoca ctrl.onPress() en vez de hardcodear _abrirQuickPicker(), para que el campo
@@ -4605,96 +3656,19 @@ document.addEventListener('keydown', (e) => {
   ctrl?.onPress?.();
 }, true);
 
-// Ejecuta el batch contra el proyecto ACTUAL y agrega las cards.
-async function _tlEjecutarBatch(lote, carpeta) {
+// Crea el lote en el proyecto ACTUAL y agrega las cards.
+async function _crearTerminalesEnLote(lote, carpeta) {
   const res = await fetch(`/api/projects/${projectId}/terminals/batch`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ terminales: lote, carpeta: carpeta || null,
-                              comando: null }),
+    body:    JSON.stringify({ terminales: lote, carpeta: carpeta || null, comando: null }),
   });
   if (!res.ok) { const e = await res.json(); throw new Error(e.detail || `HTTP ${res.status}`); }
   const creadas = await res.json();
   for (const t of creadas) agregarTarjetaTerminal(t);
   actualizarVista();
+  window.JarvisSidebar?.refrescar?.();
 }
-
-// Resuelve el destino del lanzamiento según la carpeta de trabajo:
-//  - vacía o relativa        → proyecto actual (carpeta = subcarpeta)
-//  - absoluta de un proyecto → ESE proyecto (cambia de workspace y lanza)
-//  - absoluta desconocida    → CREA el proyecto ahí y lanza (workspace nuevo)
-async function _tlResolverDestino(raw) {
-  if (!raw)                  return { targetId: projectId, carpeta: null };
-  if (!raw.startsWith('/'))  return { targetId: projectId, carpeta: raw };
-
-  const p = raw.replace(/\/+$/, '');
-  const match = _sbProyectos.find(x => p === x.ruta || p.startsWith(x.ruta + '/'));
-  if (match) {
-    return {
-      targetId: match.id,
-      carpeta:  p === match.ruta ? null : p.slice(match.ruta.length + 1),
-    };
-  }
-  // Proyecto nuevo: nombre = nombre de la carpeta
-  const nombre = p.split('/').filter(Boolean).pop() || 'Proyecto';
-  const res = await fetch('/api/projects', {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ nombre, ruta: p }),
-  });
-  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e.detail || `HTTP ${res.status}`); }
-  const proyecto = await res.json();
-  toast(_sbT('Workspace «{nombre}» creado.').replace('{nombre}', nombre), 'success');
-  cargarSidebar();
-  return { targetId: proyecto.id, carpeta: null };
-}
-
-async function _tlLanzar() {
-  let raw = '';
-  if (_tlMode === 'new') {
-    const nm = document.getElementById('tl-new-name')?.value.trim() || '';
-    if (!nm) { toast('Poné un nombre para el proyecto', 'warning'); document.getElementById('tl-new-name')?.focus(); return; }
-    const env = await _tlEnviron();
-    const loc = ((document.getElementById('tl-new-loc')?.value || '').trim() || env?.proyectos || _TL_LOC_DEF).replace(/\/+$/, '');
-    raw = loc + '/' + _tlSlug(nm);
-  } else {
-    raw = document.getElementById('tl-folder-input')?.value.trim() || '';
-    // Sin carpeta elegida NO se lanza (antes caía silencioso al proyecto actual).
-    if (!raw) { toast('Elegí una carpeta para abrir', 'warning'); document.getElementById('tl-folder-input')?.focus(); return; }
-  }
-
-  const btn = document.getElementById('btn-create-terminal');
-  _tlLanzando = true;
-  btn.disabled = true;
-  try {
-    const { targetId, carpeta } = await _tlResolverDestino(raw);
-    const esOtro = String(targetId) !== String(projectId);
-    if (raw.startsWith('/')) _tlRecordarRuta(raw.replace(/\/+$/, ''));
-
-    cerrarModalTerminal();
-    if (esOtro) {
-      await cambiarProyecto(targetId);
-    }
-    const lote = window.JarvisLauncherState.loteDesdeContadores(_tlCounts, esOtro ? 0 : terminales.size);
-    if (lote.length > 0) {
-      await _tlEjecutarBatch(lote, carpeta);
-      _tlAplicarDist();   // aplica mosaico/vertical elegido al proyecto ya activo
-    }
-  } catch (err) {
-    toast(`Error: ${err.message}`, 'error');
-  } finally {
-    _tlLanzando = false;
-    _tlSyncCTA();   // re-habilita según modo/estado (no un disabled=false ciego)
-  }
-}
-
-document.getElementById('btn-create-terminal')?.addEventListener('click', _tlLanzar);
-
-// ─── Label "PROYECTOS" de la franja → home (reemplaza al gh-back) ──
-document.getElementById('jw-strip-home')?.addEventListener('click', () => {
-  // Volver al home — la pantalla de bienvenida que aparece al arrancar el server
-  location.href = '/';
-});
 
 // ─── Franja de proyectos: ocultar/mostrar (Ctrl+B) ───────────────
 const _STRIP_KEY = 'jarvis.strip.hidden';   // valores: '1' (oculta) / '0' (visible)
@@ -4738,15 +3712,8 @@ function toggleStrip(action = 'toggle') {
 }
 window.toggleStrip = toggleStrip;
 
-// La puerta del header togglea el modo riel (224px ⇄ 58px).
+// La puerta del header togglea el modo riel (franja ⇄ 58px de íconos).
 document.getElementById('jw-strip-hide')?.addEventListener('click', () => toggleStrip('toggle'));
-// Conmutador Workspaces ⇄ Editor
-document.getElementById('jw-seg-spaces')?.addEventListener('click', () => setSidebarView('spaces'));
-document.getElementById('jw-seg-editor')?.addEventListener('click', () => setSidebarView('editor'));
-// Coloca la gota de vidrio al arrancar (y de nuevo cuando la webfont Inter cargó,
-// para que el ancho del segmento activo se mida correcto).
-_sbLayoutPill();
-document.fonts?.ready?.then(_sbLayoutPill);
 
 // ─── Tooltip flotante del riel: al hover sobre un tile, el nombre del
 // proyecto aparece fijo al lado (fixed → no lo recorta la franja). Solo
@@ -4842,20 +3809,6 @@ function _onDockTabShown(tab) {
   }
 }
 window._onDockTabShown = _onDockTabShown;
-
-// Shim de compatibilidad: editor.js (command palette) llama window.togglePanel
-// con un guard `typeof window.togglePanel === 'function'`. Lo mapeamos al dock
-// para no romper esas dos entradas de la paleta ("Alternar panel del editor/
-// orquestador"). Semántica de toggle: si la pestaña destino ya es la activa,
-// cierra el dock; si no, lo abre en esa pestaña.
-window.togglePanel = (panel) => {
-  const MAP = { editor: 'editor', orquestador: 'jarvis',
-                tasks: 'tasks', mobile: 'mobile' };
-  const tab = MAP[panel];
-  if (!tab || !window.JarvisDock) return;
-  if (window.JarvisDock.activeTab?.() === tab) window.JarvisDock.close();
-  else window.JarvisDock.setTab(tab);
-};
 
 // ═══════════════════════════════════════════════════════════════════
 //  ORQUESTADOR — Historial, nuevo thread, export

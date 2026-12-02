@@ -3,6 +3,16 @@
    (plotspace/core/remote_browser.py). Solo tokens --ob-*; sin backdrop-filter
    (convive con terminales vivas). */
 
+/* El pane del dock que hospeda al browser: el chrome se adapta con @container
+   por ANCHO (lateral ~300-320px ⇄ maximizado). display/flex/height los aporta
+   .jw-pane — un selector de ID acá pisaría a `.jw-pane[hidden]`. */
+#jw-pane-preview {
+  min-height: 0;
+  background: var(--ob-bg-1);
+  position: relative;   /* ancla del panel flotante de la Radio */
+  container-type: inline-size;
+}
+
 .br-wrap { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--ob-bg-1); }
 .br-wrap[hidden] { display: none; }
 

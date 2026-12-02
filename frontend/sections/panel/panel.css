@@ -5,7 +5,7 @@
 ═══════════════════════════════════════════════════════════════ */
 
 :root {
-  --jw-strip-w: 224px;   /* ancho del mockup (rediseño 2026-07-10) */
+  --jw-strip-w: 252px;   /* sidebar del rediseño 2026-12 (sections/sidebar/) */
   --jw-bar-h:   36px;   /* altura del mockup (rediseño 2026-07-10) */
 }
 
@@ -48,150 +48,10 @@ body { background: var(--ob-bg-void); } /* override intencional del body bg de b
    header togglea esta clase (workspace.js). */
 body.jw-rail .jw-strip { width: 58px; padding: 8px 6px; }
 body.jw-rail .jw-main { margin-left: 58px; }
-/* pill fuera, cabecera centrada (queda solo el aire de la puerta del header) */
-body.jw-rail .jw-seg { display: none; }
-body.jw-rail .jw-strip-head { justify-content: center; padding: 0; margin: 0; min-height: 0; }
-body.jw-rail .sb-search { display: none; }
-/* En riel SIEMPRE se ven los tiles: el pane Editor no entra en 58px. Al
-   expandir, la vista Editor vuelve tal como estaba. */
-body.jw-rail #jw-panes[data-view="editor"] .jws-pane-spaces { transform: none; opacity: 1; pointer-events: auto; }
-body.jw-rail #jw-panes[data-view="editor"] .jws-pane-editor { transform: translateX(14px); opacity: 0; pointer-events: none; }
 
 /* La puerta del header: relleno visible (franja llena) → se desvanece en riel. */
 .jw-door .jw-door-fill { opacity: .55; transition: opacity 300ms cubic-bezier(.22,1,.36,1); }
 body.jw-rail .jw-door .jw-door-fill { opacity: 0; }
-
-.jw-strip-head {
-  display: flex;
-  align-items: center;
-  justify-content: center;   /* la píldora es fit-content y va centrada (mock) */
-  gap: 6px;
-  padding: 2px 0 8px;
-  margin-bottom: 4px;
-}
-.jw-strip-home {
-  flex: 1;
-  text-align: left;
-  background: transparent;
-  border: none;
-  padding: 2px 4px;
-  border-radius: 5px;
-  color: var(--sb-fg-3);
-  font: 600 10px var(--sb-mono);
-  letter-spacing: 0.10em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: color 120ms ease, background 120ms ease;
-}
-.jw-strip-home:hover { color: var(--sb-fg-0); background: var(--sb-bg-2); }
-.jw-strip-new {
-  width: 22px; height: 22px;
-  border: 0;
-  border-radius: var(--radius-btn);
-  cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: var(--ob-on-accent);
-  background: linear-gradient(135deg, var(--ob-accent), var(--ob-accent-dim));
-  box-shadow: 0 2px 8px var(--ob-accent-24);
-  flex: none;
-  transition: filter var(--dur-1) var(--ease-out);
-}
-.jw-strip-new:hover { filter: brightness(1.15); }
-
-/* ── Conmutador píldora Workspaces ⇄ Editor ⇄ Builder ─────────
-   Segmentos que "respiran": el activo se expande y muestra su NOMBRE, los
-   inactivos colapsan a solo ícono. El morph anima grid-template-columns —
-   tracks TODOS en fr (fr↔px no interpola: Chrome saltaría discreto).
-   One-shot al click (no viola la regla xterm de animaciones infinitas). */
-.jw-seg {
-  position: relative; flex: none; align-self: center; width: fit-content;
-  display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 99px; overflow: hidden;
-  background: linear-gradient(180deg, color-mix(in oklch, var(--ob-fg-0) 8.5%, transparent), color-mix(in oklch, var(--ob-fg-0) 3%, transparent));
-  border: 1px solid color-mix(in oklch, var(--ob-fg-0) 15%, transparent);
-  box-shadow: inset 0 1px 0 var(--ob-glass-hi), inset 0 -1px 0 rgb(0 0 0 / .22), 0 10px 30px rgb(0 0 0 / .42);
-}
-/* brillo especular fijo */
-.jw-seg::before { content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(115deg, transparent 40%, color-mix(in oklch, var(--ob-fg-0) 9%, transparent) 50%, transparent 62%); }
-.jw-seg button {
-  position: relative; z-index: 1; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px;
-  border: 0; background: none; cursor: pointer; border-radius: 99px; color: var(--sb-fg-3);
-  font: 600 12px var(--font-ui); letter-spacing: .01em; white-space: nowrap; min-width: 0;
-  transition: color .2s, padding .32s cubic-bezier(.32,1.18,.35,1), transform .15s var(--ease-out);
-}
-.jw-seg button:hover { color: var(--sb-fg-1); }
-.jw-seg button:active { transform: scale(.95); }
-.jw-seg .sg-ic { flex: none; width: 14px; height: 14px; }
-.jw-seg .sg-lbl { max-width: 0; opacity: 0; overflow: hidden;
-  transition: max-width .34s cubic-bezier(.32,1.18,.35,1), opacity .22s; }
-/* activo = ícono + texto (el resto solo ícono; se estira por padding, como el mock) */
-.jw-seg button.on { color: var(--sb-fg-0); padding: 0 13px; }
-.jw-seg button.on .sg-lbl { max-width: 92px; opacity: 1; transition-delay: 0s, .08s; }
-/* Gota de vidrio que se desliza al segmento activo (la posiciona el JS _sbLayoutPill) */
-.jw-seg-thumb {
-  position: absolute; top: 3px; bottom: 3px; left: 0; width: 40px; border-radius: 99px; z-index: 0;
-  background: linear-gradient(180deg, color-mix(in oklch, var(--ob-fg-0) 17%, transparent), color-mix(in oklch, var(--ob-fg-0) 6%, transparent));
-  border: 1px solid color-mix(in oklch, var(--ob-fg-0) 24%, transparent);
-  box-shadow: inset 0 1px 0 var(--ob-glass-hi), 0 4px 14px rgb(0 0 0 / .35), 0 0 18px color-mix(in oklch, var(--ob-accent) 22%, transparent);
-  transition: transform .38s cubic-bezier(.32,1.18,.35,1), width .38s cubic-bezier(.32,1.18,.35,1);
-}
-@media (prefers-reduced-motion: reduce) {
-  .jw-seg button, .jw-seg .sg-lbl, .jw-seg-thumb { transition: none; }
-}
-
-/* ── Panes deslizantes (Workspaces / Editor) ─────────────────── */
-#jw-panes { flex: 1; min-height: 0; position: relative; overflow: hidden; }
-.jws-pane {
-  position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; min-height: 0;
-  transition: transform 280ms cubic-bezier(.22,1,.36,1), opacity 280ms cubic-bezier(.22,1,.36,1);
-}
-.jws-pane-editor { transform: translateX(14px); opacity: 0; pointer-events: none; }
-#jw-panes[data-view="editor"] .jws-pane-spaces { transform: translateX(-14px); opacity: 0; pointer-events: none; }
-#jw-panes[data-view="editor"] .jws-pane-editor { transform: none; opacity: 1; pointer-events: auto; }
-@media (prefers-reduced-motion: reduce) { .jws-pane { transition: none; } }
-
-/* ── Pane Editor: acordeón de proyectos → árbol de archivos ───── */
-.fx-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 8px 8px;
-  scrollbar-width: thin; scrollbar-color: var(--sb-line-2) transparent; }
-.fx-list::-webkit-scrollbar { width: 8px; }
-.fx-list::-webkit-scrollbar-thumb { background: var(--sb-line-2); border-radius: 4px; }
-.fx-ws { margin: 2px 0; border-radius: var(--radius-lg); border: 1px solid transparent;
-  transition: background 180ms var(--ease-out), border-color 180ms var(--ease-out); }
-.fx-ws:not(.on):hover { background: color-mix(in oklch, var(--ob-fg-0) 3%, transparent); }
-.fx-ws.on { background: linear-gradient(180deg, var(--ob-accent-14), color-mix(in oklch, var(--ob-accent) 3%, transparent) 70px);
-  border-color: var(--ob-accent-24); box-shadow: inset 0 1px 0 var(--ob-glass-hi); }
-.fx-ws-head { position: relative; display: flex; align-items: center; gap: 7px; width: 100%;
-  height: 40px; padding: 0 6px; border: 0; background: none; cursor: pointer; text-align: left; border-radius: 10px; }
-/* Marcador propio del mockup (mismo que el roster): VETA de color (idle) → figura
-   de grilla animada cuando el proyecto trabaja. Color del tono (--ic-fg en .fx-ws). */
-.fx-ws-head .emark { position: relative; flex: none; width: 22px; height: 26px; display: flex; align-items: center; justify-content: center; }
-.emk-veta { width: 3px; height: 20px; border-radius: 2px; background: var(--ic-fg, var(--sb-fg-2));
-  box-shadow: 0 0 10px -1px color-mix(in oklch, var(--ic-fg, var(--sb-fg-2)) 62%, transparent); }
-.fx-ws.working .emk-veta { visibility: hidden; }
-.emark .sb-snake { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 26px; height: 26px; }
-.fx-ws-head b { flex: 1; min-width: 0; font: 600 13px/1.3 var(--font-ui); letter-spacing: .002em; color: var(--ob-fg-1);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fx-ws-head b::first-letter { text-transform: uppercase; }   /* el nombre nunca arranca en minúscula */
-.fx-ws-head:hover b { color: var(--sb-fg-0); }
-/* Proyecto SELECCIONADO: nombre + marcador más grandes + header más alto (como el activo del roster) */
-.fx-ws.on .fx-ws-head { height: 44px; }
-.fx-ws.on .fx-ws-head b { color: var(--sb-fg-0); font-weight: 650; font-size: 14.5px; letter-spacing: -.005em; }
-.fx-ws.on .emark { width: 26px; height: 30px; }
-.fx-ws.on .emk-veta { height: 26px; }
-.fx-ws.on .emark .sb-snake { width: 30px; height: 30px; }
-.fx-ws-head .chv { width: 10px; height: 11px; color: var(--sb-fg-3); flex: none; transition: transform 180ms var(--ease-out); margin-left: -1px; }
-.fx-ws:not(.on) .fx-ws-head .chv, .fx-ws.on.plegado .fx-ws-head .chv { transform: rotate(-90deg); }
-.fx-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 280ms var(--ease-out); }
-.fx-ws.on:not(.plegado) .fx-body { grid-template-rows: 1fr; }
-.fx-clip { overflow: hidden; min-height: 0; }
-.fx-tools { display: flex; align-items: center; justify-content: flex-end; gap: 2px; margin: 0 6px 4px; padding: 3px 4px 5px;
-  border-bottom: 1px solid var(--ob-line-1); }
-.fx-act { width: 24px; height: 24px; border-radius: 6px; border: 0; background: none; cursor: pointer;
-  display: grid; place-items: center; color: var(--sb-fg-3);
-  transition: color 120ms ease, background 120ms ease; }
-.fx-act:hover { color: var(--ob-accent-fg); background: var(--ob-accent-08); }
-.fx-act svg { width: 12px; height: 12px; }
-@media (prefers-reduced-motion: reduce) { .fx-body { transition: none; } }
 
 /* ── Área principal (a la derecha de la franja) ───────────────── */
 .jw-main {
@@ -374,77 +234,6 @@ body.jw-rail .gh-crumb-center { left: calc(50% - 29px); }
 }
 @keyframes jw-ws-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 
-/* ── Cluster arriba-izquierda: chip de versión ──
-   Vive al lado de WORKSPACES. El chip lo puebla updater.js. El viejo pill de
-   preview se eliminó: los localhost vivos viven en el menú #jw-localhosts-btn
-   de la barra (pedido del usuario 2026-06-20). */
-.jw-bar-cluster { display: inline-flex; align-items: center; gap: 8px; }
-.jw-brand-word { font: 600 12.5px var(--font-ui); color: var(--ob-fg-0); letter-spacing: .005em; }
-
-/* Chip de versión "Halo cónico": píldora con un anillo cónico que gira (mismo
-   lenguaje que el halo del composer del Web Builder). El chip ES el anillo
-   (padding = grosor del aro); el contenido vive en .jw-vc-inner. Informativo
-   (cursor default) — la acción de actualizar vive en la franja. */
-/* ── Marca Jarvis en el header (colores de marca fijos, no tema) ── */
-.jw-brand-mark { display: inline-flex; width: 21px; height: 21px; flex: none; }
-.jw-brand-mark svg { width: 100%; height: 100%; display: block; overflow: visible; }
-.jw-brand-chispa { transform-box: fill-box; transform-origin: center; }
-.jw-bar-cluster:hover .jw-brand-chispa { animation: jw-brand-twinkle .55s var(--ease-out, cubic-bezier(.22,1,.36,1)); }
-@keyframes jw-brand-twinkle {
-  0%   { transform: scale(1); }
-  38%  { transform: scale(1.45); }
-  100% { transform: scale(1); }
-}
-@media (prefers-reduced-motion: reduce) { .jw-bar-cluster:hover .jw-brand-chispa { animation: none; } }
-
-/* Chip de versión — HALO SEMÁNTICO: quieto al día (borde fino), gira SOLO con
-   update disponible (el movimiento comunica estado, no adorno). */
-@property --jw-vc-ang { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
-.jw-version-chip {
-  display: inline-flex;
-  padding: 1.5px;                   /* grosor del aro */
-  border: 0;
-  border-radius: var(--radius-pill, 999px);
-  background: color-mix(in oklch, var(--ob-fg-0) 10%, transparent);   /* al día: aro quieto */
-  cursor: default; user-select: none;
-}
-.jw-version-chip[hidden] { display: none; }
-.jw-vc-inner {
-  display: inline-flex; align-items: center;
-  height: 17px; padding: 0 8px;
-  border-radius: var(--radius-pill, 999px);
-  background: var(--ob-bg-3);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  /* line-height:1 colapsa el line-box asimétrico del mono → el número queda
-     ópticamente centrado en la píldora (no "muy arriba"). */
-  line-height: 1;
-}
-.jw-vc-spark {                      /* destello facetado (4 puntas) en acento */
-  flex: none; width: 8px; height: 8px;
-  background: var(--ob-accent);
-  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
-}
-.jw-vc-lbl { font-size: 10px; color: var(--ob-fg-3); }
-.jw-vc-ver {
-  font-size: 9.5px; color: var(--ob-fg-2); font-weight: 500;
-  font-variant-numeric: tabular-nums; letter-spacing: .01em;
-}
-.jw-vc-next { font-size: 11px; color: var(--ob-accent); font-weight: 700; }
-@keyframes jw-vc-spin { to { --jw-vc-ang: 360deg; } }
-/* Estado update: el aro se enciende y GIRA (antes estaba quieto) + versión en acento */
-.jw-version-chip.jw-vc-upd {
-  background: conic-gradient(from var(--jw-vc-ang),
-    transparent 0deg, var(--ob-accent) 90deg, var(--ob-accent-fg) 130deg, transparent 200deg, transparent 360deg);
-  animation: jw-vc-spin 2s linear infinite;
-}
-.jw-version-chip.jw-vc-upd .jw-vc-ver { color: var(--ob-accent-fg); }
-@media (prefers-reduced-motion: reduce) {
-  .jw-version-chip.jw-vc-upd {
-    animation: none;
-    background: conic-gradient(from 120deg, transparent, var(--ob-accent) 90deg, transparent 200deg);
-  }
-}
-
 /* ── Contenido: mosaico + splitter + panel único ──────────────── */
 .jw-content {
   flex: 1;
@@ -607,41 +396,10 @@ body.jw-resizing .jw-dock-splitter {
 /* Mientras se arrastra el splitter: cursor global + sin selección. */
 body.jw-resizing { cursor: col-resize; user-select: none; }
 
-/* ── Botón base del rework (dock / settings / preview) ──────────────
-   Reemplaza la repetición de estilos en los elementos NUEVOS del rework.
-   Los botones legacy (t-btn, sb-*, etc.) NO migran (YAGNI).
-   Tokens: siempre --ob-* (compartidos), nada hardcodeado. */
-.jw-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--ob-line-2);
-  border-radius: var(--radius);
-  background: var(--ob-bg-2);
-  color: var(--ob-fg-1);
-  font: 500 13px/1 var(--font-ui);
-  cursor: pointer;
-  user-select: none;
-  transition: background 130ms ease, border-color 130ms ease, color 130ms ease;
-}
-.jw-btn:hover    { background: var(--ob-bg-3); border-color: var(--ob-line-3); }
-.jw-btn:active   { background: var(--ob-bg-4); }
-.jw-btn:disabled { opacity: .5; cursor: default; }
-.jw-btn svg      { color: var(--ob-fg-2); flex-shrink: 0; }
 
 /* Variante de acento (CTA primario del dock/settings) */
-.jw-btn.primario {
-  background: var(--ob-accent-14);
-  border-color: var(--ob-accent-24);
-  color: var(--ob-accent-fg);
-}
-.jw-btn.primario:hover { background: var(--ob-accent-24); }
 
 /* Variante icon-only cuadrado (sin label) */
-.jw-btn.icon { width: 30px; padding: 0; }
 
 /* ═══════════════════════════════════════════════════════════════
    Sprint 3+ — In-app updater: banner "nueva versión" (abajo de la

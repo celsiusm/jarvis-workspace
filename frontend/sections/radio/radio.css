@@ -257,8 +257,6 @@ button.jr-chanlink:hover{box-shadow:inset 0 0 0 1px var(--ob-accent-24),var(--lg
   background:var(--lg-body);box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--jr-hint-c) 30%,transparent);
   color:var(--ob-fg-1);font:500 var(--text-xs,11px)/1.4 var(--font-ui)}
 #jr-src-hints .jr-src-hint:not(:has(.jr-src-hint-btn)){--jr-hint-c:var(--ob-info)}
-#jr-src-hints .jr-src-hint.hint-ok{--jr-hint-c:var(--ob-run)}
-#jr-src-hints .jr-src-hint.hint-err{--jr-hint-c:var(--ob-err)}
 #jr-src-hints .jr-src-hint::before{content:"";flex:0 0 auto;width:7px;height:7px;border-radius:50%;
   background:var(--jr-hint-c);box-shadow:0 0 8px var(--jr-hint-c)}
 #jr-src-hints .jr-src-hint b{color:var(--ob-fg-0);font-weight:600}

@@ -960,7 +960,6 @@
     $('#jarvis-radio-pop').classList.toggle('on', _open);
     $('#jarvis-radio-catch').classList.toggle('on', _open);
     $('#jarvis-radio-mini').classList.toggle('abierto', _open);
-    $('#jr-mini-chev') && ($('#jr-mini-chev').innerHTML = svg(_open ? 'chevup' : 'chevdown'));
     if (_open) {
       _alinear(); requestAnimationFrame(_segThumb); _renderFuentes();   // re-fresca pills (registros tardíos)
       const rel = $('#jr-pane-rel');   // al abrir, Relacionados muestra lo que viene

@@ -52,20 +52,6 @@ body {
 }
 .btn:disabled { opacity: .4; cursor: not-allowed; }
 
-.btn-primary { background: var(--accent); color: var(--ob-on-accent); }
-.btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
-
-.btn-ghost {
-  background: transparent;
-  color:      var(--text-secondary);
-  border:     1px solid var(--border);
-}
-.btn-ghost:hover:not(:disabled) {
-  background:   var(--bg-hover);
-  color:        var(--text-primary);
-  border-color: var(--border-focus);
-}
-
 /* ─── Modal (Obsidian Glass: lámina de vidrio + entrada animada) ── */
 .modal-overlay {
   position:        fixed;
@@ -144,54 +130,6 @@ body {
   gap:            16px;
 }
 
-/* ─── Formularios ────────────────────────────────────────────── */
-.form-group {
-  display:        flex;
-  flex-direction: column;
-  gap:            6px;
-}
-.form-group label {
-  font-size:      10px;
-  font-weight:    600;
-  color:          var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: .8px;
-}
-.form-group input,
-.form-group select {
-  background:    var(--bg-input);
-  border:        1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color:         var(--text-primary);
-  padding:       9px 12px;
-  font-size:     13px;
-  font-family:   var(--font-ui);
-  outline:       none;
-  transition:    border-color var(--transition), box-shadow var(--transition);
-}
-.form-group input:focus,
-.form-group select:focus {
-  border-color: var(--accent);
-  box-shadow:   0 0 0 2px var(--accent-soft);
-}
-.form-group input::placeholder { color: var(--text-muted); }
-.form-group select option       { background: var(--bg-panel); }
-
-.form-hint {
-  font-family: var(--font-mono);
-  font-size:   10px;
-  color:       var(--text-muted);
-}
-.form-actions {
-  display:         flex;
-  justify-content: flex-end;
-  gap:             8px;
-  margin-top:      4px;
-}
-
-/* ─── Lote de terminales: filas #n + tipo ────────────────────── */
-/* (filas del modal viejo de terminales: eliminadas — ahora hay launcher .tl-*) */
-
 /* ═══════════════════════════════════════════════════════════════
    WORKSPACE — Sidebar (52px)
 ═══════════════════════════════════════════════════════════════ */
@@ -199,7 +137,6 @@ body {
 /* Tokens del sidebar (--sb-*): ahora son alias del sistema --ob-*
    en shared/tokens.css (incluye los fixes de --sb-bg-4 y
    --sb-violet-line, que se usaban pero nunca existieron). */
-
 
 /* ── kbd badge reutilizable ─────────────────────────────────── */
 .kbd {
@@ -214,234 +151,9 @@ body {
   user-select: none;
 }
 
-/* ── Search ─────────────────────────────────────────────────── */
-.sb-search {
-  display:    flex;
-  align-items: center;
-  gap:        8px;
-  padding:    8px 10px;
-  /* Margen superior más grande porque ya no hay sb-brand encima */
-  margin:     2px 0 6px;
-  background: var(--sb-bg-1);
-  border:     1px solid var(--sb-line-2);
-  border-radius: var(--radius);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
-}
-.sb-search:focus-within {
-  border-color: var(--sb-violet);
-  box-shadow:   0 0 0 3px oklch(64% 0.22 295 / 0.10);
-}
-.sb-search svg { color: var(--sb-fg-3); flex-shrink: 0; }
-.sb-search input {
-  flex: 1; min-width: 0;
-  background: transparent; border: none; outline: none;
-  font: 500 13px var(--font-ui); color: var(--sb-fg-1);
-  caret-color: var(--sb-violet);
-}
-.sb-search input::placeholder { color: var(--sb-fg-3); font-weight: 500; }
+/* (La franja de proyectos —filas, riel, buscador, árbol de archivos— vive en
+   sections/sidebar/sidebar.css desde el rediseño 2026-12.) */
 
-/* ── List (sections + items) ────────────────────────────────── */
-.sb-list {
-  flex: 1; min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  margin: 0 -4px;
-  padding: 0 4px;
-}
-.sb-list::-webkit-scrollbar { width: 8px; }
-.sb-list::-webkit-scrollbar-track { background: transparent; }
-.sb-list::-webkit-scrollbar-thumb { background: var(--sb-line-2); border-radius: 4px; }
-.sb-list::-webkit-scrollbar-thumb:hover { background: var(--sb-line-3); }
-
-.sb-section-header {
-  font: 600 9px var(--sb-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--sb-fg-3);
-  padding: 8px 14px 6px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  user-select: none;
-}
-.sb-section-count { color: var(--sb-fg-3); }
-/* Divisor mudo antes de archivados: hairline sutil (mock "El Roster" .grp-div) */
-.sb-arch-div { display: flex; align-items: center; margin: 12px 10px 10px; }
-.sb-arch-div i { flex: 1; height: 1px; background: color-mix(in oklch, var(--ob-line-1) 75%, transparent); }
-.sb-arch-div i:first-child { background: linear-gradient(90deg, transparent, color-mix(in oklch, var(--ob-line-1) 75%, transparent)); }
-.sb-arch-div i:last-child  { background: linear-gradient(90deg, color-mix(in oklch, var(--ob-line-1) 75%, transparent), transparent); }
-.sb-arch-div svg { display: none; }   /* sin ícono de caja: hairline limpia como el mock */
-
-.sb-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: 3px 1fr auto;   /* col1 = veta de color (índice); mock "El Roster" */
-  gap: 11px;
-  align-items: center;
-  height: 44px;   /* +6px: filas con más presencia por default (pedido 2026-07-12) */
-  padding: 0 11px 0 8px;
-  margin: 1px 0;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  cursor: pointer;
-  transition: background 130ms var(--ease-out);
-}
-/* Stagger de entrada SOLO en el primer paint (.sb-anim la pone el JS una vez;
-   los re-renders no re-animan — fix del triple parpadeo) */
-.sb-anim .sb-row {
-  animation: ob-pop-in var(--dur-2) var(--ease-out) calc(var(--i, 0) * 22ms) both;
-}
-/* Drag & drop: feedback de la row arrastrada y línea de inserción */
-.sb-row.dragging {
-  opacity: 0.4;
-  background: var(--sb-bg-2);
-}
-.sb-row.drop-above::before,
-.sb-row.drop-below::after {
-  content: '';
-  position: absolute;
-  left: 4px; right: 4px;
-  height: 2px;
-  background: var(--sb-violet);
-  border-radius: 1px;
-  pointer-events: none;
-  z-index: 1;
-}
-.sb-row.drop-above::before { top: -1px; }
-.sb-row.drop-below::after  { bottom: -1px; }
-/* Obsidian Glass (2026-07-02): hover vidrioso con canto superior iluminado */
-.sb-row:hover { background: color-mix(in oklch, var(--ob-fg-0) 3%, transparent);
-  box-shadow: inset 0 1px 0 var(--ob-glass-hi); }
-/* ── Proyecto SELECCIONADO: tinte de acento sutil, MISMO tamaño que las demás. ── */
-.sb-row.activo { background: var(--ob-accent-08); border-color: color-mix(in oklch, var(--ob-accent) 24%, transparent); }
-.sb-row.activo:hover { background: var(--ob-accent-08); }
-
-/* ── Proyecto TRABAJANDO (con agentes): MISMA fila, SIN agrandarse (pedido
-   2026-07-12) — la señal es el AURA pulsante (.sb-glow) + la figura de grilla
-   en lugar de la veta. La clase .sleeping mantiene aura+figura DURANTE el
-   repliegue (gira-out); recién al terminar se limpian. ── */
-.sb-row.status-run, .sb-row.sleeping {
-  border-color: color-mix(in oklch, var(--ob-accent) 30%, transparent);
-}
-/* AURA: halo de acento que PULSA. Anima OPACIDAD (compositada).
-   El .sb-glow es SIEMPRE absoluto → NUNCA es un ítem de la grilla (evita el bug del
-   nombre corrido cuando el proyecto se replegaba). */
-.sb-glow { position: absolute; inset: -1px; border-radius: 10px; pointer-events: none; z-index: 2; }
-.sb-row.status-run .sb-glow, .sb-row.sleeping .sb-glow {
-  border: 1px solid color-mix(in oklch, var(--ob-accent) 60%, transparent);
-  box-shadow: 0 0 15px -1px var(--ob-accent-glow), 0 0 4px -1px color-mix(in oklch, var(--ob-accent) 45%, transparent),
-              inset 0 0 11px -3px var(--ob-accent-glow);
-}
-.sb-row.status-run .sb-glow { will-change: opacity; animation: sb-glow-pulse 2.2s ease-in-out infinite; }
-.sb-row.sleeping .sb-glow { animation: sb-glow-out .9s ease forwards; }   /* se desvanece al replegarse */
-@keyframes sb-glow-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
-@keyframes sb-glow-out { from { opacity: .9; } to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .sb-row.status-run .sb-glow { animation: none; opacity: .8; } .sb-row.sleeping .sb-glow { animation: none; opacity: 0; } }
-
-/* Fijados y activos NO se distinguen por tamaño: la jerarquía la da SOLO el
-   seleccionado (ficha) vs el resto (filas parejas). Archivados = mini + tenues. */
-.sb-row.archived { height: 32px; opacity: .5; }
-.sb-row.archived:hover, .sb-row.archived.activo { opacity: 1; }
-.sb-row.archived .sb-icon { height: 11px; width: 2px; filter: saturate(.4); }
-.sb-row.archived .sb-row-name { font-size: 12px; font-weight: 500; color: var(--sb-fg-3); }
-
-/* ── "Nuevo workspace" — botón SÓLIDO (sin punteado): vidrio suave + chip lleno
-   que al hover se rellena de acento y gira 90° (mock "El Roster"). ── */
-.sb-new-ghost {
-  position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 11px;
-  width: 100%; height: 42px; margin: 10px 0 2px; padding: 0 12px 0 8px; border-radius: var(--radius-lg);
-  border: 1px solid color-mix(in oklch, var(--ob-line-1) 70%, transparent);
-  background: linear-gradient(180deg, color-mix(in oklch, var(--ob-fg-0) 3.5%, transparent), color-mix(in oklch, var(--ob-fg-0) 0.8%, transparent));
-  color: var(--sb-fg-2); font: 600 12.5px var(--font-ui); letter-spacing: .005em; cursor: pointer; text-align: left;
-  box-shadow: inset 0 1px 0 var(--ob-glass-hi);
-  transition: color 170ms var(--ease-out), border-color 170ms var(--ease-out), background 170ms var(--ease-out), box-shadow 170ms var(--ease-out), transform 120ms var(--ease-out);
-}
-.sb-new-ghost .sb-gplus { display: grid; place-items: center; width: 19px; height: 19px; border-radius: 6px; flex: none;
-  background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent); color: var(--sb-fg-3); box-shadow: inset 0 1px 0 var(--ob-glass-hi);
-  transition: color 200ms var(--ease-out), background 200ms var(--ease-out), transform 300ms var(--ease-out), box-shadow 200ms var(--ease-out); }
-.sb-new-ghost .sb-gplus svg { width: 11px; height: 11px; }
-.sb-new-ghost:hover { color: var(--ob-accent-fg); border-color: var(--ob-accent-24);
-  background: linear-gradient(180deg, var(--ob-accent-08), transparent);
-  box-shadow: inset 0 1px 0 var(--ob-glass-hi), 0 6px 20px -12px var(--ob-accent-glow); }
-.sb-new-ghost:hover .sb-gplus { color: var(--ob-on-accent);
-  background: linear-gradient(180deg, color-mix(in oklch, var(--ob-accent) 86%, #fff), var(--ob-accent));
-  transform: rotate(90deg); box-shadow: 0 2px 9px -2px var(--ob-accent-glow); }
-.sb-new-ghost:active { transform: scale(.985); }
-@media (prefers-reduced-motion: reduce) { .sb-new-ghost, .sb-new-ghost .sb-gplus { transition: none; } .sb-new-ghost:hover .sb-gplus { transform: none; } }
-
-/* ── Modo riel (franja 58px): las filas se vuelven tiles cuadrados con SOLO
-   el orbe centrado. El nombre/badge/✕ y la fila fantasma se ocultan; el
-   nombre reaparece como tooltip flotante (.jw-railtip, panel.css). ── */
-body.jw-rail .sb-list { padding: 0 5px; }
-body.jw-rail .sb-row {
-  width: 40px; height: 40px; margin: 6px auto; padding: 0;
-  grid-template-columns: 1fr; justify-items: center; gap: 0;
-  border-radius: 12px;
-}
-body.jw-rail .sb-row[data-section="pinned"] { width: 44px; height: 44px; border-radius: 14px; margin: 8px auto; }
-body.jw-rail .sb-row[data-section="archived"] { width: 34px; height: 34px; border-radius: 10px; margin: 3px auto; }
-body.jw-rail .sb-row-name,
-body.jw-rail .sb-row-count,
-body.jw-rail .sb-row-x,
-body.jw-rail .sb-row:hover .sb-row-x,
-body.jw-rail .sb-arch-div,
-body.jw-rail .sb-new-ghost { display: none; }
-/* En riel el marcador vuelve a ser el ORBE clásico (esfera con brillo especular):
-   sin nombre a la vista, la esfera de color es mejor identidad que una veta suelta.
-   Cuando el workspace TRABAJA, el orbe se oculta (status-run) y en su lugar queda
-   la figura de grilla actual, centrada en el tile. */
-body.jw-rail .sb-icon {
-  width: 13px; height: 13px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff,
-    var(--ic-fg, var(--sb-fg-2)) 40%,
-    color-mix(in oklch, var(--ic-fg, var(--sb-fg-2)) 55%, #000) 100%);
-  box-shadow: none;   /* sin el glow lineal de la veta */
-}
-body.jw-rail .sb-row.archived .sb-icon { width: 9px; height: 9px; }
-body.jw-rail .sb-snake { left: 50%; transform: translate(-50%, -50%); }   /* figura centrada en el tile */
-
-/* ── Marcador de identidad: VETA de color (idle) que se transforma en la figura
-   de grilla que SE DIBUJA cuando el proyecto trabaja (mock "El Roster"). El
-   color sale del tono del proyecto (--ic-fg, clase .tone-* en la fila). ── */
-.sb-icon {
-  width: 3px; height: 18px; border-radius: 2px;
-  background: var(--ic-fg, var(--sb-fg-2));
-  box-shadow: 0 0 7px -1px color-mix(in oklch, var(--ic-fg, var(--sb-fg-2)) 55%, transparent);
-  align-self: center; font-size: 0; user-select: none; flex-shrink: 0;
-}
-/* Trabajando: la figura reemplaza a la veta (se oculta) */
-.sb-row.status-run .sb-icon,
-.sb-row.status-work .sb-icon,
-.sb-row.status-err .sb-icon { visibility: hidden; }
-/* La figura (SVG grilla 3×3) — absoluta, centrada en el EJE de la veta
-   (padding-left 8 + 1.5 = 9.5px): un solo eje de marcador en todas las filas. */
-.sb-snake {
-  position: absolute; left: 9.5px; top: 50%; transform: translate(-50%, -50%);
-  width: 26px; height: 26px; pointer-events: none; overflow: visible;
-}
-.sb-snake > * {
-  fill: var(--ic-fg, var(--sb-fg-2)); transform-box: fill-box; transform-origin: center;
-  filter: drop-shadow(0 0 3px color-mix(in oklch, var(--ic-fg, var(--sb-fg-2)) 45%, transparent));
-}
-/* Grilla "Constante" (default): ola diagonal perpetua — el delay por celda lo
-   pone _sbSnakeSVG() en JS; acá va la animación de cada celda. */
-#jw-strip[data-fx="g-const"] .sb-snake > * { animation: sb-cell-wave 2.1s ease-in-out infinite; }
-@keyframes sb-cell-wave { 0%,100% { opacity: .18; transform: scale(.55); } 50% { opacity: 1; transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .sb-snake > * { animation: none !important; opacity: 1; transform: none; } }
-
-/* ── Transición idle↔trabajando "Gira" (data-trans=gira en #jw-strip): al empezar
-   a trabajar la veta gira y sale y la figura entra girando; al parar, al revés.
-   Las clases .waking/.sleeping (one-shot) las pone _sbAplicarTrabajo. ── */
-.sb-row.waking .sb-icon { visibility: visible; }   /* la veta se ve mientras gira y sale */
-#jw-strip[data-trans="gira"] .sb-row.waking .sb-icon { animation: sb-bar-spin .66s ease forwards; }
-#jw-strip[data-trans="gira"] .sb-row.waking .sb-snake { animation: sb-grid-spin .64s cubic-bezier(.34,1.4,.64,1) .52s both; }
-#jw-strip[data-trans="gira"] .sb-row.sleeping .sb-snake { animation: sb-grid-spin-out .5s ease forwards; }
-#jw-strip[data-trans="gira"] .sb-row.sleeping .sb-icon { animation: sb-bar-spin-in .52s ease .3s both; }
-@keyframes sb-bar-spin { 0% { transform: rotate(0) scale(1); } 100% { transform: rotate(200deg) scale(.2); opacity: 0; } }
-@keyframes sb-grid-spin { 0% { transform: translate(-50%, -50%) rotate(-200deg) scale(.2); opacity: 0; } 100% { transform: translate(-50%, -50%) rotate(0) scale(1); opacity: 1; } }
-@keyframes sb-grid-spin-out { 0% { transform: translate(-50%, -50%) rotate(0) scale(1); opacity: 1; } 100% { transform: translate(-50%, -50%) rotate(-200deg) scale(.2); opacity: 0; } }
-@keyframes sb-bar-spin-in { 0% { transform: rotate(200deg) scale(.2); opacity: 0; } 100% { transform: rotate(0) scale(1); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .sb-row.waking .sb-icon, .sb-row.waking .sb-snake, .sb-row.sleeping .sb-icon, .sb-row.sleeping .sb-snake { animation: none !important; } }
 /* Tones para los íconos de proyecto */
 .tone-violet { --ic-bg: #1e1a2b; --ic-fg: #c4b5fd; --ic-edge: rgba(196,181,253,0.18); }
 .tone-blue   { --ic-bg: #18202b; --ic-fg: #93c5fd; --ic-edge: rgba(147,197,253,0.18); }
@@ -450,137 +162,6 @@ body.jw-rail .sb-snake { left: 50%; transform: translate(-50%, -50%); }   /* fig
 .tone-amber  { --ic-bg: #2a2218; --ic-fg: #fcd34d; --ic-edge: rgba(252,211,77,0.18); }
 .tone-rose   { --ic-bg: #2a1a1d; --ic-fg: #fda4af; --ic-edge: rgba(253,164,175,0.18); }
 .tone-green  { --ic-bg: #1a2620; --ic-fg: #86efac; --ic-edge: rgba(134,239,172,0.18); }
-
-.sb-row-name {
-  font: 600 14px var(--font-ui);   /* nombres parejos y con presencia */
-  padding-left: 6px;   /* aire entre el marcador (veta/figura) y el nombre */
-  color: var(--sb-fg-0);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.sb-row-name::first-letter { text-transform: uppercase; }   /* el nombre nunca arranca en minúscula */
-
-.sb-pip {   /* el estado ahora lo muestra el anillo orbital del orbe */
-  display: none;
-  width: 6px; height: 6px;
-  border-radius: 50%;
-  background: var(--sb-fg-4);
-  flex-shrink: 0;
-}
-.sb-pip.run  { background: var(--sb-signal-run);
-               box-shadow: 0 0 6px color-mix(in oklch, var(--sb-signal-run) 60%, transparent); }
-.sb-pip.work { background: var(--sb-signal-work);
-               box-shadow: 0 0 6px color-mix(in oklch, var(--sb-signal-work) 60%, transparent);
-               animation: sb-pulse 1.6s ease-in-out infinite; }
-.sb-pip.err  { background: var(--sb-signal-err);
-               box-shadow: 0 0 6px color-mix(in oklch, var(--sb-signal-err) 60%, transparent); }
-@keyframes sb-pulse {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: .4; }
-}
-
-/* Contador de terminales — píldora neutra; verde estático cuando trabaja (mock .ct) */
-.sb-row-count { display: inline-flex; align-items: center; justify-content: center; flex: none;
-  font: 600 11px var(--font-mono); font-feature-settings: "tnum"; padding: 2px 7px; border-radius: 6px;
-  background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); color: var(--sb-fg-2);
-  border: 1px solid color-mix(in oklch, var(--ob-line-1) 55%, transparent); }
-.sb-row.status-work .sb-row-count, .sb-row.status-run .sb-row-count {
-  color: var(--ob-run); border-color: color-mix(in oklch, var(--ob-run) 26%, transparent);
-  background: color-mix(in oklch, var(--ob-run) 11%, transparent); }
-/* Atención (core/atencion.py): un agente de ESTE proyecto espera respuesta, se
-   bloqueó, falló o se quedó sin cuota — y estás mirando otro. Gana al verde de
-   «trabajando»: es lo que te necesita. En riel (contador oculto) queda un punto. */
-.sb-row.atencion .sb-row-count {
-  color: var(--ob-work); border-color: color-mix(in oklch, var(--ob-work) 70%, transparent);
-  background: color-mix(in oklch, var(--ob-work) 26%, transparent);
-  animation: sb-aten 1.8s ease-out infinite; }
-/* Pulso de HALO (no de opacidad): la píldora nunca se apaga, el anillo late. */
-@keyframes sb-aten {
-  0%   { box-shadow: 0 0 0 0 color-mix(in oklch, var(--ob-work) 55%, transparent); }
-  70%, 100% { box-shadow: 0 0 0 5px color-mix(in oklch, var(--ob-work) 0%, transparent); } }
-body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: absolute; top: 4px; right: 4px;
-  width: 7px; height: 7px; border-radius: 50%; background: var(--ob-work);
-  box-shadow: 0 0 0 2px var(--sb-bg-1); }
-@media (prefers-reduced-motion: reduce) { .sb-row.atencion .sb-row-count { animation: none; } }
-.sb-row-x { position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-  width: 20px; height: 20px; display: none; align-items: center; justify-content: center;
-  border: 0; border-radius: 6px; background: var(--ob-bg-3); color: var(--ob-fg-2); cursor: pointer; }
-.sb-row:hover .sb-row-x { display: inline-flex; }
-.sb-row:hover .sb-pip, .sb-row:hover .sb-row-count { visibility: hidden; }  /* el ✕ ocupa su lugar */
-.sb-row-x:hover { color: var(--ob-err); background: color-mix(in oklch, var(--ob-err) 12%, transparent); }
-
-/* ── Dot desplegable + árbol de archivos inline por proyecto (2026-07-05) ── */
-.sb-disc { position: absolute; left: 6px; top: 50%; transform: translateY(-50%);
-  width: 14px; height: 20px; display: flex; align-items: center; justify-content: center; z-index: 1; }
-.sb-disc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ob-accent-fg);
-  transition: transform 180ms var(--ease-out), background 180ms ease, box-shadow 180ms ease; }
-.sb-row:hover .sb-disc-dot { transform: scale(1.28); }
-.sb-row.sb-open .sb-disc-dot { background: var(--ob-accent);
-  box-shadow: 0 0 9px var(--ob-accent-glow); transform: scale(1.14); }
-
-.sb-files { display: grid; grid-template-rows: 0fr;
-  transition: grid-template-rows 260ms var(--ease-out); }
-.sb-files.open { grid-template-rows: 1fr; }
-.sb-files-clip { overflow: hidden; min-height: 0; }
-.sb-files-inner { padding: 2px 0 6px; }
-/* ── Árbol de archivos (franja + pane Editor) ─────────────────────────────
-   Filas de 26px con radio, hover suave, selección con barra de acento y guías de
-   indentación por nivel (--gx la fija el JS en cada .sb-fold). Solo tokens --ob-*. */
-.sb-fnode { position: relative; display: flex; align-items: center; gap: 7px; height: 26px; border-radius: 6px;
-  color: var(--ob-fg-2); cursor: pointer; white-space: nowrap;
-  transition: background 120ms ease, color 120ms ease; }
-.sb-fnode:hover { background: color-mix(in oklch, var(--ob-fg-0) 6%, transparent); color: var(--ob-fg-0); }
-.sb-fnode:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--ob-accent-dim); }
-.sb-fchev { width: 11px; height: 11px; color: var(--ob-fg-4); flex: none; transition: transform 180ms var(--ease-out), color 120ms ease; }
-.sb-fdir:hover .sb-fchev { color: var(--ob-fg-2); }
-.sb-fold.open > .sb-fdir .sb-fchev { transform: rotate(90deg); color: var(--ob-fg-3); }
-.sb-fico { width: 14px; height: 14px; flex: none; display: inline-flex; }
-.sb-fico svg { width: 100%; height: 100%; }
-/* carpeta cerrada: apagada; abierta: acento (se lee de un vistazo qué está desplegado) */
-.sb-fdir .sb-fico { color: var(--ob-fg-3); transition: color 140ms ease; }
-.sb-fdir:hover .sb-fico { color: var(--ob-fg-1); }
-.sb-fold.open > .sb-fdir .sb-fico { color: var(--ob-accent-fg); }
-.sb-fico-file { color: var(--ob-fg-3); }
-/* Color por tipo de archivo (extensión) — el ícono toma el tono del lenguaje */
-.sb-ffile.t-js  .sb-fico-file { color: oklch(80% .13 95); }
-.sb-ffile.t-css .sb-fico-file { color: oklch(74% .12 293); }
-.sb-ffile.t-html .sb-fico-file { color: oklch(72% .14 45); }
-.sb-ffile.t-py  .sb-fico-file { color: oklch(75% .11 210); }
-.sb-ffile.t-json .sb-fico-file { color: oklch(76% .12 150); }
-.sb-ffile.t-md  .sb-fico-file { color: var(--ob-fg-2); }
-.sb-fnm { font: 500 12px var(--font-mono); letter-spacing: -.005em; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.sb-ffile .sb-fnm { font-weight: 400; }
-.sb-fdir .sb-fnm { color: var(--ob-fg-1); }
-.sb-fold.open > .sb-fdir .sb-fnm { color: var(--ob-fg-0); }
-/* archivo seleccionado: fondo tintado + barra de acento a la izquierda (sin anillo) */
-.sb-ffile.sel { background: var(--ob-accent-14); color: var(--ob-fg-0); }
-.sb-ffile.sel .sb-fnm { font-weight: 600; }
-.sb-ffile.sel::before { content: ''; position: absolute; left: 0; top: 5px; bottom: 5px; width: 2px; border-radius: 2px;
-  background: var(--ob-accent); box-shadow: 0 0 8px var(--ob-accent-glow); }
-.sb-fsub { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms var(--ease-out); }
-.sb-fold.open > .sb-fsub { grid-template-rows: 1fr; }
-.sb-fsub-clip { position: relative; overflow: hidden; min-height: 0; }
-/* guía de indentación: línea vertical bajo el chevron de la carpeta; se ilumina con el hover del grupo */
-.sb-fsub-clip::before { content: ''; position: absolute; top: 0; bottom: 0; left: var(--gx, 13px); width: 1px; pointer-events: none;
-  background: var(--ob-line-1); transition: background 140ms ease; }
-.sb-fold:hover > .sb-fsub > .sb-fsub-clip::before { background: var(--ob-line-3); }
-.sb-ftree-empty { padding: 8px 10px; font: 500 11px var(--font-ui); color: var(--ob-fg-3); }
-/* Drop de archivos del escritorio sobre el árbol (franja y pane Editor) */
-.sb-drop-over { border-radius: 8px;
-  box-shadow: inset 0 0 0 1.5px var(--ob-accent-dim);
-  background: var(--ob-accent-08); }
-@media (prefers-reduced-motion: reduce) {
-  .sb-files, .sb-fsub { transition: none; }
-}
-
-.sb-empty {
-  font: 500 12px var(--font-ui);
-  color: var(--sb-fg-3);
-  padding: 12px;
-  text-align: center;
-}
 
 /* ── Context menu (Obsidian Glass, 2026-07-02) ────────────────
    Mismo lenguaje que la franja: aurora sutil arriba, canto de vidrio,
@@ -657,17 +238,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
   flex-direction: column;
   overflow:       hidden;
   background:     var(--bg-app);
-}
-
-/* ✂ .panel-terminales-header y .terminals-count ELIMINADOS: el contador se
-   quitó del producto y los botones (reset/nueva/sonido) viven en #jw-bar.
-   Separador fino que agrupa "acciones de terminales | workspace" en la barra: */
-.jw-bar-sep {
-  width:       1px;
-  height:      16px;
-  background:  var(--sb-line-2);
-  margin:      0 4px;
-  flex-shrink: 0;
 }
 
 .panel-terminales-content {
@@ -819,20 +389,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
 .tea-card:hover .tea-ico svg { transform: scale(1.07); }
 .tea-card:hover .tea-caret { animation: tea-caret 1.1s steps(1) infinite; }
 @keyframes tea-caret { 50% { opacity: 0; } }
-.tea-wb .tea-ico {
-  background: linear-gradient(165deg,
-    color-mix(in oklch, var(--ob-magenta) 28%, transparent),
-    color-mix(in oklch, var(--ob-magenta) 9%, transparent) 62%);
-  border-color: var(--tea-mag-30);
-  color: color-mix(in oklch, var(--ob-magenta) 80%, white);
-  box-shadow: inset 0 1px 0 oklch(100% 0 0/.16), inset 0 -9px 14px -10px var(--tea-mag-30),
-    0 2px 6px -2px oklch(0% 0 0/.5);
-}
-.tea-wb:hover .tea-ico {
-  box-shadow: inset 0 1px 0 oklch(100% 0 0/.2), inset 0 -9px 14px -10px var(--tea-mag-30),
-    0 0 20px -4px var(--tea-mag-30);
-}
-.tea-wb:hover .tea-ico svg { transform: scale(1.09) rotate(-10deg); }
 
 .tea-txt { flex: 1; min-width: 0; }
 .tea-txt b { display: block; font: 600 var(--text-base) var(--font-ui); color: var(--ob-fg-0); letter-spacing: 0.005em; }
@@ -864,8 +420,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
     0 3px 0 color-mix(in oklch, var(--ob-line-2), oklch(0% 0 0) 35%),
     0 4px 8px -2px oklch(0% 0 0/.3);
 }
-.tea-card kbd.tea-k-ico { padding: 5px 8px; }
-.tea-card kbd.tea-k-ico svg { width: 10px; height: 10px; display: block; }
 
 /* susurro de voz — mientras dictás sube de susurro a señal (--vf-i) */
 .tea-voice { display: flex; align-items: center; gap: 8px; margin-top: 30px;
@@ -937,12 +491,11 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
   .tea-card:hover .tea-caret { animation: none; }
 }
 /* ── CTA premium (acento + bevel + glow + lift) ──────────────────────────────
-   Bloque COMÚN de las 3 CTAs del workspace (.tl-launch · .tk-nueva ·
-   .mem-nueva): solo agrupa las props IDÉNTICAS en las 4. Lo que varía (gap,
+   Base de la CTA de Memoria (.mem-nueva): solo las props estables. Lo que varía (gap,
    padding, height, box-shadow/glow, transition, :hover-glow, :active) queda como
    override en cada clase, en su archivo. NUNCA animar width (regla xterm).
-   .tk-nueva (tasks.css) y .mem-nueva (memory.css) cargan DESPUÉS y heredan de acá. */
-.tl-launch, .tk-nueva, .mem-nueva {
+   .mem-nueva (memory.css) carga DESPUÉS y hereda de acá. */
+.mem-nueva {
   display:       inline-flex;
   align-items:   center;
   background:    var(--ob-accent);
@@ -952,7 +505,7 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
   font:          600 var(--text-sm) var(--font-ui);
   cursor:        pointer;
 }
-.tl-launch:hover, .tk-nueva:hover, .mem-nueva:hover {
+.mem-nueva:hover {
   background: var(--ob-accent-dim);
   transform:  translateY(-1px);
 }
@@ -1029,25 +582,7 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
    robe ancho ni meta ruido (parity con terminales/preview/chat). */
 .terminals-grid { scrollbar-width: none; }                /* Firefox */
 .terminals-grid::-webkit-scrollbar { width: 0; height: 0; display: none; }  /* WebKit/Chromium */
-.t-resize-handle { position: absolute; width: 16px; height: 16px; z-index: 16; touch-action: none; }
-.t-rh-se, .t-rh-nw { cursor: nwse-resize; }
-.t-rh-ne, .t-rh-sw { cursor: nesw-resize; }
-/* Marcas de esquina INVISIBLES por default (antes opacity:.4 siempre): los
-   ticks lila de los 4 handles se veían SIEMPRE en modo vertical (los handles
-   solo se renderizan en libre) y los de abajo dejaban una franja lila pegada al
-   borde inferior de cada terminal — el usuario lo leía como "se corta en lila"
-   (2026-06-25). Ocultas en reposo → el borde queda negro limpio como en mosaico;
-   aparecen solo al hover del propio handle (la zona de drag de 16px sigue activa
-   siempre, así que redimensionar no se pierde). */
-.t-resize-handle::after {
-  content: ""; position: absolute; width: 7px; height: 7px;
-  border: 0 solid var(--ob-accent); opacity: 0; transition: opacity .15s;
-}
-.t-rh-se::after { right: 3px; bottom: 3px; border-right-width: 2px; border-bottom-width: 2px; border-radius: 0 0 3px 0; }
-.t-rh-sw::after { left: 3px;  bottom: 3px; border-left-width: 2px;  border-bottom-width: 2px; border-radius: 0 0 0 3px; }
-.t-rh-ne::after { right: 3px; top: 3px;    border-right-width: 2px; border-top-width: 2px;    border-radius: 0 3px 0 0; }
-.t-rh-nw::after { left: 3px;  top: 3px;    border-left-width: 2px;  border-top-width: 2px;    border-radius: 3px 0 0 0; }
-.t-resize-handle:hover::after { opacity: 1; }
+
 /* feedback al redimensionar; el tamaño NO se transiciona (sigue al cursor instantáneo) */
 .terminal-card.resizing { z-index: 20; border-color: var(--ob-accent); box-shadow: var(--shadow-3), 0 0 0 1px var(--ob-glass-hi); }
 /* en libre cada card es independiente: no atenuar a las demás al arrastrar */
@@ -1104,13 +639,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
 
 /* Card destino al arrastrar para intercambiar (swap): realce sutil. */
 .terminal-card.swap-target { border-color: var(--sb-violet); box-shadow: 0 0 0 2px var(--sb-violet-soft); }
-
-/* Toggle de sonido (vive en #jw-bar como .jw-icon-btn): solo el swap de
-   iconos on/off — el estilo de botón lo da .jw-icon-btn. */
-.terminals-sound-btn .ic-sound-off { display: none; }
-.terminals-sound-btn.muteado .ic-sound-on  { display: none; }
-.terminals-sound-btn.muteado .ic-sound-off { display: inline; }
-.terminals-sound-btn.muteado { color: var(--sb-fg-4); }
 
 /* ═══════════════════════════════════════════════════════════════
    TERMINALES — tarjetas "workstation console" (dark + violeta)
@@ -1409,11 +937,7 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
    span .t-status queda OCULTO pero presente en el DOM para que :has(.t-status-*)
    siga manejando el halo y el glow de la card sin tocar el JS de estado. */
 .t-status { display: none; }
-.t-status-legacy-pip {
-  width: 18px; height: 18px;
-  display: flex; align-items: center; justify-content: center;
-  flex-shrink: 0;
-}
+
 .t-status-pip {
   width: 7px; height: 7px;
   border-radius: 50%;
@@ -2050,19 +1574,12 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
   background:   var(--ob-accent-08);
 }
 
-/* Drag & drop visual feedback (orquestador, editor) */
-.orch-panel.drag-over,
-.panel-editor.drag-over {
+/* Drag & drop visual feedback (orquestador) */
+.orch-panel.drag-over {
   outline: 2px dashed var(--ob-accent);
   outline-offset: -3px;
   background-color: var(--ob-accent-08);
 }
-/* Cuando hay drag-over sobre el editor, hacer que el placeholder lo anuncie */
-.panel-editor.drag-over .monaco-placeholder::after {
-  content: attr(data-drop-hint);
-  color: var(--ob-accent-fg);
-}
-
 /* ── Drag & drop de archivos sobre una TERMINAL (rediseño 2026-07-21) ────────
    Antes: outline dashed plano (los "extremos"). Ahora: "marco de enfoque"
    —anillo inset nítido + viñeta de acento hacia adentro (el overflow:hidden del
@@ -2170,16 +1687,12 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
    en cada frame (carísimo). La entrada anima con transform/opacity (compositor);
    la salida es instantánea (responsive). */
 .panel-terminales,
-.panel-editor,
 .panel-orquestador {
   transition: opacity 180ms ease;
 }
 @keyframes ob-panel-in {
   from { opacity: 0; transform: translateX(14px); }
   to   { opacity: 1; transform: translateX(0); }
-}
-.panel-editor.visible > * {
-  animation: ob-panel-in var(--dur-3) var(--ease-out);
 }
 
 /* Panel orquestador (cuando se oculta).
@@ -2191,25 +1704,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
   display: none !important;
 }
 
-/* Panel editor: llena su pane del dock (la visibilidad la controla
-   .jw-pane[hidden], no una clase .visible propia). */
-.panel-editor {
-  display:        flex;
-  flex:           1 1 0;
-  width:          100%;
-  height:         100%;
-  min-width:      0;
-  background:     var(--bg-panel);
-  /* file-tree (220px) + search-panel (260px, opcional) a la izquierda,
-     monaco-container (flex:1) llenando el resto. */
-  flex-direction: row;
-  overflow:       hidden;
-}
-
-/* Reglas del editor (file-tree, tabs, monaco): viven en
-   sections/editor/editor.css — de-duplicado en el rediseño Obsidian.
-   Antes acá había ~195 líneas duplicadas que pisaban la cascada. */
-
 /* ═══════════════════════════════════════════════════════════════════
    MODALES anchos + acciones de formulario
    (el markup .ps-* de Plugins & Skills se retiró: Extensiones vive en
@@ -2217,18 +1711,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
 ═══════════════════════════════════════════════════════════════════ */
 
 .modal-wide { width: min(900px, calc(var(--jw-vw, 100vw) * .92)); max-width: 900px; }
-
-.form-spacer { flex: 1; }
-.btn-danger {
-  background:    transparent;
-  border:        1px solid var(--danger);
-  color:         var(--danger);
-  padding:       6px 14px;
-  border-radius: var(--radius-sm);
-  cursor:        pointer;
-  font-size:     12px;
-}
-.btn-danger:hover { background: var(--ob-err-08); }
 
 /* ═══════════════════════════════════════════════════════════════════
    MODALES: historial / tmux
@@ -2247,14 +1729,14 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
   font-size:  13px;
   text-align: center;
 }
-/* Skeleton "Cargando…" (ft-empty / hist-empty): 3 filas shimmer del patrón
-   .term-conectando; los textos reales (vacío/error) siguen en .ft-empty/.hist-empty. */
-.ft-empty .skeleton, .hist-empty .skeleton {
+/* Skeleton "Cargando…" (hist-empty): 3 filas shimmer del patrón
+   .term-conectando; los textos reales (vacío/error) siguen en .hist-empty. */
+.hist-empty .skeleton {
   display: block; height: 11px; margin: 0 auto 8px;
 }
-.ft-empty .skeleton:nth-child(1), .hist-empty .skeleton:nth-child(1) { width: 45%; }
-.ft-empty .skeleton:nth-child(2), .hist-empty .skeleton:nth-child(2) { width: 70%; }
-.ft-empty .skeleton:nth-child(3), .hist-empty .skeleton:nth-child(3) { width: 30%; }
+.hist-empty .skeleton:nth-child(1) { width: 45%; }
+.hist-empty .skeleton:nth-child(2) { width: 70%; }
+.hist-empty .skeleton:nth-child(3) { width: 30%; }
 .hist-item {
   display:        flex;
   align-items:    center;
@@ -2311,19 +1793,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
 }
 .hist-del-btn:hover { color: var(--danger); border-color: var(--danger); }
 
-.btn-conectar {
-  background:    var(--accent-soft);
-  border:        1px solid var(--accent);
-  color:         var(--accent-text);
-  padding:       5px 12px;
-  border-radius: var(--radius-sm);
-  font-size:     11px;
-  cursor:        pointer;
-  transition:    background var(--transition);
-}
-.btn-conectar:hover { background: var(--accent); color: white; }
-
-
 /* Botón keybind: 2 estados — normal (muestra tecla) y capturando (escuchando input) */
 .settings-keybind {
   display: inline-flex;
@@ -2368,12 +1837,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
   letter-spacing: 0.02em;
   box-shadow: inset 0 -1px 0 var(--sb-line-2);
 }
-.settings-keybind-edit {
-  font: 500 10.5px 'JetBrains Mono', monospace;
-  color: var(--sb-fg-3);
-  letter-spacing: 0.04em;
-}
-.settings-keybind:hover .settings-keybind-edit { color: var(--sb-fg-1); }
 
 .settings-keybind-listening {
   font: 500 12px var(--font-ui);
@@ -2386,12 +1849,6 @@ body.jw-rail .sb-row.atencion:not(.drop-below)::after { content: ''; position: a
   letter-spacing: 0.04em;
   margin-left: auto;
 }
-.settings-keybind-empty {
-  font: 500 12px var(--font-ui);
-  color: var(--sb-fg-3);
-  font-style: italic;
-}
-
 
 /* ═══════════════════════════════════════════════════════════════════
    CAMPO DE ESCUCHA — "la ventana te escucha" (shell/voice-field.js)
@@ -2718,165 +2175,6 @@ body:has(.voice-pill.dragging) .vp-grip { cursor: grabbing; }
   .vp-wave i { animation: none; transform: scaleY(.5); }
 }
 
-
-
-/* ═══════════════════════════════════════════════════════════════
-   LAUNCHER DE TERMINALES — tiles de layout, agentes, presets
-   (estilo command-center; lógica en workspace.js)
-═══════════════════════════════════════════════════════════════ */
-
-.tl-modal { max-width: 740px; }
-.tl-body  { gap: var(--sp-4); max-height: min(calc(var(--jw-vh, 100vh) * .82), 780px); overflow-y: auto; }
-
-/* ── Labels de sección (con acción opcional a la derecha) ── */
-.tl-label { display: block; font: 700 10px var(--font-ui); letter-spacing: .08em;
-  color: var(--ob-fg-3); margin: 14px 0 6px; }
-.tl-label-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-.tl-label-row .tl-label { margin-bottom: 4px; }
-
-/* ── Ruta del proyecto ── */
-.tl-ruta-row { display: flex; flex-direction: column; gap: 4px; }
-.tl-ruta-field { position: relative; }
-/* Ejemplo "fantasma" SIEMPRE visible dentro del campo: vive detrás del input
-   (que es transparente), así no se borra al escribir. */
-.tl-ruta-ghost { position: absolute; inset: 1px; padding: 0 12px; display: flex; align-items: center;
-  font: 500 13px var(--font-mono); color: var(--ob-fg-4); white-space: nowrap; overflow: hidden;
-  pointer-events: none; border-radius: var(--radius); }
-.tl-ruta-input { width: 100%; background: var(--ob-bg-void); border: 1px solid var(--ob-line-2);
-  border-radius: var(--radius); padding: 9px 12px; color: var(--ob-fg-0); font: 500 13px var(--font-mono);
-  outline: none; box-sizing: border-box; position: relative; background-color: transparent;
-  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
-.tl-ruta-field { background: var(--ob-bg-void); border-radius: var(--radius); }
-.tl-ruta-input:focus { border-color: var(--ob-accent-24); box-shadow: 0 0 0 3px var(--ob-accent-08); }
-.tl-ruta-hint { font: 400 10.5px var(--font-ui); color: var(--ob-fg-4); }
-
-/* Chips de rutas recientes (persisten en jarvis.launcher.rutas) */
-.tl-rutas-recientes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
-.tl-ruta-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px;
-  background: var(--ob-bg-2); border: 1px solid var(--ob-line-1); border-radius: var(--radius-pill);
-  color: var(--ob-fg-2); font: 500 10.5px var(--font-mono); cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out),
-              background var(--dur-1) var(--ease-out); }
-.tl-ruta-chip:hover { color: var(--ob-fg-0); border-color: var(--ob-accent-24); background: var(--ob-accent-08); }
-.tl-ruta-chip svg { color: var(--ob-fg-4); flex: none; }
-
-/* ── Templates de workspace (presets + guardados del usuario) ── */
-.tl-save-tpl { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px;
-  background: none; border: 1px solid var(--ob-line-1); border-radius: var(--radius-pill);
-  color: var(--ob-fg-3); font: 600 10px var(--font-ui); letter-spacing: .04em; cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
-.tl-save-tpl:hover { color: var(--ob-accent-fg); border-color: var(--ob-accent-24); }
-
-.tl-templates { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 3px;
-  scrollbar-width: thin; }
-.tl-tpl { position: relative; flex: none; display: flex; flex-direction: column; align-items: flex-start;
-  gap: 5px; min-width: 118px; max-width: 170px; padding: 9px 11px 8px;
-  background: var(--ob-bg-void); border: 1px solid var(--ob-line-1); border-radius: var(--radius);
-  cursor: pointer; text-align: left;
-  transition: border-color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out),
-              transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
-.tl-tpl:hover { border-color: var(--ob-line-3); transform: translateY(-1px); }
-.tl-tpl.on { border-color: var(--ob-accent-24); background: var(--ob-accent-08);
-  box-shadow: 0 0 16px -8px var(--ob-accent-glow); }
-.tl-tpl-nombre { font: 600 11.5px var(--font-ui); color: var(--ob-fg-1); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.tl-tpl.on .tl-tpl-nombre { color: var(--ob-fg-0); }
-.tl-tpl-logos { display: flex; align-items: center; gap: 7px; }
-.tl-tpl-logo { display: inline-flex; align-items: center; gap: 2px; }
-.tl-tpl-logo i { font: 700 9.5px var(--font-mono); font-style: normal; color: var(--ob-fg-3); }
-.tl-tpl-total { font: 500 9.5px var(--font-mono); letter-spacing: .04em; color: var(--ob-fg-3);
-  text-transform: uppercase; }
-.tl-tpl-del { position: absolute; top: 4px; right: 5px; width: 16px; height: 16px;
-  display: none; align-items: center; justify-content: center; border-radius: 50%;
-  color: var(--ob-fg-3); font: 600 12px/1 var(--font-ui); }
-.tl-tpl:hover .tl-tpl-del { display: inline-flex; }
-.tl-tpl-del:hover { color: var(--ob-err); background: var(--ob-err-08); }
-
-/* ── Grid de cards por CLI ── */
-.tl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
-.tl-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px;
-  padding: 14px 10px 9px; background: var(--ob-bg-void); border: 1px solid var(--ob-line-1);
-  border-radius: var(--radius-lg); cursor: pointer;
-  animation: tl-card-in var(--dur-3) var(--ease-out) backwards;
-  animation-delay: calc(var(--i, 0) * 30ms);
-  transition: border-color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out),
-              transform var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
-.tl-card:hover { border-color: var(--ob-line-3); transform: translateY(-1px); }
-.tl-card:active { transform: translateY(0) scale(.985); }
-.tl-card.on { border-color: var(--ob-accent-24); background: var(--ob-accent-08);
-  box-shadow: 0 0 20px -8px var(--ob-accent-glow); }
-@keyframes tl-card-in { from { opacity: 0; transform: translateY(7px) scale(.97); } }
-.tl-card-logo { display: flex; align-items: center; height: 26px; }
-.tl-card-nombre { font: 500 12px var(--font-ui); color: var(--ob-fg-1); }
-.tl-card.on .tl-card-nombre { color: var(--ob-fg-0); }
-.tl-card-badge { position: absolute; top: -7px; right: -6px; min-width: 19px; height: 19px;
-  display: inline-flex; align-items: center; justify-content: center; padding: 0 5px;
-  background: var(--ob-accent); color: var(--ob-on-accent); font: 700 11px var(--font-mono);
-  border-radius: var(--radius-pill); box-shadow: 0 0 12px -3px var(--ob-accent-glow);
-  pointer-events: none; }
-.tl-card-badge[hidden] { display: none; }  /* el display de la clase le gana al UA [hidden] */
-.tl-card-stepper { display: flex; align-items: center; gap: 11px; background: var(--ob-bg-2);
-  border: 1px solid var(--ob-line-1); border-radius: var(--radius-pill); padding: 1px 9px; }
-.tl-step-btn { color: var(--ob-accent-fg); font: 700 14px/1.5 var(--font-ui); cursor: pointer;
-  width: 16px; text-align: center; user-select: none; }
-.tl-step-btn:hover { color: var(--ob-fg-0); }
-.tl-step-n { font: 700 12px var(--font-mono); color: var(--ob-fg-0); min-width: 13px;
-  text-align: center; user-select: none; }
-.tl-grid-hint { font: 400 10px var(--font-ui); color: var(--ob-fg-3); text-align: center;
-  margin-top: -4px; }
-
-/* ── Capacidad (9 cupos: en uso / a crear / libres) ── */
-.tl-capacidad { display: inline-flex; align-items: center; gap: 8px; }
-.tl-cap-segs { display: inline-flex; gap: 3px; }
-.tl-cap-segs i { width: 11px; height: 4px; border-radius: 2px; background: var(--ob-line-1); }
-.tl-cap-segs i.u { background: var(--ob-fg-4); }
-.tl-cap-segs i.s { background: var(--ob-accent); box-shadow: 0 0 6px -1px var(--ob-accent-glow); }
-.tl-cap-n { font: 600 10px var(--font-mono); color: var(--ob-fg-3); letter-spacing: .04em; }
-
-/* ── Footer ── */
-.tl-footer {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding-top: var(--sp-2);
-  border-top: 1px solid var(--ob-line-1);
-}
-.tl-atajos {
-  display: flex;
-  gap: var(--sp-4);
-  margin-right: auto;
-  font: 500 var(--text-2xs) var(--font-mono);
-  letter-spacing: var(--ls-wide);
-  text-transform: uppercase;
-  color: var(--ob-fg-3);
-}
-.tl-atajos kbd {
-  font: 600 var(--text-2xs) var(--font-mono);
-  color: var(--ob-fg-3);
-  background: var(--ob-bg-2);
-  border: 1px solid var(--ob-line-2);
-  border-radius: 4px;
-  padding: 1px 5px;
-  box-shadow: 0 1.5px 0 var(--ob-line-2);
-}
-/* .tl-launch — CTA premium (base+hover comunes arriba); solo overrides propios */
-.tl-launch {
-  gap: 7px;
-  padding: 9px 18px;
-  box-shadow: inset 0 1px 0 var(--ob-bevel-accent),
-              0 0 18px -5px var(--ob-accent-glow);
-  transition: background var(--dur-1) var(--ease-out),
-              transform var(--dur-1) var(--ease-out),
-              box-shadow var(--dur-1) var(--ease-out);
-}
-.tl-launch:hover {
-  box-shadow: inset 0 1px 0 var(--ob-bevel-accent),
-              0 0 26px -5px var(--ob-accent-glow);
-}
-.tl-launch:active { transform: translateY(0) scale(.98); }
-.tl-launch:disabled { opacity: .55; cursor: default; transform: none; }
-
-
 /* ── Logos de CLIs (rediseño 2026-06) ── */
 .cli-logo        { display: inline-block; flex: none; border-radius: 4px; }
 .cli-logo-inv    { filter: invert(1) brightness(0.85); }
@@ -2888,7 +2186,6 @@ body.jw-resizing iframe,
 body.tl-resizing iframe {
   pointer-events: none !important;
 }
-
 
 /* ── «Instalar» un CLI que falta (picker de Nueva terminal + modal Agregar proyecto) ──
    Los CLIs sin instalar YA NO se esconden: se ven en su lugar, atenuados, y al pasar el
