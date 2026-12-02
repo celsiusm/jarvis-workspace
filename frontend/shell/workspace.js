@@ -64,7 +64,7 @@ async function _abrirEditorWorkspace() {
   const ed = window.JarvisSlideEditor;
   if (!ed) return;
   if (ed.isOpen?.()) { ed.toggle?.(); return; }
-  setSidebarView('editor');               // la franja DIBUJA el árbol de archivos del workspace
+  setSidebarView('editor');               // la pestaña «Archivos» del panel muestra el árbol
   ed.toggle?.();                          // con pestañas previas esto ya lo abre
   if (ed.isOpen?.()) return;
   const data = await _sbFetchTree(projectId);
@@ -1815,7 +1815,8 @@ function _sbLeerEntry(entry, prefijo, acc) {
   });
 }
 
-// Drop de archivos/carpetas del ESCRITORIO sobre el árbol del proyecto.
+// Drop de archivos/carpetas del ESCRITORIO sobre el árbol del proyecto (id null =
+// el proyecto actual al momento de soltar).
 // Un .zip suelto arriba de todo se extrae como carpeta; zips dentro de una
 // carpeta arrastrada se suben como archivos (son parte del contenido).
 function _sbCablearDropSubida(zona, id) {
@@ -1843,8 +1844,9 @@ function _sbCablearDropSubida(zona, id) {
     const esZipSuelto = (f) => /\.zip$/i.test(f.name) && (f.webkitRelativePath || f.name) === f.name;
     const zips  = acc.filter(esZipSuelto);
     const resto = acc.filter(f => !esZipSuelto(f));
-    for (const z of zips) await _sbSubirZip(id, z);
-    if (resto.length) await _sbSubir(id, resto);
+    const pid = id ?? projectId;   // sin id fijo (pestaña «Archivos»): el proyecto que estás mirando
+    for (const z of zips) await _sbSubirZip(pid, z);
+    if (resto.length) await _sbSubir(pid, resto);
   });
 }
 // Eliminar archivo/carpeta CON confirmación (modal glass). tipo: 'file' | 'dir'.
@@ -1871,10 +1873,22 @@ async function _sbEliminar(id, path, tipo, name) {
 async function _sbAbrirArchivo(projId, path, opts) {
   try {
     if (String(projId) !== String(projectId)) await cambiarProyecto(projId);
-    // Editor deslizante (reemplaza al Monaco del dock): sale por la izquierda.
+    // El editor se acomoda a la derecha de las terminales, al lado de «Archivos».
     window.JarvisSlideEditor?.abrirArchivo?.(projId, path, opts);
   } catch {}
 }
+
+// Acciones que la pestaña «Archivos» (sections/files/) le pide al shell: siempre
+// sobre el proyecto ACTUAL.
+window.JarvisArchivosHost = {
+  arbol: (forzar) => { if (forzar) _sbTreeCache[projectId] = null; return _sbFetchTree(projectId); },
+  abrir: (path, opts) => _sbAbrirArchivo(projectId, path, opts),
+  crear: (nombre, tipo) => _sbCrear(projectId, nombre, tipo),
+  subir: (anchor) => _sbMenuSubir(anchor, projectId),
+  eliminar: (path, tipo, nombre) => _sbEliminar(projectId, path, tipo, nombre),
+  menuZip: (x, y, path, nombre) => _sbMenuZip(x, y, projectId, path, nombre),
+  cablearDrop: (zona) => _sbCablearDropSubida(zona, null),
+};
 
 // Abrir `ruta` (relativa al proyecto, o absoluta dentro de él) en el editor, en
 // `linea`:`col`. La usan los links `archivo:línea` de las terminales, «Abrir» de
@@ -2246,6 +2260,7 @@ async function cambiarProyecto(nuevoId) {
   window.JarvisReview?.onProjectChanged(projectId);
   window.JarvisSettings?.onProjectChanged(projectId);
   window.JarvisSidebar?.onProjectChanged?.(projectId);
+  window.JarvisArchivos?.onProjectChanged?.(projectId);
   window.WebPreview?.onProjectChanged?.(projectId);
   // Re-apuntar el mobile preview ANTES de que el dock restaure: si restaura
   // DIRECTO a Móvil (sin flash), dispara onTabShown('mobile') → abrir(), que
@@ -2346,6 +2361,7 @@ window.addEventListener('popstate', async e => {
     window.JarvisReview?.onProjectChanged(projectId);
     window.JarvisSettings?.onProjectChanged(projectId);
     window.JarvisSidebar?.onProjectChanged?.(projectId);
+    window.JarvisArchivos?.onProjectChanged?.(projectId);
     window.WebPreview?.onProjectChanged?.(projectId);
     window.MobilePreview?.init?.(projectId);   // re-apuntar antes del restore directo a Móvil (ver cambiarProyecto)
     window.JarvisDock?.onProjectChanged(projectId);
@@ -3794,6 +3810,9 @@ function _onDockTabShown(tab) {
       break;
     case 'review':
       window.JarvisReview?.mostrarEnPane?.();   // Task 26 lo define
+      break;
+    case 'files':
+      window.JarvisArchivos?.mostrarEnPane?.();
       break;
     case 'preview': {
       // Lazy-init: monta el browser embebido la primera vez (idempotente),

@@ -47,6 +47,7 @@
   function _leer(k, def) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? def : v; } catch { return def; } }
   function _guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin storage */ } }
   const _pid = () => new URLSearchParams(location.search).get('id');
+  const _plan = (p) => global.JarvisUsoCuentas?.nombrePlan?.(p) || p || '';
 
   // ── Fetch ────────────────────────────────────────────────────────
   async function _json(url, opts) {
@@ -134,7 +135,7 @@
     const v = P.ventanaPrincipal(r.uso);
     const pct = v ? Math.round(v.usado) : null;
     b.innerHTML = `<span class="sb2-av" aria-hidden="true">${esc(P.inicial(r.nombre))}</span>
-      <span class="sb2-fn"><span class="sb2-fn-n" data-i18n-skip>${esc(r.nombre)}</span>${r.plan ? `<span class="sb2-plan" data-i18n-skip> · ${esc(r.plan)}</span>` : ''}</span>
+      <span class="sb2-fn"><span class="sb2-fn-n" data-i18n-skip>${esc(r.nombre)}</span>${r.plan ? `<span class="sb2-plan" data-i18n-skip> · ${esc(_plan(r.plan))}</span>` : ''}</span>
       ${pct != null ? `<span class="sb2-ring5${pct >= 90 ? ' alto' : ''}" style="--p:${pct}" aria-hidden="true"></span>` : ''}`;
     b.title = pct != null ? `${P.etiquetaVentana(v, t)}: ${pct}% ${t('usado')}` : r.nombre;
   }
@@ -153,7 +154,7 @@
       const nota = !vs.length ? `<p class="sbp-nota">${esc(t(estado === 'no_soportado' ? 'Este CLI no informa su uso'
         : estado === 'token_vencido' ? 'Sesión vencida — volvé a iniciar sesión' : 'Sin datos de uso'))}</p>` : '';
       return `<div class="sbp-c">
-        <div class="sbp-ch">${global.cliLogo ? global.cliLogo(cuenta.tipo, 14) : ''}<b data-i18n-skip>${esc(cuenta.label || cuenta.email || cuenta.tipo)}</b>${uso && uso.plan ? `<small data-i18n-skip>${esc(uso.plan)}</small>` : ''}</div>
+        <div class="sbp-ch">${global.cliLogo ? global.cliLogo(cuenta.tipo, 14) : ''}<b data-i18n-skip>${esc(cuenta.label || cuenta.email || cuenta.tipo)}</b>${uso && uso.plan ? `<small data-i18n-skip>${esc(_plan(uso.plan))}</small>` : ''}</div>
         ${vs.map(_barra).join('')}${nota}</div>`;
     }).join('') : `<p class="sbp-nota">${esc(t('Este proyecto todavía no usa ninguna IA con cuenta.'))}</p>`;
     _popEl.innerHTML = `<div class="sbp-h">${esc(t('Uso en este proyecto'))}</div>${cuerpo}
@@ -267,6 +268,7 @@
       return `<div class="sbf-it ${m}" data-tid="${esc(a.id)}">
         <div class="sbf-it-h">${_quien(a)}<span class="sbf-t">${esc(P.hace(P.finTs(a, ahora()), ahora(), t))}</span></div>
         <p class="sbf-txt" data-i18n-skip>${esc(texto)}</p>
+        ${preg && preg.contexto ? `<pre class="sbf-ctx" data-i18n-skip>${esc(String(preg.contexto).split('\n').slice(0, 3).join('\n'))}</pre>` : ''}
         <div class="sbf-acts">${acciones}<span class="sbf-sp"></span>
           <button class="sbf-ic" type="button" data-sbf="ir" data-pid="${esc(a.project_id)}" data-tid="${esc(a.id)}" title="${esc(t('Ir a la terminal'))}" aria-label="${esc(t('Ir a la terminal'))}">${IC.ir}</button>
           <button class="sbf-ic" type="button" data-sbf="visto" data-tid="${esc(a.id)}" title="${esc(t('Marcar como visto'))}" aria-label="${esc(t('Marcar como visto'))}">${IC.check}</button>
@@ -305,7 +307,7 @@
     const chips = Object.keys(P.FILTROS).map((k) =>
       `<button class="sbf-chip${k === _filtro ? ' on' : ''}" type="button" data-sbf="filtro" data-filtro="${k}" aria-pressed="${k === _filtro}">${esc(t(_NOMBRES_FILTRO[k]))}</button>`).join('');
     const dias = P.porDia(P.filtrarActividad(_actividad, _filtro), ahora(), new Date().getTimezoneOffset());
-    const hora = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const hora = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     const etiquetaDia = (d) => d === 'hoy' ? t('Hoy') : d === 'ayer' ? t('Ayer')
       : new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
     const cuerpo = dias.length ? dias.map((d) => `

@@ -254,7 +254,7 @@ body.jw-rail .gh-crumb-center { left: calc(50% - 29px); }
 .jw-dock {
   flex: 0 0 auto;            /* el ancho lo manda style.width inline desde JS */
   width: 340px;             /* default; JS lo sobrescribe */
-  min-width: 300px;
+  min-width: 180px;         /* «Archivos» baja hasta 180 (modo compacto); el resto lo acota el JS a 300 */
   display: flex;
   flex-direction: column;
   background: var(--ob-bg-1);
@@ -406,42 +406,26 @@ body.jw-resizing { cursor: col-resize; user-select: none; }
    franja) + modal con novedades + overlay de "actualizando". Lo crea
    updater.js. Theme-aware (var(--ob-*)), con prefers-reduced-motion.
 ═══════════════════════════════════════════════════════════════ */
-/* Botón "Actualizar ahora" = HALO CÓNICO (C1, elegido 2026-06-19): mismo aro
-   giratorio que el chip de versión (identidad de familia) + flecha animada que
-   sube, SALE del botón y vuelve (A2 "suave", ascenso lento). El chip ES el aro
-   (padding = grosor); el contenido vive en .jw-up-in (overflow:hidden = clipea
-   la flecha al salir). Solo aparece con update. updater.js lo crea y lo ancla
-   abajo de la franja. Theme-aware (var(--ob-*)). */
-@property --jw-up-ang { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+/* «Actualizar Jarvis» (rediseño 2026-12): un botón claro a todo el ancho al pie
+   del sidebar, ícono de descarga + texto. Sin versión (vive en ⚙) ni halo
+   animado: el botón ya dice todo por estar ahí. Theme-aware (var(--ob-*)). */
 #jw-update-banner {
-  position: relative;
-  margin-top: auto;                 /* ancla abajo de todo en la franja flex-column */
-  margin-bottom: 4px;
-  width: 100%;
-  height: 40px;
-  padding: 1.5px;                   /* grosor del aro */
-  border: 0;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  background: conic-gradient(from var(--jw-up-ang),
-    transparent 0deg, var(--ob-accent) 80deg, var(--ob-accent-fg) 120deg, transparent 215deg, transparent 360deg);
-  /* aro que gira + glow que respira sincronizado al mismo reloj */
-  animation: jw-up-halo 3s linear infinite, jw-up-glow 3s linear infinite;
-  transition: filter 200ms ease, box-shadow 280ms ease;
+  position: relative; display: block; width: 100%; height: 38px; padding: 0; border: 0; cursor: pointer;
+  border-radius: 10px; color: var(--ob-bg-0); background: color-mix(in oklch, var(--ob-fg-0) 88%, transparent);
+  box-shadow: 0 6px 18px -10px color-mix(in oklch, var(--ob-bg-void) 70%, transparent);
+  transition: background 140ms ease, transform 120ms ease;
 }
 #jw-update-banner[hidden] { display: none; }
+#jw-update-banner:hover { background: var(--ob-fg-0); }
+#jw-update-banner:active { transform: scale(.985); }
 #jw-update-banner:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-#jw-update-banner:hover {
-  filter: brightness(1.06);
-  animation: jw-up-halo 3s linear infinite;   /* el pulso cede al glow fijo del hover */
-  box-shadow: 0 0 26px -4px var(--ob-accent-glow), 0 10px 36px -10px var(--ob-accent-glow);
-}
-#jw-update-banner:active { filter: brightness(.97); }
-@keyframes jw-up-halo { to { --jw-up-ang: 360deg; } }
-@keyframes jw-up-glow {          /* el glow acompaña cada vuelta del arco (sutil) */
-  0%, 100% { box-shadow: 0 0 10px -6px var(--ob-accent-glow); }
-  50%      { box-shadow: 0 0 20px -5px var(--ob-accent-glow); }
-}
+.jw-up-in { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.jw-up-face { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.jw-up-face b { font: 650 13px var(--font-ui); color: inherit; letter-spacing: .005em; }
+.jw-up-mark { width: 15px; height: 15px; display: grid; place-items: center; }
+.jw-up-mark svg { width: 15px; height: 15px; display: block; }
+body.jw-rail #jw-update-banner { width: 40px; height: 40px; margin: 0 auto; border-radius: 12px; }
+body.jw-rail .jw-up-face b { display: none; }
 
 /* Banner de RENDIMIENTO (server en uvloop → cortes de tipeo). Pill plana,
    theme-aware (tokens --ob-*), distinta del halo animado del de update. */
@@ -470,48 +454,6 @@ body.jw-resizing { cursor: col-resize; user-select: none; }
 #jw-loop-banner:hover .jw-lb-in { background: linear-gradient(180deg, var(--ob-accent-08), var(--ob-bg-2)); }
 .jw-lb-ic { font-size: 13px; line-height: 1; }
 
-/* La cara interna (clipper): recorta las dos caras que se deslizan en hover. */
-.jw-up-in {
-  position: absolute; inset: 1.5px; overflow: hidden;
-  border-radius: 10.5px;
-  background: linear-gradient(180deg, var(--ob-accent-14), transparent 60%), var(--ob-bg-2);
-  transition: background 140ms ease;
-}
-#jw-update-banner:hover .jw-up-in { background: linear-gradient(180deg, var(--ob-accent-24), transparent 60%), var(--ob-bg-2); }
-/* Dos caras superpuestas: idle (marca + CTA) ⇄ hover (salto de versión), giro lento. */
-.jw-up-face {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
-  font-family: var(--font-ui);
-  transition: transform .55s cubic-bezier(.22,1,.36,1), opacity .55s cubic-bezier(.22,1,.36,1);
-}
-.jw-up-face b { font: 700 12.5px var(--font-ui); color: var(--ob-fg-0); letter-spacing: .01em; }
-.jw-up-hover { transform: translateY(110%); opacity: 0; }
-.jw-up-hover b { font: 600 11px 'JetBrains Mono', ui-monospace, monospace; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-.jw-up-hover b s { text-decoration: none; color: var(--ob-fg-3); }
-#jw-update-banner:hover .jw-up-idle, #jw-update-banner:focus-visible .jw-up-idle { transform: translateY(-110%); opacity: 0; }
-#jw-update-banner:hover .jw-up-hover, #jw-update-banner:focus-visible .jw-up-hover { transform: none; opacity: 1; }
-/* La marca Jarvis SE PLOTEA: la cinta se dibuja y la chispa estalla en la cúspide. */
-.jw-up-mark { width: 16px; height: 16px; display: block; color: var(--ob-accent-fg); }
-.jw-up-trazo { stroke-dasharray: 100 100; stroke-dashoffset: 100; animation: jw-up-draw 3.4s cubic-bezier(.65,0,.35,1) infinite; }
-@keyframes jw-up-draw {
-  0%, 8%    { stroke-dashoffset: 100; opacity: 1; }
-  46%       { stroke-dashoffset: 0;   opacity: 1; }
-  82%       { stroke-dashoffset: 0;   opacity: 1; }
-  94%, 100% { stroke-dashoffset: 0;   opacity: 0; }
-}
-.jw-up-chispa { transform-box: fill-box; transform-origin: center; animation: jw-up-pop 3.4s cubic-bezier(.22,1,.36,1) infinite; }
-@keyframes jw-up-pop {
-  0%, 40%   { transform: scale(0);    opacity: 0; }
-  50%       { transform: scale(1.45); opacity: 1; }
-  58%       { transform: scale(1); }
-  82%       { transform: scale(1);    opacity: 1; }
-  94%, 100% { transform: scale(1);    opacity: 0; }
-}
-/* Riel: el botón de update se vuelve un cuadrado (solo la marca ploteándose). */
-body.jw-rail #jw-update-banner { width: 40px; height: 40px; margin-left: auto; margin-right: auto; border-radius: 12px; }
-body.jw-rail .jw-up-idle b { display: none; }
-body.jw-rail .jw-up-hover { display: none; }
-
 /* ── Tooltip flotante del riel (fixed → nunca lo recorta la franja) ── */
 .jw-railtip {
   position: fixed; z-index: var(--z-tooltip, 900); pointer-events: none;
@@ -522,13 +464,6 @@ body.jw-rail .jw-up-hover { display: none; }
   transition: opacity 140ms cubic-bezier(.22,1,.36,1), transform 140ms cubic-bezier(.22,1,.36,1);
 }
 .jw-railtip.on { opacity: 1; transform: translate(0, -50%); }
-
-@media (prefers-reduced-motion: reduce) {
-  #jw-update-banner { animation: none; background: conic-gradient(from 120deg, transparent, var(--ob-accent) 90deg, transparent 210deg); }
-  .jw-up-trazo, .jw-up-chispa { animation: none; }
-  .jw-up-trazo { stroke-dashoffset: 0; }
-  .jw-up-chispa { opacity: 1; }
-}
 
 /* Overlay + card del modal */
 .jw-up-overlay {

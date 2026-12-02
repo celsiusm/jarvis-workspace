@@ -1,10 +1,11 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   window.JarvisSlideEditor — editor deslizante (visor de código)
-   Reemplaza al editor Monaco del dock. Al tocar un archivo del árbol de la
-   franja izquierda, el editor SALE POR LA IZQUIERDA (pegado a la franja), solo
-   para VER código; las terminales se reacomodan. Movible izq⇄der (drag del
-   header), resize (splitter), reorder de pestañas (drag). Portado del prototipo
-   /static/preview-editor-left/ — contenido real vía GET /files/read.
+   window.JarvisSlideEditor — el editor de código (rediseño 2026-12).
+   Se acomoda a la DERECHA de las terminales, pegado a la pestaña «Archivos»
+   del panel (sections/files/): una sola fila con las pestañas planas y las
+   acciones (ver cambios, copiar ruta, maximizar, cerrar), barras de cambios
+   de git en el margen de números y un pie mínimo (ruta · +N · Ln/Col ·
+   lenguaje · rama). Divisor arrastrable contra las terminales; el ancho se
+   recuerda por proyecto. Contenido vía GET /files/read, guardado con Ctrl+S.
 
    DOM esperado (en workspace.html, dentro de .jw-content):
      <section class="jw-ed" id="jw-editor">
@@ -19,17 +20,24 @@
 
   // ── iconos ──
   const IC = {
-    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3v5h5"/><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/></svg>',
-    max:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></svg>',
-    close:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-    x:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/></svg>',
+    diff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5V15a3 3 0 0 0 3 3h6.5M18 15.5V9a3 3 0 0 0-3-3H8.5"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg>',
+    max:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M20 9V5.5A1.5 1.5 0 0 0 18.5 4H15M4 15v3.5A1.5 1.5 0 0 0 5.5 20H9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15"/></svg>',
+    close:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    x:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>',
     img:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L5 21"/></svg>',
     folderOpen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 14l1.5-3.5A2 2 0 0 1 9.3 9H21l-2.4 6.3A2 2 0 0 1 16.7 17H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4.5a2 2 0 0 1 1.4.6L11 6h5a2 2 0 0 1 2 2v1"/></svg>',
     up:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 15l-6-6-6 6"/></svg>',
     down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
+    rama: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-11.5 6.5"/></svg>',
   };
+  // Tono del ícono del archivo por extensión (mismo criterio que «Archivos»).
+  const _TONO = { js: 85, mjs: 85, ts: 230, tsx: 230, jsx: 85, py: 240, md: 260, html: 30, htm: 30, css: 200, scss: 200, json: 60, sh: 140, yml: 330, yaml: 330 };
+  const _tono = (name) => _TONO[(String(name).split('.').pop() || '').toLowerCase()] ?? 260;
+  const _t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
 
   // ── resaltador de sintaxis (char-walker por línea; barato, sin deps) ──
   const KW = new Set(('def class return import from as async await if elif else for while try except finally with lambda True False None self and or not in is const let var function of new this typeof export default public private static void int float string bool null true false struct enum interface type match case switch break continue yield raise throw pass del global nonlocal').split(' '));
@@ -41,6 +49,8 @@
     markdown: 'md', plaintext: 'md', text: 'md', log: 'md',
     html: 'html', xml: 'html', svg: 'html', vue: 'html',
   };
+  const NOMBRE_LANG = { javascript: 'JavaScript', typescript: 'TypeScript', python: 'Python', json: 'JSON', markdown: 'Markdown', html: 'HTML',
+    css: 'CSS', scss: 'SCSS', shell: 'Shell', yaml: 'YAML', plaintext: 'Texto', go: 'Go', rust: 'Rust', java: 'Java' };
   const hlLang = (m) => LANGMAP[m] || 'js';
   function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function isW(c) { return c && /[A-Za-z0-9_@$]/.test(c); }
@@ -62,28 +72,46 @@
     }
     return o;
   }
-  function renderCode(body, lang) {
-    return '<ol class="code">' + body.split('\n').map(l => '<li><code>' + (l.length ? hl(l, lang) : '<span class="empty">.</span>') + '</code></li>').join('') + '</ol>';
+
+  // ── Lógica pura: barras de cambios del margen y ancho ──
+  /** Hunks de /files/git-diff ([{start, end, type: add|mod|del}]) → clase por
+   *  número de línea (1-based) + cuántas líneas cambiaron. */
+  function marcasDeHunks(hunks) {
+    const porLinea = {};
+    let cambiadas = 0;
+    for (const h of Array.isArray(hunks) ? hunks : []) {
+      const a = Math.max(1, h.start | 0), b = Math.max(a, h.end | 0);
+      if (h.type === 'del') { porLinea[a] = porLinea[a] || 'del'; continue; }
+      for (let l = a; l <= b; l++) porLinea[l] = h.type === 'add' ? 'add' : 'mod';
+      cambiadas += b - a + 1;
+    }
+    return { porLinea, cambiadas };
   }
+  /** Ancho del editor a restaurar: el guardado del proyecto, acotado. */
+  function anchoInicial(guardado, contentW) {
+    const max = Math.max(320, Math.round((contentW || 0) * 0.72));
+    const w = Number.isFinite(guardado) ? guardado : 600;
+    return Math.min(max, Math.max(320, Math.round(w)));
+  }
+  const pure = { marcasDeHunks, anchoInicial };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = pure; }
+  if (typeof document === 'undefined') return;
 
   // ── estado ──
-  const state = { open: [], active: null, editorOpen: false, dock: 'left', w: 520 };
-  const _cache = {};          // path -> {content,language,size} | {binary,kind,size}
+  const state = { open: [], active: null, editorOpen: false, w: 600 };
+  const _cache = {};          // path -> {content,language,size,saved,dirty,hunks} | {binary,kind,size}
   let _projId = null;
   let _reorderEndAt = 0;
 
   const $ = (id) => document.getElementById(id);
   const contentEl = () => $('jw-content');
   const editorEl  = () => $('jw-editor');
-  const termsEl   = () => document.querySelector('.panel-terminales');
   const relayoutTerms = () => { try { global.TerminalLayout?.relayoutAll?.(); } catch (_) {} };
-  // Zoom de la Escala: el mouse llega en píxeles de PANTALLA y todo lo que se
-  // escribe en un style (left/width) se lee en píxeles CSS. Sin dividir, con la
-  // app escalada el editor no sigue al cursor al arrastrarlo ni al redimensionarlo.
   const _z = () => (global.JarvisEscala && global.JarvisEscala.zoom) ? global.JarvisEscala.zoom() : 1;
-  const _rectCss = (r, z) => ({ left: r.left / z, right: r.right / z, top: r.top / z,
-                                bottom: r.bottom / z, width: r.width / z, height: r.height / z });
   const setInteract = (v) => { try { global.TerminalLayout?.setInteracting?.(v); } catch (_) {} };
+  const _avisar = (detail) => { try { global.dispatchEvent(new CustomEvent('jarvis:editor', { detail })); } catch (_) {} };
+  const _kAncho = () => `jarvis.editor.w.${_projId}`;
+  function _anchoGuardado() { try { return parseInt(localStorage.getItem(_kAncho()), 10); } catch (_) { return NaN; } }
 
   // ════════════════ API ════════════════
   // A qué línea ir cuando el archivo termine de montarse (links `archivo:línea`
@@ -96,18 +124,16 @@
     const name = path.split('/').pop();
     if (!state.open.find(t => t.path === path)) { state.open.push({ path, name }); if (state.open.length > 8) state.open.shift(); }
     state.active = path;
-    const wasOpen = state.editorOpen;
     _ensureOpen();
     renderTabs();
     renderActive();
-    if (!wasOpen) _slidein();
+    _avisar({ tipo: 'activo', path });
   }
   function cerrar() {
     state.editorOpen = false; state.active = null; state.open = [];
     const c = contentEl(); if (c) { c.removeAttribute('data-editor-open'); c.classList.remove('jw-ed-max'); }
-    document.querySelectorAll('.sb-ffile.sel').forEach(f => f.classList.remove('sel'));
-    try { global.JarvisStripFiles?.colapsar?.(); } catch (_) {}   // al salir del editor, el árbol de la franja se esconde de nuevo
-    _animRefit();   // el width anima 520→0 (smooth, sin salto); refit de xterm UNA vez al terminar
+    _avisar({ tipo: 'activo', path: null });
+    _animRefit();
   }
   // Gatea el refit de xterm mientras el width del editor anima (abrir/cerrar), y hace
   // UN refit al terminar la transición → sin tormenta de redraws ni salto/parpadeo.
@@ -124,24 +150,22 @@
   }
   function toggle() {
     if (state.editorOpen) cerrar();
-    else if (state.open.length) { _ensureOpen(); renderTabs(); renderActive(); _slidein(); }
+    else if (state.open.length) { _ensureOpen(); renderTabs(); renderActive(); _avisar({ tipo: 'activo', path: state.active }); }
   }
   function onProjectChanged(projId) {
     _projId = projId;
     for (const k in _cache) delete _cache[k];
-    for (const k in _ramas) delete _ramas[k];   // la rama se vuelve a consultar (puede haber cambiado)
     cerrar();
   }
   function isOpen() { return state.editorOpen; }
   // ¿Hay algún archivo con cambios sin guardar? onProjectChanged vacía _cache
-  // (donde viven los buffers), así que el shell pregunta ANTES de cambiar de
-  // proyecto.
+  // (donde viven los buffers), así que el shell pregunta ANTES de cambiar de proyecto.
   function hayDirty() { return Object.values(_cache).some(b => b && b.dirty); }
   async function confirmarDescarteSiSucio() {
     if (!hayDirty()) return true;
-    return global.confirmar?.('Hay archivos sin guardar. ¿Descartar los cambios y continuar?', {
-      titulo: 'Cambios sin guardar', confirmText: 'Descartar y salir',
-      cancelText: 'Seguir editando', peligro: true,
+    return global.confirmar?.(_t('Hay archivos sin guardar. ¿Descartar los cambios y continuar?'), {
+      titulo: _t('Cambios sin guardar'), confirmText: _t('Descartar y salir'),
+      cancelText: _t('Seguir editando'), peligro: true,
     }) ?? true;
   }
   // Aviso nativo al cerrar/recargar la pestaña (una sola vez, no por proyecto).
@@ -151,70 +175,65 @@
 
   // ════════════════ apertura / layout ════════════════
   function _ensureOpen() {
+    const ya = state.editorOpen;
     state.editorOpen = true;
     const c = contentEl(), ed = editorEl();
     if (!c || !ed) return;
-    if (!c.dataset.editorDock) c.dataset.editorDock = state.dock;
+    if (!ya) state.w = anchoInicial(_anchoGuardado(), c.getBoundingClientRect().width / _z());
     c.setAttribute('data-editor-open', '');
     if (!c.classList.contains('jw-ed-max')) ed.style.width = state.w + 'px';
-    _animRefit();   // el width anima 0→state.w (smooth); refit de xterm UNA vez al terminar
-  }
-  function _slidein() {
-    const ed = editorEl(); if (!ed) return;
-    ed.classList.remove('jw-ed-slidein'); void ed.offsetWidth; ed.classList.add('jw-ed-slidein');
+    if (!ya) _animRefit();   // el width anima 0→state.w (smooth); refit de xterm UNA vez al terminar
   }
 
   // ════════════════ render del archivo activo ════════════════
-  function _headHTML(path, name, meta) {
-    // Una sola línea: nombre + carpeta (›) a la izquierda, lenguaje/líneas a la derecha.
-    const dirs = path.split('/').slice(0, -1);
-    const crumb = dirs.map(s => `<span>${esc(s)}</span>`).join('<i class="eh-sep" aria-hidden="true">›</i>');
-    return `<div class="ed-head"><div class="eh-row">
-      <div class="eh-name" title="${esc(path)}">${esc(name)}</div>
-      ${dirs.length ? `<div class="eh-path">${crumb}</div>` : '<div class="eh-path"></div>'}
-      ${meta ? `<div class="eh-meta">${meta}</div>` : ''}
-    </div></div>`;
-  }
   function renderActive() {
     const path = state.active; if (!path) return;
-    const name = state.open.find(t => t.path === path)?.name || path.split('/').pop();
     const body = $('jw-ed-body'); if (!body) return;
     const cached = _cache[path];
-    if (cached) { _paint(body, path, name, cached); return; }
-    body.innerHTML = _headHTML(path, name, '') + `<div class="ed-msg">Cargando…</div>`;
+    if (cached) { _paint(body, path, cached); return; }
+    body.innerHTML = `<div class="ed-msg">${esc(_t('Cargando…'))}</div>`;
     _renderStatus(null);
     fetch(`/api/projects/${encodeURIComponent(_projId)}/files/read?path=${encodeURIComponent(path)}`)
       .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(data => {
-        _cache[path] = data.binary ? { binary: true, kind: data.kind, size: data.size } : { content: data.content, saved: data.content, language: data.language, size: data.size };
-        if (state.active === path) _paint(body, path, name, _cache[path]);
+        _cache[path] = data.binary ? { binary: true, kind: data.kind, size: data.size } : { content: data.content, saved: data.content, language: data.language, size: data.size, hunks: [] };
+        if (state.active === path) _paint(body, path, _cache[path]);
+        if (!data.binary) _cargarHunks(path);
       })
-      .catch(() => { if (state.active === path) { body.innerHTML = _headHTML(path, name, '') + `<div class="ed-msg">${IC.warn}<span>No se pudo abrir el archivo</span></div>`; _renderStatus(null); } });
+      .catch(() => { if (state.active === path) { body.innerHTML = `<div class="ed-msg">${IC.warn}<span>${esc(_t('No se pudo abrir el archivo'))}</span></div>`; _renderStatus(null); } });
+  }
+  // Rangos cambiados vs HEAD → barras del margen y el «+N» del pie.
+  function _cargarHunks(path) {
+    fetch(`/api/projects/${encodeURIComponent(_projId)}/files/git-diff?path=${encodeURIComponent(path)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        const buf = _cache[path];
+        if (!d || !buf || buf.binary) return;
+        buf.hunks = d.hunks || [];
+        if (state.active === path) { buf._gut?.(); _renderStatus(buf); }
+      })
+      .catch(() => {});
   }
   // capa resaltada PLANA (una línea por línea del textarea, para alinear el overlay)
   function renderCodeFlat(content, lang) {
     return content.split('\n').map(l => l.length ? hl(l, lang) : '').join('\n');
   }
-  function _paint(body, path, name, data) {
+  function _paint(body, path, data) {
     if (data.binary) {
-      const meta = `<span class="lang">${(data.kind || 'BIN').toUpperCase()}</span><span>${_fmtSize(data.size)}</span>`;
-      const inner = data.kind === 'image'
-        ? `<div class="ed-msg">${IC.img}<span>Imagen — se ve en el navegador</span></div>`
-        : `<div class="ed-msg">${IC.warn}<span>Archivo binario</span></div>`;
-      body.innerHTML = _headHTML(path, name, meta) + inner;
+      body.innerHTML = data.kind === 'image'
+        ? `<div class="ed-msg">${IC.img}<span>${esc(_t('Imagen — se ve en el navegador'))}</span></div>`
+        : `<div class="ed-msg">${IC.warn}<span>${esc(_t('Archivo binario'))}</span></div>`;
       _renderStatus(data);
       return;
     }
-    const lang = hlLang(data.language);
-    const lines = data.content.split('\n').length;
-    const meta = `<span class="lang">${(data.language || lang).toUpperCase()}</span><span>${lines} <span>líneas</span></span>`;
-    body.innerHTML = _headHTML(path, name, meta) + `<div class="code-wrap" data-i18n-skip></div>`;   // data-i18n-skip: el i18n NO debe tocar el código
-    _mountEditor(body.querySelector('.code-wrap'), path, data.content, lang);
+    body.innerHTML = `<div class="code-wrap" data-i18n-skip></div>`;   // data-i18n-skip: el i18n NO debe tocar el código
+    _mountEditor(body.querySelector('.code-wrap'), path, data.content, hlLang(data.language));
     _renderStatus(data);
     if (data.dirty) _markDirty(path, true);
   }
   // Monta el editor: textarea transparente (front, editable) + capa resaltada (atrás)
-  // + gutter de líneas + línea activa. El textarea es el scroller; los demás sincronizan.
+  // + margen de números (con las barras de cambios) + línea activa. El textarea es
+  // el scroller; los demás sincronizan.
   function _mountEditor(wrap, path, content, lang) {
     wrap.innerHTML = '';
     const gutter = document.createElement('div'); gutter.className = 'ce-gutter';
@@ -224,26 +243,38 @@
     hlEl.append(bg, code);
     const ta = document.createElement('textarea'); ta.className = 'ce-input';
     ta.spellcheck = false; ta.value = content;
-    ['wrap', 'autocomplete', 'autocapitalize', 'autocorrect'].forEach(a => ta.setAttribute(a, a === 'wrap' ? 'off' : 'off'));
+    ['wrap', 'autocomplete', 'autocapitalize', 'autocorrect'].forEach(a => ta.setAttribute(a, 'off'));
     wrap.append(gutter, hlEl, ta);
     const cs = getComputedStyle(ta), lh = parseFloat(cs.lineHeight) || 21.25, pt = parseFloat(cs.paddingTop) || 14;
-    let curLine = -1, gN = -1;
+    let curLine = -1, gFirma = '';
+    const buf = _cache[path];
     const repaint = () => { code.innerHTML = renderCodeFlat(ta.value, lang) + '\n'; };
     const gutUpdate = () => {
       const n = ta.value.split('\n').length;
-      if (n === gN) return; gN = n;
-      let s = ''; for (let i = 1; i <= n; i++) s += '<i' + (i - 1 === curLine ? ' class="on"' : '') + '>' + i + '</i>';
+      const m = marcasDeHunks(buf && buf.hunks);
+      const firma = n + '|' + JSON.stringify(m.porLinea);
+      if (firma === gFirma) return; gFirma = firma;
+      let s = '';
+      for (let i = 1; i <= n; i++) {
+        const cls = [i - 1 === curLine ? 'on' : '', m.porLinea[i] || ''].filter(Boolean).join(' ');
+        s += '<i' + (cls ? ` class="${cls}"` : '') + '>' + i + '</i>';
+      }
       gutter.innerHTML = s;
     };
+    if (buf) buf._gut = () => { gFirma = ''; gutUpdate(); };
     const activeUpdate = () => {
-      const line = ta.value.slice(0, ta.selectionStart).split('\n').length - 1;
+      const antes = ta.value.slice(0, ta.selectionStart);
+      const line = antes.split('\n').length - 1;
       bg.style.top = (pt + line * lh) + 'px';
       if (line !== curLine) {
         gutter.children[curLine]?.classList.remove('on');
         gutter.children[line]?.classList.add('on');
         curLine = line;
       }
+      const pos = $('jw-ed-status')?.querySelector('.ed-pos');
+      if (pos) pos.textContent = `${_t('Ln')} ${line + 1}, ${_t('Col')} ${antes.length - antes.lastIndexOf('\n')}`;
     };
+    if (buf) buf._pos = activeUpdate;   // el pie se re-arma después de montar: que vuelva a pintar Ln/Col
     const syncScroll = () => { hlEl.scrollTop = ta.scrollTop; hlEl.scrollLeft = ta.scrollLeft; gutter.scrollTop = ta.scrollTop; };
 
     // ── Buscar en el archivo (Ctrl+F) ──────────────────────────────────────
@@ -253,11 +284,11 @@
     const gutPx = parseFloat(cs.paddingLeft) || 60;
     const clearMarks = () => hlEl.querySelectorAll('.ce-mark').forEach(m => m.remove());
     const findBar = document.createElement('div'); findBar.className = 'ce-find'; findBar.hidden = true;
-    findBar.innerHTML = `<span class="ce-find-ico">${IC.search}</span><input class="ce-find-in" placeholder="Buscar…" spellcheck="false" autocomplete="off">` +
+    findBar.innerHTML = `<span class="ce-find-ico">${IC.search}</span><input class="ce-find-in" placeholder="${esc(_t('Buscar…'))}" spellcheck="false" autocomplete="off">` +
       `<span class="ce-find-count">0/0</span>` +
-      `<button class="ce-find-btn" data-f="prev" title="Anterior (Shift+Enter)" tabindex="-1">${IC.up}</button>` +
-      `<button class="ce-find-btn" data-f="next" title="Siguiente (Enter)" tabindex="-1">${IC.down}</button>` +
-      `<button class="ce-find-btn" data-f="close" title="Cerrar (Esc)" tabindex="-1">${IC.x}</button>`;
+      `<button class="ce-find-btn" data-f="prev" title="${esc(_t('Anterior (Shift+Enter)'))}" tabindex="-1">${IC.up}</button>` +
+      `<button class="ce-find-btn" data-f="next" title="${esc(_t('Siguiente (Enter)'))}" tabindex="-1">${IC.down}</button>` +
+      `<button class="ce-find-btn" data-f="close" title="${esc(_t('Cerrar (Esc)'))}" tabindex="-1">${IC.x}</button>`;
     wrap.appendChild(findBar);
     const fIn = findBar.querySelector('.ce-find-in'), fCount = findBar.querySelector('.ce-find-count');
     let fMatches = [], fi = -1, fQ = '';
@@ -305,14 +336,13 @@
       if (f === 'close') closeFind(); else if (f === 'next') gotoMatch(fi + 1); else gotoMatch(fi - 1);
     }));
     ta.addEventListener('input', () => {
-      const buf = _cache[path];
       if (buf) buf.content = ta.value;
       repaint(); gutUpdate(); activeUpdate();
       // dirty = distinto del último GUARDADO. Si volvés el contenido a como estaba,
       // "sin guardar" se apaga solo (no basta con que hayas tocado algo).
       const nowDirty = !!(buf && ta.value !== buf.saved);
       const wasDirty = !!(buf && buf.dirty);
-      if (nowDirty !== wasDirty) { _markDirty(path, nowDirty); _renderStatus(buf); }
+      if (nowDirty !== wasDirty) { _markDirty(path, nowDirty); _renderStatus(buf); activeUpdate(); }
     });
     ta.addEventListener('scroll', syncScroll);
     ta.addEventListener('keyup', activeUpdate);
@@ -345,41 +375,33 @@
       });
     }
   }
-  // Rama REAL del proyecto (antes decía "master" fijo, y el repo usa main).
-  // Una consulta por proyecto; sin git o mientras llega, no se muestra nada.
-  const _ramas = {};
-  function _rama() {
-    const pid = _projId; if (pid == null) return '';
-    if (!(pid in _ramas)) {
-      _ramas[pid] = '';
-      fetch(`/api/projects/${encodeURIComponent(pid)}/files/git-status`)
-        .then(r => r.ok ? r.json() : null)
-        .then(d => {
-          _ramas[pid] = (d && d.git && d.branch) || '';
-          if (_ramas[pid] && pid === _projId && state.active) _renderStatus(_cache[state.active] || null);
-        })
-        .catch(() => {});
-    }
-    return _ramas[pid];
-  }
-  function _ramaHTML() {
-    const r = _rama();
-    return r ? `<span class="g"><span class="d"></span>${esc(r)}</span>` : '';
-  }
+
+  // ════════════════ pie ════════════════
+  // ruta · (sin guardar + Guardar) · +N · Ln/Col · lenguaje · rama
   function _renderStatus(data) {
     const st = $('jw-ed-status'); if (!st) return;
-    if (!data || data.binary) { st.innerHTML = `${_ramaHTML()}<span class="sp"></span>`; return; }
+    const path = state.active || '';
+    const dirs = path.split('/').filter(Boolean);
+    const crumb = dirs.map((s, i) => `<span${i === dirs.length - 1 ? ' class="ult"' : ''}>${esc(s)}</span>`).join('<i>/</i>');
+    const rama = global.JarvisArchivos?.rama?.() || '';
+    const ramaHTML = rama ? `<span class="ed-rama">${IC.rama}${esc(rama)}</span>` : '';
+    if (!data || data.binary) { st.innerHTML = `<span class="ed-crumb" title="${esc(path)}">${crumb}</span><span class="sp"></span>${ramaHTML}`; return; }
     const dirty = !!data.dirty;
-    st.innerHTML = `${_ramaHTML()}${dirty ? '<span class="dirty">sin guardar</span>' : ''}<span class="sp"></span><span>${esc(data.language || '')}</span><span>UTF-8</span><span>${_fmtSize(data.size)}</span>${dirty ? '<button class="ed-save" title="Guardar (Ctrl+S)">Guardar</button>' : ''}`;
+    const { cambiadas } = marcasDeHunks(data.hunks);
+    const lang = NOMBRE_LANG[data.language] || (data.language ? data.language[0].toUpperCase() + data.language.slice(1) : '');
+    st.innerHTML = `<span class="ed-crumb" title="${esc(path)}">${crumb}</span><span class="sp"></span>`
+      + (dirty ? `<span class="dirty">${esc(_t('sin guardar'))}</span><button class="ed-save" type="button" title="${esc(_t('Guardar (Ctrl+S)'))}">${esc(_t('Guardar'))}</button>` : '')
+      + (cambiadas ? `<span class="ed-chg" title="${esc(_t('Líneas cambiadas desde el último commit'))}">+${cambiadas}</span>` : '')
+      + `<span class="ed-pos"></span><span>${esc(lang)}</span>${ramaHTML}`;
     if (dirty) st.querySelector('.ed-save')?.addEventListener('click', () => _guardar(state.active));
+    data._pos?.();
   }
   function _markDirty(path, dirty) {
     const t = state.open.find(x => x.path === path); if (t) t.dirty = dirty;
     if (_cache[path]) _cache[path].dirty = dirty;
     const el = document.querySelector(`#jw-ed-tabs .ed-tab[data-tab="${CSS.escape(encodeURIComponent(path))}"]`);
     if (el) el.classList.toggle('dirty', dirty);
-    // dot de "sin guardar" en el archivo del árbol de la franja (puede haber >1 nodo si varios proyectos comparten ruta)
-    document.querySelectorAll(`.sb-ffile[data-path="${CSS.escape(path)}"]`).forEach(f => f.classList.toggle('jw-dirty', dirty));
+    _avisar({ tipo: 'sucio', path, sucio: dirty });   // el punto en «Archivos»
   }
   function isDirty(path) { return !!(_cache[path] && _cache[path].dirty); }
   async function _guardar(path) {
@@ -395,35 +417,57 @@
       buf.dirty = false; buf.size = d.size; buf.saved = buf.content;   // nuevo punto de referencia = lo recién guardado
       _markDirty(path, false);
       if (state.active === path) _renderStatus(buf);
-      try { window.toast?.('Guardado', 'ok'); } catch (_) {}
+      _cargarHunks(path);
+      global.JarvisArchivos?.recargarGit?.();
+      try { global.toast?.(_t('Guardado'), 'ok'); } catch (_) {}
     } catch (_) {
-      try { window.toast?.('No se pudo guardar (¿archivo protegido?)', 'error'); } catch (_) {}
+      try { global.toast?.(_t('No se pudo guardar (¿archivo protegido?)'), 'error'); } catch (_) {}
     }
   }
-  function _fmtSize(n) { n = +n || 0; return n < 1024 ? n + ' B' : (n / 1024).toFixed(1) + ' KB'; }
 
-  // ════════════════ pestañas ════════════════
+  // ════════════════ fila de arriba: pestañas + acciones ════════════════
+  function _marcaTab(path) {
+    const code = global.JarvisArchivos?.estado?.(path);
+    const m = global.JarvisArchivosPure?.marcaDe?.(code);
+    return m ? `<span class="ed-g ${m.cls}">${m.letra}</span>` : '';
+  }
   function renderTabs(skipScroll) {
     const tabs = $('jw-ed-tabs'); if (!tabs) return;
-    tabs.innerHTML = `<div class="ed-tablist" id="jw-ed-tablist">${state.open.map(t => `<button class="ed-tab ${t.path === state.active ? 'active' : ''} ${t.dirty ? 'dirty' : ''}" data-tab="${encodeURIComponent(t.path)}" title="${esc(t.path)}">${IC.file}<span class="tn">${esc(t.name)}</span><span class="x" data-close="${encodeURIComponent(t.path)}" aria-label="Cerrar ${esc(t.name)}">${IC.x}</span></button>`).join('')}</div>
-      <div class="ed-drag-fill" title="Arrastrá para mover el editor"></div>
+    const accion = (id, ic, txt) => `<button class="ed-btn" id="${id}" type="button" title="${esc(_t(txt))}" aria-label="${esc(_t(txt))}">${ic}</button>`;
+    tabs.innerHTML = `<div class="ed-tablist" id="jw-ed-tablist" data-i18n-skip>${state.open.map(t => `<button class="ed-tab ${t.path === state.active ? 'active' : ''} ${t.dirty ? 'dirty' : ''}" type="button" data-tab="${encodeURIComponent(t.path)}" title="${esc(t.path)}" style="--ed-h:${_tono(t.name)}">${IC.file}<span class="tn">${esc(t.name)}</span>${_marcaTab(t.path)}<span class="x" data-close="${encodeURIComponent(t.path)}" aria-label="${esc(_t('Cerrar'))} ${esc(t.name)}">${IC.x}</span></button>`).join('')}</div>
       <div class="ed-tools">
-        <button class="ed-btn" id="jw-ed-maxbtn" title="Maximizar" aria-label="Maximizar">${IC.max}</button>
-        <button class="ed-btn" id="jw-ed-closebtn" title="Cerrar editor" aria-label="Cerrar editor">${IC.close}</button>
+        ${accion('jw-ed-diffbtn', IC.diff, 'Ver cambios (diff)')}
+        ${accion('jw-ed-copybtn', IC.copy, 'Copiar ruta')}
+        ${accion('jw-ed-maxbtn', IC.max, 'Maximizar')}
+        ${accion('jw-ed-closebtn', IC.close, 'Cerrar editor')}
       </div>`;
     tabs.querySelectorAll('.ed-tab').forEach(el => el.addEventListener('click', e => {
       if (e.target.closest('[data-close]')) return;
       if (performance.now() - _reorderEndAt < 260) return;
       state.active = decodeURIComponent(el.dataset.tab); renderActive(); renderTabs(true);
+      _avisar({ tipo: 'activo', path: state.active });
     }));
     tabs.querySelectorAll('[data-close]').forEach(x => x.addEventListener('click', e => { e.stopPropagation(); cerrarTab(decodeURIComponent(x.dataset.close)); }));
+    $('jw-ed-maxbtn').classList.toggle('on', !!contentEl()?.classList.contains('jw-ed-max'));
     $('jw-ed-maxbtn').addEventListener('click', () => {
       const c = contentEl(); c.classList.toggle('jw-ed-max');
       $('jw-ed-maxbtn').classList.toggle('on', c.classList.contains('jw-ed-max'));
       relayoutTerms();
     });
     $('jw-ed-closebtn').addEventListener('click', cerrar);
-    wireDrag(); wireTabReorder();
+    $('jw-ed-diffbtn').disabled = !state.active;
+    $('jw-ed-diffbtn').addEventListener('click', () => {
+      if (!state.active) return;
+      global.JarvisDock?.open?.('review');
+      global.JarvisReview?.verArchivo?.(state.active);
+    });
+    $('jw-ed-copybtn').disabled = !state.active;
+    $('jw-ed-copybtn').addEventListener('click', async () => {
+      if (!state.active) return;
+      try { await navigator.clipboard.writeText(state.active); global.toast?.(_t('Ruta copiada'), 'ok'); }
+      catch (_) { global.toast?.(state.active, 'info'); }
+    });
+    wireTabReorder();
     if (!skipScroll) {
       // La pestaña activa tiene que quedar COMPLETA a la vista: se repite tras el layout y tras la animación
       // de ancho del panel (al medir antes, la lista todavía es angosta y la pestaña queda cortada).
@@ -433,91 +477,19 @@
   }
   function cerrarTab(path) {
     state.open = state.open.filter(t => t.path !== path);
-    document.querySelectorAll('.sb-ffile.sel').forEach(f => { if (f.dataset.path === path) f.classList.remove('sel'); });
     if (state.active === path) {
       const nx = state.open[state.open.length - 1];
       // Cerrar la ÚLTIMA pestaña NO sale del editor (eso es solo el botón "cerrar editor"):
       // deja el editor abierto con un mensaje de vacío. Así tampoco redimensiona las terminales.
       if (nx) { state.active = nx.path; renderActive(); renderTabs(); }
       else { state.active = null; renderTabs(true); _renderEmpty(); }
+      _avisar({ tipo: 'activo', path: state.active });
     } else renderTabs();
   }
   function _renderEmpty() {
     const body = $('jw-ed-body');
-    if (body) body.innerHTML = `<div class="ed-msg ed-empty">${IC.folderOpen}<div class="ed-empty-txt"><b>Ningún archivo abierto</b><span>Elegí un archivo del árbol de la izquierda para verlo o editarlo.</span></div></div>`;
+    if (body) body.innerHTML = `<div class="ed-msg ed-empty">${IC.folderOpen}<div class="ed-empty-txt"><b>${esc(_t('Ningún archivo abierto'))}</b><span>${esc(_t('Elegí un archivo en «Archivos» para verlo o editarlo.'))}</span></div></div>`;
     _renderStatus(null);
-  }
-
-  // ════════════════ drag del editor (dock izq⇄der, terminales en vivo) ════════════════
-  let _dragWired = false;
-  function wireDrag() {
-    if (_dragWired) return; _dragWired = true;
-    const ed = editorEl();
-    ed.addEventListener('pointerdown', e => {
-      const c = contentEl();
-      if (c.classList.contains('jw-ed-max')) return;
-      if (!e.target.closest('.ed-head') && !e.target.closest('.ed-drag-fill')) return;   // header o zona vacía de tabs — NUNCA la tira (su scrollbar)
-      e.preventDefault();
-      const terms = termsEl();
-      const z = _z();
-      const cr = _rectCss(c.getBoundingClientRect(), z);
-      const rect = _rectCss(ed.getBoundingClientRect(), z);
-      const grabX = e.clientX / z - rect.left, W = rect.width, x0 = e.clientX, y0 = e.clientY;
-      const splitEl = $('jw-editor-split');
-      const sw = (splitEl?.offsetWidth) || 6, travel = W + sw;
-      // espacio que ocupa el dock a la derecha (si está abierto)
-      const dockEl = $('jw-dock'), dsEl = $('jw-dock-splitter');
-      const dockSpace = (dockEl && !dockEl.hidden ? dockEl.offsetWidth + (dsEl ? dsEl.offsetWidth : 0) : 0);
-      const leftDock = cr.left, rightDock = Math.max(leftDock, cr.right - dockSpace - W), span = (rightDock - leftDock) || 1;
-      const mid = (cr.left + (cr.right - dockSpace)) / 2;
-      let started = false, clone = null, termsBase = 0, target = rect.left, cur = rect.left, raf;
-      const setTerms = p => { const desired = cr.left + (1 - p) * travel; terms.style.transform = `translateX(${(desired - termsBase).toFixed(1)}px)`; };
-      const begin = () => {
-        started = true; c.classList.add('jw-ed-dragging'); setInteract(true);
-        const realTab = $('jw-ed-tablist'), realScroll = realTab ? realTab.scrollLeft : 0;
-        clone = ed.cloneNode(true); clone.id = ''; clone.classList.add('floating'); clone.classList.remove('jw-ed-slidein');
-        clone.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
-        const ctab = clone.querySelector('.ed-tablist'); if (ctab) ctab.style.overflow = 'hidden';
-        clone.style.cssText = `position:fixed;margin:0;top:${cr.top}px;height:${cr.height}px;width:${W}px;left:${rect.left}px;z-index:60;pointer-events:none`;
-        document.body.appendChild(clone);
-        if (ctab) ctab.scrollLeft = realScroll;
-        ed.classList.remove('jw-ed-slidein');           // evita el re-trigger de la animación al flipear dock
-        ed.style.visibility = 'hidden';
-        terms.style.transition = 'none';
-        termsBase = terms.getBoundingClientRect().left / z;
-        const loop = () => {
-          cur += (target - cur) * 0.16; clone.style.left = cur.toFixed(1) + 'px';
-          clone.style.borderRadius = (cur + W / 2) < mid ? '0 16px 16px 0' : '16px 0 0 16px';
-          setTerms(Math.max(0, Math.min(1, (cur - leftDock) / span)));
-          raf = requestAnimationFrame(loop);
-        };
-        raf = requestAnimationFrame(loop);
-      };
-      const move = ev => {
-        if (!started) { if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 5) return; begin(); }
-        target = Math.max(leftDock, Math.min(rightDock, ev.clientX / z - grabX));
-      };
-      const up = () => {
-        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
-        if (!started) return;
-        cancelAnimationFrame(raf);
-        const side = (cur + W / 2) < mid ? 'left' : 'right';
-        clone.style.transition = 'left .22s var(--ez)';
-        clone.style.left = (side === 'left' ? leftDock : rightDock) + 'px';
-        terms.style.transition = 'transform .22s var(--ez)';
-        setTerms(side === 'left' ? 0 : 1);
-        const finish = () => {
-          if (!clone) return;
-          state.dock = side; c.dataset.editorDock = side;
-          ed.style.visibility = ''; terms.style.transition = ''; terms.style.transform = '';
-          clone.remove(); clone = null; c.classList.remove('jw-ed-dragging');
-          setInteract(false); relayoutTerms();
-        };
-        clone.addEventListener('transitionend', finish, { once: true });
-        setTimeout(finish, 280);
-      };
-      document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
-    });
   }
 
   // ════════════════ reorder de pestañas ════════════════
@@ -532,11 +504,9 @@
       const items = [...list.querySelectorAll('.ed-tab')];
       const from = items.indexOf(tab);
       if (items.length < 2 || from < 0) return;
-      const GAP = 2;
       const rects = items.map(el => el.getBoundingClientRect());
       const centers0 = rects.map(r => r.left + r.width / 2);
-      const outer = rects.map(r => r.width + GAP);
-      const draggedOuter = outer[from];
+      const draggedOuter = rects[from].width;
       const scroll0 = list.scrollLeft, startX = e.clientX;
       let started = false, to = from, raf = null, px = startX;
       const frame = () => {
@@ -576,7 +546,7 @@
     });
   }
 
-  // ════════════════ splitter (resize; invierte según el dock) ════════════════
+  // ════════════════ divisor contra las terminales (ancho recordado por proyecto) ════════════════
   function wireSplitter() {
     const sp = $('jw-editor-split'), ed = editorEl(); if (!sp || !ed) return;
     let drag = false, x0, w0;
@@ -587,31 +557,46 @@
     });
     sp.addEventListener('pointermove', e => {
       if (!drag) return;
-      let d = (e.clientX - x0) / _z(); if (state.dock === 'right') d = -d;
+      const d = -(e.clientX - x0) / _z();   // el editor está a la DERECHA del divisor
       const cw = contentEl().getBoundingClientRect().width / _z();
       const w = Math.max(320, Math.min(cw * 0.72, w0 + d));
-      ed.style.width = w + 'px'; state.w = w; relayoutTerms();
+      ed.style.width = w + 'px'; state.w = w;
+      sp.dataset.px = `${Math.round(w)} px`;
+      relayoutTerms();
     });
-    sp.addEventListener('pointerup', e => {
+    const fin = e => {
       if (!drag) return; drag = false; sp.classList.remove('drag');
       document.body.style.userSelect = ''; try { sp.releasePointerCapture(e.pointerId); } catch (_) {}
+      try { localStorage.setItem(_kAncho(), String(Math.round(state.w))); } catch (_) {}
       setInteract(false); relayoutTerms();
+    };
+    sp.addEventListener('pointerup', fin);
+    sp.addEventListener('pointercancel', fin);
+    sp.addEventListener('dblclick', () => {   // doble click: vuelve al ancho por defecto
+      state.w = anchoInicial(NaN, contentEl().getBoundingClientRect().width / _z());
+      ed.style.width = state.w + 'px';
+      try { localStorage.removeItem(_kAncho()); } catch (_) {}
+      relayoutTerms();
     });
   }
 
+  // La rama y las marcas M/A de las pestañas siguen al estado git de «Archivos».
+  global.addEventListener('jarvis:git-archivos', () => {
+    if (!state.editorOpen) return;
+    renderTabs(true);
+    if (state.active) { _renderStatus(_cache[state.active] || null); _cargarHunks(state.active); }
+  });
+
   // ── init ──
-  function init() {
-    const c = contentEl(); if (c && !c.dataset.editorDock) c.dataset.editorDock = state.dock;
-    wireSplitter();
-  }
+  function init() { wireSplitter(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 
   // Cierra la pestaña de un archivo (si está abierto) y limpia su buffer — lo usa el
-  // borrado del árbol de la franja para que no quede una pestaña de un archivo ya eliminado.
+  // borrado de «Archivos» para que no quede una pestaña de un archivo ya eliminado.
   function cerrarArchivo(path) {
     if (_cache[path]) delete _cache[path];
     if (state.open.find(t => t.path === path)) cerrarTab(path);
   }
-  global.JarvisSlideEditor = { abrirArchivo, cerrar, toggle, onProjectChanged, isOpen, isDirty, hayDirty, confirmarDescarteSiSucio, cerrarArchivo };
-})(window);
+  global.JarvisSlideEditor = { abrirArchivo, cerrar, toggle, onProjectChanged, isOpen, isDirty, hayDirty, confirmarDescarteSiSucio, cerrarArchivo, _pure: pure };
+})(typeof window !== 'undefined' ? window : globalThis);

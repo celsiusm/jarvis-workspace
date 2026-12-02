@@ -22,7 +22,8 @@
   <link rel="stylesheet" href="/static/shared/base.css?v=161">
   <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=35">
   <link rel="stylesheet" href="/static/shared/abrir-rapido.css?v=1">
-  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=17">
+  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=18">
+  <link rel="stylesheet" href="/static/sections/files/files.css?v=1">
   <link rel="stylesheet" href="/static/sections/mobile-preview/mobile-preview.css?v=38">
   <link rel="stylesheet" href="/static/sections/tasks/tasks.css?v=11">
   <link rel="stylesheet" href="/static/sections/memory/memory.css?v=20">
@@ -190,9 +191,8 @@
     <!-- Contenido: mosaico (flex:1) + splitter + panel único (oculto en F1) -->
     <div class="jw-content" id="jw-content">
 
-      <!-- Editor deslizante (window.JarvisSlideEditor) — reemplaza al editor del
-           dock: al tocar un archivo del árbol de la franja SALE POR LA IZQUIERDA
-           (visor de código), y las terminales se reacomodan. Movible izq⇄der. -->
+      <!-- Editor de código (window.JarvisSlideEditor): se acomoda a la derecha de
+           las terminales, pegado a la pestaña «Archivos» del panel. -->
       <section class="jw-ed" id="jw-editor" aria-label="Editor de código">
         <div class="ed-tabs" id="jw-ed-tabs"></div>
         <div class="ed-body" id="jw-ed-body"></div>
@@ -297,6 +297,11 @@
             <span class="jw-tab-lbl">Review</span>
             <span class="jw-badge" hidden></span>
           </button>
+          <button class="jw-tab" data-tab="files" type="button" role="tab" aria-selected="false" title="Archivos" aria-label="Archivos">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
+            <span class="jw-tab-lbl">Archivos</span>
+            <span class="jw-badge" hidden></span>
+          </button>
           <button class="jw-tab" data-tab="mobile" type="button" role="tab" aria-selected="false" title="Mobile Studio" aria-label="Mobile Studio" hidden>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
             <span class="jw-tab-lbl">Studio</span>
@@ -321,6 +326,7 @@
             <section class="panel-tasks" id="tasks-panel"></section>
           </div>
           <div class="jw-pane" data-pane="review" id="jw-pane-review" role="tabpanel" hidden></div>
+          <div class="jw-pane" data-pane="files" id="jw-pane-files" role="tabpanel" hidden></div>
           <div class="jw-pane" data-pane="mobile" role="tabpanel" hidden>
             <aside class="panel-mobile-preview" id="mobile-preview-panel"></aside>
           </div>
@@ -374,10 +380,18 @@
         var btn = document.querySelector('.jw-tab[data-tab="' + tab + '"]');
         var pane = document.querySelector('.jw-pane[data-pane="' + tab + '"]');
         if (!dock || !btn || btn.hidden || !pane) return;       // pestaña no válida/oculta: lo resuelve panel.js
-        var w = parseInt(L.getItem('jarvis.dock.width.' + pid), 10);
-        if (isNaN(w)) w = parseInt(L.getItem('jarvis.dock.width'), 10);
+        var w;
+        if (tab === 'files') {   // «Archivos» tiene su propio ancho (260 por defecto, mínimo 180)
+          w = parseInt(L.getItem('jarvis.dock.fwidth.' + pid), 10);
+          w = isNaN(w) ? 260 : Math.max(180, w);
+        } else {
+          w = parseInt(L.getItem('jarvis.dock.width.' + pid), 10);
+          if (isNaN(w)) w = parseInt(L.getItem('jarvis.dock.width'), 10);
+          w = isNaN(w) ? 320 : Math.max(300, w);
+        }
         dock.hidden = false;
-        dock.style.width = (isNaN(w) ? 320 : Math.max(300, w)) + 'px';
+        dock.style.width = w + 'px';
+        if (tab === 'files' && w < 240) dock.classList.add('compacto');
         var sp = document.getElementById('jw-dock-splitter'); if (sp) sp.hidden = false;
         btn.classList.add('activa'); btn.setAttribute('aria-selected', 'true');
         document.querySelectorAll('.jw-pane').forEach(function (p) { p.hidden = p.dataset.pane !== tab; });
@@ -429,7 +443,7 @@
   <script src="/static/sections/terminals/swarm-link.js?v=5"></script>
   <script src="/static/sections/terminals/swarm-overlay.js?v=4"></script>
   <script src="/static/sections/panel/strip.js?v=1"></script>
-  <script src="/static/sections/panel/panel.js?v=18"></script>
+  <script src="/static/sections/panel/panel.js?v=19"></script>
   <script src="/static/sections/panel/launcher-state.js?v=12"></script>
   <script src="/static/shell/diag-update.js?v=1"></script>
   <script src="/static/sections/panel/updater.js?v=42"></script>
@@ -458,7 +472,8 @@
   <script src="/static/shell/workspace.js?v=337"></script>
   <script src="/static/shared/monaco.js?v=2"></script>
   <script src="/static/shared/abrir-rapido.js?v=1"></script>
-  <script src="/static/sections/editor-slide/editor-slide.js?v=14"></script>
+  <script src="/static/sections/files/files.js?v=1"></script>
+  <script src="/static/sections/editor-slide/editor-slide.js?v=15"></script>
   <script src="/static/sections/mobile-preview/device-catalog.js?v=2"></script>
   <script src="/static/sections/mobile-preview/mobile-preview-pure.js?v=15"></script>
   <script src="/static/sections/mobile-preview/mobile-preview.js?v=55"></script>
@@ -468,6 +483,6 @@
   <script src="/static/sections/memory/memory-graph.js?v=1"></script>
   <script src="/static/sections/memory/memory.js?v=23"></script>
   <script src="/static/sections/review/review-grupos.js?v=1"></script>
-  <script src="/static/sections/review/review.js?v=20"></script>
+  <script src="/static/sections/review/review.js?v=21"></script>
 </body>
 </html>

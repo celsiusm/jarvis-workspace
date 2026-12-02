@@ -12,7 +12,7 @@
 @keyframes pn-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
 @media (prefers-reduced-motion: reduce) { .pn-veil, .pn { animation: none; } }
 .pn *, .pn *::before, .pn *::after { box-sizing: border-box; }
-.pn button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.pn :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .pn button:focus-visible, .pn input:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
 
 .pn-h { display: flex; align-items: flex-start; gap: 12px; padding: 20px 22px 4px; }

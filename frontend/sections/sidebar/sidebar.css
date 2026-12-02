@@ -9,7 +9,7 @@
 :root { --jw-strip-w: 252px; }
 
 .jw-strip.sb2 { padding: 10px 10px 8px; gap: 0; font: 13px/1.35 var(--font-ui); color: var(--ob-fg-1); }
-.sb2 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.sb2 :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .sb2 button:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 1px; }
 
 /* ── Marca ── */
@@ -132,7 +132,7 @@ body.jw-rail #sb2-sh-rec + .sb2-rec { margin-top: 10px; }
 .sb2-fly[hidden] { display: none; }
 @keyframes sbf-in { from { opacity: 0; transform: translateX(-6px); } }
 @media (prefers-reduced-motion: reduce) { .sb2-fly { animation: none; } }
-.sb2-fly button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.sb2-fly :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .sb2-fly button:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 1px; }
 .sbf-h { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 10px 0 16px; flex: none;
   border-bottom: 1px solid color-mix(in oklch, var(--ob-fg-0) 7%, transparent); }
@@ -156,6 +156,8 @@ body.jw-rail #sb2-sh-rec + .sb2-rec { margin-top: 10px; }
 .sbf-proy { min-width: 0; font-size: 12px; color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sbf-t { flex: none; font-size: 11.5px; color: var(--ob-fg-4); }
 .sbf-txt { margin: 5px 0 8px; font-size: 12.5px; color: var(--ob-fg-1); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sbf-ctx { margin: -4px 0 8px; padding: 6px 8px; border-radius: 7px; max-height: 64px; overflow: hidden; white-space: pre-wrap; word-break: break-word;
+  font: 11px/1.45 var(--font-mono); color: var(--ob-fg-2); background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); }
 .sbf-it.error .sbf-txt, .sbf-it.bloqueado .sbf-txt, .sbf-it.limite .sbf-txt { color: color-mix(in oklch, var(--ob-err) 75%, var(--ob-fg-0)); }
 .sbf-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .sbf-op { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--ob-fg-0);
@@ -203,7 +205,7 @@ body.jw-rail #sb2-sh-rec + .sb2-rec { margin-top: 10px; }
   font: 13px/1.4 var(--font-ui); color: var(--ob-fg-1); background: var(--ob-bg-1);
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 10%, transparent), 0 24px 60px -20px color-mix(in oklch, var(--ob-bg-void) 85%, transparent); }
 .sb2-pop[hidden] { display: none; }
-.sb2-pop button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.sb2-pop :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .sbp-h { font-size: 12px; font-weight: 600; color: var(--ob-fg-3); margin: 0 2px 8px; }
 .sbp-c { padding: 8px 2px; }
 .sbp-c + .sbp-c { border-top: 1px solid color-mix(in oklch, var(--ob-fg-0) 7%, transparent); }
