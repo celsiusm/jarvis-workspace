@@ -122,14 +122,6 @@ def detectar_grupos(ediciones, ahora=None, ventana_s=VENTANA_S) -> list:
     return salida
 
 
-def grupo_de_terminal(grupos, terminal_id):
-    """El grupo al que pertenece una terminal, o None. Lo usa el ícono de la card."""
-    for g in grupos or ():
-        if any(m['tid'] == terminal_id for m in g['miembros']):
-            return g
-    return None
-
-
 # ─── Detalle de un grupo: lo que se ve al abrir el overlay ───────────────────
 
 MAX_TIMELINE = 200

@@ -56,7 +56,7 @@ voice = ["onnx-asr[cpu,hub]>=0.11", "numpy>=1.24.0"]
 whisper = ["faster-whisper>=1.1.0", "numpy>=1.24.0"]
 # Web Preview remote browser: for sites that block iframes.
 # Besides the package you must download the browser: `playwright install chromium`.
-browser = ["playwright>=1.50.0", "Pillow>=10.0.0"]
+browser = ["playwright>=1.50.0"]
 all = ["jarvis-workspace[voice,browser]"]
 
 [project.urls]

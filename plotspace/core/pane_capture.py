@@ -5,8 +5,7 @@ por terminal por tick → ~3N capturas (fork+exec+pipe+decode) por segundo, redu
 Acá se captura UNA sola vez las 120 líneas (el máximo que pide cualquier consumidor) por terminal y se
 sirve a los tres dentro de una ventana TTL corta; cada poller toma después la cola de líneas que necesita
 (comportamiento idéntico al anterior). Menos overhead en el event loop → la detección/los sonidos llegan
-más rápido. La captura del MONITOR DE KEYWORDS (TASK_DONE, terminals.py) es APARTE y NO pasa por acá →
-la detección de cierres NO se toca.
+más rápido. La detección de cierres (TASK_*) no pasa por acá: vive en el sentinel-file (core/sentinel.py).
 
 De DÓNDE sale la pantalla lo decide el motor (`core/terminal_backend`):
 `tmux capture-pane`. Este módulo solo se ocupa de no pedirla tres veces.

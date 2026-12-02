@@ -427,7 +427,7 @@ async def _texto_a_base64(texto: str, voces: list[str] | None = None) -> str:
 
     voces = voces or [VOZ_PRINCIPAL, VOZ_FALLBACK]
 
-    # Archivo único por request (mkstemp → 0600): /speak y /welcome pueden correr
+    # Archivo único por request (mkstemp → 0600): dos /welcome pueden correr
     # a la vez y un nombre fijo hacía que una pisara el mp3 de la otra.
     fd, tmp_path = tempfile.mkstemp(suffix=".mp3", prefix="jarvis_tts_")
     os.close(fd)
@@ -457,11 +457,6 @@ async def _texto_a_base64(texto: str, voces: list[str] | None = None) -> str:
 
 
 # ─── Modelos ──────────────────────────────────────────────────────────────────
-
-class SpeakRequest(BaseModel):
-    text: str
-    lang: str = "es"
-
 
 class TranslateRequest(BaseModel):
     # `text` = un solo texto (dictado). `texts` = un LOTE (las novedades del
@@ -576,36 +571,6 @@ async def _traducir_lote(textos: list, sl: str = "es") -> list:
 
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
-
-@router.post("/speak")
-async def hablar(req: SpeakRequest):
-    """Genera audio con edge-tts y lo devuelve como base64.
-
-    `lang` (es|en): en 'en' TRADUCE el texto es→en (rápido, Google) y usa voz
-    inglesa, así TODA la voz de Jarvis sigue el idioma de la UI (los avisos que
-    llegan dinámicos del orquestador en español). La bienvenida va por /welcome (texto ya explícito).
-    """
-    texto = req.text.strip()
-    if not texto:
-        raise HTTPException(status_code=400, detail="Texto vacío")
-
-    voces = None
-    if str(req.lang).lower().startswith("en"):
-        try:
-            en = await _traducir_es_en(texto)
-            if en:
-                texto = en
-        except Exception:
-            pass  # si la traducción falla, hablamos el original (degradación elegante)
-        voces = [VOZ_EN, VOZ_EN_FALLBACK]
-
-    try:
-        audio_b64 = await _texto_a_base64(texto, voces)
-        return {"ok": True, "audio_base64": audio_b64}
-    except Exception as e:
-        print(f"[voice/speak] Error generando TTS: {e}")
-        return {"ok": False, "audio_base64": None}
-
 
 @router.post("/translate")
 async def traducir_texto(req: TranslateRequest):

@@ -32,7 +32,6 @@ plotspace/
 
 ## Critical rules (see CLAUDE.md for the detail)
 - **tmux/git control:** use `subprocess.run` (synchronous), NOT asyncio (hangs).
-  Exception: `_capture_tmux_output()` in terminals.py.
 - **Circular import** orchestrator ↔ terminals: resolve with lazy import inside the function.
 - **core imports:** `from plotspace.core.database import get_db`, `from plotspace.core.events import broadcaster`.
 - **Paths:** always `os.path.join`. The `ANTHROPIC_API_KEY` is excluded from the PTY environment.

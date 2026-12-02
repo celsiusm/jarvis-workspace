@@ -17,7 +17,7 @@ Eventos WS por el broadcaster del proyecto:
   - agente_trabajando {terminal_id, terminal_nombre} — la máquina se armó
     (idle→trabajando): el frontend apaga el aura de notificación de esa card.
 
-El monitor de keywords (terminals.py) registra acá cada TASK_* detectado vía
+El sentinel (core/sentinel.py) registra acá cada cierre TASK_* vía
 registrar_keyword(); si hubo uno hace <SUPRESION_S para esa terminal, el poller
 no emite (ese sonido ya sonó por la vía del protocolo).
 """
@@ -62,10 +62,6 @@ CONFIRMACION_FIN_S = 4      # Tras la quietud (evaluar), el "terminé" NO suena 
 
 _ANSI_RE = re.compile(r'\x1b\[[0-9;]*[mGKHFJA-Z]')
 
-# TASK_* solo-en-línea (espejo de _KW_SOLO_RE en terminals.py): acepta
-# "✅ TASK_DONE", filtra la instrucción "Cuando termines escribí TASK_DONE".
-_KW_SOLO_RE = re.compile(r'^[^a-zA-Z]*TASK_(DONE|BLOCKED|ERROR)[^a-zA-Z]*$')
-
 # Prompts interactivos de las CLIs (Claude Code, Codex, Gemini, y/n genérico).
 # Se evalúan solo sobre la COLA del pane (últimas _LINEAS_COLA líneas con
 # contenido): una pregunta vieja que quedó arriba ya fue respondida.
@@ -91,16 +87,6 @@ def hay_pregunta(texto) -> bool:
     lineas = [l.strip() for l in limpio.splitlines() if l.strip()]
     cola = '\n'.join(lineas[-_LINEAS_COLA:])
     return any(p.search(cola) for p in _PATRONES_PREGUNTA)
-
-
-def hay_keyword_protocolo(texto) -> bool:
-    """¿La cola del pane termina con un TASK_* real (línea sola, mismo filtro
-    que _linea_es_keyword en terminals.py)? Entonces este final le corresponde
-    al protocolo de keywords: con el poller a 1s el heurístico (4-5s) puede
-    ganarle la carrera al monitor de keywords (5s) y duplicar el sonido."""
-    limpio = _ANSI_RE.sub('', texto or '')
-    lineas = [l.strip() for l in limpio.splitlines() if l.strip()]
-    return any(_KW_SOLO_RE.match(l) for l in lineas[-_LINEAS_COLA:])
 
 
 # ─── Auto-rotación de cuentas al pegar contra el rate-limit (lógica PURA) ──────
@@ -453,13 +439,13 @@ def confirmar_fin(pendiente, hash_actual, ahora: float, confirmacion_s: float = 
     return 'esperar'
 
 
-# ─── Supresión: el protocolo de keywords ya sonó ──────────────────────────────
+# ─── Supresión: el cierre del protocolo (sentinel) ya sonó ─────────────────────
 
 _ultimo_keyword: dict = {}  # terminal_id → time.monotonic() del último TASK_*
 
 
 def registrar_keyword(terminal_id: int, ts: float = None):
-    """Llamado por el monitor de keywords de terminals.py al detectar TASK_*."""
+    """Llamado al procesar un cierre TASK_* del sentinel (terminals._procesar_keyword_evento)."""
     _ultimo_keyword[terminal_id] = time.monotonic() if ts is None else ts
 
 
@@ -741,18 +727,6 @@ async def _ciclo():
         tid = row['tid']
         if not texto:
             continue  # tmux caído / sesión inexistente: saltear sin romper
-        # Fast-path de cierre: si la cola del pane ya muestra un TASK_* real y el
-        # monitor de keywords todavía no lo procesó (no suprimido), despertarlo
-        # para que registre el cierre en ~1s en vez de esperar su sleep de 2s.
-        # SOLO una pista barata: agent_watch NO inserta el evento ni llama al
-        # orquestador (eso es exclusivo del monitor de terminals.py, único
-        # escritor). Best-effort: si falla, el monitor detecta igual a <=2s.
-        if hay_keyword_protocolo(texto) and not suprimido(tid):
-            try:
-                from plotspace.routers.terminals import solicitar_chequeo_inmediato
-                solicitar_chequeo_inmediato(tid)
-            except Exception:
-                pass
         # Auto-rotación de cuenta al pegar el rate-limit. ADITIVO: corre ANTES de
         # la máquina de estados y NO la toca (ni a los sonidos). Short-circuita
         # barato (un regex sobre la cola) cuando no hay firma de límite.
@@ -788,7 +762,7 @@ async def _ciclo():
             if accion == 'esperar':
                 continue
             _fin_pendiente.pop(tid, None)
-            if accion == 'emitir' and not (suprimido(tid) or hay_keyword_protocolo(texto)):
+            if accion == 'emitir' and not suprimido(tid):
                 await broadcaster.broadcast(row['pid'], {
                     'type': 'agente_termino',
                     'terminal_id': tid,
@@ -797,11 +771,10 @@ async def _ciclo():
                 print(f'[agent-watch] agente_termino en terminal {tid} (confirmado)')
             continue
 
-        if (evento != 'evaluar' or suprimido(tid) or en_gracia(nuevo)
-                or hay_keyword_protocolo(texto)):
-            # hay_keyword_protocolo: el final con TASK_* lo suena el monitor
-            # de keywords (terminals.py), no el heurístico — sin esto, al
-            # acelerar el poller sonaban las dos campanas.
+        if evento != 'evaluar' or suprimido(tid) or en_gracia(nuevo):
+            # suprimido: el cierre del sentinel (o el hook Stop) ya sonó. Ver un
+            # TASK_* impreso en el pane NO silencia: si el agente no escribió el
+            # sentinel-file, este es el único aviso de que terminó.
             continue
         if hay_pregunta(texto):
             # Prompt interactivo a la vista = está esperando AHORA: inmediato, sin

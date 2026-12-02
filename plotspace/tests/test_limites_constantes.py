@@ -14,7 +14,7 @@ import plotspace.routers.projects_files as pf
 def main():
     fresh_db()
 
-    # shutil importado (lo necesitan content-search y borrado recursivo)
+    # shutil importado (lo necesita el borrado recursivo)
     assert hasattr(pf, "shutil"), "falta 'import shutil' en projects_files"
     assert pf.shutil.__name__ == "shutil", "pf.shutil no es el módulo shutil"
 
@@ -22,10 +22,6 @@ def main():
     esperados = {
         "MAX_UPLOAD_TOTAL":       200 * 1024 * 1024,
         "MAX_UPLOAD_FILES":       2000,
-        "MAX_SEARCH_RESULTS":     500,
-        "MAX_MATCHES_PER_FILE":   50,
-        "SEARCH_TIMEOUT_SECS":    15,
-        "MAX_QUERY_LEN":          200,
         "MAX_ZIP_RATIO":          100,
     }
     for nombre, valor in esperados.items():

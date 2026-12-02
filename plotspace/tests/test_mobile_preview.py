@@ -527,7 +527,7 @@ def test_patch_fileName_absoluto_dentro_del_proyecto(tmp_path):
 
 from plotspace.routers.mobile_preview import (
     _es_texto_dinamico, _es_texto_editable, _extraer_textos_de_linea,
-    _localizar_texto, _escanear_textos_editables,
+    _escanear_textos_editables,
 )
 
 
@@ -573,29 +573,15 @@ def _mk_app(tmp_path, archivos):
     return str(tmp_path)
 
 
-def test_localizar_texto_unico(tmp_path):
-    app = _mk_app(tmp_path, {'App.tsx': '<Text>Bienvenido</Text>\n'})
-    m = _localizar_texto(app, 'Bienvenido')
-    assert len(m) == 1
-    assert m[0]['file'] == 'App.tsx' and m[0]['line'] == 1
-
-
-def test_localizar_texto_multiple(tmp_path):
+def test_escanear_ignora_node_modules(tmp_path):
     app = _mk_app(tmp_path, {
-        'A.tsx': '<Text>Guardar</Text>\n',
-        'B.tsx': 'x\n<Text>Guardar</Text>\n',
+        'App.tsx': '<Text>Hola mundo</Text>\n',
+        'node_modules/pkg/index.tsx': '<Text>Texto ajeno</Text>\n',
     })
-    m = _localizar_texto(app, 'Guardar')
-    assert len(m) == 2
-
-
-def test_localizar_ignora_node_modules(tmp_path):
-    app = _mk_app(tmp_path, {
-        'App.tsx': '<Text>Hola</Text>\n',
-        'node_modules/pkg/index.tsx': '<Text>Hola</Text>\n',
-    })
-    m = _localizar_texto(app, 'Hola')
-    assert len(m) == 1  # el de node_modules NO cuenta
+    textos = _escanear_textos_editables(app)
+    vals = {t['text'] for t in textos}
+    assert 'Hola mundo' in vals
+    assert 'Texto ajeno' not in vals   # el de node_modules NO cuenta
 
 
 def test_escanear_textos_editables(tmp_path):

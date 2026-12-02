@@ -20,7 +20,8 @@ jobs:
       - name: System deps
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux
       - name: Install Python deps
-        run: pip install pytest -r plotspace/requirements.txt
+        # Pillow: test-only (test_brand_assets mide los PNG del kit; la app no lo usa)
+        run: pip install pytest Pillow -r plotspace/requirements.txt
       - name: Backend tests
         run: python -m pytest plotspace/tests/ -q
       - name: Frontend tests

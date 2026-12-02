@@ -1,4 +1,4 @@
-"""Test de deteccion de binarios/imagenes en /files/read y del endpoint /files/raw."""
+"""Test de deteccion de binarios/imagenes en /files/read."""
 import os
 import sys
 import tempfile
@@ -47,21 +47,6 @@ def main():
     j = r.json()
     assert j.get("binary") in (None, False), j
     assert "content" in j and "hola mundo" in j["content"], j
-
-    # 4) /files/raw devuelve 200 y los bytes crudos del PNG
-    r = client.get(f"{base}/raw", params={"path": "logo.png"})
-    assert r.status_code == 200, (r.status_code, r.text)
-    assert r.content == png_bytes, (len(r.content), len(png_bytes))
-
-    # 5) /files/raw bloquea sensibles (.env)
-    with open(os.path.join(d, ".env"), "w", encoding="utf-8") as f:
-        f.write("SECRET=1\n")
-    r = client.get(f"{base}/raw", params={"path": ".env"})
-    assert r.status_code == 403, (r.status_code, r.text)
-
-    # 6) /files/raw bloquea traversal
-    r = client.get(f"{base}/raw", params={"path": "../../etc/passwd"})
-    assert r.status_code in (400, 403, 404), (r.status_code, r.text)
 
     print("OK")
 

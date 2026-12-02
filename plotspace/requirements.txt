@@ -34,6 +34,3 @@ edge-tts>=6.0.0
 # remote_browser.py crashea al importar Playwright en una máquina limpia.
 # Tras instalar: `playwright install chromium`.
 playwright>=1.50.0
-# El "Ojo" del Web Builder (core/page_eye.py) capa los JPEG con Pillow. Faltaba
-# en este archivo y el venv restaurado quedó sin ella → test_page_eye fallaba.
-Pillow>=10.0.0
