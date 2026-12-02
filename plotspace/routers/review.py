@@ -678,6 +678,18 @@ def estado_review(project_id: int):
     }
 
 
+@router.get("/projects/{project_id}/review/conteo")
+def conteo_review(project_id: int):
+    """Cuántos archivos cambiaron, para el badge «Revisar cambios» de la barra
+    lateral. Barato: UN `git status --porcelain` (sin diff, sin numstat); cuenta
+    igual que la lista de GET /review. → {git: bool, n: int}"""
+    cwd = _ruta_proyecto(project_id)
+    rc, porcelain = _git(cwd, 'status', '--porcelain')
+    if rc != 0:
+        return {'git': False, 'n': 0}
+    return {'git': True, 'n': sum(1 for linea in porcelain.splitlines() if len(linea) >= 4)}
+
+
 # ─── Editor: gutter de cambios + blame por línea ─────────────────────────────
 
 def _parse_diff_hunks(diff: str) -> list:

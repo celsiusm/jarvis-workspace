@@ -248,6 +248,98 @@ def test_detectar_limite_sigue_cubriendo_ambos_niveles():
     assert detectar_limite("You've reached your usage limit.", 'claude') is True
 
 
+# ─── Interruptor persistido (⚙→Cuentas): el archivo gana sobre la env ──────────
+# Sin fixtures de pytest a propósito: el archivo también corre como script.
+
+import shutil
+import tempfile
+from contextlib import contextmanager
+
+from plotspace.core import agent_watch as _aw
+
+
+@contextmanager
+def _ajuste_aislado(env=None):
+    """data/auto-rotacion en un tmp y AUTO_ROTACION fijada (None = sin setear)."""
+    d = tempfile.mkdtemp(prefix='jarvis_rotacion_')
+    ruta = os.path.join(d, 'auto-rotacion')
+    orig_ruta, orig_env = _aw._ruta_ajuste_rotacion, os.environ.get('AUTO_ROTACION')
+    _aw._ruta_ajuste_rotacion = lambda: ruta
+    if env is None:
+        os.environ.pop('AUTO_ROTACION', None)
+    else:
+        os.environ['AUTO_ROTACION'] = env
+    try:
+        yield ruta
+    finally:
+        _aw._ruta_ajuste_rotacion = orig_ruta
+        if orig_env is None:
+            os.environ.pop('AUTO_ROTACION', None)
+        else:
+            os.environ['AUTO_ROTACION'] = orig_env
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test_sin_archivo_manda_la_env():
+    with _ajuste_aislado(env=None):
+        assert _aw.rotacion_guardada() is None and _aw._auto_rotacion_on() is True
+    with _ajuste_aislado(env='off'):
+        assert _aw._auto_rotacion_on() is False
+
+
+def test_el_archivo_gana_sobre_la_env():
+    with _ajuste_aislado(env='on') as ruta:
+        _aw.guardar_rotacion(False)
+        with open(ruta, encoding='utf-8') as f:
+            assert f.read() == 'off'
+        assert _aw.rotacion_guardada() is False and _aw._auto_rotacion_on() is False
+    with _ajuste_aislado(env='off'):
+        _aw.guardar_rotacion(True)
+        assert _aw._auto_rotacion_on() is True
+
+
+def test_archivo_ilegible_vuelve_a_la_env():
+    with _ajuste_aislado(env='off') as ruta:
+        with open(ruta, 'w', encoding='utf-8') as f:
+            f.write('quizás')
+        assert _aw.rotacion_guardada() is None and _aw._auto_rotacion_on() is False
+
+
+def test_quizas_rotar_apagado_por_archivo_no_rota():
+    import asyncio
+    llamadas = []
+    orig = _aw.debe_rotar
+    _aw.debe_rotar = lambda *a, **k: llamadas.append(a) or (True, 'usage limit reached', 'fuerte')
+    try:
+        with _ajuste_aislado(env='on'):
+            _aw.guardar_rotacion(False)
+            asyncio.run(_aw._quizas_rotar({'tid': 1, 'pid': 1, 'tipo_ia': 'claude'},
+                                          'Claude usage limit reached.'))
+    finally:
+        _aw.debe_rotar = orig
+    assert llamadas == []          # cortó en la puerta: ni miró la firma
+
+
+def test_endpoint_rotacion_get_put():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from plotspace.routers import cuentas
+
+    app = FastAPI()
+    app.include_router(cuentas.router)
+    c = TestClient(app)
+    with _ajuste_aislado(env='on') as ruta:
+        assert c.get('/api/cuentas/rotacion').json() == {'activa': True}
+        # PUT /rotacion NO cae en PUT /{account_id} (eso sería un 422).
+        r = c.put('/api/cuentas/rotacion', json={'activa': False})
+        assert r.status_code == 200 and r.json() == {'activa': False}
+        with open(ruta, encoding='utf-8') as f:
+            assert f.read() == 'off'
+        assert c.get('/api/cuentas/rotacion').json() == {'activa': False}   # pese a la env 'on'
+        assert c.put('/api/cuentas/rotacion', json={'activa': True}).json() == {'activa': True}
+        assert c.put('/api/cuentas/rotacion', json={}).status_code == 422
+
+
 if __name__ == '__main__':
     import traceback
     fallos = 0

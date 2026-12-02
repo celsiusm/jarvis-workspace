@@ -28,6 +28,7 @@ import re
 import time
 
 from plotspace.core.database import get_db
+from plotspace.core.datadir import ruta_data
 from plotspace.core.events import broadcaster
 from plotspace.core import logs as _logs
 from plotspace.core import pane_capture
@@ -492,7 +493,40 @@ def suprimido(terminal_id: int, ahora: float = None) -> bool:
 
 # ─── Auto-rotación: capa impura (switch + WS) ─────────────────────────────────
 
+def _ruta_ajuste_rotacion() -> str:
+    """El interruptor de ⚙→Cuentas, persistido ('on'/'off'). Gana sobre la env."""
+    return ruta_data('auto-rotacion')
+
+
+def rotacion_guardada():
+    """True/False si el usuario eligió en ⚙→Cuentas; None si nunca eligió
+    (o el archivo no se entiende) → manda la variable de entorno."""
+    try:
+        with open(_ruta_ajuste_rotacion(), encoding='utf-8') as f:
+            valor = f.read().strip().lower()
+    except OSError:
+        return None
+    if valor in ('on', '1', 'true'):
+        return True
+    if valor in ('off', '0', 'false'):
+        return False
+    return None
+
+
+def guardar_rotacion(activa: bool) -> None:
+    """Persiste el interruptor (atómico: un lector nunca ve el archivo a medias)."""
+    ruta = _ruta_ajuste_rotacion()
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    tmp = ruta + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write('on' if activa else 'off')
+    os.replace(tmp, ruta)
+
+
 def _auto_rotacion_on() -> bool:
+    guardada = rotacion_guardada()
+    if guardada is not None:
+        return guardada
     return os.getenv(AUTO_ROTACION_ENV, 'on').lower() != 'off'
 
 

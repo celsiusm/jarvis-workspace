@@ -399,6 +399,12 @@ async def _startup():
     # escucha los eventos por proyecto y los anuncia global (core/atencion.py).
     from plotspace.core import atencion
     atencion.registrar_listener()
+    # Línea de tiempo de la barra lateral (core/actividad.py → GET /api/actividad).
+    # Fuera de pytest: el broadcaster es un singleton y los tests que emiten
+    # eventos escribirían en el data/actividad.jsonl real.
+    if not os.environ.get('PYTEST_CURRENT_TEST'):
+        from plotspace.core import actividad
+        actividad.registrar_listener()
 
     # 8. Agents Live: tracking de archivos por agente + propiedad/permisos
     from plotspace.core.agent_live import poller_live
