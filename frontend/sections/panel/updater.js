@@ -1,11 +1,16 @@
-// JARVIS — In-app updater (Sprint 3+): banner "nueva versión" abajo de la franja
-// + modal con las novedades + reinicio del server con animación.
+// JARVIS — In-app updater (Sprint 3+): banner «Actualizar Jarvis» al pie de la
+// barra lateral (#jw-strip-bottom; sin él, al final de #jw-strip) + modal con las
+// novedades + reinicio del server con animación.
 // Autosuficiente: crea su propio DOM y se auto-inicia. Solo necesita el <script>.
+// API pública (window.JarvisUpdater): chequear(), info() → {version, hay_update,
+// proxima}, abrir() (= click del banner), mostrarVersion(el) (pinta y mantiene al
+// día «Jarvis vX.Y.Z · al día / Actualizar» en `el`), avisarPosibleCaida(),
+// recargarCuandoListo(), recargando, _pure.
 (function (global) {
   'use strict';
 
   // ── Lógica pura (testeable en Node) ──
-  const CTA = 'Actualizar ahora';
+  const CTA = 'Actualizar Jarvis';
   function debeMostrar(info) { return !!(info && info.hay_update); }
   function etiquetaBanner() { return CTA; }   // texto fijo y simple, no depende del nº de versión
   // Versión "linda" para MOSTRAR: una minor redonda (patch y hotfix en cero,
@@ -33,7 +38,7 @@
   // quieta con la versión corriente · 'oculto' = sin info (server viejo que no
   // manda 'corriendo'). El banner ya NO mira agentes_trabajando: el gate vive en
   // el backend, que prende hay_update SOLO cuando hay un COMMIT NUEVO (= una
-  // tarea TERMINADA y commiteada). Así "Actualizar ahora" aparece apenas una
+  // tarea TERMINADA y commiteada). Así "Actualizar Jarvis" aparece apenas una
   // terminal commitea lo suyo y se aplica lo terminado, aunque otra terminal de
   // Jarvis siga trabajando; las ediciones sin commitear no lo prenden (pedido del
   // usuario 2026-06-18).
@@ -50,6 +55,12 @@
   // "Jarvis v1.5.1" — la versión en la que estás (estado al día).
   function lineaAlDia(info) {
     return (info && info.corriendo) ? `Jarvis v${mostrarVersion(info.corriendo)}` : '';
+  }
+  // La línea de versión de ⚙ (y de quien llame a mostrarVersion(el)): la versión
+  // corriente + si hay update. null sin info (server viejo sin 'corriendo').
+  function estadoVersion(info) {
+    if (!info || !info.corriendo) return null;
+    return { version: `v${mostrarVersion(info.corriendo)}`, update: !!info.hay_update };
   }
   // 4º segmento (1.5.1.1) = hotfix de esa versión; el badge del modal lo anuncia.
   function esHotfix(v) { return ((v || '').split('.').length >= 4); }
@@ -70,7 +81,7 @@
   // forma periódica en este entorno → corta el eco de TODAS las terminales a la
   // vez (el "corte de un segundo" del tipeo). Reiniciar lo pasa a asyncio (sin
   // cortes). NO se avisa si ya hay un update pendiente: ese mismo botón
-  // "Actualizar ahora" reinicia con --loop asyncio y lo cura — no duplicar.
+  // "Actualizar Jarvis" reinicia con --loop asyncio y lo cura — no duplicar.
   function debeAvisarLoop(info) {
     return !!(info && info.loop_degradado && !info.hay_update);
   }
@@ -188,7 +199,8 @@
   const pure = { debeMostrar, etiquetaBanner, lineaVersion, esHotfix, etiquetaVersionNueva,
                  mostrarVersion, debeAvisarCaida, textosCaida, estadoBanner, lineaAlDia,
                  debeAvisarLoop, novedadesFaltantes, novedadesTraducidas, novedadesRender,
-                 planAplicar, decidirRecargaReady, decidirOverlayPostReload, tilesOverlay };
+                 planAplicar, decidirRecargaReady, decidirOverlayPostReload, tilesOverlay,
+                 estadoVersion };
   global.JarvisUpdater = Object.assign(global.JarvisUpdater || {}, { _pure: pure });
   if (typeof document === 'undefined') return;   // tests Node: solo _pure
 
@@ -205,27 +217,42 @@
   const _lang = () => { try { return (global.JarvisI18n && global.JarvisI18n.lang) ? global.JarvisI18n.lang() : 'es'; } catch (_) { return 'es'; } };
   // Textos con interpolación (nº de versión) que el diccionario no puede cubrir.
   const _t = (es, en) => (_lang() === 'en' ? en : es);
+  // Ícono de descarga del banner: el icon() global de shared/ui.js (theme-aware,
+  // currentColor) o el mismo trazo inline si ui.js no cargó.
+  const _iconoDescarga = () => (typeof global.icon === 'function'
+    ? global.icon('download', 16)
+    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5V15M6.5 9.5l5.5 5.5 5.5-5.5M4.5 20.5h15"/></svg>');
+
+  // Dónde viven los banners: el pie de la barra lateral (#jw-strip-bottom, lo
+  // provee la sidebar) o, sin él, el final de la franja (layout anterior). Se
+  // re-evalúa en cada chequeo: si el contenedor aparece después, se mudan.
+  function _contenedorBanners() {
+    return document.getElementById('jw-strip-bottom') || document.getElementById('jw-strip');
+  }
+  function _anclar(el) {
+    const cont = _contenedorBanners();
+    if (cont && el.parentNode !== cont) cont.appendChild(el);
+    return !!cont;
+  }
 
   function _ensureBanner() {
-    if (_banner) return _banner;
-    const strip = document.getElementById('jw-strip');
-    if (!strip) return null;
-    _banner = document.createElement('button');
-    _banner.id = 'jw-update-banner';
-    _banner.type = 'button';
-    _banner.hidden = true;
-    _banner.addEventListener('click', _abrirModal);
-    strip.appendChild(_banner);   // abajo de todo (después de #sidebar-nav)
-    return _banner;
+    if (!_banner) {
+      _banner = document.createElement('button');
+      _banner.id = 'jw-update-banner';
+      _banner.type = 'button';
+      _banner.hidden = true;
+      _banner.addEventListener('click', _abrirModal);
+    }
+    return _anclar(_banner) ? _banner : null;
   }
 
   // Banner de RENDIMIENTO: el server quedó en uvloop (corta el tipeo). Vive en la
   // franja como el de update; al click abre un modal que ofrece reiniciar a
   // asyncio. Theme-aware (tokens --ob-*); se oculta solo cuando el loop está sano.
   function _ensureLoopBanner() {
-    if (_loopBanner) return _loopBanner;
-    const strip = document.getElementById('jw-strip');
-    if (!strip) return null;
+    if (_loopBanner) return _anclar(_loopBanner) ? _loopBanner : null;
+    if (!_contenedorBanners()) return null;
     _loopBanner = document.createElement('button');
     _loopBanner.id = 'jw-loop-banner';
     _loopBanner.type = 'button';
@@ -237,7 +264,7 @@
         `<span class="jw-lb-tx">Optimizar tipeo</span>` +
       `</span>`;
     _loopBanner.addEventListener('click', _abrirModalLoop);
-    strip.appendChild(_loopBanner);
+    _anclar(_loopBanner);
     return _loopBanner;
   }
 
@@ -272,50 +299,38 @@
       const r = await _fetch('/api/system/version');
       if (!r.ok) return;
       _info = await r.json();
-      // 1) Chip de versión arriba (siempre que el server informe la corriente)
+      // 1) Chip de versión arriba (si la barra todavía lo tiene) + las líneas de
+      //    versión registradas con mostrarVersion(el) (⚙ → rail).
       _renderChip(_info);
-      // 2) Banner de la franja: SOLO el botón "Actualizar ahora" cuando hay update
-      //    (la versión "al día" ya la muestra el chip de la barra).
+      _pintarVistasVersion();
+      // 2) Banner del pie de la barra lateral: SOLO cuando hay update (la versión
+      //    "al día" se ve en ⚙ → rail, vía mostrarVersion).
       const b = _ensureBanner();
       if (!b) return;
       if (estadoBanner(_info) === 'update') {
-        // Barra con flecha: badge ↑ que late + "Actualizar ahora" + salto de versión.
-        // (Sin agentes de Jarvis trabajando — si los hubiera, el backend no prende
-        // hay_update y estadoBanner devuelve 'aldia'/'oculto'.)
-        const ver = lineaVersion(_info);
-        // Cara hover como el mock: v_vieja tachada → v_nueva.
-        const vOld = mostrarVersion(_info.corriendo);
-        const vNew = mostrarVersion((_info.proxima && _info.proxima !== _info.corriendo) ? _info.proxima : (_info.disponible || _info.corriendo));
-        const verHTML = (vOld !== vNew)
-          ? `<s>v${_esc(vOld)}</s> → v${_esc(vNew)}`
-          : `${_esc(ver)}`;
+        // Un botón simple a todo el ancho: ícono de descarga + «Actualizar Jarvis».
+        // Sin número de versión (vive en ⚙ y en el modal de novedades). El texto
+        // y el title los traduce el motor i18n (diccionario).
+        // Se arma UNA vez: re-escribir el title en cada chequeo pisaría la
+        // traducción que el observer del i18n ya le puso.
         b.disabled = false;
-        b.removeAttribute('title');
-        // Cara idle: marca Jarvis ploteándose + CTA (bilingüe). Cara hover:
-        // el salto de versión (aparece SOLO al pasar el mouse). Ver panel.css.
-        b.innerHTML =
-          `<span class="jw-up-in">` +
-            `<span class="jw-up-face jw-up-idle">` +
-              `<svg class="jw-up-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">` +
-                `<path class="jw-up-trazo" d="M12 46 L24 35 L32 41 L50 15" pathLength="100" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="5"/>` +
-                `<g class="jw-up-chispa">` +
-                  `<circle cx="50" cy="15" r="7.5" fill="currentColor" opacity=".35"/>` +
-                  `<circle cx="50" cy="15" r="3.4" fill="#fff"/>` +
-                  `<g stroke="#fff" stroke-width="1.6" stroke-linecap="round">` +
-                    `<path d="M50 5.5 V9.5"/><path d="M50 20.5 V24.5"/><path d="M40.5 15 H44.5"/><path d="M55.5 15 H59.5"/>` +
-                  `</g>` +
-                `</g>` +
-              `</svg>` +
-              `<b>${_esc(_t('Actualizar ahora', 'Update now'))}</b>` +
-            `</span>` +
-            (ver ? `<span class="jw-up-face jw-up-hover" aria-hidden="true"><b>${verHTML}</b></span>` : ``) +
-          `</span>`;
+        if (!b.querySelector('.jw-up-dl')) {
+          b.title = CTA;
+          b.setAttribute('aria-label', CTA);
+          b.innerHTML =
+            `<span class="jw-up-in">` +
+              `<span class="jw-up-face jw-up-dl">` +
+                `<span class="jw-up-mark" aria-hidden="true">${_iconoDescarga()}</span>` +
+                `<b>${_esc(CTA)}</b>` +
+              `</span>` +
+            `</span>`;
+        }
         b.hidden = false;
         // Pre-calentar la traducción de las novedades YA (si la UI está en inglés)
         // para que el modal, al abrirse, aparezca directo en inglés — sin flash.
         _prewarmNovedades();
       } else {
-        b.hidden = true;   // al día / oculto → la versión vive en el chip de la barra
+        b.hidden = true;   // al día / oculto → la versión vive en ⚙ (mostrarVersion)
       }
       // 3) Banner de rendimiento: si el server quedó en uvloop (cortes de tipeo)
       //    y NO hay update pendiente, ofrecer reiniciar para optimizar.
@@ -754,7 +769,54 @@
     setTimeout(tick, 250);
   }
 
+  // ── Versión para otros módulos (⚙ → rail: «Jarvis vX.Y.Z · al día / Actualizar») ──
+  // mostrarVersion(el) pinta la línea en `el` y lo REGISTRA: cada chequeo
+  // (polling de 2 min + los que dispara el WS) lo repinta; los nodos que salen
+  // del DOM se sueltan solos. abrir() = el mismo flujo que el click del banner.
+  const _vistasVersion = new Set();
+  function _pintarVersionEn(el) {
+    const ev = estadoVersion(_info);
+    el.classList.add('jw-ver');
+    el.hidden = !ev;
+    if (!ev) { el.innerHTML = ''; return; }
+    el.classList.toggle('jw-ver-upd', ev.update);
+    el.innerHTML =
+      `<span class="jw-ver-n" data-i18n-skip>Jarvis ${_esc(ev.version)}</span>` +
+      `<span class="jw-ver-sep" aria-hidden="true">·</span>` +
+      (ev.update
+        ? `<button type="button" class="jw-ver-act" title="Ver las novedades y actualizar">Actualizar</button>`
+        : `<span class="jw-ver-st">al día</span>`);
+    el.querySelector('.jw-ver-act')?.addEventListener('click', abrir);
+  }
+  function _pintarVistasVersion() {
+    _vistasVersion.forEach((el) => {
+      if (!el.isConnected) { _vistasVersion.delete(el); return; }
+      _pintarVersionEn(el);
+    });
+  }
+  function mostrarVersionEn(el) {
+    if (!el) return;
+    _vistasVersion.add(el);
+    _pintarVersionEn(el);
+    if (!_info) _chequear();   // primera carga todavía en vuelo: pintará al llegar
+  }
+  function info() {
+    return {
+      version: (_info && _info.corriendo) || null,
+      hay_update: !!(_info && _info.hay_update),
+      proxima: (_info && (_info.proxima || _info.disponible)) || null,
+    };
+  }
+  function abrir() {
+    if (!_info || !_info.hay_update) return false;
+    _abrirModal();
+    return true;
+  }
+
   global.JarvisUpdater.chequear = _chequear;
+  global.JarvisUpdater.info = info;
+  global.JarvisUpdater.abrir = abrir;
+  global.JarvisUpdater.mostrarVersion = mostrarVersionEn;
   global.JarvisUpdater.avisarPosibleCaida = _avisarPosibleCaida;
   // El reload por boot_id (workspace.js, server reiniciado) lo llama para esperar
   // el reconcile de tmux antes de recargar (no re-attachear contra un tmux crudo).
