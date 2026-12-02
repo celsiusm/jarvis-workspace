@@ -165,7 +165,7 @@ body {
 
 /* ── Context menu (Obsidian Glass, 2026-07-02) ────────────────
    Mismo lenguaje que la franja: aurora sutil arriba, canto de vidrio,
-   chips de icono coloreados (reusa los tones de .sb-icon). */
+   chips de icono coloreados (reusa los tones .tone-* de los proyectos). */
 .sb-context-menu {
   position: fixed;
   z-index: 500;

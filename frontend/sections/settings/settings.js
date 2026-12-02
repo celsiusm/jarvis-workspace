@@ -383,7 +383,6 @@
     // No robar Esc si hay un sub-modal encima (editor de skill, alta de cuenta,
     // confirm/prompt). El buscador con texto también se queda su Esc.
     if (e.key === 'Escape'
-        && !document.querySelector('#modal-skill-md[style*="flex"]')
         && !document.querySelector('#jw-settings .ex-drawer.open')
         && !document.querySelector('.cta-alta-overlay')
         && !document.querySelector('.ob-confirm-overlay')) {

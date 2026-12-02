@@ -1949,7 +1949,7 @@ function _sbAbrirContextMenu(x, y, projId) {
   const p = _sbProyectos.find(pr => String(pr.id) === String(projId));
   if (!p) return;
 
-  // Iconos en chips coloreados (tones de .sb-icon) — lenguaje Obsidian Glass
+  // Iconos en chips coloreados (tones .tone-* de los proyectos) — lenguaje Obsidian Glass
   const items = [];
   if (p.seccion !== 'pinned') items.push({ ic: 'pin', tone: 'violet', label: 'Anclar (Pin)', action: 'pin' });
   else                        items.push({ ic: 'pin', tone: 'violet', label: 'Desanclar',    action: 'unpin' });

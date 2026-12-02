@@ -268,40 +268,12 @@
     return _loopBanner;
   }
 
-  // Chip de versión en la BARRA (arriba, al lado de WORKSPACES). Muestra SIEMPRE
-  // la versión corriente con un orbe que respira (la "señal de vida" de Jarvis);
-  // con update pendiente vira al acento e insinúa la versión nueva (→ v1.5.x).
-  // Es informativo: la ACCIÓN de actualizar vive en el banner de la franja.
-  function _renderChip(info) {
-    const chip = document.getElementById('jw-version-chip');
-    if (!chip) return;
-    if (!info || !info.corriendo) { chip.hidden = true; return; }
-    const upd = !!info.hay_update;
-    const next = (info.proxima && info.proxima !== info.corriendo) ? info.proxima
-               : (upd ? (info.disponible || '') : '');
-    chip.classList.toggle('jw-vc-upd', upd);
-    // La identidad (marca Jarvis + wordmark "Jarvis") vive al lado en el
-    // header; el chip queda SOLO con la versión (como el mockup).
-    chip.innerHTML =
-      `<span class="jw-vc-inner">` +
-        `<span class="jw-vc-ver">v${_esc(mostrarVersion(info.corriendo))}</span>` +
-      `</span>`;
-    const nextFmt = mostrarVersion(next);
-    chip.title = (upd && next)
-      ? _t(`Versión nueva disponible: v${nextFmt} — actualizá desde la franja`,
-           `New version available: v${nextFmt} — update from the sidebar`)
-      : _t('Estás en la última versión', "You're on the latest version");
-    chip.hidden = false;
-  }
-
   async function _chequear() {
     try {
       const r = await _fetch('/api/system/version');
       if (!r.ok) return;
       _info = await r.json();
-      // 1) Chip de versión arriba (si la barra todavía lo tiene) + las líneas de
-      //    versión registradas con mostrarVersion(el) (⚙ → rail).
-      _renderChip(_info);
+      // 1) Las líneas de versión registradas con mostrarVersion(el) (⚙ → riel).
       _pintarVistasVersion();
       // 2) Banner del pie de la barra lateral: SOLO cuando hay update (la versión
       //    "al día" se ve en ⚙ → rail, vía mostrarVersion).
@@ -822,11 +794,11 @@
   // el reconcile de tmux antes de recargar (no re-attachear contra un tmux crudo).
   global.JarvisUpdater.recargarCuandoListo = recargarCuandoListo;
 
-  // Al cambiar de idioma (⚙→Apariencia): re-armar el chip (su tooltip lleva el
-  // nº de versión, que el diccionario no interpola) y re-traducir las novedades
-  // si el modal está abierto (el chrome fijo lo maneja el observer del i18n).
+  // Al cambiar de idioma (⚙→Apariencia): re-armar las líneas de versión y
+  // re-traducir las novedades si el modal está abierto (el chrome fijo lo maneja
+  // el observer del i18n).
   function _onLang() {
-    if (_info) _renderChip(_info);
+    if (_info) _pintarVistasVersion();
     // Al pasar a inglés, pre-calentar las novedades aunque el modal esté cerrado:
     // si después lo abren, ya estará en inglés sin esperar (ni flashear).
     if (_lang() === 'en' && estadoBanner(_info) === 'update') _prewarmNovedades();
