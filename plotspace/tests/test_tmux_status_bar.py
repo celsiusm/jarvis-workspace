@@ -2,8 +2,8 @@
 Test: la status bar de tmux (la barra verde de abajo «[jarvis_<id>:claude] …
 reloj») queda APAGADA por-sesión, no solo vía el global con guard.
 
-El bug en vivo: `_aplicar_estilo_obsidian_tmux` apaga la barra con `set -g
-status off` pero tiene un guard «una vez por proceso» (_ESTILO_OBSIDIAN_APLICADO).
+El bug en vivo: el estilo global del server (`preparar_servidor` del motor) apaga
+la barra con `set -g status off` pero tiene un guard «una vez por proceso».
 Si el SERVER de tmux se reinicia mientras el proceso de Python sigue vivo, los
 globales de tmux vuelven al default (`status on`) y el guard ya está en True →
 la barra verde reaparece y nunca se vuelve a apagar. El fix: apagar `status`
@@ -56,7 +56,6 @@ def test_crear_sesion_apaga_status_bar():
          mock.patch.object(_tb.TmuxBackend, "existe", return_value=False), \
          mock.patch.object(term.os.path, "isdir", return_value=True), \
          mock.patch.object(term, "_instalar_bindings_copy_mode"), \
-         mock.patch.object(term, "_aplicar_estilo_obsidian_tmux"), \
          mock.patch.object(term.subprocess, "run") as m:
         m.return_value = mock.Mock(returncode=0, stderr="", stdout="")
         asyncio.run(term._crear_sesion_tmux(999, "/tmp/x"))
@@ -83,7 +82,6 @@ def test_reconciliar_apaga_status_en_sesiones_vivas():
         return mock.Mock(returncode=0, stdout="", stderr="")
 
     with mock.patch.object(term, "get_db", return_value=fake_conn), \
-         mock.patch.object(term, "_aplicar_estilo_obsidian_tmux"), \
          mock.patch.object(term.subprocess, "run", side_effect=_fake_run) as m:
         asyncio.run(term.reconciliar_sesiones_tmux())
 

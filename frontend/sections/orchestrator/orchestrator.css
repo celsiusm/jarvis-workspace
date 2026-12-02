@@ -766,27 +766,6 @@
 }
 
 /* quick chips row */
-.orch-composer-chips {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-.orch-composer-chip {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ob-fg-3);
-  background: var(--ob-bg-3);
-  border: 1px solid var(--ob-line-2);
-  border-radius: var(--radius-pill);
-  padding: 2.5px 9px;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
-  outline: none;
-  line-height: 1.4;
-}
-.orch-composer-chip:hover       { background: var(--ob-bg-4); color: var(--ob-fg-1); border-color: var(--ob-line-3); }
-.orch-composer-chip:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 1px; }
 
 /* Composer integrado a la superficie (elite): el campo NO es una caja con borde
    ni recibe un ring rectangular al enfocar. Es la base del panel; el foco se
@@ -1123,7 +1102,6 @@
   /* Composer: barra CENTRADA (no más placeholder a la izquierda y botón
      de envío perdido en el borde derecho a pantalla completa). */
   .orch-composer { padding: 12px clamp(24px, 6cqw, 80px) 12px; }
-  .orch-composer > .orch-composer-chips,
   .orch-composer > .orch-image-preview,
   .orch-composer > .orch-input-box {
     max-width: 720px;
@@ -1147,7 +1125,6 @@
   .orch-hero-chip { font-size: 13px; padding: 10px 16px; }
 
   .orch-composer  { padding-bottom: 16px; }
-  .orch-composer > .orch-composer-chips,
   .orch-composer > .orch-image-preview,
   .orch-composer > .orch-input-box { max-width: 760px; }
   /* Input más redondeado → lee como la barra flotante del concepto d4. */

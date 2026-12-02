@@ -31,7 +31,7 @@
       { id: 'voz',        label: 'Voz',         icon: 'mic' },
       { id: 'atajos',     label: 'Teclado',     icon: 'keyboard' },
       { id: 'apariencia', label: 'Apariencia',  icon: 'sparkles' },
-      { id: 'cuentas',    label: 'Cuentas',     icon: 'key' },
+      { id: 'cuentas',    label: 'Cuentas y uso', icon: 'key' },
     ]},
     { grupo: 'proyecto', items: [
       { id: 'skills',    label: 'Extensiones', icon: 'plug' },
@@ -43,7 +43,7 @@
     voz:        { t: 'Voz',         sub: 'Tu tecla para hablar, el dictado y los avisos.' },
     atajos:     { t: 'Teclado',     sub: 'Todo el workspace en un teclado. Tocá una tecla para reasignarla.' },
     apariencia: { t: 'Apariencia',  sub: '24 temas, tonalidad fina e idioma. Se aplica al instante.' },
-    cuentas:    { t: 'Cuentas',     sub: 'Varias cuentas por CLI, cambio sin re-loguear.' },
+    cuentas:    { t: 'Cuentas y uso', sub: 'Cuánto le queda a cada cuenta y cuál usa cada CLI. Cambiás sin re-loguearte.' },
     skills:     { t: 'Extensiones', sub: 'Plugins de Claude Code y las skills y reglas que lee cada IA.' },
     memoria:    { t: 'Memoria',     sub: 'El conocimiento que comparten los agentes: estado y salud.' },
   };
@@ -84,6 +84,9 @@
                 </button>`).join('')}`).join('')}
           </nav>
           <div class="sx-res" id="sx-res" hidden></div>
+          <!-- Versión de Jarvis (salió de la barra superior): la pinta y la mantiene
+               al día updater.js — «Jarvis vX.Y.Z · al día» o «· Actualizar». -->
+          <div class="sx-ver" id="sx-ver" hidden></div>
         </aside>
 
         <main class="sx-body">
@@ -105,6 +108,8 @@
 
     _especular();
     _wireBusqueda();
+    const ver = $('#sx-ver');
+    if (ver && window.JarvisUpdater?.mostrarVersion) window.JarvisUpdater.mostrarVersion(ver);
     _pintarValores();
     _renderSeccion();
     requestAnimationFrame(() => _moverThumb(true));
@@ -286,7 +291,9 @@
     push('apariencia', 'Liquid Glass', 'vidrio translúcido transparencia material glass blur translucent');
     push('apariencia', 'Fondo personalizado', 'fondo wallpaper imagen background blur desenfoque opacidad transparencia glass vidrio velo saturación', 'Fondo');
     push('apariencia', 'Auto-iniciar el preview móvil', 'expo metro mobile');
-    push('cuentas', 'Conectar cuenta nueva', 'login oauth vincular cli account link', null);
+    push('cuentas', 'Uso de la suscripción', 'cuota límite plan barras sesión semana mes usage quota limit bars week month');
+    push('cuentas', 'Rotación automática', 'cuota límite cambiar sola siguiente cuenta auto rotate quota limit switch');
+    push('cuentas', 'Conectar cuenta nueva', 'login oauth vincular cli account link');
     push('skills', 'Plugins instalados', 'marketplace extensiones claude', null);
     push('skills', 'Skills e instrucciones', 'skill regla agents.md gemini codex cursor copilot qwen opencode windsurf', null);
     push('memoria', 'Explorar memoria', 'wikilinks grafo notas salud memory graph notes health');
@@ -376,7 +383,6 @@
     // No robar Esc si hay un sub-modal encima (editor de skill, alta de cuenta,
     // confirm/prompt). El buscador con texto también se queda su Esc.
     if (e.key === 'Escape'
-        && !document.querySelector('#modal-skill-md[style*="flex"]')
         && !document.querySelector('#jw-settings .ex-drawer.open')
         && !document.querySelector('.cta-alta-overlay')
         && !document.querySelector('.ob-confirm-overlay')) {
@@ -924,10 +930,13 @@
   }
 
   /* ═══════════════════════════════════════════════════════════
-     4 · CUENTAS — conmutador (un CLI por fila, sus cuentas como
-     botones de un selector). La acción real acá es CAMBIAR de cuenta.
-     El motor (fetch, alta OAuth con sus 4 flujos, renombrar, quitar)
-     es el mismo de siempre; lo que cambió es la forma.
+     4 · CUENTAS Y USO — una fila plana por CUENTA (de cualquier CLI):
+     logo · nombre (CLI · plan) · una mini-barra por ventana de uso ·
+     «● En uso» o «Usar». Tocar la fila despliega el detalle (todas las
+     ventanas con «% usado» y «se reinicia en…», correo, acciones).
+     Arriba: rotación automática + actualizar el uso. El motor (fetch,
+     alta OAuth con sus 4 flujos, renombrar, quitar, diagnóstico) es el
+     mismo de siempre; lo que cambió es la forma.
      ═══════════════════════════════════════════════════════════ */
   async function _ctaFetch(url, method = 'GET', body) {
     const opts = { method, headers: {} };
@@ -939,16 +948,39 @@
     return data;
   }
 
+  // Generación del render de Cuentas: cada visita sube el número y el bucle de
+  // 4 s de la anterior se apaga solo (antes, volver a la sección o un
+  // `refrescar('cuentas')` del WS dejaba bucles viejos corriendo en paralelo).
+  let _ctaGen = 0;
+
   function _renderCuentas(b) {
-    let _abiertaId = null;   // detalle desplegado (cli:id)
+    const gen = ++_ctaGen;
+    let _abiertaId = null;   // cuenta con el detalle desplegado (id)
     let _verMail = false;    // el correo arranca enmascarado; el ojo lo revela
     let _clis = [];
-    let _uso = null;         // {account_id: uso} de /api/cuentas/uso (claude/codex)
+    let _uso = null;         // {account_id: uso} de /api/cuentas/uso; null = cargando
+    let _usoErr = false;     // la primera consulta falló (sin datos previos)
+    let _usoLlego = 0;       // cuándo llegó la última respuesta de /uso (ms)
+    let _usoCargando = false;
+    let _usoFirma = '';
+    let _rot = null;         // {activa} de /api/cuentas/rotacion; null = sin endpoint → sin switch
+    const _diagTxt = {};     // clave (tipo | '*') → texto del diagnóstico (sobrevive al repintado)
     const U = window.JarvisUsoCuentas;
 
-    b.innerHTML = blk('conmutador', 'cargando…', `<div class="cta-cuerpo" id="cta-cuerpo">
-        <div class="cta-cargando">${icon('loader', 15)} ${esc(_t('Cargando cuentas…'))}</div></div>`,
-      { wide: true, key: 'Conectar cuenta nueva' });
+    b.innerHTML = `
+      <div class="cu" id="cu">
+        <div class="cu-top">
+          <div class="cu-rot" id="cu-rot" data-key="Rotación automática" hidden></div>
+          <span class="cu-top-sp"></span>
+          <span class="cu-upd" id="cu-upd"></span>
+          <button class="cu-ref" id="cu-ref" type="button" data-act="uso-refrescar"
+                  title="${esc(_t('Actualizar el uso'))}" aria-label="${esc(_t('Actualizar el uso'))}">${icon('refresh', 14)}</button>
+        </div>
+        <div id="cta-cuerpo">
+          <div class="cta-cargando">${icon('loader', 15)} ${esc(_t('Cargando cuentas…'))}</div>
+        </div>
+      </div>`;
+    const wrap = b.querySelector('#cu');
     const cuerpo = b.querySelector('#cta-cuerpo');
 
     const _mask = (e) => {
@@ -1109,120 +1141,171 @@
 
     const _logo = (t) => (window.cliLogo ? window.cliLogo(t, 18) : '');
 
-    function _filaCli(c) {
-      const cs = c.cuentas || [];
-      const abierta = cs.find(a => `${c.tipo}:${a.id}` === _abiertaId);
+    // Uso de una cuenta: lo que mandó /uso; si la primera consulta falló, los
+    // CLIs que informan su cupo dicen «no se pudo» (no «sin datos»).
+    const _usoDe = (c, a) => {
+      if (!U) return { estado: 'no_soportado', ventanas: [] };
+      const u = U.usoDeCuenta(_uso, { id: a.id, tipo: c.tipo });
+      if (_usoErr && u && !_uso?.[String(a.id)] && U.soportaUso(c.tipo)) return { estado: 'error', ventanas: [] };
+      return u;
+    };
+
+    // Una fila por cuenta. La fila es un botón (abre/cierra el detalle); «Usar»
+    // queda AFUERA de ese botón (no se anidan controles).
+    function _fila(c, a) {
+      const abierta = String(a.id) === String(_abiertaId);
+      const uso = _usoDe(c, a);
+      const plan = U ? U.nombrePlan(uso && uso.plan) : '';
       return `
-      <section class="ct-cli${abierta ? ' abierta' : ''}" data-tipo="${esc(c.tipo)}">
-        <div class="ct-fila">
-          <span class="ct-logo">${_logo(c.tipo)}</span>
-          <span class="ct-cli-n">
-            <b>${esc(c.label)}</b>
-            <span class="ct-cli-s sx-mono">${c.logueado
-              ? (cs.length ? `${cs.length} ${cs.length === 1 ? _t('cuenta') : _t('cuentas')}` : _t('sesión sin guardar'))
-              : _t('sin sesión')}</span>
+      <div class="cu-row${a.activa ? ' on' : ''}${abierta ? ' abierta' : ''}" data-tipo="${esc(c.tipo)}">
+        <button class="cu-main" type="button" data-act="detalle" data-id="${a.id}"
+                aria-expanded="${abierta}" aria-controls="cu-det-${a.id}">
+          <span class="cu-logo">${_logo(c.tipo)}</span>
+          <span class="cu-n">
+            <b>${esc(a.label || _t('Sin nombre'))}</b>
+            <span class="cu-n-s"><span>${esc(c.label)}</span>${plan ? `<span class="cu-plan">${esc(plan)}</span>` : ''}</span>
           </span>
-          <span class="ct-sw">
-            ${cs.map(a => `
-              <button class="ct-chip${a.activa ? ' on' : ''}" type="button"
-                      data-act="${a.activa ? 'detalle' : 'usar'}" data-id="${a.id}" data-tipo="${esc(c.tipo)}"
-                      aria-pressed="${!!a.activa}"
-                      title="${a.activa ? esc(_t('En uso — ver detalle')) : esc(_t('Cambiar a esta cuenta'))}">
-                ${a.activa ? '<i class="ct-dot" aria-hidden="true"></i>' : ''}
-                <span>${esc(a.label || _t('Sin nombre'))}</span>
-                ${!a.activa && _uso && U ? U.htmlChip(_uso[String(a.id)]) : ''}
-              </button>`).join('')}
-            ${c.home_sin_guardar
-              ? `<button class="ct-chip guardar" type="button" data-act="vincular" data-tipo="${esc(c.tipo)}"
-                         title="${esc(_t('Hay una sesión activa sin guardar'))}">${icon('alert', 13)}<span>${esc(_t('Guardar sesión'))}</span></button>`
-              : ''}
-            <button class="ct-chip mas" type="button" data-act="conectar" data-tipo="${esc(c.tipo)}"
-                    title="${esc(c.como_loguear || _t('Conectar una cuenta nueva'))}">
-              ${icon('plus', 13)}<span>${esc(cs.length ? _t('Conectar') : (c.logueado ? _t('Guardar esta sesión') : _t('Conectar')))}</span>
-            </button>
-          </span>
-        </div>
-        ${_bloqueUso(c)}
-        ${abierta ? `
-          <div class="ct-det">
-            <dl>
-              <dt>${esc(_t('correo'))}</dt>
-              <dd class="sx-mono ct-mail-dd">${abierta.email ? `
-                <button class="ct-copy" data-act="copy" data-id="${abierta.id}" type="button"
-                        title="${esc(_t('Copiar correo'))}">${esc(_verMail ? abierta.email : _mask(abierta.email))}</button>
-                <button class="ct-ojo" data-act="vermail" type="button"
-                        aria-pressed="${_verMail}"
-                        aria-label="${esc(_verMail ? _t('Ocultar el correo') : _t('Mostrar el correo'))}"
-                        title="${esc(_verMail ? _t('Ocultar el correo') : _t('Mostrar el correo'))}">${icon(_verMail ? 'eye-off' : 'eye', 14)}</button>`
-                : esc(_t('sin correo detectado'))}</dd>
-              <dt>${esc(_t('vinculada'))}</dt><dd class="sx-mono">${esc(_rel(abierta.created_at) || '—')}</dd>
-              <dt>login</dt><dd class="sx-mono">${esc(c.como_loguear || '—')}</dd>
-            </dl>
-            <div class="ct-acc">
-              <button class="sx-btn sm" data-act="renombrar" data-id="${abierta.id}" type="button">${esc(_t('Renombrar'))}</button>
-              <button class="sx-btn sm" data-act="recapturar" data-id="${abierta.id}" type="button"
-                      title="${esc(_t('Guardar la sesión actual del CLI en esta cuenta'))}">${esc(_t('Actualizar sesión'))}</button>
-              <button class="sx-btn sm ct-del" data-act="eliminar" data-id="${abierta.id}" type="button">${esc(_t('Quitar'))}</button>
-            </div>
-          </div>` : ''}
-      </section>`;
+          ${U ? U.htmlVentanas(uso, { compacto: true }) : ''}
+        </button>
+        <span class="cu-acc">${a.activa
+          ? `<span class="cu-on"><i aria-hidden="true"></i>${esc(_t('En uso'))}</span>`
+          : `<button class="sx-btn sm cu-usar" type="button" data-act="usar" data-id="${a.id}"
+                     title="${esc(_t('Cambiar a esta cuenta'))}">${esc(_t('Usar'))}</button>`}</span>
+        ${abierta ? _detalle(c, a, uso) : ''}
+      </div>`;
     }
 
-    // Barras de uso de la cuenta EN USO (solo CLIs que exponen su cupo).
-    function _bloqueUso(c) {
-      if (!U || !['claude', 'codex'].includes(c.tipo)) return '';
-      const activa = (c.cuentas || []).find(a => a.activa);
-      if (!activa) return '';
-      return U.htmlBloque(_uso ? (_uso[String(activa.id)] || { estado: 'sin_credencial' }) : null, { icon });
-    }
-
-    async function _cargarUso(refrescar = false) {
-      try {
-        const d = await _ctaFetch(`/api/cuentas/uso${refrescar ? '?refrescar=1' : ''}`);
-        _uso = (d && d.cuentas) || {};
-      } catch { _uso = {}; }
-      if (b.isConnected) pintar();
+    function _detalle(c, a, uso) {
+      const diag = _diagTxt[c.tipo];
+      return `
+        <div class="cu-det" id="cu-det-${a.id}">
+          ${U ? U.htmlVentanas(uso) : ''}
+          <dl class="cu-meta">
+            <dt>${esc(_t('correo'))}</dt>
+            <dd class="ct-mail-dd">${a.email ? `
+              <button class="ct-copy" data-act="copy" data-id="${a.id}" type="button"
+                      title="${esc(_t('Copiar correo'))}">${esc(_verMail ? a.email : _mask(a.email))}</button>
+              <button class="ct-ojo" data-act="vermail" type="button"
+                      aria-pressed="${_verMail}"
+                      aria-label="${esc(_verMail ? _t('Ocultar el correo') : _t('Mostrar el correo'))}"
+                      title="${esc(_verMail ? _t('Ocultar el correo') : _t('Mostrar el correo'))}">${icon(_verMail ? 'eye-off' : 'eye', 14)}</button>`
+              : `<span class="sx-dim">${esc(_t('sin correo detectado'))}</span>`}</dd>
+            <dt>${esc(_t('vinculada'))}</dt><dd>${esc(_rel(a.created_at) || '—')}</dd>
+            <dt>login</dt><dd class="sx-mono">${esc(c.como_loguear || '—')}</dd>
+          </dl>
+          <div class="cu-det-acc">
+            <button class="sx-btn sm" data-act="renombrar" data-id="${a.id}" type="button">${esc(_t('Renombrar'))}</button>
+            ${a.activa ? `<button class="sx-btn sm" data-act="recapturar" data-id="${a.id}" type="button"
+                    title="${esc(_t('Guardar la sesión actual del CLI en esta cuenta'))}">${esc(_t('Actualizar sesión'))}</button>` : ''}
+            <button class="sx-btn sm" data-act="diag-cli" data-tipo="${esc(c.tipo)}" type="button">${esc(_t('Diagnosticar'))}</button>
+            <button class="sx-btn sm ct-del" data-act="eliminar" data-id="${a.id}" type="button">${esc(_t('Quitar'))}</button>
+          </div>
+          <pre class="ct-diag sx-mono" data-diag="${esc(c.tipo)}"${diag ? '' : ' hidden'}>${esc(diag || '')}</pre>
+        </div>`;
     }
 
     function pintar() {
       const conCuentas = _clis.filter(c => (c.cuentas || []).length);
-      const sinCuentas = _clis.filter(c => !(c.cuentas || []).length);
       const total = _clis.reduce((a, c) => a + (c.cuentas || []).length, 0);
+      const avisos = _clis.filter(c => c.home_sin_guardar).map(c => `
+        <div class="cu-aviso">
+          <span class="cu-aviso-t"><i aria-hidden="true"></i>${esc(_t('Hay una sesión de {cli} sin guardar').replace('{cli}', c.label))}</span>
+          <button class="sx-btn sm" type="button" data-act="vincular" data-tipo="${esc(c.tipo)}">${esc(_t('Guardar sesión'))}</button>
+        </div>`).join('');
+      const filas = conCuentas.flatMap(c => c.cuentas.map(a => _fila(c, a))).join('');
+      const lista = (filas || avisos)
+        ? `<div class="cu-list">${avisos}${filas}</div>
+           <p class="ct-pie">${esc(_t('Tocá una cuenta para ver todo su uso y sus acciones. «Usar» la activa al instante, sin volver a loguearte.'))}</p>`
+        : `<div class="sx-empty"><b>${esc(_t('Todavía no guardaste ninguna cuenta'))}</b>
+             <p>${esc(_t('Conectá una abajo: después cambiás entre cuentas sin volver a loguearte.'))}</p></div>`;
+      const chips = _clis.map(c => `
+        <button class="ct-chip mas" type="button" data-act="conectar" data-tipo="${esc(c.tipo)}"
+                title="${esc(c.como_loguear || _t('Conectar una cuenta nueva'))}">
+          <span class="ct-cli-logo">${_logo(c.tipo)}</span><span>${esc(c.label)}</span>
+        </button>`).join('');
+      const diagG = _diagTxt['*'];
+      cuerpo.innerHTML =
+        blk('cuentas', `${total} ${total === 1 ? _t('cuenta') : _t('cuentas')} · ${conCuentas.length}/${_clis.length} CLIs`,
+          lista, { key: 'Uso de la suscripción' }) +
+        blk('conectar', 'otra cuenta en cualquier CLI', `
+          <div class="cu-chips">${chips}</div>
+          <div class="ct-diag-w">
+            <button class="sx-btn gho sm" type="button" data-act="diag">${esc(_t('¿No aparece tu cuenta? Diagnosticar'))}</button>
+            <pre class="ct-diag sx-mono" data-diag="*"${diagG ? '' : ' hidden'}>${esc(diagG || '')}</pre>
+          </div>`, { key: 'Conectar cuenta nueva' });
+      _pintarActualizado();
+    }
 
-      const dormidos = sinCuentas.length ? `
-        <section class="ct-cli ct-off">
-          <div class="ct-fila">
-            <span class="ct-logo">${icon('unplug', 16)}</span>
-            <span class="ct-cli-n">
-              <b>${esc(_t('Sin cuentas guardadas'))}</b>
-              <span class="ct-cli-s sx-mono">${esc(_t('sin volver a loguearte'))}</span>
-            </span>
-            <span class="ct-sw">
-              ${sinCuentas.map(c => `
-                <button class="ct-chip mas" type="button" data-act="conectar" data-tipo="${esc(c.tipo)}"
-                        title="${esc(c.como_loguear || '')}">
-                  <span class="ct-cli-logo">${_logo(c.tipo)}</span><span>${esc(c.label)}</span>
-                </button>`).join('')}
-            </span>
-          </div>
-        </section>` : '';
+    // «Actualizado hace N s»: cuándo se midió lo que se ve (el visto más viejo de
+    // lo que vino de la API), no cuándo llegó la respuesta (el server cachea 60 s).
+    function _pintarActualizado() {
+      const el = wrap.querySelector('#cu-upd');
+      if (!el) return;
+      el.textContent = (_uso && U) ? U.actualizadoHace(U.medidoEn(_uso, _usoLlego || null))
+        : (_usoCargando ? _t('Consultando…') : '');
+    }
 
-      const etiqueta = b.querySelector('.sx-blk-l span');
-      if (etiqueta) etiqueta.textContent = `${total} ${total === 1 ? _t('cuenta') : _t('cuentas')} · ${conCuentas.length}/${_clis.length} CLIs`;
+    function _girar(on) {
+      const btn = wrap.querySelector('#cu-ref');
+      if (!btn) return;
+      btn.classList.toggle('girando', on);
+      btn.disabled = on;
+    }
 
-      cuerpo.innerHTML = `<div class="ct-wrap">${conCuentas.map(_filaCli).join('')}${dormidos}</div>
-        <p class="ct-pie">${esc(_t('Tocá una cuenta para pasarte a ella al instante — no hay que volver a loguearse. La que está en uso abre su detalle.'))}</p>
-        <div class="ct-diag-w">
-          <button class="sx-btn gho sm" type="button" data-act="diag">${esc(_t('¿No aparece tu cuenta? Diagnosticar'))}</button>
-          <pre class="ct-diag sx-mono" id="ct-diag" hidden></pre>
-        </div>`;
-      cuerpo.querySelectorAll('[data-act]').forEach(el =>
-        el.addEventListener('click', () => accion(el.dataset)));
+    async function _cargarUso(refrescar = false) {
+      if (_usoCargando) return;
+      _usoCargando = true; _girar(true); _pintarActualizado();
+      try {
+        const d = await _ctaFetch(`/api/cuentas/uso${refrescar ? '?refrescar=1' : ''}`);
+        _uso = (d && d.cuentas) || {};
+        _usoErr = false;
+      } catch {
+        if (!_uso) { _uso = {}; _usoErr = true; }
+        if (refrescar) window.toast?.(_t('No se pudo consultar el uso'), 'error');
+      }
+      _usoLlego = Date.now();
+      _usoCargando = false;
+      if (!wrap.isConnected) return;
+      _girar(false);
+      const firma = JSON.stringify(_uso) + _usoErr;
+      if (firma !== _usoFirma) { _usoFirma = firma; pintar(); }
+      else _pintarActualizado();
+    }
+
+    // Rotación automática (agent_watch cambia de cuenta sola al ver el límite).
+    // Sin el endpoint (server viejo) el interruptor no aparece.
+    function _pintarRot() {
+      const el = wrap.querySelector('#cu-rot');
+      if (!el) return;
+      el.hidden = !_rot;
+      if (!_rot) { el.innerHTML = ''; return; }
+      el.innerHTML = `${sw('cu-rot-sw', _rot.activa, _t('Rotación automática'))}
+        <span class="cu-rot-t"><b>${esc(_t('Rotación automática'))}</b>
+          <span>${esc(_t('Si una cuenta se queda sin cuota, Jarvis pasa a la siguiente sola.'))}</span></span>`;
+      el.querySelector('#cu-rot-sw')?.addEventListener('change', async (e) => {
+        const on = e.target.checked;
+        e.target.disabled = true;
+        try {
+          const d = await _ctaFetch('/api/cuentas/rotacion', 'PUT', { activa: on });
+          _rot = { activa: (d && typeof d.activa === 'boolean') ? d.activa : on };
+        } catch (err) {
+          window.toast?.(err?.message || _t('No se pudo cambiar la rotación automática'), 'error');
+        }
+        if (wrap.isConnected) _pintarRot();
+      });
+    }
+    async function _cargarRot() {
+      try {
+        const d = await _ctaFetch('/api/cuentas/rotacion');
+        _rot = (d && typeof d.activa === 'boolean') ? { activa: d.activa } : null;
+      } catch { _rot = null; }
+      if (wrap.isConnected) _pintarRot();
     }
 
     async function recargar() {
       try { const data = await _ctaFetch('/api/cuentas'); _clis = data.clis || []; _ultimo = JSON.stringify(_clis); }
       catch { cuerpo.innerHTML = `<p class="cta-err">${esc(_t('No se pudieron cargar las cuentas.'))}</p>`; return; }
+      if (!wrap.isConnected) return;
       _res.cuentas = _clis.reduce((a, c) => a + (c.cuentas || []).length, 0);
       _pintarValores();
       pintar();
@@ -1232,9 +1315,11 @@
     // Re-lee las cuentas SIN parpadeo: se repinta solo si algo cambió. Así, loguearte en una
     // terminal y volver acá muestra la cuenta sola (antes solo se leía al abrir la pantalla).
     let _ultimo = '';
+    const _visible = () => wrap.isConnected && gen === _ctaGen && _abierta && _seccion === 'cuentas' && !document.hidden;
     async function refrescarSilencioso() {
-      if (!b.isConnected || !_abierta || _seccion !== 'cuentas' || document.hidden) return;
+      if (!_visible()) return;
       let data; try { data = await _ctaFetch('/api/cuentas'); } catch { return; }
+      if (!_visible()) return;
       const firma = JSON.stringify(data.clis || []);
       if (firma === _ultimo) return;
       _ultimo = firma;
@@ -1242,14 +1327,26 @@
       _res.cuentas = _clis.reduce((a, c) => a + (c.cuentas || []).length, 0);
       _pintarValores(); pintar();
     }
-    const _tick = setInterval(() => { if (!b.isConnected) { clearInterval(_tick); window.removeEventListener('focus', refrescarSilencioso); return; } refrescarSilencioso(); }, 4000);
+    // EL bucle de la sección (uno solo, cada 4 s mientras está abierta): re-lee
+    // las cuentas, avanza el «Actualizado hace N s» y, cuando lo que se ve ya
+    // pasó la caché del server (60 s), vuelve a pedir el uso.
+    const _tick = setInterval(() => {
+      if (gen !== _ctaGen || !wrap.isConnected) {
+        clearInterval(_tick); window.removeEventListener('focus', refrescarSilencioso); return;
+      }
+      if (!_visible()) return;
+      refrescarSilencioso();
+      _pintarActualizado();
+      if (!_usoCargando && _usoLlego && Date.now() - _usoLlego > 60000) _cargarUso();
+    }, 4000);
     window.addEventListener('focus', refrescarSilencioso);
 
-    async function _diagnosticar() {
-      const pre = b.querySelector('#ct-diag');
-      if (!pre) return;
-      pre.hidden = false; pre.textContent = _t('Revisando…');
-      const tipos = _clis.filter(c => !(c.cuentas || []).length).map(c => c.tipo);
+    async function _diagnosticar(tipos, clave) {
+      const mostrar = () => {
+        const pre = cuerpo.querySelector(`pre[data-diag="${CSS.escape(clave)}"]`);
+        if (pre) { pre.hidden = false; pre.textContent = _diagTxt[clave]; }
+      };
+      _diagTxt[clave] = _t('Revisando…'); mostrar();
       const partes = [];
       for (const t of tipos) {
         try {
@@ -1261,20 +1358,23 @@
           partes.push(l.join('\n'));
         } catch { /* un tipo que falla no tapa a los demás */ }
       }
-      pre.textContent = partes.join('\n\n') || _t('No hay nada para diagnosticar.');
+      _diagTxt[clave] = partes.join('\n\n') || _t('No hay nada para diagnosticar.');
+      mostrar();
     }
 
     async function accion(ds) {
-      if (ds.act === 'diag') { _diagnosticar(); return; }
       const id = ds.id;
+      if (ds.act === 'diag') { _diagnosticar(_clis.filter(c => !(c.cuentas || []).length).map(c => c.tipo), '*'); return; }
+      if (ds.act === 'diag-cli') { _diagnosticar([ds.tipo], ds.tipo); return; }
       if (ds.act === 'detalle') {
-        const clave = `${ds.tipo}:${id}`;
-        _abiertaId = _abiertaId === clave ? null : clave;
+        _abiertaId = String(_abiertaId) === String(id) ? null : id;
         _verMail = false;          // cada detalle se abre con el correo tapado
-        pintar(); return;
+        pintar();
+        cuerpo.querySelector(`.cu-main[data-id="${CSS.escape(String(id))}"]`)?.focus();   // el teclado no pierde su lugar
+        return;
       }
       if (ds.act === 'vermail') { _verMail = !_verMail; pintar(); return; }
-      if (ds.act === 'uso-refrescar') { _uso = null; pintar(); await _cargarUso(true); return; }
+      if (ds.act === 'uso-refrescar') { await _cargarUso(true); return; }
       if (ds.act === 'copy') {
         try { await navigator.clipboard.writeText(_buscar(id)?.email || ''); window.toast?.(_t('Correo copiado')); }
         catch { window.toast?.(_t('No se pudo copiar'), 'error'); }
@@ -1292,7 +1392,6 @@
           const r = await _ctaFetch(`/api/cuentas/${id}/usar`, 'POST');
           window.toast?.(_t('Activá: {label} — tus terminales de {cli} la usan en el próximo mensaje')
             .replace('{label}', r?.label || 'lista').replace('{cli}', _tipoLabel(r?.tipo)));
-          _abiertaId = null;
         } else if (ds.act === 'recapturar') {
           await _ctaFetch(`/api/cuentas/${id}/recapturar`, 'POST');
           window.toast?.('Sesión actual guardada en esta cuenta');
@@ -1314,7 +1413,15 @@
       recargar();
     }
 
+    // Un solo listener delegado por render (el nodo `wrap` es nuevo en cada visita).
+    wrap.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-act]');
+      if (!el || !wrap.contains(el) || el.disabled) return;
+      accion(el.dataset);
+    });
+
     recargar();
+    _cargarRot();
   }
 
   /* ═══════════════════════════════════════════════════════════

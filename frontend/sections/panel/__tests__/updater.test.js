@@ -6,7 +6,7 @@ const { debeMostrar, etiquetaBanner, lineaVersion, esHotfix, etiquetaVersionNuev
         mostrarVersion, debeAvisarCaida, textosCaida, estadoBanner, lineaAlDia,
         debeAvisarLoop, novedadesFaltantes, novedadesTraducidas,
         novedadesRender, planAplicar, decidirRecargaReady,
-        decidirOverlayPostReload, tilesOverlay } = globalThis.JarvisUpdater._pure;
+        decidirOverlayPostReload, tilesOverlay, estadoVersion } = globalThis.JarvisUpdater._pure;
 
 // debeMostrar: solo con hay_update true
 assert.strictEqual(debeMostrar({ hay_update: true }), true);
@@ -14,9 +14,17 @@ assert.strictEqual(debeMostrar({ hay_update: false }), false);
 assert.strictEqual(debeMostrar({}), false);
 assert.strictEqual(debeMostrar(null), false);
 
-// etiquetaBanner: texto fijo, simple, no depende de la versión
-assert.strictEqual(etiquetaBanner('4.1.0'), 'Actualizar ahora');
-assert.strictEqual(etiquetaBanner(), 'Actualizar ahora');
+// etiquetaBanner: texto fijo, simple, no depende de la versión (el banner es un
+// botón a todo el ancho: ícono de descarga + «Actualizar Jarvis», sin número)
+assert.strictEqual(etiquetaBanner('4.1.0'), 'Actualizar Jarvis');
+assert.strictEqual(etiquetaBanner(), 'Actualizar Jarvis');
+
+// estadoVersion: la línea de versión de ⚙ (JarvisUpdater.mostrarVersion(el)):
+// versión corriente lista para mostrar + si hay update; null sin info.
+assert.deepStrictEqual(estadoVersion({ corriendo: '1.7.00', hay_update: false }), { version: 'v1.7', update: false });
+assert.deepStrictEqual(estadoVersion({ corriendo: '1.7.03', hay_update: true, proxima: '1.7.04' }), { version: 'v1.7.03', update: true });
+assert.strictEqual(estadoVersion({ hay_update: true }), null, 'server viejo sin corriendo');
+assert.strictEqual(estadoVersion(null), null);
 
 // lineaVersion: con update pendiente muestra el salto "v1.5.08 → v1.5.09";
 // sin transición conocida cae a "Jarvis vX.Y.Z"; vacío si no hay versión
@@ -94,7 +102,7 @@ assert.ok(t.sub.includes('recarga sola'));
 
 // debeAvisarLoop: el server quedó en uvloop (stall del event loop → cortes de
 // tipeo) → banner para reiniciar a asyncio. PERO si ya hay un update pendiente,
-// NO se duplica: el botón "Actualizar ahora" ya reinicia con --loop asyncio.
+// NO se duplica: el botón "Actualizar Jarvis" ya reinicia con --loop asyncio.
 assert.strictEqual(debeAvisarLoop({ loop_degradado: true,  hay_update: false }), true);
 assert.strictEqual(debeAvisarLoop({ loop_degradado: true,  hay_update: true  }), false);
 assert.strictEqual(debeAvisarLoop({ loop_degradado: false, hay_update: false }), false);

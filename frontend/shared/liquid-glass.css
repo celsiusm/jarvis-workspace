@@ -23,12 +23,6 @@
   box-shadow: inset 0 -1px 0 color-mix(in oklch, var(--ob-fg-0) 8%, transparent),
               inset 0 1px 0 oklch(100% 0 0 / 0.05);
 }
-:root[data-glass="on"] .jw-version-chip {
-  background: var(--lg-gloss), var(--lg-body);
-  border-color: transparent;
-  border-radius: var(--radius-pill);
-  box-shadow: var(--lg-ring), var(--lg-inset);
-}
 /* Botones de ícono: al hover aparece una gota de vidrio (cápsula). */
 :root[data-glass="on"] .jw-icon-btn { border-radius: var(--radius-pill); }
 :root[data-glass="on"] .jw-icon-btn:hover {
@@ -45,13 +39,13 @@
     radial-gradient(120% 90px at 95% -20px, color-mix(in oklch, var(--ob-info) 10%, transparent), transparent 70%),
     linear-gradient(180deg, var(--ob-bg-1), var(--ob-bg-0) 46%);
 }
-:root[data-glass="on"] .sb-search {
+:root[data-glass="on"] .sb2-filtro {
   background: var(--lg-body);
   border-color: transparent;
   border-radius: var(--radius-pill);
   box-shadow: var(--lg-ring), inset 0 1px 3px oklch(0% 0 0 / 0.22);
 }
-:root[data-glass="on"] .sb-search:focus-within {
+:root[data-glass="on"] .sb2-filtro:focus-within {
   box-shadow: inset 0 0 0 1px var(--ob-accent-24), inset 0 1px 3px oklch(0% 0 0 / 0.22), 0 0 0 3px var(--ob-accent-08);
 }
 :root[data-glass="on"] .sb-row:hover:not(.activo) {
@@ -65,13 +59,9 @@
   border-color: transparent;
   box-shadow: inset 0 0 0 1px var(--ob-accent-24), var(--lg-inset), var(--lg-glow);
 }
-:root[data-glass="on"] .sb-new-ghost {
+:root[data-glass="on"] .sb2-upd {
   background: var(--lg-gloss), var(--lg-spec), var(--lg-body);
-  border-color: transparent;
   box-shadow: var(--lg-ring), var(--lg-inset);
-}
-:root[data-glass="on"] .sb-new-ghost:hover {
-  box-shadow: inset 0 0 0 1px var(--ob-accent-24), var(--lg-inset), var(--lg-glow);
 }
 
 /* ── 3 · Dock (pestañas) ────────────────────────────────────── */
@@ -92,13 +82,14 @@
 
 /* ── 4 · Flotantes (modales, pickers, popovers, toasts) ─────────
    Son transitorios → pueden usar blur real del fondo. */
-:root[data-glass="on"] #modal-new-terminal .tl2-modal,
 :root[data-glass="on"] .qp-panel,
+:root[data-glass="on"] .pn,
+:root[data-glass="on"] .sb2-fly,
+:root[data-glass="on"] .sb2-pop,
 :root[data-glass="on"] .gq-card,
 :root[data-glass="on"] .ob-confirm,
 :root[data-glass="on"] .orch-more-menu,
 :root[data-glass="on"] .orch-float-menu,
-:root[data-glass="on"] .tk-picker,
 :root[data-glass="on"] .jw-ds-pop {
   background: var(--lg-gloss), var(--lg-spec), var(--lg-body-float);
   border-color: transparent;
@@ -117,25 +108,22 @@
   box-shadow: var(--lg-ring), var(--lg-inset), var(--lg-drop);
 }
 /* Cards de CLI dentro de los pickers: vidrio de chrome (sin blur propio). */
-:root[data-glass="on"] #modal-new-terminal .tl2-cli-card:not(.off),
-:root[data-glass="on"] .qp-row:not(.off) {
+:root[data-glass="on"] .qp-card:not(.off) {
   background: var(--lg-gloss), var(--lg-body);
   border-color: transparent;
   box-shadow: var(--lg-ring), var(--lg-inset);
 }
-:root[data-glass="on"] #modal-new-terminal .tl2-cli-card.active,
-:root[data-glass="on"] .qp-row.has {
+:root[data-glass="on"] .qp-card.sel:not(.off) {
   background: var(--lg-gloss), var(--lg-spec), linear-gradient(180deg, var(--ob-accent-24), var(--ob-accent-08));
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-accent) 40%, transparent), var(--lg-inset), var(--lg-glow);
 }
 /* Los CLIs sin instalar NO llevan vidrio: se ven atenuados con borde punteado y cada picker
-   los dibuja (quick-picker.css / launcher-plus.css) — así se leen como "pendientes". */
+   los dibuja (quick-picker.css) — así se leen como "pendientes". */
 
 /* ── 5 · CTA de acento: vidrio teñido, no relleno plano ─────── */
-:root[data-glass="on"] #modal-new-terminal .tl2-create,
-:root[data-glass="on"] .qp-go,
+:root[data-glass="on"] .pn .pn-clonar,
+:root[data-glass="on"] .pn .pn-btn.pri,
 :root[data-glass="on"] .hc-cta,
-:root[data-glass="on"] .tk-nueva,
 :root[data-glass="on"] .rv-commitbtn,
 :root[data-glass="on"] .gq-btn.gq-prim,
 :root[data-glass="on"] .ob-confirm-btn.primario,
@@ -148,7 +136,7 @@
               inset 0 0 0 1px color-mix(in oklch, var(--ob-accent) 60%, white 12%),
               0 6px 18px -8px var(--ob-accent-glow);
 }
-:root[data-glass="on"] :is(#modal-new-terminal .tl2-create, .qp-go, .hc-cta, .tk-nueva, .rv-commitbtn,
+:root[data-glass="on"] :is(.pn .pn-clonar, .pn .pn-btn.pri, .hc-cta, .rv-commitbtn,
                            .gq-btn.gq-prim, .ob-confirm-btn.primario, .orch-send-btn):hover:not(:disabled) {
   filter: brightness(1.06);
   box-shadow: inset 0 1px 0.5px oklch(100% 0 0 / 0.45),
@@ -235,12 +223,12 @@
   background: var(--lg-gloss), var(--lg-spec), var(--lg-body);
   box-shadow: var(--lg-ring), var(--lg-inset), var(--lg-drop);
 }
-:root[data-glass="on"] :is(.orch-hero-chip, .orch-chip, .orch-composer-chip) {
+:root[data-glass="on"] :is(.orch-hero-chip, .orch-chip) {
   background: var(--lg-gloss), var(--lg-body);
   border-color: transparent;
   box-shadow: var(--lg-ring), var(--lg-inset);
 }
-:root[data-glass="on"] :is(.orch-hero-chip, .orch-chip, .orch-composer-chip):hover {
+:root[data-glass="on"] :is(.orch-hero-chip, .orch-chip):hover {
   box-shadow: inset 0 0 0 1px var(--ob-accent-24), var(--lg-inset), var(--lg-glow);
 }
 

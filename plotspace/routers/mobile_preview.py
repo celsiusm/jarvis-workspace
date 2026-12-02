@@ -10,7 +10,6 @@ import asyncio
 import json
 import os
 import re
-import subprocess
 import time
 from typing import Optional
 
@@ -342,30 +341,6 @@ def _extraer_textos_de_linea(linea: str):
     for m in _RE_CADENA.finditer(linea):
         vistos.append((m.group(1) if m.group(1) is not None else m.group(2)).strip())
     return vistos
-
-
-def _localizar_texto(app_dir: str, texto):
-    """Ubica un texto de UI en el fuente: devuelve [{file, line}] con TODAS las
-    ocurrencias (excluyendo node_modules/…). El front decide: 1 sola → editar
-    directo; varias → desambiguar. No aplica heurística (el texto ya lo eligió el
-    usuario al tocarlo); solo lo busca."""
-    if not isinstance(texto, str) or not texto.strip():
-        return []
-    texto = texto.strip()
-    base = os.path.realpath(app_dir)
-    matches = []
-    for full in _iter_archivos_fuente(app_dir):
-        try:
-            with open(full, 'r', encoding='utf-8') as f:
-                for i, linea in enumerate(f, 1):
-                    if texto in linea:
-                        rel = os.path.relpath(full, base)
-                        matches.append({'file': rel, 'line': i})
-                        if len(matches) >= 50:
-                            return matches
-        except (OSError, UnicodeDecodeError):
-            continue
-    return matches
 
 
 def _escanear_textos_editables(app_dir: str):
@@ -793,18 +768,6 @@ async def textos_editables(project_id: int):
         return {'es_expo': False, 'textos': []}
     textos = await asyncio.to_thread(_escanear_textos_editables, app_dir)
     return {'es_expo': True, 'textos': textos}
-
-
-@router.post('/{project_id}/localizar-texto')
-async def localizar_texto(project_id: int, payload: dict = Body(...)):
-    """Mobile Studio — ubica en el fuente un texto que el usuario tocó en la app
-    (para el click-en-vivo por CDP): devuelve las ocurrencias {file, line}. 1 sola
-    → editable directo; varias → el front desambigua."""
-    app_dir = await asyncio.to_thread(_ruta_app_expo_cached, project_id)
-    if not app_dir:
-        raise HTTPException(status_code=404, detail='el proyecto no es una app Expo')
-    matches = await asyncio.to_thread(_localizar_texto, app_dir, payload.get('texto'))
-    return {'matches': matches, 'unico': len(matches) == 1}
 
 
 # ─── Notas del proyecto (papeles del lienzo) ──────────────────────────────────

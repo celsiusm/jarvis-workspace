@@ -92,9 +92,6 @@
 .mps-menu-item[aria-checked="true"]::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ob-accent-fg); margin-left: auto; flex-shrink: 0; }
 .mps-menu-item .k { margin-left: auto; font: 500 var(--text-2xs) var(--font-mono); color: var(--ob-fg-3); }
 .mps-menu-sep { height: 1px; background: var(--ob-line-1); margin: 5px 4px; }
-.mps-menu-seg { display: flex; gap: 2px; padding: 6px; }
-.mps-menu-seg button { flex: 1; padding: 6px; border-radius: 6px; font-size: var(--text-xs); font-weight: 500; color: var(--ob-fg-3); background: var(--ob-bg-2); border: 1px solid var(--ob-line-1); cursor: pointer; }
-.mps-menu-seg button[aria-pressed="true"] { color: var(--ob-fg-0); background: var(--ob-bg-4); border-color: var(--ob-line-2); }
 
 /* ── Lienzo (stage) ── */
 .mps-stage {

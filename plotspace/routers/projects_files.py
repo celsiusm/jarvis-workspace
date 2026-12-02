@@ -1,30 +1,22 @@
 """
-Endpoints para explorar y editar archivos de un proyecto desde el editor Monaco.
+Endpoints para explorar y editar archivos de un proyecto (árbol del strip y
+editor deslizable).
 """
 import asyncio
 import io
 import os
-import re
 import shutil
 import subprocess
-import time
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
-from typing import List, Optional
+from typing import List
 
 from fastapi import APIRouter, HTTPException, Query, UploadFile, File, Form
-from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
 from plotspace.core import datadir
 
 router = APIRouter(prefix="/api/projects", tags=["files"])
-
-# Executor dedicado para búsqueda en contenido: corre os.walk/rg (síncrono, con
-# I/O bloqueante) FUERA del event loop para no congelar WS de terminales ni el
-# monitor de keywords (mismo patrón que voice.py::_whisper_executor).
-_search_executor = ThreadPoolExecutor(max_workers=2)
 
 # Directorios a ignorar en el árbol de archivos
 IGNORE_DIRS = {
@@ -76,11 +68,6 @@ LANG_BY_EXT = {
 # Tamaño máximo para leer un archivo en el editor (1 MB)
 MAX_FILE_SIZE = 1 * 1024 * 1024
 
-# Anti-ReDoS: tope de caracteres por línea que el motor Python de búsqueda
-# pasa a finditer (una regex del usuario con backtracking catastrófico necesita
-# input largo; ripgrep —preferido— es inmune).
-_MAX_LINE_SCAN = 5000
-
 # Tope duro al forzar la apertura de un archivo grande (5 MB)
 HARD_MAX_FILE_SIZE = 5 * 1024 * 1024
 
@@ -91,11 +78,6 @@ IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico'}
 # Upload (carpetas + zip): tope global de bytes y de cantidad de archivos.
 MAX_UPLOAD_TOTAL     = 200 * 1024 * 1024   # 200 MB sumando todos los archivos
 MAX_UPLOAD_FILES     = 2000                # nº máximo de archivos por subida
-# Búsqueda en contenido (rg / os.walk).
-MAX_SEARCH_RESULTS   = 500                 # nº máximo de matches totales
-MAX_MATCHES_PER_FILE = 50                  # nº máximo de matches por archivo
-SEARCH_TIMEOUT_SECS  = 15                  # timeout del subprocess/walk
-MAX_QUERY_LEN        = 200                 # largo máximo del query
 # Zip: ratio máximo de descompresión (anti zip-bomb).
 MAX_ZIP_RATIO        = 100                 # bytes escritos / bytes comprimidos
 
@@ -390,7 +372,7 @@ async def leer_archivo(project_id: int, path: str = Query(...), force: bool = Qu
         raise HTTPException(status_code=500, detail="No se pudo leer el archivo")
 
     # Detectar imagen (por extensión) o binario (NUL en los primeros 1024 bytes).
-    # Estos no se mandan a Monaco: el front usa /files/raw para previsualizar.
+    # Estos no se mandan al editor: el front muestra un aviso en vez del contenido.
     _, ext = os.path.splitext(os.path.basename(full).lower())
     es_imagen = ext in IMAGE_EXTS
     es_binario = False
@@ -429,42 +411,6 @@ async def leer_archivo(project_id: int, path: str = Query(...), force: bool = Qu
         'language': _detectar_lenguaje(full),
         'size':     size,
         'mtime':    os.path.getmtime(full),
-    }
-
-
-@router.get("/{project_id}/files/raw")
-async def archivo_crudo(project_id: int, path: str = Query(...)):
-    """Sirve el archivo crudo (para previsualizar imágenes en el editor)."""
-    base = _get_project_path(project_id)
-    full = _safe_join(base, path)
-    _guard_servible(full)
-
-    if not os.path.isfile(full):
-        raise HTTPException(status_code=404, detail="Archivo no encontrado")
-
-    return FileResponse(full)
-
-
-@router.get("/{project_id}/files/stat")
-async def stat_archivo(project_id: int, path: str = Query(...)):
-    """Stat liviano de un archivo: {path, mtime, size} sin transferir contenido.
-    Usado por el frontend para validar frescura del cache (mtime) sin descargar el archivo."""
-    base = _get_project_path(project_id)
-    full = _safe_join(base, path)
-    _guard_servible(full)
-
-    if not os.path.isfile(full):
-        raise HTTPException(status_code=404, detail="Archivo no encontrado")
-
-    try:
-        st = os.stat(full)
-    except OSError:
-        raise HTTPException(status_code=500, detail="No se pudo statear el archivo")
-
-    return {
-        'path':  path,
-        'mtime': st.st_mtime,
-        'size':  st.st_size,
     }
 
 
@@ -845,45 +791,6 @@ async def crear_directorio(project_id: int, datos: MkdirRequest):
     return {'ok': True, 'path': rel}
 
 
-class RenameRequest(BaseModel):
-    src: str
-    dst: str
-
-
-@router.post("/{project_id}/files/rename")
-async def renombrar_ruta(project_id: int, datos: RenameRequest):
-    """Renombra o mueve un archivo/carpeta. Guard de sensibles en AMBOS extremos.
-    404 si src no existe, 409 si dst ya existe."""
-    base = _get_project_path(project_id)
-    src_rel = (datos.src or '').strip()
-    dst_rel = (datos.dst or '').strip()
-    if not src_rel or not dst_rel:
-        raise HTTPException(status_code=400, detail="src y dst son obligatorios")
-
-    src_full = _safe_join(base, src_rel)
-    dst_full = _safe_join(base, dst_rel)
-
-    # Guard de secretos en AMBOS extremos por nombre Y realpath: sin esto se podía
-    # renombrar data/browser_profile/.../Cookies a otro nombre y leerlo después
-    # (bypass del fix de secretos — hallazgo 2ª pasada). _guard_servible cubre
-    # data/, plotspace/.env y los nombres conocidos.
-    _guard_servible(src_full)
-    _guard_servible(dst_full)
-
-    if not os.path.exists(src_full):
-        raise HTTPException(status_code=404, detail="Origen no encontrado")
-    if os.path.exists(dst_full):
-        raise HTTPException(status_code=409, detail="El destino ya existe")
-
-    try:
-        os.makedirs(os.path.dirname(dst_full), exist_ok=True)
-        os.rename(src_full, dst_full)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error renombrando: {e}")
-
-    return {'ok': True, 'src': src_rel, 'dst': dst_rel}
-
-
 def _arbol_tiene_sensibles(root: str) -> bool:
     """Camina el árbol y devuelve True si encuentra un archivo/carpeta sensible
     (protege secretos anidados antes de un borrado recursivo). Chequea por
@@ -972,231 +879,3 @@ async def borrar_archivo(project_id: int, path: str = Query(...)):
 
     return {'ok': True, 'path': path}
 
-
-# ─── Búsqueda en contenido ───────────────────────────────────────────────────
-
-def _es_binario(sample: bytes) -> bool:
-    """Heurística: hay un NUL byte en los primeros 1024 bytes → binario."""
-    return b'\x00' in sample[:1024]
-
-
-def _col_utf16(linea: str, byte_off: int, linea_bytes: bytes) -> int:
-    """Convierte un offset de BYTES UTF-8 dentro de la línea a una columna 1-based
-    en unidades UTF-16 (las que usa Monaco). Para líneas ASCII es byte_off+1, pero
-    en líneas con acentos/emoji hay que decodificar el prefijo y medir en UTF-16."""
-    prefijo = linea_bytes[:byte_off].decode('utf-8', errors='replace')
-    # len(str) en Python cuenta code points; Monaco cuenta unidades UTF-16.
-    # Sumar +1 por cada code point fuera del BMP (que en UTF-16 ocupa 2 unidades).
-    extra = sum(1 for ch in prefijo if ord(ch) > 0xFFFF)
-    return len(prefijo) + extra + 1
-
-
-def _buscar_python(base: str, patron, q_raw: str) -> dict:
-    """Motor PRIMARIO (os.walk). `patron` es un re.Pattern ya compilado.
-    Devuelve el contrato JSON estándar."""
-    resultados = []
-    total = 0
-    truncated = False
-    deadline = time.monotonic() + SEARCH_TIMEOUT_SECS
-
-    base_norm = os.path.normpath(base)
-    for dirpath, dirnames, filenames in os.walk(base):
-        # Podar directorios ignorados in-place (os.walk respeta esta mutación).
-        # Además podar el dir de secretos del propio Jarvis (data/) por ruta real.
-        dirnames[:] = [
-            d for d in dirnames
-            if d not in IGNORE_DIRS and not d.startswith('.env')
-            and _es_servible(os.path.join(dirpath, d))
-        ]
-
-        if time.monotonic() > deadline:
-            truncated = True
-            break
-
-        for nombre in sorted(filenames):
-            if total >= MAX_SEARCH_RESULTS:
-                truncated = True
-                break
-            if time.monotonic() > deadline:
-                truncated = True
-                break
-
-            full = os.path.join(dirpath, nombre)
-            if not _es_servible(full):    # nunca indexar secretos (token/.env/db)
-                continue
-            try:
-                if os.path.getsize(full) > MAX_FILE_SIZE:
-                    continue
-                with open(full, 'rb') as fh:
-                    raw = fh.read()
-            except (OSError, PermissionError):
-                continue
-
-            if _es_binario(raw):
-                continue
-
-            try:
-                texto = raw.decode('utf-8', errors='replace')
-            except Exception:
-                continue
-
-            matches = []
-            for i, linea in enumerate(texto.splitlines(), start=1):
-                # Anti-ReDoS: chequear el deadline también DENTRO del archivo y
-                # recortar líneas larguísimas antes de finditer (el backtracking
-                # catastrófico de una regex del usuario necesita input largo).
-                if (i & 0x1FF) == 0 and time.monotonic() > deadline:
-                    truncated = True
-                    break
-                if len(linea) > _MAX_LINE_SCAN:
-                    linea = linea[:_MAX_LINE_SCAN]
-                linea_bytes = linea.encode('utf-8')
-                for mm in patron.finditer(linea):
-                    byte_off = len(linea[:mm.start()].encode('utf-8'))
-                    col = _col_utf16(linea, byte_off, linea_bytes)
-                    matches.append({
-                        'line':   i,
-                        'col':    col,
-                        'text':   linea[:500],
-                        'length': len(mm.group(0)),
-                    })
-                    total += 1
-                    if len(matches) >= MAX_MATCHES_PER_FILE:
-                        break
-                    if total >= MAX_SEARCH_RESULTS:
-                        truncated = True
-                        break
-                if len(matches) >= MAX_MATCHES_PER_FILE or total >= MAX_SEARCH_RESULTS:
-                    break
-
-            if matches:
-                rel = os.path.relpath(full, base_norm).replace('\\', '/')
-                resultados.append({'file': rel, 'matches': matches})
-
-        if total >= MAX_SEARCH_RESULTS:
-            truncated = True
-            break
-
-    return {'query': q_raw, 'results': resultados, 'total': total,
-            'truncated': truncated, 'error': None}
-
-
-def _buscar_ripgrep(base: str, q: str, case_sensitive: bool, regex: bool,
-                    whole_word: bool, q_raw: str) -> dict:
-    """Motor opcional (rg). Solo se invoca si shutil.which('rg'). Reusa la
-    columna byte→UTF-16 de Monaco re-leyendo cada línea reportada."""
-    import subprocess
-    args = ['rg', '--json', '--no-config']
-    if not case_sensitive:
-        args.append('--ignore-case')
-    if whole_word:
-        args.append('--word-regexp')
-    if not regex:
-        args.append('--fixed-strings')
-    for d in IGNORE_DIRS:
-        args += ['--glob', f'!{d}/**']
-    args += ['--', q, base]
-
-    try:
-        proc = subprocess.run(args, capture_output=True, text=True,
-                              timeout=SEARCH_TIMEOUT_SECS)
-    except subprocess.TimeoutExpired:
-        return {'query': q_raw, 'results': [], 'total': 0,
-                'truncated': True, 'error': None}
-
-    import json as _json
-    por_archivo = {}
-    orden = []
-    total = 0
-    truncated = False
-    base_norm = os.path.normpath(base)
-    for raw_line in proc.stdout.splitlines():
-        if total >= MAX_SEARCH_RESULTS:
-            truncated = True
-            break
-        try:
-            ev = _json.loads(raw_line)
-        except ValueError:
-            continue
-        if ev.get('type') != 'match':
-            continue
-        data = ev['data']
-        full = data['path'].get('text') or ''
-        if not _es_servible(full):    # nunca devolver matches de secretos
-            continue
-        rel = os.path.relpath(full, base_norm).replace('\\', '/')
-        linea_txt = (data['lines'].get('text') or '').rstrip('\n')
-        linea_bytes = linea_txt.encode('utf-8')
-        if rel not in por_archivo:
-            por_archivo[rel] = []
-            orden.append(rel)
-        bucket = por_archivo[rel]
-        for sm in data.get('submatches', []):
-            if len(bucket) >= MAX_MATCHES_PER_FILE:
-                break
-            byte_off = sm['start']
-            col = _col_utf16(linea_txt, byte_off, linea_bytes)
-            bucket.append({
-                'line':   data['line_number'],
-                'col':    col,
-                'text':   linea_txt[:500],
-                'length': len((sm['match'].get('text') or '')),
-            })
-            total += 1
-
-    resultados = [{'file': rel, 'matches': por_archivo[rel]} for rel in orden if por_archivo[rel]]
-    return {'query': q_raw, 'results': resultados, 'total': total,
-            'truncated': truncated, 'error': None}
-
-
-def _buscar(base: str, q: str, case_sensitive: bool, regex: bool, whole_word: bool) -> dict:
-    """Dispatcher. Compila el patrón (devuelve {error} si la regex es inválida),
-    luego usa os.walk como motor PRIMARIO; rg solo si está en el PATH."""
-    flags = 0 if case_sensitive else re.IGNORECASE
-    if regex:
-        cuerpo = q
-    else:
-        cuerpo = re.escape(q)
-    if whole_word:
-        cuerpo = r'\b' + cuerpo + r'\b'
-    try:
-        patron = re.compile(cuerpo, flags)
-    except re.error as e:
-        return {'query': q, 'results': [], 'total': 0,
-                'truncated': False, 'error': f'regex inválida: {e}'}
-
-    if shutil.which('rg'):
-        try:
-            return _buscar_ripgrep(base, q, case_sensitive, regex, whole_word, q)
-        except Exception:
-            pass  # caer al motor python si rg falla por cualquier motivo
-    # Fallback Python. Para regex=False el patrón está escapado (re.escape) → seguro.
-    # Para regex=True NO corremos el motor Python con la regex del usuario: el
-    # backtracking catastrófico (ReDoS) tomaría un worker de búsqueda y CPU. rg es
-    # inmune; si no está, rechazamos la búsqueda con regex (anti-ReDoS, auditoría).
-    if regex:
-        return {'query': q, 'results': [], 'total': 0, 'truncated': False,
-                'error': 'La búsqueda con expresiones regulares requiere ripgrep (rg) instalado'}
-    return _buscar_python(base, patron, q)
-
-
-@router.get("/{project_id}/files/search")
-async def buscar_contenido(
-    project_id: int,
-    q: str = Query(..., description="Texto o patrón a buscar"),
-    case_sensitive: bool = Query(False),
-    regex: bool = Query(False),
-    whole_word: bool = Query(False),
-):
-    """Búsqueda full-text recursiva. Corre en executor dedicado para no bloquear
-    el event loop. Motor primario os.walk; rg si está disponible."""
-    base = _get_project_path(project_id)
-    if not q:
-        return {'query': q, 'results': [], 'total': 0, 'truncated': False, 'error': None}
-    if len(q) > MAX_QUERY_LEN:
-        raise HTTPException(status_code=400, detail=f"Query demasiado larga (>{MAX_QUERY_LEN})")
-
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(
-        _search_executor, _buscar, base, q, case_sensitive, regex, whole_word
-    )

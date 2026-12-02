@@ -1,10 +1,10 @@
 /* ─── Menú de localhost activos ───────────────────────────────────────────────
-   Botón en la TOOLBAR del Web Preview (.wp-bar) con contador + popover (lista de
+   Botón en la TOOLBAR del Web Preview (br-bar) con contador + popover (lista de
    dev servers vivos con abrir-en-preview y cierre). Se movió acá desde la barra
    del workspace. Theme-aware: tokens (--ob-*/--sb-*), sin hex. */
 
-/* ── Botón (.wp-nav): icono + contador. El id le gana al width:30px de .wp-nav
-   para ensancharse y mostrar el contador; alto/inline-flex los hereda de .wp-nav. */
+/* ── Botón (.br-nav): icono + contador. El id le gana al width:30px de .br-nav
+   para ensancharse y mostrar el contador; alto/inline-flex los hereda de .br-nav. */
 #jw-localhosts-btn { gap: 5px; width: auto; padding: 0 8px; }
 .jw-ds-count {
   min-width: 15px;

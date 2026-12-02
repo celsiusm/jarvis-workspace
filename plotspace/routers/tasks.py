@@ -19,9 +19,12 @@ import re
 import time
 from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body, HTTPException
 
+from plotspace.core import actividad as _actividad
+from plotspace.core import bandeja
 from plotspace.core.database import get_db
+from plotspace.core.idioma_ui import L
 
 router = APIRouter(prefix="/api", tags=["tasks"])
 
@@ -295,3 +298,187 @@ async def agentes_del_proyecto(project_id: int):
     return {'agentes': agentes,
             'orquestaciones': agrupar_orquestaciones(agentes),
             'resumen': resumir(agentes)}
+
+
+# ═══ Barra lateral global: Agentes · Bandeja · Actividad (TODOS los proyectos) ═══
+#   GET  /api/agentes                    cada terminal activa de cada proyecto, con
+#                                        su atención pendiente (core/atencion.py) y,
+#                                        si espera, la pregunta en pantalla
+#                                        (core/bandeja.py) — sin abrir su workspace.
+#   POST /api/agentes/{id}/responder     contesta esa pregunta tipeando en el pane.
+#   GET  /api/actividad                  la línea de tiempo (core/actividad.py).
+
+_LINEAS_PREGUNTA = 40           # cola del pane que se le pasa al extractor
+PAUSA_ENTRE_TECLAS_S = 0.15     # entre el texto y su Enter: que la CLI no tome
+                                # el Enter como parte de un pegado
+
+
+def _terminales_todas() -> list:
+    """Terminales activas de todos los proyectos, en el orden de la franja."""
+    conn = get_db()
+    try:
+        filas = conn.execute(
+            "SELECT t.*, p.nombre AS proyecto_nombre FROM terminals t "
+            "JOIN projects p ON p.id = t.project_id WHERE t.activa = 1 "
+            "ORDER BY CASE p.seccion WHEN 'pinned' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, "
+            "p.orden, p.id, t.id").fetchall()
+    finally:
+        conn.close()
+    campos = ('id', 'project_id', 'nombre', 'tipo_ia', 'fecha_creacion', 'origen', 'tarea',
+              'orquestacion', 'orquestacion_ts', 'proyecto_nombre')
+    out = []
+    for f in filas:
+        keys = set(f.keys())
+        out.append({k: (f[k] if k in keys else None) for k in campos})
+    return out
+
+
+def _atenciones(tids: set) -> dict:
+    """tid → {motivo, detalle, ts} de lo que core/atencion tiene pendiente."""
+    try:
+        from plotspace.core import atencion
+        pend = atencion.pendientes(activas=tids)
+    except Exception:
+        return {}
+    out = {}
+    for filas in pend.values():
+        for f in filas:
+            out[f['terminal_id']] = {'motivo': f.get('motivo'), 'detalle': f.get('detalle') or '',
+                                     'ts': f.get('ts')}
+    return out
+
+
+async def _capturas(tids: list) -> dict:
+    """{tid: texto del pane} con la captura compartida (cache TTL de pane_capture:
+    agent_watch la refresca cada segundo, así que casi nunca forkea)."""
+    if not tids:
+        return {}
+    try:
+        from plotspace.core import pane_capture
+    except Exception:
+        return {}
+
+    async def una(tid):
+        try:
+            return tid, await asyncio.wait_for(pane_capture.capturar(tid, ttl=2.0), 2.5)
+        except Exception:
+            return tid, ''
+    return dict(await asyncio.gather(*[una(t) for t in tids]))
+
+
+def _cola(texto: str) -> str:
+    return '\n'.join((texto or '').rstrip().splitlines()[-_LINEAS_PREGUNTA:])
+
+
+def _hay_pregunta(texto: str) -> bool:
+    try:
+        from plotspace.core.agent_watch import hay_pregunta
+        return hay_pregunta(texto)
+    except Exception:
+        return False
+
+
+@router.get("/agentes")
+async def agentes_todos():
+    """Todos los agentes de todos los proyectos: {agentes, resumen}. Cada agente
+    es el de /projects/{id}/agentes + project_id, proyecto, atencion y pregunta."""
+    terminales = await asyncio.to_thread(_terminales_todas)
+    if not terminales:
+        return {'agentes': [], 'resumen': {}}
+    por_proyecto: dict = {}
+    for t in terminales:
+        por_proyecto.setdefault(t['project_id'], []).append(t)
+    pids = list(por_proyecto)
+    resultados = await asyncio.gather(
+        *[asyncio.to_thread(_infos, pid, por_proyecto[pid]) for pid in pids],
+        asyncio.to_thread(_titulos),
+        asyncio.to_thread(_atenciones, {t['id'] for t in terminales}),
+    )
+    infos = {}
+    for r in resultados[:len(pids)]:
+        infos.update(r or {})
+    titulos, atenciones = resultados[len(pids)], resultados[len(pids) + 1]
+
+    # Pantallas a mirar (barato: solo las que pueden necesitarte): las que
+    # esperan según agent_watch/atencion — para leer la pregunta — y las CLIs
+    # de IA quietas/arrancando, por un prompt que la máquina no marcó (el
+    # «¿confiás en esta carpeta?» del boot), igual que el monitor por proyecto.
+    heuristica, mirar = set(), set()
+    for t in terminales:
+        tid = t['id']
+        info = infos.get(tid) or {}
+        if info.get('esperando') or (atenciones.get(tid) or {}).get('motivo') == 'espera':
+            mirar.add(tid)
+        elif ((t.get('tipo_ia') or '').lower() not in _TIPOS_SHELL
+              and info.get('fase') in ('arrancando', 'idle', '') and tid not in _terminados):
+            heuristica.add(tid)
+            mirar.add(tid)
+    capturas = await _capturas(sorted(mirar))
+
+    ahora = time.monotonic()
+    agentes = []
+    for t in terminales:
+        tid = t['id']
+        texto = capturas.get(tid) or ''
+        en_pantalla = tid in heuristica and bool(texto) and _hay_pregunta(texto)
+        a = armar_agente(t, infos.get(tid) or {}, titulos.get(tid), _terminados.get(tid),
+                         en_pantalla, ahora)
+        aten = atenciones.get(tid)
+        if not aten and a['estado'] == 'esperando':
+            aten = {'motivo': 'espera', 'detalle': '', 'ts': None}
+        pregunta = None
+        if texto and (a['estado'] == 'esperando' or (aten or {}).get('motivo') == 'espera'):
+            pregunta = bandeja.extraer_pregunta(_cola(texto))
+        a.update({'project_id': t['project_id'], 'proyecto': t.get('proyecto_nombre') or '',
+                  'atencion': aten, 'pregunta': pregunta})
+        agentes.append(a)
+    return {'agentes': agentes, 'resumen': resumir(agentes)}
+
+
+def _terminal_activa(terminal_id: int):
+    conn = get_db()
+    try:
+        row = conn.execute('SELECT id, project_id FROM terminals WHERE id = ? AND activa = 1',
+                           (terminal_id,)).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row else None
+
+
+async def _ejecutar_plan(motor, terminal_id: int, plan: list) -> None:
+    for i, (clase, valor) in enumerate(plan):
+        if i and PAUSA_ENTRE_TECLAS_S:
+            await asyncio.sleep(PAUSA_ENTRE_TECLAS_S)
+        if clase == 'texto':
+            await asyncio.to_thread(motor.enviar_texto, terminal_id, valor)
+        else:
+            await asyncio.to_thread(motor.enviar_tecla, terminal_id, valor)
+
+
+@router.post("/agentes/{terminal_id}/responder")
+async def responder_agente(terminal_id: int, body: dict = Body(default=None)):
+    """Contesta la pregunta en pantalla de un agente: {tecla?: '1'-'9'|'y'|'n',
+    texto?: str}. El dígito va solo (el menú elige sin Enter); y/n y el texto
+    libre llevan Enter. → {ok: true}"""
+    body = body if isinstance(body, dict) else {}
+    if not await asyncio.to_thread(_terminal_activa, terminal_id):
+        raise HTTPException(status_code=404, detail=L('Terminal no encontrada', 'Terminal not found'))
+    plan = bandeja.plan_respuesta(body.get('tecla'), body.get('texto'))
+    if plan is None:
+        raise HTTPException(status_code=400,
+                            detail=L('Respuesta vacía o tecla no válida', 'Empty answer or invalid key'))
+    from plotspace.core.terminal_backend import backend
+    motor = backend()
+    if not await asyncio.to_thread(motor.existe, terminal_id):
+        raise HTTPException(status_code=404,
+                            detail=L('La sesión de la terminal no está viva',
+                                     "The terminal's session is not alive"))
+    await _ejecutar_plan(motor, terminal_id, plan)
+    return {'ok': True}
+
+
+@router.get("/actividad")
+async def actividad_global(n: int = 100, refrescar: bool = False):
+    """Línea de tiempo del enjambre en todos los proyectos (la más nueva primero)."""
+    items = await asyncio.to_thread(_actividad.linea_de_tiempo, n, refrescar)
+    return {'items': items}

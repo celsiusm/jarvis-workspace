@@ -10,10 +10,11 @@ Acá la verdad vive en un ARCHIVO que el agente escribe con un comando de shell
 (`.jarvis/signals/terminal_<id>.json` con {estado, motivo, memorias_usadas};
 la instrucción la agrega orchestrator._cierre_prompt_directo a cada tarea que
 entrega Jarvis). El contenido es byte-idéntico sin importar qué CLI lo corrió,
-no se sale de ninguna ventana y persiste a un reinicio. Un poller dedicado (NO
-toca el delicado _monitor_keywords) lo lee en TODAS las terminales activas y
-resuelve el cierre por la MISMA vía que el monitor (_procesar_keyword_evento →
-task_events + broadcast); el parseo de pane queda como fallback.
+no se sale de ninguna ventana y persiste a un reinicio. Un poller dedicado lo
+lee en TODAS las terminales activas y resuelve el cierre vía
+terminals._procesar_keyword_evento (→ task_events + broadcast). Es la ÚNICA
+fuente de cierre: el viejo monitor de TASK_* en el pane se eliminó (no tenía
+quien lo arrancara desde que se fue el motor de workflows).
 """
 import asyncio
 import json
@@ -86,7 +87,7 @@ def leer_y_consumir(project_ruta, terminal_id, iniciado_ts=None):
     return d
 
 
-# ─── Poller dedicado (no toca _monitor_keywords) ──────────────────────────────
+# ─── Poller dedicado ──────────────────────────────────────────────────────────
 
 def _terminales_activas():
     """Terminales activas con su proyecto — el universo del poller."""

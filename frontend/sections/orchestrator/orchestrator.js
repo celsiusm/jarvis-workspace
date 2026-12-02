@@ -280,14 +280,6 @@ class OrchestratorPanel {
       });
     });
 
-    // Composer chips
-    this.el.querySelectorAll('.orch-composer-chip').forEach(chip => {
-      chip.addEventListener('click', () => {
-        const a = chip.dataset.chip;
-        if (a === 'mention') { ta.value += '@'; ta.focus(); this._checkMenuTriggers(); }
-      });
-    });
-
     // Image attach
     this.$iconAttach?.addEventListener('click', () => this.$fileInput?.click());
     this.$fileInput?.addEventListener('change', e => {

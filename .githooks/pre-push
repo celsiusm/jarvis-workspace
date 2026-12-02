@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 set -uo pipefail
 
 # Qué Python usar. En Windows (Git Bash / Git for Windows) `python3` no existe:

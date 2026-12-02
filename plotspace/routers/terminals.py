@@ -46,38 +46,6 @@ _LOG_FLUSH_BYTES = 64 * 1024
 # Registro en memoria: terminal_id → {'process': ptyprocess.PtyProcess, 'type': 'pty'}
 terminal_processes: dict = {}
 
-# Monitor de keywords: terminal_id → asyncio.Task
-keyword_monitors: dict = {}
-
-# Fast-path event-driven: terminal_id → asyncio.Event de "despertar al monitor".
-# El poller agent_watch (que ya captura cada pane a 1s y ya computa
-# hay_keyword_protocolo) llama solicitar_chequeo_inmediato cuando ve un TASK_*
-# fresco: en vez de esperar el sleep del monitor, le adelanta el próximo tick.
-# El monitor sigue siendo el ÚNICO que decide/escribe (capture+diff+keyword); el
-# trigger solo ahorra latencia. El Event vive/muere con la Task del monitor.
-_monitor_wakeups: dict = {}
-# Pausa tras un error transitorio en una vuelta del monitor (antes de reintentar).
-_MONITOR_PAUSA_ERROR = 1.0
-
-KEYWORDS_CONTROL = {"TASK_DONE", "TASK_BLOCKED", "TASK_ERROR"}
-
-# Regex para limpiar códigos ANSI del output de terminal
-_ANSI_RE = re.compile(r'\x1b\[[0-9;]*[mGKHFJA-Z]')
-
-# Regex por keyword: la línea solo puede tener no-letras antes/después del keyword.
-# Filtra "Cuando termines escribí TASK_DONE" pero acepta "✅ TASK_DONE".
-_KW_SOLO_RE = {
-    kw: re.compile(r'^[^a-zA-Z]*' + re.escape(kw) + r'[^a-zA-Z]*$')
-    for kw in KEYWORDS_CONTROL
-}
-
-
-def _linea_es_keyword(linea: str, kw: str) -> bool:
-    """True si la línea es output real del agente con el keyword (no una instrucción)."""
-    clean = _ANSI_RE.sub('', linea).strip()
-    return bool(_KW_SOLO_RE[kw].match(clean))
-
-
 # Lo que NUNCA debe llegar a un pane: la key de la API (los agentes usan sus
 # propias credenciales), las marcas de IDENTIDAD de sesión de Claude Code — si
 # el server o el tmux los arrancó una sesión de claude (un dev, un agente), los
@@ -777,8 +745,7 @@ async def refrescar_skills_en_proyecto(project_id: int):
 # Estas funciones conservan sus nombres históricos (medio repo las llama) pero
 # ya no hablan tmux: delegan en `core/terminal_backend`, donde vive el CÓMO y
 # el porqué de cada flag. Lo único que sigue hablando tmux en este archivo es
-# el camino de ATTACH (el stream de bytes del WS) y la captura del monitor de
-# keywords — ambos a propósito, ver CLAUDE.md.
+# el camino de ATTACH (el stream de bytes del WS) — a propósito, ver CLAUDE.md.
 
 
 async def _refresh_clientes_sesion(session: str):
@@ -801,11 +768,6 @@ _COPY_MODE_BINDINGS_STARTED = False
 def _instalar_bindings_copy_mode():
     """Copy-mode → passthrough (solo motor classic). Detalle en el motor."""
     motor_terminales().instalar_bindings_copy_mode()
-
-
-def _aplicar_estilo_obsidian_tmux():
-    """Estilo global del server de terminales (guard interno: una vez)."""
-    motor_terminales().preparar_servidor()
 
 
 async def _crear_sesion_tmux(terminal_id: int, cwd: str, comando_cli: Optional[str] = None,
@@ -1425,11 +1387,6 @@ class TerminalBatchCreate(BaseModel):
     instalar_cli: Optional[str] = None
 
 
-class TerminalUpdate(BaseModel):
-    nombre: Optional[str] = None
-    tipo_ia: Optional[str] = None
-
-
 class TerminalResponse(BaseModel):
     id: int
     project_id: int
@@ -1611,8 +1568,7 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
             sess = f'jarvis_{terminal_id}'
             # to_thread: los send-keys son síncronos y bloquearían el event loop
             # por cada terminal del lote (un lote grande con comando inicial
-            # congelaba todas las requests/WS hasta terminar). Misma corrección
-            # que en estado_terminal/obtener_historial.
+            # congelaba todas las requests/WS hasta terminar).
             try:
                 # Literal + Enter aparte: el comando NUNCA se interpreta como
                 # tecla ni como flag (anti-inyección del Command Room).
@@ -1671,39 +1627,11 @@ async def obtener_snapshot(terminal_id: int):
     return {'lineas': lineas}
 
 
-@router.patch("/api/terminals/{terminal_id}", response_model=TerminalResponse)
-def actualizar_terminal(terminal_id: int, datos: TerminalUpdate):
-    # `def` (no async): FastAPI lo threadpolea → la DB sync no bloquea el event loop.
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('SELECT id, project_id FROM terminals WHERE id = ?', (terminal_id,))
-        fila = cursor.fetchone()
-        if not fila:
-            raise HTTPException(status_code=404, detail="Terminal no encontrada")
-
-        if datos.nombre is not None:
-            nombre = resolver_nombre_unico(
-                _nombres_activos(cursor, fila['project_id'], salvo_id=terminal_id),
-                datos.nombre.strip() or "Terminal",
-            )
-            cursor.execute('UPDATE terminals SET nombre = ? WHERE id = ?', (nombre, terminal_id))
-        if datos.tipo_ia is not None:
-            cursor.execute('UPDATE terminals SET tipo_ia = ? WHERE id = ?', (datos.tipo_ia, terminal_id))
-
-        conn.commit()
-        cursor.execute('SELECT * FROM terminals WHERE id = ?', (terminal_id,))
-        return dict(cursor.fetchone())
-    finally:
-        conn.close()
-
-
 async def teardown_terminal(terminal_id: int):
-    """Desmonta una terminal viva: para su monitor de keywords, termina el
-    proceso de attach y mata la sesión tmux. NO toca la DB (el caller decide
-    el activa=0). Reutilizable desde el orquestador (close_terminal/close_all),
-    que antes solo marcaba activa=0 y dejaba al agente tmux corriendo eterno."""
-    detener_monitor(terminal_id)
+    """Desmonta una terminal viva: termina el proceso de attach y mata la
+    sesión tmux. NO toca la DB (el caller decide el activa=0). Reutilizable
+    desde el orquestador (close_terminal/close_all), que antes solo marcaba
+    activa=0 y dejaba al agente tmux corriendo eterno."""
     try:
         from plotspace.core import atencion
         atencion.olvidar_terminal(terminal_id)   # su aviso ya no lleva a ningún lado
@@ -1729,7 +1657,7 @@ async def eliminar_terminal(terminal_id: int):
     finally:
         conn.close()
 
-    # Teardown completo (monitor + attach + sesión tmux) AWAITEADO. Antes era
+    # Teardown completo (attach + sesión tmux) AWAITEADO. Antes era
     # fire-and-forget (create_task): un re-exec del updater en esa ventana
     # mataba la task antes del kill → sesión viva con activa=0 = agente
     # fantasma invisible (auditoría 2026-07-02; el reconcile del boot ahora
@@ -1855,25 +1783,6 @@ async def subir_media_terminal(terminal_id: int, archivo: UploadFile = File(...)
             pass
         raise HTTPException(status_code=400, detail=f'Error guardando {tipo.lower()}: {e}')
     return {'path': destino}
-
-
-@router.get("/api/terminals/{terminal_id}/status")
-async def estado_terminal(terminal_id: int):
-    """Comando activo en el pane tmux + `launch_command` que el front debe tipear
-    si el pane es un shell vacío. El backend es la autoridad del resume: para
-    claude arma `--session-id <uuid>` en frío o `--resume <uuid>` si su transcript
-    ya está en disco (vuelve con contexto tras un corte de luz). Ver
-    _comando_lanzamiento."""
-    # to_thread + timeout: no bloquear el event loop (auditoría perf).
-    # Degradación a 'bash' si el motor se cuelga: no congelamos el server.
-    command = await asyncio.to_thread(
-        motor_terminales().estado_pane, terminal_id, '#{pane_current_command}'
-    ) or 'bash'
-    try:
-        launch_command = await asyncio.to_thread(_launch_command_de_terminal, terminal_id)
-    except Exception:
-        launch_command = None  # nunca romper /status por el extra: el front cae a AUTO_CMDS
-    return {"command": command or "bash", "launch_command": launch_command}
 
 
 # (Los endpoints /transcript y /claude-launch + sus helpers —_terminal_ctx,
@@ -2927,99 +2836,14 @@ async def _sesion_tmux(websocket: WebSocket, terminal_id: int,
 #  loop.add_reader en _sesion_tmux — cero threads por terminal.)
 
 
-# ─── Monitor de keywords ───────────────────────────────────────────────────────
-
-async def _capture_tmux_output(terminal_id: int) -> str:
-    """Últimas 100 líneas del pane, por el MOTOR (`backend()`).
-
-    Sigue sin pasar por `pane_capture` a propósito (ver CLAUDE.md): el monitor
-    de keywords necesita su propia lectura, no la cacheada que comparten los
-    pollers — un TASK_DONE visto 0,8 s tarde es un paso que no avanza.
-    """
-    from plotspace.core.terminal_backend import backend
-    try:
-        return await backend().capturar_async(terminal_id, 100)
-    except Exception:
-        return ''   # motor colgado: no acumular procesos/FDs en el poller
-
-
-async def _monitor_keywords(terminal_id: int, project_id: int):
-    """Monitorea el output de una terminal buscando keywords de control.
-    Captura baseline al arrancar para ignorar historial previo.
-    Corre como asyncio.Task hasta ser cancelado o la terminal eliminada."""
-    # Baseline: todo lo que ya está en el pane al arrancar se ignora.
-    # Evita disparar con el texto de la tarea que JARVIS acaba de enviar.
-    last_capture = await _capture_tmux_output(terminal_id)
-    print(f'[monitor] Terminal {terminal_id}: baseline {len(last_capture.splitlines())} líneas')
-
-    # Fast-path: el loop avanza ante (a) trigger de agent_watch que vio un TASK_*
-    # fresco, o (b) el timeout de 2s (red de seguridad: peor caso == hoy). El
-    # Event se crea lazy acá para que nazca/muera con esta Task.
-    ev = _monitor_wakeups.setdefault(terminal_id, asyncio.Event())
-    try:
-        while True:
-            try:
-                await asyncio.wait_for(ev.wait(), timeout=2.0)
-            except asyncio.TimeoutError:
-                pass
-            ev.clear()
-
-            # try/except POR VUELTA: un error transitorio (sqlite locked, un
-            # capture raro) se loguea y se reintenta — antes mataba el monitor
-            # para siempre. CancelledError no es Exception: sigue cortando.
-            try:
-                # Verificar que la terminal sigue activa (DB sync fuera del loop: to_thread).
-                def _sigue_activa():
-                    conn = get_db()
-                    try:
-                        cur = conn.cursor()
-                        cur.execute('SELECT activa FROM terminals WHERE id = ?', (terminal_id,))
-                        r = cur.fetchone()
-                        return bool(r and r['activa'])
-                    finally:
-                        conn.close()
-                if not await asyncio.to_thread(_sigue_activa):
-                    break
-
-                capture = await _capture_tmux_output(terminal_id)
-                if not capture or capture == last_capture:
-                    last_capture = capture
-                    continue
-
-                # Solo evaluar líneas nuevas que no estaban en la captura anterior
-                old_lines = set(last_capture.splitlines())
-                new_lines = [l for l in capture.splitlines() if l.strip() and l not in old_lines]
-
-                for kw in KEYWORDS_CONTROL:
-                    # _linea_es_keyword filtra instrucciones tipo "escribí TASK_DONE"
-                    if any(_linea_es_keyword(l, kw) for l in new_lines):
-                        await _procesar_keyword_evento(terminal_id, project_id, kw)
-                        break  # un evento por ciclo de 5s
-
-                last_capture = capture
-            except Exception as e:
-                print(f'[monitor] Error terminal {terminal_id} (reintento): {e}')
-                await asyncio.sleep(_MONITOR_PAUSA_ERROR)
-
-    except asyncio.CancelledError:
-        pass
-    except Exception as e:
-        print(f'[monitor] Error terminal {terminal_id}: {e}')
-    finally:
-        # Pop CONDICIONAL: si entre que este monitor murió y el finally ya se registró
-        # un monitor NUEVO para la misma terminal (recreación rápida), no borrarlo.
-        if keyword_monitors.get(terminal_id) is asyncio.current_task():
-            keyword_monitors.pop(terminal_id, None)
-            _monitor_wakeups.pop(terminal_id, None)
-
+# ─── Cierre de tarea (TASK_*) ──────────────────────────────────────────────────
 
 async def _procesar_keyword_evento(terminal_id: int, project_id: int, keyword: str,
                                    motivo: Optional[str] = None):
-    """Un cierre (TASK_DONE/BLOCKED/ERROR) visto en el pane o en el sentinel-file:
+    """Un cierre (TASK_DONE/BLOCKED/ERROR) leído del sentinel-file (core/sentinel.py):
     audit trail + supresión del sonido heurístico, y el orquestador lo PERSISTE
     en task_events (con motivo) y lo broadcastea (procesar_task_event_interno).
-    El motivo viene del sentinel-file ({estado, motivo}); el monitor de pane no
-    lo conoce y pasa None."""
+    El motivo viene del sentinel-file ({estado, motivo})."""
     from plotspace.core import logs
     extra = {'motivo': motivo[:300]} if motivo else {}
     logs.evento('task_event', terminal_id=terminal_id, project_id=project_id, keyword=keyword,
@@ -3036,34 +2860,5 @@ async def _procesar_keyword_evento(terminal_id: int, project_id: int, keyword: s
         from plotspace.routers.orchestrator import procesar_task_event_interno
         await procesar_task_event_interno(terminal_id, keyword, project_id, motivo=(motivo or ''))
     except Exception as e:
-        print(f'[monitor] Error notificando orquestador: {e}')
+        print(f'[cierre] Error notificando orquestador: {e}')
 
-
-def iniciar_monitor(terminal_id: int, project_id: int):
-    """Arranca (o reinicia) el monitor de keywords para una terminal."""
-    if terminal_id in keyword_monitors:
-        keyword_monitors[terminal_id].cancel()
-    task = asyncio.create_task(_monitor_keywords(terminal_id, project_id))
-    keyword_monitors[terminal_id] = task
-    print(f'[monitor] Iniciado para terminal {terminal_id}')
-
-
-def detener_monitor(terminal_id: int):
-    """Cancela el monitor de keywords de una terminal."""
-    task = keyword_monitors.pop(terminal_id, None)
-    if task:
-        task.cancel()
-        print(f'[monitor] Detenido para terminal {terminal_id}')
-
-
-def solicitar_chequeo_inmediato(terminal_id: int):
-    """Fast-path event-driven: despierta al monitor de keywords de una terminal sin esperar
-    su sleep. Lo llama agent_watch._ciclo cuando ve un TASK_* fresco en la cola del pane (que
-    ya capturó a 1s). Best-effort e IDEMPOTENTE: si no hay Event (monitor no corriendo, o la
-    ventana entre cancel y recreación) es no-op → el monitor avanza igual por su timeout de 2s.
-    NO procesa el evento ni toca DB/orquestador: SOLO adelanta el próximo tick del MISMO loop
-    del monitor, que sigue siendo el único que decide (capture + diff + _linea_es_keyword) y
-    escribe. Ningún modo de fallo de este fast-path puede perder un cierre."""
-    ev = _monitor_wakeups.get(terminal_id)
-    if ev is not None:
-        ev.set()

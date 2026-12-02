@@ -20,13 +20,15 @@ D
       that ALWAYS fills the container. On add/remove it re-tiles in a balanced
       grid (`cols=ceil(√N)`, last row stretches; max 9). Resize = panel divider
       (the neighbor shrinks/grows, doesn't move). Drag = swaps cells.
-  - `quick-picker.js` — quick terminal picker (`.qp-overlay`). Exposes
+  - `quick-picker.js` — «Nuevo agente» (`.qp-overlay`). Exposes
     `window.QuickPicker` with `abrir()`, `cerrar()`, `init()`. Opens with Ctrl+\\
-    (binding configurable as `jarvis.control.quick-terminal`). Shows the 9 catalog agents (claude/codex/opencode/qwen/antigravity/grok/cursor/pi/shell)
-    with their logos (`window.cliLogo`); CLIs not installed are painted black with a
-    "Falta instalar" warning (`GET /api/clis` state, cached at boot in
-    `window.JarvisClisEstado`) and **cannot be added** (disabled row).
-    Creates the chosen terminal via `POST /api/terminals`.
+    (binding `jarvis.control.quick-terminal`), the sidebar and the empty-project
+    start screen. A 3-column grid of the 9 catalog agents (claude/codex/opencode/qwen/
+    antigravity/grok/cursor/pi/shell) with their logos (`window.cliLogo`) and active
+    account — NO number keycaps, NO message field: click (or arrows + Enter) creates
+    that terminal in the current project (`terminals/batch`). CLIs not installed are
+    dashed/greyscale with «Falta instalar» + an **Instalar** pill
+    (`shared/cli-instalar.js`).
   - `terminal-paste.js` — **pure UMD module**: paste decisions (Ctrl+V):
     text wins over image; image → upload to `/upload-image` and paste the path
     (never `\x16`: it forced the CLI to read Windows clipboard via WSL/powershell
@@ -62,13 +64,13 @@ D
       que SIEMPRE llena el contenedor. Al agregar/quitar re-tilea en grilla
       balanceada (`cols=ceil(√N)`, última fila estira; máx 9). Resize = divisor de
       paneles (la vecina se achica/crece, no se mueve). Drag = intercambia celdas.
-  - `quick-picker.js` — picker de terminal rápida (`.qp-overlay`). Expone
-    `window.QuickPicker` con `abrir()`, `cerrar()`, `init()`. Se abre con Ctrl+\\
-    (binding configurable como `jarvis.control.quick-terminal`). Muestra los 9
-    agentes del catálogo (claude/codex/opencode/qwen/antigravity/grok/cursor/pi/shell)
-    con sus logos (`window.cliLogo`); los que no están instalados se pintan en
-    negro con el aviso "Falta instalar" (estado vía `GET /api/clis`, sigue
-    seleccionable). Crea la terminal elegida vía `POST /api/terminals`.
+  - `quick-picker.js` — «Nuevo agente» (`.qp-overlay`). Expone
+    `window.QuickPicker` con `abrir()`, `cerrar()`, `init()`. Se abre con Ctrl+\\,
+    la barra lateral y la pantalla de proyecto sin terminales. Grilla de 3 columnas
+    con los 9 agentes del catálogo y su cuenta activa — SIN números ni campo de
+    mensaje: clic (o flechas + Enter) crea esa terminal en el proyecto actual
+    (`terminals/batch`). Las CLIs no instaladas van punteadas/grises con «Falta
+    instalar» + la píldora **Instalar** (`shared/cli-instalar.js`).
   - `terminal-paste.js` — **módulo UMD puro**: decisiones del paste (Ctrl+V):
     texto gana sobre imagen; imagen → subir a `/upload-image` y pegar la ruta
     (jamás `\x16`: obligaba a la CLI a leer el clipboard de Windows vía interop

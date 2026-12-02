@@ -1038,7 +1038,6 @@
     // achicar/agrandar una card suelta rompía el patrón y dejaba huecos. La única
     // redimensión ahora es la PARED acoplada de los gutters (ver _renderDividers).
 
-    function _persist() { /* manual = temporal: no se persiste el mosaico */ }
 
     // Refit (xterm). force (auto-tile/maximizar): DOS pasadas (rAF + 240ms) para
     // medir el tamaño FINAL aunque el layout/animación se asienten con delay, y

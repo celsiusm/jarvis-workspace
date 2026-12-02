@@ -11,7 +11,6 @@ from plotspace.core.agent_watch import (
     en_gracia,
     estado_inicial,
     hay_agentes_ocupados,
-    hay_keyword_protocolo,
     hay_pregunta,
     confirmar_fin,
     registrar_keyword,
@@ -171,47 +170,6 @@ def test_nuevo_ciclo_despues_de_evaluar():
                          ['e', 'f', 'g', 'h'] + ['h'] * 4,      # ciclo 2 → evaluar
                          st=_armada())
     assert eventos.count('evaluar') == 2
-
-
-# ─── hay_keyword_protocolo ─────────────────────────────────────────────────────
-# Con el poller acelerado (1s), el heurístico puede ganarle la carrera al
-# monitor de keywords (5s): si la cola del pane tiene un TASK_* real, el
-# heurístico calla — ese sonido le corresponde al protocolo.
-
-def test_task_done_solo_en_linea_suprime():
-    assert hay_keyword_protocolo('hice todo lo pedido\nTASK_DONE\n') is True
-
-
-def test_task_done_con_adorno_suprime():
-    assert hay_keyword_protocolo('listo\n✅ TASK_DONE\n') is True
-
-
-def test_blocked_y_error_suprimen():
-    assert hay_keyword_protocolo('no pude\nTASK_BLOCKED\n') is True
-    assert hay_keyword_protocolo('explotó\nTASK_ERROR\n') is True
-
-
-def test_instruccion_no_suprime():
-    # "Cuando termines escribí TASK_DONE" es la instrucción de Jarvis, no
-    # output del agente (mismo filtro que _linea_es_keyword en terminals.py)
-    pane = 'Tu tarea: arreglar el bug. Cuando termines escribí TASK_DONE\n'
-    assert hay_keyword_protocolo(pane) is False
-
-
-def test_keyword_viejo_fuera_de_la_cola_no_suprime():
-    # Un TASK_DONE de hace rato, 30 líneas arriba: el agente siguió trabajando
-    # y este final es nuevo — el heurístico debe sonar
-    pane = 'TASK_DONE\n' + ('línea de output normal\n' * 30)
-    assert hay_keyword_protocolo(pane) is False
-
-
-def test_keyword_con_ansi_suprime():
-    assert hay_keyword_protocolo('fin\n\x1b[32mTASK_DONE\x1b[0m\n') is True
-
-
-def test_keyword_vacio():
-    assert hay_keyword_protocolo('') is False
-    assert hay_keyword_protocolo(None) is False
 
 
 # ─── gracia de arranque ────────────────────────────────────────────────────────

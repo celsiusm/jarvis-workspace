@@ -8,18 +8,6 @@ window.terminalesXterm = terminales;
 
 const _termT = (s) => (window.JarvisI18n && window.JarvisI18n.t) ? window.JarvisI18n.t(s) : s;
 
-// Comandos que se lanzan automáticamente según el tipo de IA
-const AUTO_CMDS = {
-  claude:      'claude --permission-mode auto',
-  codex:       'codex',
-  opencode:    'opencode',    // open source, modelos gratis incluidos
-  qwen:        'qwen',        // Qwen Code (Qwen3-Coder)
-  antigravity: 'agy',         // Google Antigravity CLI (agy) — TUI interactiva
-};
-
-// Shells que indican que NO hay una IA corriendo (prompt limpio)
-const SHELLS_VACIOS = new Set(['bash', 'sh', 'zsh', 'fish', 'dash']);
-
 // Modo observador (QA): una página abierta con ?qa=1 (los recorridos Playwright
 // de los agentes — skill qa-browser-jarvis) mira las terminales SIN tocar nada:
 // el backend attachea read-only,ignore-size y sin -d → no desplaza el attach

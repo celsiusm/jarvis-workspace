@@ -1,119 +1,87 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   Editor deslizante (window.JarvisSlideEditor)
-   Reemplaza al editor Monaco del dock: al tocar un archivo del árbol de la
-   franja, el editor SALE POR LA IZQUIERDA (pegado a la franja), solo para VER
-   código. Movible izquierda⇄derecha (drag del header) + resize (splitter) +
-   reorder de pestañas. Las terminales se reacomodan en vivo.
-   Portado del prototipo /static/preview-editor-left/ — colores → tokens --ob-*.
-   Todo scopeado bajo .jw-ed (que llevan el editor real #jw-editor Y el clon
-   flotante del drag), así no colisiona con el editor Monaco (.monaco-*).
+   Editor de código (window.JarvisSlideEditor) — rediseño 2026-12.
+   Superficie PLANA a la derecha de las terminales, pegada a la pestaña
+   «Archivos» del panel: una fila de pestañas + acciones, margen de números con
+   barras de cambios de git, pie mínimo. Divisor arrastrable contra las
+   terminales. Todo scopeado bajo .jw-ed. Solo tokens --ob-* (los colores de la
+   sintaxis van en OKLCH con variante para los temas claros).
    ═══════════════════════════════════════════════════════════════════════ */
 
 .jw-ed{
-  /* tokens locales (el clon flotante vive en <body> y también los hereda) */
   --ez: cubic-bezier(.2,.8,.2,1);
   --ed-mono: 'JetBrains Mono','SF Mono',ui-monospace,monospace;
   --ed-ui: 'Inter',system-ui,sans-serif;
-  --c-com: oklch(60% 0.055 152); --c-str: oklch(80% .12 150); --c-num: oklch(84% .12 72);   /* comentarios = verde apagado "comment" (distinto del verde vivo de strings) + itálica */
-  --c-kw: var(--ob-accent-fg); --c-fn: oklch(80% .11 210); --c-dec: var(--ob-accent-dim);
+  /* sintaxis (oscuros) */
+  --c-kw: oklch(78% 0.12 300); --c-fn: oklch(80% 0.10 235); --c-str: oklch(80% 0.11 150);
+  --c-num: oklch(82% 0.12 65); --c-dec: oklch(80% 0.10 340); --c-com: var(--ob-fg-3); --c-punc: var(--ob-fg-3); --c-txt: var(--ob-fg-1);
+}
+:root[data-theme="papel"] .jw-ed, :root[data-theme="alba"] .jw-ed{
+  --c-kw: oklch(46% 0.17 300); --c-fn: oklch(44% 0.14 245); --c-str: oklch(46% 0.13 150);
+  --c-num: oklch(52% 0.15 50); --c-dec: oklch(48% 0.14 340); --c-txt: var(--ob-fg-0);
 }
 
-/* ── el panel deslizante dentro de .jw-content (flex row) ── */
+/* ── el panel dentro de .jw-content (flex row): terminales · divisor · editor · divisor · Archivos ── */
 .jw-ed{
   flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  background: linear-gradient(180deg, var(--ob-bg-0), var(--ob-bg-void));
-  /* marco de tarjeta (mismo lenguaje que las cards de terminal): radio, borde completo y sombra suave */
-  margin: 8px 0 8px 8px; border: 1px solid var(--ob-line-2); border-radius: 14px;
-  box-shadow: 0 18px 44px -22px oklch(3% 0 0 / 0.75), inset 0 1px 0 var(--ob-glass-hi);
+  background: var(--ob-bg-0); border-left: 1px solid color-mix(in oklch, var(--ob-fg-0) 8%, transparent);
   overflow: hidden; position: relative; z-index: 2;
-  transition: width .26s var(--ez), opacity .2s var(--ez), margin .26s var(--ez);
-  /* width SÍ anima (abrir/cerrar smooth, sin el salto/parpadeo): las terminales
-     crecen/encogen gradual con el flex. El refit de xterm se gatea con setInteract
-     durante la animación y sale UNA vez al terminar (JS). El viejo comentario:
-     lo da la animación .jw-ed-slidein (transform), no el layout. */
+  order: 3;
+  transition: width .26s var(--ez), opacity .2s var(--ez);
+  /* width anima (abrir/cerrar): el refit de xterm se gatea con setInteract
+     durante la animación y sale UNA vez al terminar (JS). */
 }
+.panel-terminales{ order: 1; }
+#jw-editor-split{ order: 2; }
+.jw-dock-splitter{ order: 4; }
+.jw-dock{ order: 5; }
 /* cerrado → ancho 0 (las terminales ocupan todo) */
-.jw-content:not([data-editor-open]) #jw-editor{ width: 0 !important; opacity: 0; border: none; margin: 0; box-shadow: none; }
-/* dockeado a la derecha: invierte el orden en el flex row de .jw-content */
-.jw-content[data-editor-dock="right"] #jw-editor{ order: 3; margin: 8px 8px 8px 0; }
-.jw-content[data-editor-dock="right"] #jw-editor-split{ order: 2; }
-.jw-content[data-editor-dock="right"] .panel-terminales{ order: 1; }
-.jw-content[data-editor-dock="right"] .jw-dock-splitter{ order: 4; }
-.jw-content[data-editor-dock="right"] .jw-dock{ order: 5; }
+.jw-content:not([data-editor-open]) #jw-editor{ width: 0 !important; opacity: 0; border: none; }
 /* maximizado: el editor ocupa todo, las terminales se ocultan */
-.jw-content.jw-ed-max #jw-editor{ flex: 1; width: auto !important; margin: 8px; }
+.jw-content.jw-ed-max #jw-editor{ flex: 1; width: auto !important; }
 .jw-content.jw-ed-max .panel-terminales{ display: none; }
 .jw-content.jw-ed-max #jw-editor-split{ display: none; }
 
-/* animación de entrada */
-.jw-ed-slidein{ animation: jwEdSlide .34s var(--ez); }
-@keyframes jwEdSlide{ from{ transform: translateX(-24px); opacity: 0; } to{ transform: none; opacity: 1; } }
-.jw-content[data-editor-dock="right"] .jw-ed-slidein{ animation-name: jwEdSlideR; }
-@keyframes jwEdSlideR{ from{ transform: translateX(24px); opacity: 0; } to{ transform: none; opacity: 1; } }
-
-/* ── barra de pestañas ── */
-.jw-ed .ed-tabs{ display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; flex: none;
-  background: color-mix(in oklch, var(--ob-bg-1) 70%, var(--ob-bg-0)); border-bottom: 1px solid var(--ob-line-1); }
-.jw-ed .ed-tablist{ flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; overflow-x: auto; overflow-y: hidden; scroll-padding-inline: 10px; scrollbar-width: none; }
-.jw-ed .ed-drag-fill{ flex: 1; align-self: stretch; min-width: 24px; cursor: grab; }
-.jw-content.jw-ed-dragging .ed-drag-fill{ cursor: grabbing; }
-.jw-ed .ed-tab{ position: relative; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 8px 0 11px; border-radius: 8px; color: var(--ob-fg-3);
-  font: 500 12.5px var(--ed-ui); letter-spacing: -.005em; white-space: nowrap; border: 1px solid transparent;
-  background: transparent;   /* CLAVE: sin esto el <button> muestra el fondo blanco default del navegador al quedar inactivo */
-  transition: background .14s, color .14s, border-color .14s, transform .19s var(--ez); touch-action: none;
-  flex: none; max-width: none; min-width: 0; }
-.jw-ed .ed-tab > svg{ width: 14px; height: 14px; color: var(--ob-fg-4); flex: none; transition: color .14s; }
-.jw-ed .ed-tab .tn{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.jw-ed .ed-tab:hover{ background: color-mix(in oklch, var(--ob-fg-0) 6%, transparent); color: var(--ob-fg-1); }
-.jw-ed .ed-tab.reordering{ z-index: 6; transition: none; cursor: grabbing; background: var(--ob-bg-2); color: var(--ob-fg-0);
-  border-color: var(--ob-accent); box-shadow: 0 6px 16px -4px oklch(3% 0 0 / 0.55); opacity: .99; }
-.jw-ed .ed-tablist.reordering-active{ cursor: grabbing; overflow: hidden; }
-.jw-ed .ed-tablist.reordering-active .ed-tab:not(.reordering){ cursor: grabbing; }
-/* pestaña activa: píldora tintada con el acento */
-.jw-ed .ed-tab.active{ background: var(--ob-accent-14); color: var(--ob-fg-0); font-weight: 600; border-color: var(--ob-accent-14); }
-.jw-ed .ed-tab.active > svg{ color: var(--ob-accent-fg); }
-.jw-ed .ed-tab .x{ flex: none; width: 18px; height: 18px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; color: var(--ob-fg-4); margin-left: 1px; transition: background .12s, color .12s, opacity .12s; }
-.jw-ed .ed-tab .x:hover{ background: color-mix(in oklch, var(--ob-fg-0) 12%, transparent); color: var(--ob-fg-0); } .jw-ed .ed-tab .x svg{ width: 10px; height: 10px; }
-/* la ✕ de las pestañas inactivas aparece al pasar el mouse (el activo y los sin guardar la muestran siempre) */
+/* ── fila de arriba: pestañas planas + acciones ── */
+.jw-ed button{ font: inherit; color: inherit; }
+.jw-ed .ed-tabs{ display: flex; align-items: stretch; height: 40px; flex: none;
+  background: var(--ob-bg-1); border-bottom: 1px solid color-mix(in oklch, var(--ob-fg-0) 8%, transparent); }
+.jw-ed .ed-tablist{ flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.jw-ed .ed-tablist::-webkit-scrollbar{ display: none; }
+.jw-ed .ed-tab{ position: relative; display: inline-flex; align-items: center; gap: 8px; flex: none; max-width: 230px; padding: 0 8px 0 14px;
+  font: 500 12.5px var(--ed-ui); color: var(--ob-fg-3); white-space: nowrap; background: transparent; border: 0; cursor: pointer;
+  border-right: 1px solid color-mix(in oklch, var(--ob-fg-0) 6%, transparent); touch-action: none;
+  transition: color .14s, background .14s, transform .19s var(--ez); }
+.jw-ed .ed-tab > svg{ width: 14px; height: 14px; flex: none; color: oklch(70% 0.11 var(--ed-h, 260)); }
+:root[data-theme="papel"] .jw-ed .ed-tab > svg, :root[data-theme="alba"] .jw-ed .ed-tab > svg{ color: oklch(52% 0.12 var(--ed-h, 260)); }
+.jw-ed .ed-tab .tn{ overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.jw-ed .ed-tab:hover{ color: var(--ob-fg-1); background: color-mix(in oklch, var(--ob-fg-0) 3%, transparent); }
+.jw-ed .ed-tab.active{ color: var(--ob-fg-0); background: var(--ob-bg-0); }
+.jw-ed .ed-tab.active::before{ content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--ob-accent-fg); }
+.jw-ed .ed-tab.active::after{ content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--ob-bg-0); }
+.jw-ed .ed-g{ font: 600 10.5px var(--ed-mono); flex: none; }
+.jw-ed .ed-g.m{ color: var(--ob-work); } .jw-ed .ed-g.a{ color: var(--ob-run); } .jw-ed .ed-g.d{ color: var(--ob-err); }
+.jw-ed .ed-tab .x{ flex: none; width: 18px; height: 18px; border-radius: 5px; display: inline-grid; place-items: center; color: var(--ob-fg-4); transition: background .12s, color .12s, opacity .12s; }
+.jw-ed .ed-tab .x svg{ width: 10px; height: 10px; }
+.jw-ed .ed-tab .x:hover{ background: color-mix(in oklch, var(--ob-fg-0) 12%, transparent); color: var(--ob-fg-0); }
 .jw-ed .ed-tab:not(.active):not(.dirty) .x{ opacity: 0; }
 .jw-ed .ed-tab:not(.active):hover .x{ opacity: 1; }
-.jw-ed .ed-tablist::-webkit-scrollbar{ height: 6px; } .jw-ed .ed-tablist::-webkit-scrollbar-thumb{ background: var(--ob-line-2); border-radius: 6px; }
-.jw-ed .ed-tools{ flex: none; align-self: center; display: flex; align-items: center; gap: 2px; padding-left: 8px; border-left: 1px solid var(--ob-line-1); }
-/* botones de la esquina (maximizar / cerrar): fantasma — el color aparece solo al interactuar */
-.jw-ed .ed-btn{ width: 28px; height: 28px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
-  color: var(--ob-fg-3); background: transparent; border: 1px solid transparent; cursor: pointer;
-  transition: background .14s var(--ez), color .14s, border-color .14s, transform .1s var(--ez); }
-.jw-ed .ed-btn svg{ width: 15px; height: 15px; }
-.jw-ed .ed-btn:hover{ color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 8%, transparent); border-color: var(--ob-line-1); }
-.jw-ed .ed-btn:focus-visible{ outline: none; border-color: var(--ob-accent); box-shadow: 0 0 0 3px var(--ob-accent-14); }
-.jw-ed .ed-btn:active{ transform: scale(.94); }
-.jw-ed .ed-btn.on{ color: var(--ob-accent-fg); background: var(--ob-accent-14); border-color: var(--ob-accent-14); }
-#jw-ed-closebtn:hover{ color: var(--ob-err); background: color-mix(in oklch, var(--ob-err) 14%, transparent); border-color: color-mix(in oklch, var(--ob-err) 28%, transparent); }
-/* pestaña con cambios sin guardar: dot tipo VSCode que se vuelve ✕ al hover */
+/* pestaña con cambios sin guardar: punto que se vuelve ✕ al hover */
 .jw-ed .ed-tab.dirty .x svg{ display: none; }
-.jw-ed .ed-tab.dirty .x::after{ content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ob-accent-fg); }
+.jw-ed .ed-tab.dirty .x::after{ content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ob-accent-fg); }
 .jw-ed .ed-tab.dirty:hover .x svg{ display: block; }
 .jw-ed .ed-tab.dirty:hover .x::after{ display: none; }
-/* botón guardar en la status bar */
-.jw-ed .ed-save{ margin-left: 6px; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px; border-radius: 6px;
-  font: 600 11px var(--ed-ui); color: var(--ob-on-accent); background: var(--ob-accent); border: 1px solid transparent; cursor: pointer;
-  transition: filter .12s, transform .1s var(--ez); }
-.jw-ed .ed-save:hover{ filter: brightness(1.1); } .jw-ed .ed-save:active{ transform: scale(.96); }
-.jw-ed .ed-status .dirty{ color: var(--ob-work); }
-.jw-ed .ed-status .dirty::before{ content: '●'; margin-right: 5px; }   /* el ● va por CSS → el texto "sin guardar" es traducible por i18n */
-
-/* ── header del archivo: una sola línea (nombre · carpeta ··· lenguaje · líneas) ── */
-.jw-ed .ed-head{ padding: 0 16px; height: 38px; border-bottom: 1px solid var(--ob-line-1); flex: none; cursor: grab;
-  display: flex; align-items: center; background: var(--ob-bg-0); }
-.jw-ed .eh-row{ display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; }
-.jw-ed .eh-name{ flex: none; max-width: 55%; font: 600 13px var(--ed-ui); letter-spacing: -.005em; color: var(--ob-fg-0);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jw-ed .eh-path{ flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 5px; font: 500 11px var(--ed-mono); color: var(--ob-fg-3);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jw-ed .eh-path > span{ overflow: hidden; text-overflow: ellipsis; }
-.jw-ed .eh-sep{ font-style: normal; color: var(--ob-fg-4); }
-.jw-ed .eh-meta{ flex: none; display: flex; align-items: center; gap: 8px; font: 600 10px var(--ed-mono); color: var(--ob-fg-3); letter-spacing: .02em; }
-.jw-ed .eh-meta .lang{ color: var(--ob-accent-fg); background: var(--ob-accent-08); border: 1px solid var(--ob-accent-14); border-radius: 5px; padding: 2px 7px; }
+.jw-ed .ed-tab.reordering{ z-index: 6; transition: none; cursor: grabbing; color: var(--ob-fg-0); background: var(--ob-bg-2);
+  box-shadow: 0 6px 16px -4px color-mix(in oklch, var(--ob-bg-void) 60%, transparent); }
+.jw-ed .ed-tablist.reordering-active{ cursor: grabbing; }
+.jw-ed .ed-tools{ flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px; }
+.jw-ed .ed-btn{ width: 28px; height: 28px; border-radius: 7px; display: inline-grid; place-items: center; padding: 0;
+  color: var(--ob-fg-3); background: transparent; border: 0; cursor: pointer; transition: background .14s, color .14s; }
+.jw-ed .ed-btn svg{ width: 15px; height: 15px; }
+.jw-ed .ed-btn:hover:not(:disabled){ color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent); }
+.jw-ed .ed-btn:focus-visible{ outline: 2px solid var(--ob-accent); outline-offset: 1px; }
+.jw-ed .ed-btn:disabled{ opacity: .4; cursor: default; }
+.jw-ed .ed-btn.on{ color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent); }
+#jw-ed-closebtn:hover{ color: var(--ob-err); background: color-mix(in oklch, var(--ob-err) 14%, transparent); }
 
 /* ── cuerpo + código ── */
 .jw-ed .ed-body{ flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -129,13 +97,13 @@
   padding: var(--ce-pt) var(--ce-pr) 40px var(--ce-gut);
   font: 400 12.5px/1.7 var(--ed-mono); tab-size: 2; letter-spacing: 0;
   white-space: pre; overflow-wrap: normal; box-sizing: border-box; }
-.jw-ed .ce-hl{ overflow: hidden; pointer-events: none; z-index: 1; color: var(--ob-fg-1); }
+.jw-ed .ce-hl{ overflow: hidden; pointer-events: none; z-index: 1; color: var(--c-txt); }
 /* CLAVE anti-desalineación: el <code> trae font-family:monospace del navegador (NO
    JetBrains Mono) → métricas distintas al textarea → las líneas se corren. font:inherit
    lo fuerza a heredar font/tamaño/interlínea EXACTOS de .ce-hl (== textarea). */
 .jw-ed .ce-hl .ce-code{ display: block; font: inherit; color: inherit; background: none; padding: 0; margin: 0; tab-size: 2; white-space: pre; }
 .jw-ed .ce-hl .ce-line-bg{ position: absolute; left: var(--ce-gut); right: 0; height: var(--ce-lh);
-  background: color-mix(in oklch, var(--ob-accent) 7%, transparent); z-index: -1; }
+  background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); z-index: -1; }
 .jw-ed .ce-input{ z-index: 2; overflow: auto; resize: none; background: transparent; outline: none;
   color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--ob-accent-fg);
   scrollbar-width: thin; scrollbar-color: var(--ob-line-2) transparent; }
@@ -146,9 +114,14 @@
 .jw-ed .ce-gutter{ position: absolute; left: 0; top: 0; bottom: 0; width: var(--ce-gut); z-index: 3;
   overflow: hidden; pointer-events: none; padding: var(--ce-pt) 0 40px;
   font: 400 12.5px/1.7 var(--ed-mono); color: var(--ob-fg-4); text-align: right;
-  background: var(--ob-bg-0); border-right: 1px solid color-mix(in oklch, var(--ob-line-1) 55%, transparent); }
-.jw-ed .ce-gutter i{ display: block; padding-right: 13px; font-style: normal; }
-.jw-ed .ce-gutter i.on{ color: var(--ob-fg-1); font-weight: 600; }
+  background: var(--ob-bg-0); }
+.jw-ed .ce-gutter i{ position: relative; display: block; padding-right: 14px; font-style: normal; }
+.jw-ed .ce-gutter i.on{ color: var(--ob-fg-1); }
+/* barras de cambios vs el último commit (GET /files/git-diff) */
+.jw-ed .ce-gutter i::before{ content: ''; position: absolute; left: 6px; top: 2px; bottom: 2px; width: 3px; border-radius: 2px; }
+.jw-ed .ce-gutter i.add::before{ background: var(--ob-run); }
+.jw-ed .ce-gutter i.mod::before{ background: var(--ob-work); }
+.jw-ed .ce-gutter i.del::before{ top: -2px; bottom: auto; height: 4px; width: 6px; border-radius: 0 3px 3px 0; background: var(--ob-err); }
 /* Buscar en el archivo (Ctrl+F): cajas de coincidencia (hijas de .ce-hl, detrás del código) + barra flotante */
 .jw-ed .ce-mark{ position: absolute; z-index: -1; background: color-mix(in oklch, var(--ob-work) 30%, transparent); border-radius: 2px; }
 .jw-ed .ce-mark.cur{ background: color-mix(in oklch, var(--ob-accent) 42%, transparent); box-shadow: 0 0 0 1px var(--ob-accent-fg); }
@@ -166,7 +139,7 @@
 .jw-ed .ce-find-btn svg{ width: 14px; height: 14px; } .jw-ed .ce-find-btn:hover{ background: var(--ob-bg-4); color: var(--ob-fg-0); }
 .jw-ed .empty{ color: transparent; }
 .jw-ed .c-com{ color: var(--c-com); font-style: italic; } .jw-ed .c-str{ color: var(--c-str); } .jw-ed .c-num{ color: var(--c-num); }
-.jw-ed .c-kw{ color: var(--c-kw); font-weight: 600; } .jw-ed .c-fn{ color: var(--c-fn); } .jw-ed .c-dec{ color: var(--c-dec); } .jw-ed .c-punc{ color: var(--ob-fg-3); }
+.jw-ed .c-kw{ color: var(--c-kw); font-weight: 500; } .jw-ed .c-fn{ color: var(--c-fn); } .jw-ed .c-dec{ color: var(--c-dec); } .jw-ed .c-punc{ color: var(--c-punc); }
 .jw-ed .ed-msg{ flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--ob-fg-3); font: 500 13px var(--ed-ui); padding: 24px; text-align: center; }
 .jw-ed .ed-msg svg{ width: 40px; height: 40px; color: var(--ob-fg-4); }
 /* estado vacío: al cerrar el último archivo (el editor NO se cierra) */
@@ -176,76 +149,44 @@
 .jw-ed .ed-empty-txt b{ font: 600 15px var(--ed-ui); color: var(--ob-fg-1); letter-spacing: -.01em; }
 .jw-ed .ed-empty-txt span{ font: 400 12.5px/1.5 var(--ed-ui); color: var(--ob-fg-3); }
 
-/* ── status bar ── */
-.jw-ed .ed-status{ height: 30px; flex: none; display: flex; align-items: center; gap: 0; padding: 0 6px 0 14px; border-top: 1px solid var(--ob-line-1);
-  background: color-mix(in oklch, var(--ob-bg-1) 70%, var(--ob-bg-0)); font: 500 11px var(--ed-mono); color: var(--ob-fg-3); }
-.jw-ed .ed-status > span:not(.sp):not(.g){ padding: 0 10px; position: relative; }
-.jw-ed .ed-status > span:not(.sp):not(.g) + span:not(.sp)::before{ content: ''; position: absolute; left: 0; top: 50%; width: 1px; height: 12px; transform: translateY(-50%); background: var(--ob-line-2); }
-.jw-ed .ed-status .g{ color: var(--ob-run); display: inline-flex; align-items: center; gap: 6px; font-weight: 600; } .jw-ed .ed-status .g .d{ width: 6px; height: 6px; border-radius: 50%; background: var(--ob-run); box-shadow: 0 0 6px color-mix(in oklch, var(--ob-run) 60%, transparent); }
+/* ── pie mínimo: ruta · sin guardar · +N · Ln/Col · lenguaje · rama ── */
+.jw-ed .ed-status{ height: 28px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 8px 0 14px; white-space: nowrap;
+  border-top: 1px solid color-mix(in oklch, var(--ob-fg-0) 7%, transparent); background: var(--ob-bg-1);
+  font: 500 11.5px var(--ed-ui); color: var(--ob-fg-3); }
+.jw-ed .ed-crumb{ display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jw-ed .ed-crumb i{ font-style: normal; color: var(--ob-fg-4); }
+.jw-ed .ed-crumb .ult{ color: var(--ob-fg-2); }
 .jw-ed .ed-status .sp{ flex: 1; }
+.jw-ed .ed-chg{ font: 500 11px var(--ed-mono); color: var(--ob-run); }
+.jw-ed .ed-pos{ font-variant-numeric: tabular-nums; }
+.jw-ed .ed-rama{ display: inline-flex; align-items: center; gap: 5px; }
+.jw-ed .ed-rama svg{ width: 12px; height: 12px; }
+.jw-ed .ed-status .dirty{ color: var(--ob-work); }
+.jw-ed .ed-status .dirty::before{ content: '●'; margin-right: 5px; }   /* el ● va por CSS → el texto es traducible */
+.jw-ed .ed-save{ display: inline-flex; align-items: center; height: 20px; padding: 0 9px; border-radius: 6px; border: 0; cursor: pointer;
+  font: 600 11px var(--ed-ui); color: var(--ob-on-accent); background: var(--ob-accent); }
+.jw-ed .ed-save:hover{ filter: brightness(1.08); }
 
-/* ── splitter del editor (dentro de .jw-content) ── */
-#jw-editor-split{ flex: none; width: 6px; cursor: col-resize; position: relative; z-index: 4; }
+/* ── divisor terminales ⇄ editor ── */
+#jw-editor-split{ flex: none; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; position: relative; z-index: 5; }
 .jw-content:not([data-editor-open]) #jw-editor-split,
 .jw-content.jw-ed-max #jw-editor-split{ display: none; }
-#jw-editor-split::before{ content: ''; position: absolute; inset: 0 2px; background: transparent; transition: background .12s; }
-#jw-editor-split:hover::before, #jw-editor-split.drag::before{ background: var(--ob-accent-24); }
-/* durante el drag del editor: ocultar la barra pero conservar sus 6px → sin reflow al soltar */
-.jw-content.jw-ed-dragging #jw-editor-split{ visibility: hidden; }
+#jw-editor-split::before{ content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background .12s; }
+#jw-editor-split:hover::before{ background: color-mix(in oklch, var(--ob-accent) 45%, transparent); }
+#jw-editor-split.drag::before{ width: 2px; left: 2.5px; background: var(--ob-accent-fg); }
+#jw-editor-split.drag::after{ content: attr(data-px); position: absolute; top: calc(50% - 46px); left: 12px; padding: 3px 7px; border-radius: 6px;
+  white-space: nowrap; font: 600 11px var(--font-mono, monospace); color: var(--ob-on-accent); background: var(--ob-accent); pointer-events: none; }
 
-/* ── clon flotante del drag (vive en <body>) ── */
-.jw-content.jw-ed-dragging{ cursor: grabbing; user-select: none; }
-.jw-ed.floating{ position: fixed; z-index: 60; margin: 0; border: 1px solid var(--ob-line-2); border-radius: 14px;
-  box-shadow: 0 40px 110px -26px oklch(3% 0 0 / 0.9), 0 0 0 1px var(--ob-accent-24); pointer-events: none; }
-
-/* ── responsive: dock angosto → editor como overlay ── */
+/* ── angosto: el editor flota sobre las terminales (a la derecha) ── */
 @media (max-width: 900px){
-  #jw-editor{ position: absolute; top: 0; bottom: 0; left: 0; width: min(calc(var(--jw-vw, 100vw) * .8), 560px) !important;
-    border-right: 1px solid var(--ob-line-2); box-shadow: 24px 0 60px -20px oklch(4% 0 0 / 0.8); z-index: 20; }
-  .jw-content[data-editor-dock="right"] #jw-editor{ left: auto; right: 0; border-right: none; border-left: 1px solid var(--ob-line-2); box-shadow: -24px 0 60px -20px oklch(4% 0 0 / 0.8); }
+  #jw-editor{ position: absolute; top: 0; bottom: 0; right: 0; width: min(calc(var(--jw-vw, 100vw) * .8), 560px) !important;
+    box-shadow: -24px 0 60px -20px color-mix(in oklch, var(--ob-bg-void) 80%, transparent); z-index: 20; }
   .jw-content:not([data-editor-open]) #jw-editor{ width: 0 !important; }
   #jw-editor-split{ display: none !important; }
 }
 @media (prefers-reduced-motion: reduce){
   .jw-ed, .jw-ed *{ animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
-
-/* Punto de "sin guardar" sobre el archivo dentro del árbol de la franja (fuera de
-   .jw-ed). Lo prende/apaga el editor deslizante (_markDirty → .jw-dirty en el
-   .sb-ffile[data-path]); se re-aplica al re-expandir el árbol (_sbWireTree). */
-.sb-ffile.jw-dirty .sb-fnm{ color: var(--ob-accent-fg); }
-.sb-ffile.jw-dirty::after{ content: ''; margin-left: auto; flex: none; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--ob-accent-fg); box-shadow: 0 0 7px var(--ob-accent-glow); }
-
-/* Botón ELIMINAR (papelera) en cada archivo/carpeta del árbol — aparece al hover.
-   Absoluto a la derecha; tapa el dot de git/sin-guardar mientras está el mouse encima. */
-.sb-fnode{ position: relative; }
-.sb-fdel{ position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 21px; height: 21px;
-  display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; border: none; cursor: pointer;
-  background: transparent; color: var(--ob-fg-3); opacity: 0; transition: opacity .12s, background .12s, color .12s; }
-.sb-fdel svg{ width: 13px; height: 13px; }
-.sb-fnode:hover .sb-fdel, .sb-fnode:focus-within .sb-fdel{ opacity: 1; background: var(--ob-bg-3); }
-.sb-fdel:hover{ background: color-mix(in oklch, var(--ob-err) 20%, transparent) !important; color: var(--ob-err); }
-
-/* Sacar el "rectángulo" (borde violeta + ring de 3px) del buscador de la franja al
-   enfocarlo — pedido del usuario. Queda con el mismo borde sutil que sin foco. */
-.sb-search:focus-within{ box-shadow: none; border-color: var(--sb-line-2); }
-
-/* Barra "Nuevo archivo / Nueva carpeta" ARRIBA del árbol de archivos de la franja
-   (aparece al abrir el cajón). Va en editor-slide.css para no tocar base.css. */
-.sb-files-bar{ display: flex; align-items: center; gap: 2px; padding: 5px 8px 4px 22px; }
-.sb-files-title{ flex: 1; font: 600 var(--text-2xs,10px) var(--font-mono, monospace); letter-spacing: .14em; text-transform: uppercase; color: var(--ob-fg-4); }
-.sb-fnew{ width: 30px; height: 30px; border-radius: var(--radius-btn,7px); display: inline-flex; align-items: center; justify-content: center;
-  color: var(--ob-fg-3); background: transparent; border: none; cursor: pointer; transition: background .12s, color .12s; }
-.sb-fnew svg{ width: 14px; height: 14px; }
-.sb-fnew:hover{ background: var(--ob-bg-3); color: var(--ob-fg-0); }
-.sb-fnew-row{ display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 8px 0 22px; }
-.sb-fnew-row .sb-fico{ flex: none; display: inline-flex; color: var(--ob-accent-fg); }
-.sb-fnew-row .sb-fico svg{ width: 13px; height: 13px; }
-.sb-fnew-input{ flex: 1; min-width: 0; height: 22px; background: var(--ob-bg-0); border: 1px solid var(--ob-accent);
-  border-radius: 5px; padding: 0 7px; color: var(--ob-fg-0); font: 500 11.5px var(--font-mono, monospace);
-  outline: none; box-shadow: 0 0 0 3px var(--ob-accent-14); }
-.sb-fnew-input::placeholder{ color: var(--ob-fg-4); }
 
 /* Destello de la línea a la que saltó un link `archivo:línea` (terminal, Review). */
 .ce-line-bg.ce-flash { animation: ce-flash 1.4s var(--ease-out, ease-out); }

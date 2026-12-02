@@ -20,10 +20,10 @@ plotspace/
 │   │                # mobile_preview, memory, tasks, browser, radio,
 │   │                # review, live, system, cuentas, fs, fondo
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
-│   ├── terminals.py      # /api/terminals/* + keyword monitor + tmux/PTY
+│   ├── terminals.py      # /api/terminals/* + tmux + task closure (_procesar_keyword_evento, called by the sentinel)
 │   ├── projects.py       # /api/projects/*
 │   ├── fondo.py          # /api/fondo: the custom Glass-mode background image (validated by magic bytes, data/fondo/)
-│   ├── projects_files.py # files tab (read/write/search/upload, with safe-join)
+│   ├── projects_files.py # «Archivos» tab + editor backend (tree/read/save/upload/git-status/git-diff, with safe-join)
 │   └── ...
 └── tests/           # pytest (config in pytest.ini) — each test also runs
                      # as a standalone script (__main__ block). `python -m pytest`
@@ -32,7 +32,6 @@ plotspace/
 
 ## Critical rules (see CLAUDE.md for the detail)
 - **tmux/git control:** use `subprocess.run` (synchronous), NOT asyncio (hangs).
-  Exception: `_capture_tmux_output()` in terminals.py.
 - **Circular import** orchestrator ↔ terminals: resolve with lazy import inside the function.
 - **core imports:** `from plotspace.core.database import get_db`, `from plotspace.core.events import broadcaster`.
 - **Paths:** always `os.path.join`. The `ANTHROPIC_API_KEY` is excluded from the PTY environment.

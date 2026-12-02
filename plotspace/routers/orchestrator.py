@@ -1889,7 +1889,7 @@ async def procesar_task_event_interno(terminal_id: int, event: str, project_id: 
     """Un cierre de tarea (TASK_DONE/BLOCKED/ERROR) de una terminal: lo PERSISTE
     en task_events (con su motivo — la materia prima de las lecciones) y lo
     broadcastea como `task_event` (el monitor de Tasks y los avisos del front).
-    Lo llaman el monitor de keywords (terminals.py) y el sentinel."""
+    Lo llama el sentinel (vía terminals._procesar_keyword_evento)."""
     from plotspace.core.events import broadcaster
     try:
         await asyncio.to_thread(_insertar_task_event, terminal_id, event, project_id, motivo)

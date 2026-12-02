@@ -5,7 +5,7 @@
 // nunca `git add -A`), DESCARTAR sus cambios (POST /review/revert, con
 // confirmación), ABRIR un PR de la rama actual (POST /review/pr, solo fuera de
 // la rama base) y ABRIR el archivo en el Editor.
-// Expone window.JarvisReview = { init, onProjectChanged, mostrarEnPane }.
+// Expone window.JarvisReview = { init, onProjectChanged, mostrarEnPane, verArchivo }.
 
 (() => {
   let _projectId = null;
@@ -650,5 +650,11 @@
       if (pane && !pane.hidden) mostrarEnPane();
     },
     mostrarEnPane,
+    /** Abre el diff de UN archivo (botón «Ver cambios» del editor, borrados de «Archivos»). */
+    verArchivo(path) {
+      if (!path) return;
+      _activo = path;
+      if (_data) _seleccionar(path); else mostrarEnPane();
+    },
   };
 })();

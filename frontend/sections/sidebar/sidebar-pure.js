@@ -1,0 +1,305 @@
+// JARVIS — lógica pura del sidebar (franja izquierda, rediseño 2026-12).
+// Sin DOM: la usa sections/sidebar/sidebar.js y la testea Node
+// (__tests__/sidebar-pure.test.js). Los textos salen en español y los traduce
+// el `t` que se pasa (JarvisI18n.t) — misma regla que shared/atencion.js.
+//
+// Fuentes:
+//   · agentes  → GET /api/agentes (todas las terminales activas de TODOS los
+//                proyectos: estado, atencion {motivo, detalle, ts}, pregunta
+//                {pregunta, opciones:[{tecla, texto}], yn}).
+//   · actividad→ GET /api/actividad (línea de tiempo: termino / error /
+//                bloqueado / pregunta / cuenta / limite / commit).
+//   · cuentas  → GET /api/cuentas + /api/cuentas/uso (ventanas de uso).
+(function (global) {
+  'use strict';
+
+  const _id = (s) => s;
+  const _tr = (t) => (typeof t === 'function' ? t : _id);
+  const MIN = 60, HORA = 3600, DIA = 86400;
+
+  // ── Proyectos ──────────────────────────────────────────────────────
+  /** Inicial del tile del proyecto (letra o dígito; '?' si no hay). */
+  function inicial(nombre) {
+    const m = String(nombre || '').match(/[\p{L}\p{N}]/u);
+    return m ? m[0].toUpperCase() : '?';
+  }
+
+  // Prioridad del punto de estado: lo que te necesita gana a lo que trabaja.
+  const _PESO_DOT = { err: 3, wait: 2, work: 1, '': 0 };
+  const _DOT_MOTIVO = { espera: 'wait', bloqueado: 'err', error: 'err', limite: 'err' };
+
+  /** Estado visible de la fila de un proyecto:
+   *  {dot: 'wait'|'work'|'err'|'', sub: texto tras el nombre, subErr: bool}.
+   *  `avisos` = lista de atencion.pendientes() de ESE proyecto (puede venir vacía). */
+  function estadoFila(p, avisos, t) {
+    const tr = _tr(t);
+    let dot = '';
+    let sinCuota = false;
+    for (const a of (Array.isArray(avisos) ? avisos : [])) {
+      const d = _DOT_MOTIVO[a && a.motivo] || '';
+      if (a && a.motivo === 'limite') sinCuota = true;
+      if (_PESO_DOT[d] > _PESO_DOT[dot]) dot = d;
+    }
+    const archivado = p && p.seccion === 'archived';
+    if (!dot && p && !archivado && p.status && p.status !== 'idle') dot = 'work';
+    if (sinCuota) return { dot, sub: tr('sin cuota'), subErr: true };
+    return { dot, sub: (p && p.branch) || '', subErr: false };
+  }
+
+  // ── Tiempo relativo ────────────────────────────────────────────────
+  /** «ahora», «hace 3 min», «hace 2 h», «ayer», «hace 4 d». ts/ahora en segundos. */
+  function hace(ts, ahora, t) {
+    const tr = _tr(t);
+    const d = Math.max(0, (ahora || 0) - (ts || 0));
+    if (d < 45) return tr('ahora');
+    if (d < HORA) return tr('hace {n} min').replace('{n}', Math.max(1, Math.round(d / MIN)));
+    if (d < DIA) return tr('hace {n} h').replace('{n}', Math.round(d / HORA));
+    if (d < 2 * DIA) return tr('ayer');
+    return tr('hace {n} d').replace('{n}', Math.floor(d / DIA));
+  }
+
+  // ── Agentes ────────────────────────────────────────────────────────
+  const _TIPOS_SHELL = new Set(['manual', 'shell', 'bash', '']);
+  function esShell(tipo) { return _TIPOS_SHELL.has(String(tipo || '').toLowerCase()); }
+
+  /** Motivo de atención de un agente: 'espera'|'bloqueado'|'error'|'limite'|''. */
+  function motivoDe(a) {
+    if (!a) return '';
+    if (a.atencion && a.atencion.motivo) return a.atencion.motivo;
+    if (a.estado === 'esperando') return 'espera';
+    return '';
+  }
+
+  /** Anillo de estado de un agente en Recientes/Agentes. */
+  function anilloDe(a) {
+    const m = motivoDe(a);
+    if (m === 'espera') return 'wait';
+    if (m) return 'err';
+    if (!a) return '';
+    if (a.estado === 'caido') return 'err';
+    if (a.estado === 'trabajando' || a.estado === 'arrancando') return 'work';
+    if (a.estado === 'termino') return 'done';
+    return '';
+  }
+
+  /** Marca de tiempo (segundos) del último cambio relevante del agente. */
+  function finTs(a, ahora) {
+    if (!a) return 0;
+    if (a.atencion && a.atencion.ts) return Math.floor(a.atencion.ts);
+    if (a.estado_hace_s != null && ahora) return Math.floor(ahora - a.estado_hace_s);
+    return 0;
+  }
+
+  const _clave = (a) => String(a && a.id);
+  /** ¿Lo descartaste de la Bandeja? Vuelve si su aviso cambió (otro ts/motivo). */
+  function esVisto(a, vistos) {
+    const v = vistos && vistos[_clave(a)];
+    if (!v) return false;
+    const ts = a.atencion && a.atencion.ts ? Math.floor(a.atencion.ts) : null;
+    return v.motivo === motivoDe(a) && (ts == null || v.ts === ts);
+  }
+  /** Registro a guardar al descartar un aviso. */
+  function marcaVisto(a) {
+    return { motivo: motivoDe(a), ts: a.atencion && a.atencion.ts ? Math.floor(a.atencion.ts) : null };
+  }
+
+  const _URGENCIA = { limite: 4, error: 3, bloqueado: 3, espera: 2 };
+  /** Agentes que te necesitan (todas los proyectos), más urgentes primero. */
+  function bandeja(agentes, vistos, ahora) {
+    return (Array.isArray(agentes) ? agentes : [])
+      .filter((a) => motivoDe(a) && !esVisto(a, vistos))
+      .sort((x, y) => (_URGENCIA[motivoDe(y)] - _URGENCIA[motivoDe(x)])
+        || (finTs(y, ahora) - finTs(x, ahora)));
+  }
+  function contarAtencion(agentes, vistos) { return bandeja(agentes, vistos, 0).length; }
+
+  /** Botones de respuesta rápida para una pregunta (máx. 3). */
+  function respuestasRapidas(pregunta) {
+    if (!pregunta) return [];
+    const ops = Array.isArray(pregunta.opciones) ? pregunta.opciones : [];
+    if (ops.length) {
+      return ops.slice(0, 3).map((o) => ({
+        tecla: String(o.tecla),
+        texto: String(o.texto || o.tecla).replace(/\s*\((esc|enter)\)\s*$/i, ''),
+      }));
+    }
+    if (pregunta.yn) return [{ tecla: 'y', texto: 'Sí' }, { tecla: 'n', texto: 'No' }];
+    return [];
+  }
+
+  /** Línea de la Bandeja para un agente con un problema (no una pregunta). */
+  function textoProblema(a, t) {
+    const tr = _tr(t);
+    const m = motivoDe(a);
+    const det = (a && a.atencion && a.atencion.detalle) || (a && a.ultimo_evento && a.ultimo_evento.motivo) || '';
+    if (m === 'limite') return tr('Se quedó sin cuota y no hay otra cuenta a la que rotar');
+    if (m === 'error') return det ? tr('Terminó con error: {m}').replace('{m}', det) : tr('Terminó con error');
+    if (m === 'bloqueado') return det ? tr('Se bloqueó: {m}').replace('{m}', det) : tr('Se bloqueó');
+    if (m === 'espera') return tr('Espera tu respuesta');
+    return '';
+  }
+
+  /** Qué está haciendo el agente, en una línea (Recientes / Agentes). */
+  function lineaAgente(a, t) {
+    const tr = _tr(t);
+    if (!a) return '';
+    const m = motivoDe(a);
+    if (m === 'espera') return (a.pregunta && a.pregunta.pregunta) || tr('Espera tu respuesta');
+    if (m) return textoProblema(a, t);
+    if (a.estado === 'caido') return tr('El CLI se cerró');
+    if (a.estado === 'trabajando' || a.estado === 'arrancando') {
+      return a.titulo || (a.tarea && a.tarea.texto) || tr('Trabajando…');
+    }
+    if (a.estado === 'termino') return (a.tarea && a.tarea.texto) || a.titulo || tr('Terminó');
+    return a.titulo || (a.tarea && a.tarea.texto) || tr('Esperando una tarea');
+  }
+
+  /** Recientes: agentes de IA (no shells) con algo para mostrar, el más
+   *  reciente primero. `ahora` en segundos. */
+  function recientes(agentes, n, ahora) {
+    const lista = (Array.isArray(agentes) ? agentes : []).filter((a) => !esShell(a.tipo_ia));
+    const peso = (a) => (motivoDe(a) ? 2 : (anilloDe(a) === 'work' ? 1 : 0));
+    return lista
+      .map((a) => ({ a, ts: finTs(a, ahora) }))
+      .sort((x, y) => (peso(y.a) - peso(x.a)) || (y.ts - x.ts) || (Number(y.a.id) - Number(x.a.id)))
+      .slice(0, n || 5)
+      .map((x) => x.a);
+  }
+
+  /** [{project_id, proyecto, agentes:[…]}] en el orden de `proyectos` (los
+   *  que no están en la lista, al final). */
+  function porProyecto(agentes, proyectos) {
+    const orden = new Map((Array.isArray(proyectos) ? proyectos : []).map((p, i) => [String(p.id), i]));
+    const grupos = new Map();
+    for (const a of (Array.isArray(agentes) ? agentes : [])) {
+      const k = String(a.project_id);
+      if (!grupos.has(k)) grupos.set(k, { project_id: a.project_id, proyecto: a.proyecto || '', agentes: [] });
+      grupos.get(k).agentes.push(a);
+    }
+    return [...grupos.values()].sort((x, y) =>
+      (orden.has(String(x.project_id)) ? orden.get(String(x.project_id)) : 1e9)
+      - (orden.has(String(y.project_id)) ? orden.get(String(y.project_id)) : 1e9));
+  }
+
+  /** {trabajando, esperando, problemas, total} para el resumen de Agentes. */
+  function resumenEstados(agentes) {
+    const r = { trabajando: 0, esperando: 0, problemas: 0, total: 0 };
+    for (const a of (Array.isArray(agentes) ? agentes : [])) {
+      r.total++;
+      const an = anilloDe(a);
+      if (an === 'work') r.trabajando++;
+      else if (an === 'wait') r.esperando++;
+      else if (an === 'err') r.problemas++;
+    }
+    return r;
+  }
+
+  // ── Actividad ──────────────────────────────────────────────────────
+  const FILTROS = {
+    todo: null,
+    agentes: new Set(['termino', 'pregunta', 'error', 'bloqueado']),
+    commits: new Set(['commit']),
+    cuentas: new Set(['cuenta', 'limite']),
+  };
+  function filtrarActividad(items, filtro) {
+    const f = FILTROS[filtro] || null;
+    const lista = Array.isArray(items) ? items : [];
+    return f ? lista.filter((it) => f.has(it.tipo)) : lista.slice();
+  }
+
+  /** Frase de un ítem de actividad (sin el nombre: lo pinta el DOM en negrita). */
+  function fraseActividad(it, t) {
+    const tr = _tr(t);
+    const x = it || {};
+    switch (x.tipo) {
+      case 'termino': return x.texto ? tr('terminó: {m}').replace('{m}', x.texto) : tr('terminó su tarea');
+      case 'error': return x.texto ? tr('terminó con error: {m}').replace('{m}', x.texto) : tr('terminó con error');
+      case 'bloqueado': return x.texto ? tr('se bloqueó: {m}').replace('{m}', x.texto) : tr('se bloqueó');
+      case 'pregunta': return x.texto ? tr('preguntó: {m}').replace('{m}', x.texto) : tr('espera tu respuesta');
+      case 'cuenta': return x.texto ? tr('cambió de cuenta: {m}').replace('{m}', x.texto) : tr('cambió de cuenta');
+      case 'limite': return tr('se quedó sin cuota');
+      case 'commit': return x.texto || tr('hizo un commit');
+      default: return x.texto || '';
+    }
+  }
+
+  /** Agrupa por día: [{dia: 'hoy'|'ayer'|'YYYY-MM-DD', items}] (más nuevo primero).
+   *  `ahora` en segundos, `tzMin` = minutos de offset local (Date#getTimezoneOffset). */
+  function porDia(items, ahora, tzMin) {
+    const off = (tzMin || 0) * 60;
+    const diaDe = (ts) => Math.floor((ts - off) / DIA);
+    const hoy = diaDe(ahora);
+    const out = [];
+    const lista = (Array.isArray(items) ? items : []).slice().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    for (const it of lista) {
+      const d = diaDe(it.ts || 0);
+      let clave;
+      if (d === hoy) clave = 'hoy';
+      else if (d === hoy - 1) clave = 'ayer';
+      else clave = new Date((d * DIA) * 1000).toISOString().slice(0, 10);
+      const g = out[out.length - 1];
+      if (g && g.dia === clave) g.items.push(it);
+      else out.push({ dia: clave, items: [it] });
+    }
+    return out;
+  }
+
+  // ── Cuentas y uso (pie del sidebar) ────────────────────────────────
+  /** La ventana que resume la cuenta en el anillo: la de 5 h si existe, si no
+   *  la semanal general, si no la más usada. */
+  function ventanaPrincipal(uso) {
+    const vs = (uso && Array.isArray(uso.ventanas)) ? uso.ventanas.filter((v) => v && v.usado != null) : [];
+    if (!vs.length) return null;
+    return vs.find((v) => v.clave === '5h')
+      || vs.find((v) => v.clave === 'semana' && !v.modelo)
+      || vs.slice().sort((a, b) => b.usado - a.usado)[0];
+  }
+
+  /** Etiqueta corta de una ventana: «Sesión 5 h», «Semana», «Semana Opus», «Mes». */
+  function etiquetaVentana(v, t) {
+    const tr = _tr(t);
+    if (!v) return '';
+    let base;
+    if (v.clave === '5h') base = tr('Sesión 5 h');
+    else if (v.clave === 'semana') base = tr('Semana');
+    else if (v.clave === 'mes') base = tr('Mes');
+    else base = String(v.clave || '');
+    return v.modelo ? `${base} ${v.modelo}` : base;
+  }
+
+  /** Cuentas a mostrar en el popover del pie: SOLO las de las IAs que usa el
+   *  workspace actual (tipos de sus terminales), la activa de cada tipo. */
+  function usoWorkspace(cuentas, usos, tiposEnUso) {
+    const tipos = new Set((tiposEnUso || []).map((x) => String(x).toLowerCase()));
+    const porId = (usos && typeof usos === 'object') ? usos : {};
+    return (Array.isArray(cuentas) ? cuentas : [])
+      .filter((c) => c && c.activa && tipos.has(String(c.tipo).toLowerCase()))
+      .map((c) => ({ cuenta: c, uso: porId[c.id] || null }));
+  }
+
+  /** Lista plana de cuentas a partir de GET /api/cuentas ({clis:[{cuentas}]}). */
+  function cuentasPlanas(estado) {
+    const clis = (estado && Array.isArray(estado.clis)) ? estado.clis : [];
+    return clis.flatMap((c) => (Array.isArray(c.cuentas) ? c.cuentas : []));
+  }
+
+  /** Texto del pie: «Personal · Max» (la cuenta activa de Claude o la primera
+   *  activa; el plan si se conoce). */
+  function resumenPie(cuentas, usos) {
+    const activas = (Array.isArray(cuentas) ? cuentas : []).filter((c) => c && c.activa);
+    const c = activas.find((x) => x.tipo === 'claude') || activas[0];
+    if (!c) return null;
+    const u = usos && usos[c.id];
+    const plan = (u && u.plan) || '';
+    return { cuenta: c, nombre: c.label || c.email || c.tipo, plan, uso: u || null };
+  }
+
+  const pure = {
+    inicial, estadoFila, hace, esShell, motivoDe, anilloDe, finTs, esVisto, marcaVisto,
+    bandeja, contarAtencion, respuestasRapidas, textoProblema, lineaAgente, recientes,
+    porProyecto, resumenEstados, FILTROS, filtrarActividad, fraseActividad, porDia,
+    ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie,
+  };
+  global.JarvisSidebarPure = pure;
+  if (typeof module !== 'undefined' && module.exports) module.exports = pure;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -71,9 +71,41 @@ def diagnostico(tipo: str):
 
 @router.get("/uso")
 async def uso(refrescar: bool = False):
-    """Cuánto le queda a la suscripción de cada cuenta (claude/codex).
+    """Cuánto le queda a la suscripción de cada cuenta guardada de los CLIs
+    que lo informan (`uso_suscripcion.TIPOS_SOPORTADOS`: claude · codex · grok ·
+    antigravity · cursor) → `{cuentas: {account_id: {estado, ventanas, plan,
+    fuente, visto}}}`; cada ventana `{clave: 5h|dia|semana|mes|…, modelo,
+    usado 0-100, reinicia ISO|null}`. Solo lectura: nunca refresca un token.
     Caché de 60 s; `?refrescar=1` la saltea."""
     return {"cuentas": await uso_suscripcion.uso_todas(forzar=refrescar)}
+
+
+# ── Auto-rotación al pegar el límite: interruptor persistido ────────────────
+# Declaradas ANTES de las rutas /{account_id}: `PUT /rotacion` si no caería en
+# `PUT /{account_id}` (422 por el id no numérico).
+
+class AjusteRotacion(BaseModel):
+    activa: bool
+
+
+@router.get("/rotacion")
+def rotacion():
+    """¿Está prendida la auto-rotación? (el archivo de ⚙ gana sobre AUTO_ROTACION)."""
+    from plotspace.core import agent_watch
+    return {"activa": agent_watch._auto_rotacion_on()}
+
+
+@router.put("/rotacion")
+async def fijar_rotacion(body: AjusteRotacion):
+    from plotspace.core import agent_watch
+    from plotspace.core.idioma_ui import L
+    try:
+        await asyncio.to_thread(agent_watch.guardar_rotacion, body.activa)
+    except OSError:
+        raise HTTPException(status_code=500, detail=L("No se pudo guardar el ajuste",
+                                                      "Couldn't save the setting"))
+    await _avisar()
+    return {"activa": agent_watch._auto_rotacion_on()}
 
 
 @router.post("")

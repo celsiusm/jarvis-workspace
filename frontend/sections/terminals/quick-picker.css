@@ -1,242 +1,68 @@
-/* Picker de terminal rápida (Ctrl+\) — "Nueva terminal": tanda de agentes
-   (contadores con cupos) + disposición (blueprints de snapPresets).
-   Solo tokens --ob-*: sigue a los 24 temas (claros incluidos) y a Liquid Glass
-   (shared/liquid-glass.css pisa el cuerpo del panel y las filas cuando está ON).
-   Los agentes que faltan instalar se ven en su lugar, atenuados, y al pasar el
-   mouse ofrecen «Instalar» (shared/cli-instalar.js + .cli-inst en base.css). */
+/* «Nuevo agente» (Ctrl+\ · botón de la franja · estado vacío): grilla de
+   tarjetas, una por CLI, sin números. Tocás una → se crea. Superficie sólida
+   (debajo hay xterm vivo: sin backdrop-filter). Solo tokens --ob-*: sigue a los
+   24 temas (claros incluidos); shared/liquid-glass.css pisa el cuerpo del panel
+   y las tarjetas cuando Glass está ON. */
 .qp-overlay {
-  --qp-acc-40: color-mix(in oklch, var(--ob-accent) 40%, transparent);
-  --qp-acc-55: color-mix(in oklch, var(--ob-accent) 55%, transparent);
-  --qp-info-30: color-mix(in oklch, var(--ob-info) 30%, transparent);
   position: fixed; inset: 0; z-index: var(--z-modal);
-  display: flex; align-items: center; justify-content: center; padding: 24px;
-  background:
-    radial-gradient(120% 90% at 50% 0%,
-      color-mix(in oklch, var(--ob-bg-void) 74%, transparent) 0%,
-      color-mix(in oklch, var(--ob-bg-void) 93%, transparent) 100%);
-  animation: qp-ovin var(--dur-3) var(--ease-out);
+  display: grid; place-items: center; padding: 24px;
+  background: color-mix(in oklch, var(--ob-bg-void) 58%, transparent);
+  animation: qp-ovin var(--dur-2) var(--ease-out);
 }
 .qp-overlay[hidden] { display: none; }
 @keyframes qp-ovin { from { opacity: 0; } }
 
 .qp-panel {
-  width: min(600px, calc(var(--jw-vw, 100vw) * .94)); max-height: calc(var(--jw-vh, 100vh) * .92);
-  overflow-y: auto; overflow-x: hidden;
-  position: relative; padding: 18px 20px 16px;
-  border-radius: var(--radius-xl); border: 0; outline: none;
-  background:
-    linear-gradient(180deg, var(--ob-glass-hi), transparent 36%),
-    linear-gradient(180deg, var(--ob-bg-2), var(--ob-bg-1));
-  box-shadow: inset 0 0 0 1px var(--ob-line-2), inset 0 1px 0 var(--ob-glass-hi),
-              var(--shadow-3), 0 0 70px -22px var(--qp-acc-40);
-  animation: qp-in 300ms var(--ease-snap);
+  width: min(600px, calc(var(--jw-vw, 100vw) * .94)); max-height: calc(var(--jw-vh, 100vh) * .9);
+  display: flex; flex-direction: column; overflow: hidden; outline: none;
+  border-radius: 16px; font: 13px/1.4 var(--font-ui); color: var(--ob-fg-1);
+  background: var(--ob-bg-1);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 10%, transparent),
+              0 40px 90px -30px color-mix(in oklch, var(--ob-bg-void) 85%, transparent);
+  animation: qp-in 200ms var(--ease-out);
 }
-@keyframes qp-in { from { opacity: 0; transform: translateY(14px) scale(0.96); } }
-.qp-panel::before { /* filo superior */
-  content: ""; position: absolute; top: 0; left: 8%; right: 8%; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, var(--qp-acc-55) 30%, var(--qp-info-30) 70%, transparent);
-}
+@keyframes qp-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@media (prefers-reduced-motion: reduce) { .qp-overlay, .qp-panel, .qp-card { animation: none; transition: none; } }
 
-/* ── Header ── */
-.qp-head { display: flex; align-items: flex-start; gap: 13px; margin-bottom: 16px; }
-.qp-head-ico {
-  position: relative; overflow: hidden; flex: 0 0 auto;
-  width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
-  background: linear-gradient(165deg,
-    color-mix(in oklch, var(--ob-accent) 28%, transparent),
-    color-mix(in oklch, var(--ob-accent) 9%, transparent) 62%);
-  box-shadow: inset 0 0 0 1px var(--ob-accent-24), inset 0 1px 0 var(--ob-glass-hi),
-              inset 0 -9px 14px -10px var(--qp-acc-40);
-  color: var(--ob-accent-fg);
-}
-.qp-head-ico::before { content: ""; position: absolute; inset: 0;
-  background: linear-gradient(115deg, transparent 32%, var(--ob-glass-hi) 47%, transparent 63%); }
-.qp-head-ico svg { width: 18px; height: 18px; position: relative; }
+.qp-head { display: flex; align-items: flex-start; gap: 12px; padding: 20px 22px 6px; }
 .qp-head-txt { flex: 1; min-width: 0; }
-.qp-title { margin: 1px 0 0; font: italic 400 24px/1.12 var(--font-display); color: var(--ob-fg-0); letter-spacing: 0.005em; }
-.qp-sub { margin: 4px 0 0; font: 400 var(--text-sm) var(--font-ui); color: var(--ob-fg-3);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qp-sub b.qp-proyecto { color: var(--ob-fg-1); font-weight: 600; }
-.qp-x {
-  margin-left: auto; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 9px;
-  display: grid; place-items: center; background: none; border: none; cursor: pointer;
-  color: var(--ob-fg-3); transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.qp-x:hover { background: var(--ob-bg-3); color: var(--ob-fg-0); }
+.qp-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ob-fg-0); }
+.qp-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-sub b { font-weight: 600; color: var(--ob-fg-1); }
+.qp-x { flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px; display: grid; place-items: center;
+  background: none; color: var(--ob-fg-3); cursor: pointer; }
+.qp-x:hover { color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent); }
 .qp-x svg { width: 11px; height: 11px; }
 
-/* ── Cabeceras de sección ── */
-.qp-sec { display: flex; align-items: center; gap: 10px; margin: 12px 2px 8px; }
-.qp-lbl { font: 600 var(--text-2xs) var(--font-mono); letter-spacing: var(--ls-caps);
-  text-transform: uppercase; color: var(--ob-fg-3); }
-.qp-pend { font: 600 9.5px var(--font-mono); letter-spacing: .03em; white-space: nowrap;
-  color: var(--ob-work); background: var(--ob-work-08); border-radius: var(--radius-pill); padding: 2px 8px;
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-work) 30%, transparent); }
-.qp-pend[hidden] { display: none; }
-.qp-fill { flex: 1; }
-.qp-cap { display: flex; align-items: center; gap: 8px; }
-.qp-cap-cells { display: flex; gap: 3px; }
-.qp-cap-cells i { width: 8px; height: 8px; border-radius: 2.5px; background: var(--ob-bg-3);
-  box-shadow: inset 0 0 0 1px var(--ob-line-1); transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
-.qp-cap-cells i.uso { background: var(--ob-bg-4); box-shadow: inset 0 0 0 1px var(--ob-line-2); }
-.qp-cap-cells i.on { background: var(--ob-accent); box-shadow: 0 0 8px var(--qp-acc-40); }
-.qp-cap-txt { font: 500 var(--text-2xs) var(--font-mono); color: var(--ob-fg-3); white-space: nowrap; }
-.qp-hint { min-width: 200px; text-align: right; font: 500 var(--text-xs) var(--font-ui);
-  color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qp-hint b { color: var(--ob-accent-fg); font-weight: 600; }
+/* Grilla de tarjetas */
+.qp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  padding: 14px 22px 22px; overflow-y: auto; }
+@container (max-width: 420px) { .qp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.qp-card {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  min-width: 0; padding: 14px 14px 12px; border-radius: 12px; cursor: pointer; outline: none;
+  background: color-mix(in oklch, var(--ob-fg-0) 4%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 9%, transparent);
+  transition: background 120ms var(--ease-out), box-shadow 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+.qp-card.sel { background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--ob-accent) 55%, transparent); }
+.qp-card:active { transform: scale(.98); }
+.qp-card:focus-visible { box-shadow: inset 0 0 0 2px var(--ob-accent); }
+.qp-logo { display: grid; place-items: center; width: 30px; height: 30px; margin-bottom: 7px; }
+.qp-logo .cli-logo, .qp-logo svg, .qp-logo img { width: 26px; height: 26px; }
+.qp-name { max-width: 100%; font-size: 13.5px; font-weight: 600; color: var(--ob-fg-0);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-line { max-width: 100%; font-size: 12px; color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* ── Grid de agentes ── */
-/* minmax(0,1fr) y NO 1fr 1fr: el `auto` del track es el min-content de la fila y un chip
-   nowrap lo inflaba → la columna derecha desbordaba el panel en ventanas angostas / zoom>1.
-   Ver [[leccion-grid-minmax-chips-overflow]]. */
-.qp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-/* con conteo IMPAR el último queda solo en su fila → centrado y con el mismo ancho de columna */
-.qp-row:last-child:nth-child(odd) { grid-column: 1 / -1; width: calc(50% - 4px); justify-self: center; }
-.qp-row {
-  position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px;
-  text-align: left; padding: 8px 11px; cursor: pointer; color: var(--ob-fg-1);
-  border-radius: var(--radius-lg); border: 1px solid transparent;
-  background: linear-gradient(180deg,
-    color-mix(in oklch, var(--ob-bg-3) 78%, transparent),
-    color-mix(in oklch, var(--ob-bg-2) 78%, transparent));
-  box-shadow: inset 0 0 0 1px var(--ob-line-1), inset 0 1px 0 var(--ob-glass-hi);
-  transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out),
-              background var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
-}
-.qp-row:hover { transform: translateY(-1px);
-  box-shadow: inset 0 0 0 1px var(--ob-line-3), inset 0 1px 0 var(--ob-glass-hi), var(--shadow-1); }
-.qp-row:active { transform: translateY(0) scale(0.99); }
-/* el foco del teclado se dibuja con diseño (los outlines están desactivados globalmente) */
-.qp-row:focus-visible { box-shadow: inset 0 0 0 1px var(--ob-accent), 0 0 0 3px var(--ob-accent-24); }
-.qp-row.has {
-  background: linear-gradient(180deg, var(--ob-accent-14), var(--ob-accent-08));
-  box-shadow: inset 0 0 0 1px var(--qp-acc-55), inset 0 1px 0 var(--ob-glass-hi),
-              var(--shadow-1), 0 0 18px -6px var(--qp-acc-40);
-}
-
-/* ── Sin instalar: SE VE (no se esconde), atenuado y con borde punteado ── */
-.qp-row.off {
-  cursor: default; background: transparent; box-shadow: none;
-  border: 1px dashed var(--ob-line-2);
-}
-.qp-row.off:hover { transform: none; border-color: var(--qp-acc-55); background: var(--ob-accent-08); box-shadow: none; }
-.qp-row.off:focus-visible, .qp-row.off:focus-within { border-color: var(--ob-accent); box-shadow: 0 0 0 3px var(--ob-accent-24); }
-.qp-row.off .qp-txt b { color: var(--ob-fg-2); }
-.qp-row.off .qp-logo { filter: grayscale(.9); opacity: .55; transition: filter var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out); }
-.qp-row.off:hover .qp-logo, .qp-row.off:focus-within .qp-logo { filter: none; opacity: .95; }
-/* abajo del nombre: el aviso «Falta instalar»; al pasar el mouse, el comando exacto que se va a correr */
-.qp-row.off .qp-d-txt { display: none; }
-.qp-row.off .qp-d-cmd:not([hidden]) { display: none; }
-.qp-row.off:hover .qp-falta, .qp-row.off:focus-within .qp-falta { display: none; }
-.qp-row.off:hover .qp-d-cmd:not([hidden]), .qp-row.off:focus-within .qp-d-cmd:not([hidden]) { display: block; }
-.qp-d-cmd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 500 10px var(--font-mono) !important; color: var(--ob-fg-3) !important; }
-.qp-row.instalando { border-color: var(--ob-line-3); background: transparent; }
-.qp-row.instalando .qp-falta { color: var(--ob-fg-2); background: var(--ob-bg-3); border-color: var(--ob-line-2); }
-
-.qp-desc { display: flex; align-items: center; gap: 7px; min-width: 0; margin-top: 1px; }
-.qp-desc small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qp-falta {
-  flex: 0 0 auto; white-space: nowrap; font-style: normal;
-  font: 600 9px var(--font-mono); text-transform: uppercase; letter-spacing: 0.05em;
-  color: var(--ob-work); background: var(--ob-work-08);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-work) 32%, transparent);
-  border-radius: 999px; padding: 1px 7px;
-}
+/* Falta instalar: atenuada y punteada; al pasar el mouse muestra el comando + «Instalar» */
+.qp-card.off { cursor: default; background: none;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 12%, transparent); outline: 1px dashed color-mix(in oklch, var(--ob-fg-0) 16%, transparent); outline-offset: -1px; }
+.qp-card.off .qp-logo { opacity: .5; filter: grayscale(1); }
+.qp-card.off .qp-name { color: var(--ob-fg-2); }
+.qp-card.off .qp-line { font-family: var(--font-mono); font-size: 11px; opacity: 0; transition: opacity 120ms var(--ease-out); }
+.qp-card.off:hover .qp-line, .qp-card.off.sel .qp-line { opacity: 1; }
+.qp-falta { font-size: 11.5px; color: var(--ob-work); }
 .qp-falta[hidden] { display: none; }
-.qp-logo { width: 32px; height: 32px; border-radius: 9px; background: var(--ob-bg-1);
-  box-shadow: inset 0 0 0 1px var(--ob-line-1), inset 0 1px 0 var(--ob-glass-hi);
-  display: flex; align-items: center; justify-content: center; flex: none; }
-.qp-txt { flex: 1; min-width: 0; }
-.qp-txt b { display: block; font: 600 var(--text-sm) var(--font-ui); color: var(--ob-fg-0); }
-.qp-txt small { display: block; font: 400 var(--text-2xs) var(--font-ui); color: var(--ob-fg-3);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* keycap con relieve */
-.qp-tecla {
-  flex: none; min-width: 22px; text-align: center; padding: 2px 6px; border-radius: 6px;
-  font: 600 10px var(--font-mono); color: var(--ob-fg-3);
-  background: linear-gradient(180deg, var(--ob-bg-4), var(--ob-bg-3));
-  box-shadow: inset 0 0 0 1px var(--ob-line-2), inset 0 1px 0 var(--ob-glass-hi), 0 2px 0 var(--ob-bg-void);
-  transition: color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
-}
-.qp-row:hover .qp-tecla { color: var(--ob-accent-fg); box-shadow: inset 0 0 0 1px var(--ob-accent-24), inset 0 1px 0 var(--ob-glass-hi), 0 2px 0 var(--ob-bg-void); }
-/* stepper − n + (reemplaza a la keycap cuando hay conteo) */
-.qp-step[hidden], .qp-tecla[hidden] { display: none; } /* [[gotcha-hidden-vs-display-de-clase]] */
-.qp-step { flex: none; display: flex; align-items: center; gap: 2px; padding: 2px;
-  border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--ob-accent-24);
-  background: var(--ob-accent-08); }
-.qp-st-b { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
-  cursor: pointer; color: var(--ob-fg-2); font: 600 12px/1 var(--font-mono); user-select: none;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out); }
-.qp-st-b:hover { background: var(--ob-accent-24); color: var(--ob-accent-fg); }
-.qp-step b { min-width: 15px; text-align: center; font: 700 var(--text-sm) var(--font-mono);
-  color: var(--ob-accent-fg); }
-
-/* ── Disposición: mini-blueprints ── */
-/* overflow-y: hidden EXPLÍCITO: con solo overflow-x:auto, overflow-y computa a `auto` y la
-   entrada qp-rise (translateY(10px)) desborda por abajo DURANTE la animación → scrollbar
-   vertical fantasma que roba ancho (parpadeo). La fila jamás debe scrollear en vertical. */
-.qp-disp { display: flex; gap: 9px; min-height: 80px; align-items: stretch; overflow-x: auto; overflow-y: hidden; padding: 2px; margin: -2px; }
-.qp-pd-void { flex: 1; display: grid; place-items: center; border: 1px dashed var(--ob-line-2);
-  border-radius: var(--radius-lg); color: var(--ob-fg-4); font: 400 var(--text-xs) var(--font-ui); }
-.qp-pd {
-  position: relative; flex: 0 0 auto; display: flex; flex-direction: column; gap: 5px;
-  padding: 6px 6px 5px; cursor: pointer; border-radius: var(--radius-lg); border: 0;
-  background: linear-gradient(180deg,
-    color-mix(in oklch, var(--ob-bg-3) 78%, transparent),
-    color-mix(in oklch, var(--ob-bg-2) 78%, transparent));
-  box-shadow: inset 0 0 0 1px var(--ob-line-1), inset 0 1px 0 var(--ob-glass-hi);
-  transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
-  animation: qp-rise 400ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 40ms);
-}
-@keyframes qp-rise { from { opacity: 0; transform: translateY(10px); } }
-.qp-pd:hover { transform: translateY(-1px); box-shadow: inset 0 0 0 1px var(--ob-line-3), inset 0 1px 0 var(--ob-glass-hi); }
-.qp-pd:focus-visible { box-shadow: inset 0 0 0 1px var(--ob-accent), 0 0 0 3px var(--ob-accent-24); }
-.qp-pd.sel {
-  background: linear-gradient(180deg, var(--ob-accent-14), var(--ob-accent-08));
-  box-shadow: inset 0 0 0 1px var(--qp-acc-55), inset 0 1px 0 var(--ob-glass-hi), 0 0 20px -6px var(--qp-acc-40);
-}
-.qp-pd-thumb { position: relative; width: 84px; height: 50px; border-radius: 6px; overflow: hidden; display: block; }
-.qp-pd-thumb i { position: absolute; border-radius: 2.5px; background: var(--ob-bg-3);
-  box-shadow: inset 0 0 0 1px var(--ob-line-2); transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
-.qp-pd:hover .qp-pd-thumb i { box-shadow: inset 0 0 0 1px var(--ob-line-3); }
-.qp-pd.sel .qp-pd-thumb i { background: var(--ob-accent-14); box-shadow: inset 0 0 0 1px var(--qp-acc-55), inset 0 0 8px -4px var(--qp-acc-40); }
-.qp-pd small { text-align: center; font: 600 9px var(--font-mono); letter-spacing: 0.06em;
-  color: var(--ob-fg-3); text-transform: uppercase; max-width: 84px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qp-pd.sel small { color: var(--ob-accent-fg); }
-
-/* ── Pie: resumen + lanzar ── */
-.qp-foot { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-top: 12px;
-  border-top: 1px solid var(--ob-line-1); }
-.qp-sum { flex: 1; font: 400 var(--text-xs) var(--font-ui); color: var(--ob-fg-3);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.qp-sum b { color: var(--ob-fg-1); font-weight: 600; }
-.qp-go {
-  flex: 0 0 auto; display: flex; align-items: center; gap: 9px; padding: 9px 16px;
-  cursor: pointer; border-radius: var(--radius-pill); border: 0;
-  background: linear-gradient(180deg, color-mix(in oklch, var(--ob-accent) 88%, white), var(--ob-accent) 40%, var(--ob-accent-dim));
-  color: var(--ob-on-accent); font: 600 var(--text-sm) var(--font-ui);
-  box-shadow: inset 0 0 0 1px var(--qp-acc-55), inset 0 1px 0 var(--ob-bevel-accent), var(--shadow-1), 0 4px 22px -6px var(--qp-acc-55);
-  transition: transform var(--dur-2) var(--ease-out), filter var(--dur-2) var(--ease-out),
-              background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
-}
-.qp-go:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
-.qp-go:active:not(:disabled) { transform: translateY(0) scale(0.98); }
-.qp-go kbd { padding: 2px 6px; border-radius: 5px; font: 600 10px var(--font-mono);
-  background: oklch(100% 0 0 / 0.16); box-shadow: inset 0 0 0 1px oklch(100% 0 0 / 0.28), 0 1.5px 0 oklch(0% 0 0 / 0.22); }
-.qp-go:disabled { background: var(--ob-bg-3); color: var(--ob-fg-4); cursor: default; filter: none; transform: none;
-  box-shadow: inset 0 0 0 1px var(--ob-line-2); }
-.qp-go:disabled kbd { background: var(--ob-bg-2); box-shadow: inset 0 0 0 1px var(--ob-line-2); color: var(--ob-fg-4); }
-
-@media (prefers-reduced-motion: reduce) {
-  .qp-overlay, .qp-panel, .qp-pd { animation: none; }
-  .qp-row, .qp-pd, .qp-go, .qp-tecla, .qp-st-b, .qp-logo { transition: none; }
-}
-
-/* Angosto: 2 columnas no dejan ancho para el aviso y la pastilla → 1 columna, y la
-   última fila impar ocupa el ancho entero. */
-@media (max-width: 540px) {
-  .qp-grid { grid-template-columns: 1fr; }
-  .qp-row:last-child:nth-child(odd) { grid-column: auto; width: 100%; justify-self: stretch; }
-}
+.qp-card.off:hover .qp-falta, .qp-card.off.sel .qp-falta { display: none; }
+.qp-card .cli-inst { position: absolute; top: 10px; right: 10px; }

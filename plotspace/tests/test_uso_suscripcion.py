@@ -61,7 +61,7 @@ def test_normalizar_claude_ventanas_y_modelos():
         "extra_usage": {"is_enabled": False},
     }
     v = us.normalizar_claude(data)
-    assert [x["clave"] for x in v] == ["sesion", "semana", "semana"]
+    assert [x["clave"] for x in v] == ["5h", "semana", "semana"]
     assert v[0]["usado"] == 23.4 and v[0]["reinicia"] == "2026-09-29T18:00:00Z"
     assert v[2]["modelo"] == "Opus" and v[2]["usado"] == 100.0   # se acota a 100
 
@@ -79,7 +79,7 @@ def test_normalizar_codex_wham_clasifica_por_duracion():
                              "reset_after_seconds": 100, "reset_at": 1790500000},
     }}
     v = us.normalizar_codex_wham(data)
-    assert [(x["clave"], x["usado"]) for x in v] == [("sesion", 12.0), ("semana", 55.0)]
+    assert [(x["clave"], x["usado"]) for x in v] == [("5h", 12.0), ("semana", 55.0)]
     assert v[0]["reinicia"].startswith("2026-")
 
 
@@ -87,7 +87,7 @@ def test_normalizar_codex_rollout_reset_relativo():
     rl = {"primary": {"used_percent": 40.0, "window_minutes": 300, "resets_in_seconds": 600},
           "secondary": {"used_percent": 5.0, "window_minutes": 10080, "resets_at": 1790000000}}
     v = us.normalizar_codex_rollout(rl, visto_ts=1790000000)
-    assert v[0]["clave"] == "sesion" and v[1]["clave"] == "semana"
+    assert v[0]["clave"] == "5h" and v[1]["clave"] == "semana"
     assert v[0]["reinicia"] is not None
 
 

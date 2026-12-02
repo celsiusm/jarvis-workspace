@@ -240,7 +240,7 @@ async def _startup():
     #     orquestador fallaba con un 500 confuso desconectado de la causa.
     if not os.environ.get('ANTHROPIC_API_KEY'):
         print('[startup] ⚠️  ANTHROPIC_API_KEY no está seteada (plotspace/.env). '
-              'El orquestador y el Web Builder fallarán hasta configurarla.')
+              'El orquestador fallará hasta configurarla.')
 
     # 0.7 Salud del event loop. Si el server arrancó SIN `--loop asyncio` quedó en
     #     uvloop, que en este entorno (WSL2 + Py3.14) traba el loop ~0.4-1s de
@@ -399,6 +399,12 @@ async def _startup():
     # escucha los eventos por proyecto y los anuncia global (core/atencion.py).
     from plotspace.core import atencion
     atencion.registrar_listener()
+    # Línea de tiempo de la barra lateral (core/actividad.py → GET /api/actividad).
+    # Fuera de pytest: el broadcaster es un singleton y los tests que emiten
+    # eventos escribirían en el data/actividad.jsonl real.
+    if not os.environ.get('PYTEST_CURRENT_TEST'):
+        from plotspace.core import actividad
+        actividad.registrar_listener()
 
     # 8. Agents Live: tracking de archivos por agente + propiedad/permisos
     from plotspace.core.agent_live import poller_live
