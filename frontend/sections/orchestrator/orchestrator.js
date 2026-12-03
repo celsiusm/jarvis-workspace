@@ -285,7 +285,7 @@ class OrchestratorPanel {
     if (!this.$messages) return;
     if (!this.$messages.querySelector('.orch-typing')) this._showTyping();
     const linea = this.$messages.querySelector('.orch-typing .orch-typing-status');
-    if (linea) linea.textContent = texto || 'Pensando…';
+    if (linea) linea.textContent = texto || _orchT('Pensando…');   // the row is data-i18n-skip
   }
 
   /* ── Menu triggers ─────────────────────────────────────────── */

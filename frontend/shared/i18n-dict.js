@@ -2509,4 +2509,10 @@ window.JarvisI18n && window.JarvisI18n.agregar({
   "Automática (por los tags)": "Automatic (from the tags)",
   "autor: usuario · estado: vigente": "author: user · state: current",
   "Sesión vencida — volvé a iniciar sesión": "Session expired — sign in again",
+  // Literals passed to t() that the dictionary didn't have (static scan of frontend/)
+  "Pensando…": "Thinking…",
+  "Conectar {cli}": "Connect {cli}",
+  "Conversaciones": "Conversations",
+  "revisar": "check it",
+  "nunca": "never",
 });
