@@ -16,18 +16,14 @@ recording and TTS lives in the shell (`workspace.js`) via callbacks `window._orc
   the i18n engine translates them (it now respects attributes the app changes). Don't reimplement
   network/voice logic here: this is UI only.
 
-## Orchestrator chrome (CONSTELLATION redesign)
-Jarvis is the **central node of a living neural network** that reacts to voice.
-- **Constellation** (`<canvas class="orch-net">`, panel background): ~62 fixed-position nodes
-  (deterministic PRNG) joined by edges; the center pulses. When listening, radial waves cross
-  the network and light up nodes, and the network shifts to cyan. Real voice reactivity comes
-  from `window._orchVoiceLevel` + `_orchVoiceBins` (0..64), **published by `workspace.js`** from
-  the PTT's AnalyserNode (`_iniciarWaveform`). The rAF lives in `_initConstellation()`;
-  respects `prefers-reduced-motion` and stops when the panel is hidden (`clientWidth===0`).
+## Orchestrator chrome
+- **Background**: CSS only (`.orch-halo` + vignette + grain). The decorative `<canvas>`
+  constellation (rAF node network) was REMOVED in 2026-12 — don't bring it back.
 - **Header**: the **Jarvis** brand (orb + serif italic) is centered and prominent on TOP. No idle
-  status chip, no loose history/new-session buttons — those live in the `⋯` menu
-  (`onHeaderAction('new-thread'|'history'|'export'|'clear-history')`).
-  State is communicated by the constellation color + the `.orch-orb` (`data-state` on
+  status chip; the `⋯` menu holds only «Nueva conversación» (`onHeaderAction('new-thread')`,
+  same as `/clear`: clears the chat). Saved thread history, its modal and the .md export were
+  REMOVED in 2026-12 (with `/api/orchestrator/historial*`).
+  State is communicated by the `.orch-orb` + halo (`data-state` on
   `.orch-panel`: idle/listening/processing/responding). The **`⋯` menu and its options** are
   **LIQUID GLASS**: OPAQUE `background-color` base (NOT gradient `background-image`:
   with `backdrop-filter` it doesn't paint) + aurora + edge + gloss (`::before`) + bevel;
@@ -39,10 +35,10 @@ Jarvis is the **central node of a living neural network** that reacts to voice.
   translucent double layer + gloss `::before` + bevel; hover = accent edge + halo) (→ `onQuickReply`). The greeting scales
   with the panel WIDTH (`container-type: inline-size` + `cqw`; `max-width` in `cqw`, NOT `%`
   — the `%` stuck to the shrunk parent and split it). On the 1st message the greeting is
-  replaced by the chat (`_syncConv()` toggles `data-conv` → dims the network for legibility).
+  replaced by the chat (`_syncConv()` toggles `data-conv`).
 - **The greeting IS the hero, NOT a bubble** (`_isHeroState()`): `workspace.js` injects the
-  welcome greeting as a MESSAGE (`setMessages([{content:'¿Qué hacemos, señor?'}])` / `nuevoThread`). A
-  chat that is ONLY that greeting renders as the HERO (bright constellation + giant greeting),
+  welcome greeting as a MESSAGE (`setMessages([{content:'¿Qué hacemos, señor?'}])` / `nuevaConversacion`). A
+  chat that is ONLY that greeting renders as the HERO (giant greeting),
   until a REAL user turn arrives. Detects by `id` `'welcome-*'` or by content (EN).
   Without this the hero never showed in the real app (the welcome message always existed). The
   hero greeting IS translated by language (it's normal DOM, not a `data-i18n-skip` bubble).
@@ -69,8 +65,7 @@ Jarvis is the **central node of a living neural network** that reacts to voice.
 - **i18n ES⇆EN**: all chrome is written in Spanish and translated via `shared/i18n-dict.js`
   (the engine observes the DOM). Dynamic chat content carries `data-i18n-skip`.
 - **Editorial chat** (fewer boxes): **Jarvis speaks WITHOUT a bubble-box**
-  (`background:none`, raw text anchored by its glowing ORB-avatar + `text-shadow` for legibility
-  over the network, which dims to `.30` with `data-conv`). User = subtle violet glass pill WITHOUT
+  (`background:none`, raw text anchored by its glowing ORB-avatar + `text-shadow` for legibility). User = subtle violet glass pill WITHOUT
   hard border (top inset bevel, not frame). Action-plan with gradient border (padding-box/border-box).
   The reason: rectangles/boxes are dismissed as AI slop — the chat removes boxes where it can.
 - When adding state logic, use `setSphereState(state)` with the defined values.
@@ -88,8 +83,7 @@ RESPONSIVE section at the end):
 - **≥960cqw (fullscreen)**: full editorial (more air, pill-style input).
 - The greeting scales fluid `clamp(2.05rem … 5.4rem)` by `cqw` (previously capped at 3.4rem).
 - **Maximizable**: `panel.js` includes `'jarvis'` in `MAXIMIZABLE` → the ⤢ "Fullscreen"
-  dock action appears on the Jarvis tab and expands it to `fixed inset:0`. The constellation
-  (canvas) re-sizes itself via ResizeObserver.
+  dock action appears on the Jarvis tab and expands it to `fixed inset:0`.
 
 ## Verification
 Manual smoke at `localhost:3000`: send a message, see the answer, orb state in header,

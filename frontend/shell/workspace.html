@@ -19,8 +19,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/shared/tokens.css?v=28">
-  <link rel="stylesheet" href="/static/shared/base.css?v=161">
-  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=35">
+  <link rel="stylesheet" href="/static/shared/base.css?v=162">
+  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=36">
   <link rel="stylesheet" href="/static/shared/abrir-rapido.css?v=1">
   <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=18">
   <link rel="stylesheet" href="/static/sections/files/files.css?v=1">
@@ -323,26 +323,6 @@
   <!-- «Nuevo proyecto» (sections/proyecto-nuevo/) y «Nuevo agente»
        (sections/terminals/quick-picker.js) arman su propio DOM al abrirse. -->
 
-  <!-- ── Modal: Historial de conversaciones ───────────────────── -->
-  <div class="modal-overlay" id="modal-historial" style="display:none">
-    <div class="modal modal-wide">
-      <div class="modal-header">
-        <span class="modal-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>
-        <h2>Historial de conversaciones</h2>
-        <button class="modal-close" id="modal-historial-close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      </div>
-      <div class="modal-body">
-        <div class="hist-lista" id="historial-lista">
-          <div class="hist-empty" aria-hidden="true">
-            <div class="skeleton"></div>
-            <div class="skeleton"></div>
-            <div class="skeleton"></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- xterm VENDOREADO local (frontend/vendor/xterm): xterm@5.3.0 + addons fit@0.8.0 /
        webgl@0.16.0 / canvas@0.5.0 — mismas versiones que se usaban del CDN. -->
   <!-- Panel derecho ANTES del primer pintado: si estaba abierto en este proyecto, nace abierto, con
@@ -401,7 +381,7 @@
   <script src="/static/shared/atencion.js?v=1"></script>
   <script src="/static/shared/sonido-fin.js?v=1"></script>
   <script src="/static/shared/stt-jerga.js?v=7"></script>
-  <script src="/static/sections/orchestrator/orchestrator.js?v=36"></script>
+  <script src="/static/sections/orchestrator/orchestrator.js?v=37"></script>
   <script src="/static/sections/terminals/terminal-input-block.js?v=2"></script>
   <script src="/static/sections/terminals/terminal-flow.js?v=19"></script>
   <script src="/static/sections/terminals/attach-queue.js?v=1"></script>

@@ -8,8 +8,6 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-import anthropic
-import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -26,20 +24,12 @@ from plotspace.routers.terminals import MAX_TERMINALES
 
 router = APIRouter(prefix="/api/orchestrator", tags=["orchestrator"])
 
-# Motor del orquestador: 'suscripcion' (default — claude -p headless con la
-# cuenta OAuth activa, cero tokens de API pagos; ver core/orq_cli.py) o 'api'
-# (el camino viejo con ANTHROPIC_API_KEY, vía de escape).
-ORQUESTADOR_MOTOR = os.environ.get('ORQUESTADOR_MOTOR', 'suscripcion')
-
-
-def _modelo_default(motor: str) -> str:
-    """En suscripción el costo por token desaparece → sonnet de fábrica
-    (alias del CLI, resuelve al sonnet vigente). La vía API mantiene haiku."""
-    return 'claude-haiku-4-5' if motor == 'api' else 'sonnet'
-
-
-# Modelo del orquestador — fuente ÚNICA. Override por ORQUESTADOR_MODEL.
-ORQUESTADOR_MODEL = os.environ.get('ORQUESTADOR_MODEL') or _modelo_default(ORQUESTADOR_MOTOR)
+# Motor del orquestador: la SUSCRIPCIÓN — claude -p headless con la cuenta
+# OAuth activa, cero tokens de API pagos (ver core/orq_cli.py). (La vía de
+# escape ORQUESTADOR_MOTOR=api con ANTHROPIC_API_KEY se eliminó en 2026-12.)
+# Modelo — fuente ÚNICA: el alias del CLI (resuelve al sonnet vigente).
+# Override por ORQUESTADOR_MODEL.
+ORQUESTADOR_MODEL = os.environ.get('ORQUESTADOR_MODEL') or 'sonnet'
 
 # ─── System prompt ─────────────────────────────────────────────────────────────
 
@@ -319,151 +309,11 @@ class ChatRequest(BaseModel):
     lang: Optional[str] = None
 
 
-class HistorialThread(BaseModel):
-    thread_id: str
-    mensajes:  list
-
-
-# ─── Endpoints: historial del orquestador ─────────────────────────────────────
-
-@router.get("/historial/{project_id}")
-async def listar_historial(project_id: int):
-    """Lista los threads del proyecto. Cada uno incluye un preview del primer mensaje."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'SELECT id, thread_id, mensajes, created_at, updated_at '
-            'FROM orquestador_historial WHERE project_id = ? ORDER BY updated_at DESC',
-            (project_id,)
-        )
-        rows = cursor.fetchall()
-    finally:
-        conn.close()
-
-    resultado = []
-    for r in rows:
-        try:
-            mensajes = json.loads(r['mensajes'])
-        except (json.JSONDecodeError, TypeError):
-            mensajes = []
-        preview = ''
-        for m in mensajes:
-            if m.get('rol') == 'user' and m.get('texto'):
-                preview = m['texto'][:80]
-                break
-        if not preview and mensajes:
-            preview = (mensajes[0].get('texto') or '')[:80]
-        resultado.append({
-            'id':         r['id'],
-            'thread_id':  r['thread_id'],
-            'preview':    preview or '(sin mensajes)',
-            'created_at': r['created_at'],
-            'updated_at': r['updated_at'],
-            'count':      len(mensajes),
-        })
-    return resultado
-
-
-@router.get("/historial/{project_id}/{thread_id}")
-async def obtener_thread(project_id: int, thread_id: str):
-    """Devuelve los mensajes completos de un thread específico."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'SELECT mensajes, created_at, updated_at FROM orquestador_historial '
-            'WHERE project_id = ? AND thread_id = ?',
-            (project_id, thread_id)
-        )
-        row = cursor.fetchone()
-    finally:
-        conn.close()
-
-    if not row:
-        raise HTTPException(status_code=404, detail="Thread no encontrado")
-    try:
-        mensajes = json.loads(row['mensajes'])
-    except (json.JSONDecodeError, TypeError):
-        mensajes = []
-    return {
-        'thread_id':  thread_id,
-        'mensajes':   mensajes,
-        'created_at': row['created_at'],
-        'updated_at': row['updated_at'],
-    }
-
-
-@router.post("/historial/{project_id}", status_code=201)
-async def guardar_thread(project_id: int, thread: HistorialThread):
-    """Guarda un thread del orquestador. Si thread_id ya existe, actualiza."""
-    ahora = datetime.now().isoformat()
-    payload = json.dumps(thread.mensajes, ensure_ascii=False)
-
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('SELECT id FROM projects WHERE id = ?', (project_id,))
-        if not cursor.fetchone():
-            raise HTTPException(status_code=404, detail="Proyecto no encontrado")
-
-        cursor.execute(
-            'SELECT id FROM orquestador_historial WHERE project_id = ? AND thread_id = ?',
-            (project_id, thread.thread_id)
-        )
-        existente = cursor.fetchone()
-        if existente:
-            cursor.execute(
-                'UPDATE orquestador_historial SET mensajes = ?, updated_at = ? WHERE id = ?',
-                (payload, ahora, existente['id'])
-            )
-        else:
-            cursor.execute(
-                'INSERT INTO orquestador_historial (project_id, thread_id, mensajes, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?)',
-                (project_id, thread.thread_id, payload, ahora, ahora)
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return {'ok': True, 'thread_id': thread.thread_id, 'count': len(thread.mensajes)}
-
-
-@router.delete("/historial/{project_id}", status_code=204)
-async def limpiar_historial(project_id: int):
-    """Borra TODOS los threads de un proyecto."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('DELETE FROM orquestador_historial WHERE project_id = ?', (project_id,))
-        conn.commit()
-    finally:
-        conn.close()
-
-
-@router.delete("/historial/{project_id}/{thread_id}", status_code=204)
-async def eliminar_thread(project_id: int, thread_id: str):
-    """Borra un thread individual."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'DELETE FROM orquestador_historial WHERE project_id = ? AND thread_id = ?',
-            (project_id, thread_id)
-        )
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Thread no encontrado")
-        conn.commit()
-    finally:
-        conn.close()
-
-
 # ─── Endpoints: chat ──────────────────────────────────────────────────────────
 
-# Schema de la respuesta del orquestador: {message, actions}. Lo usan los DOS
-# motores — el CLI con --json-schema y la API con structured outputs
-# (output_config.format), que garantiza JSON válido sin forzar una tool. El schema
-# es laxo a propósito; _sanitizar_respuesta queda como red de 2do nivel.
+# Schema de la respuesta del orquestador: {message, actions}. Va al CLI con
+# --json-schema. El schema es laxo a propósito; _sanitizar_respuesta queda como
+# red de 2do nivel.
 # 'message' va PRIMERO para que el stream lo entregue antes.
 _IA_TYPES = ["claude", "codex", "gemini", "opencode", "qwen", "antigravity", "grok", "manual"]
 
@@ -499,29 +349,6 @@ RESPONDER_SCHEMA = {
     },
     "required": ["message", "actions"],
 }
-
-
-def _con_objetos_cerrados(schema):
-    """Copia del schema con additionalProperties:false en cada objeto: lo exige
-    structured outputs. El CLI recibe el schema original (--json-schema no lo pide)."""
-    if isinstance(schema, dict):
-        out = {k: _con_objetos_cerrados(v) for k, v in schema.items()}
-        if out.get('type') == 'object':
-            out.setdefault('additionalProperties', False)
-        return out
-    if isinstance(schema, list):
-        return [_con_objetos_cerrados(v) for v in schema]
-    return schema
-
-
-_FORMATO_SALIDA_API = {"format": {"type": "json_schema",
-                                  "schema": _con_objetos_cerrados(RESPONDER_SCHEMA)}}
-
-
-def _texto_respuesta(message) -> str:
-    """El JSON de la respuesta: con structured outputs llega como bloque de texto."""
-    return ''.join(getattr(b, "text", "") for b in (getattr(message, "content", None) or [])
-                   if getattr(b, "type", None) == "text") or "{}"
 
 
 _MSG_RE = re.compile(r'"message"\s*:\s*"((?:[^"\\]|\\.)*)', re.DOTALL)
@@ -583,19 +410,10 @@ def _sanitizar_respuesta(parsed, raw_text):
 
 
 async def _procesar_respuesta_orquestador(raw_text, usage, project, req, terminals_activas, stop_reason=None):
-    """Parsea la respuesta del modelo (JSON), ejecuta las actions y registra el
-    uso. Devuelve el dict de respuesta. COMPARTIDO por /chat y
+    """Parsea la respuesta del modelo (JSON) y ejecuta las actions. `usage` se
+    acepta por compatibilidad de firma y no se guarda. Devuelve el dict de
+    respuesta. COMPARTIDO por /chat y
     /chat-stream → fuente ÚNICA de la lógica de ejecución (sin drift)."""
-    try:
-        if usage is not None:
-            from plotspace.core.database import registrar_uso_orquestador
-            # DB sync fuera del loop: es el path caliente del chat (cada mensaje).
-            await asyncio.to_thread(registrar_uso_orquestador, req.project_id,
-                                    getattr(usage, 'input_tokens', 0) or 0,
-                                    getattr(usage, 'output_tokens', 0) or 0)
-    except Exception as e:
-        print(f'[uso] no pude registrar uso: {e}')
-
     # Con tool-use el raw es JSON PURO (re-serializado del tool input) → parsear DIRECTO.
     # NO strippear fences acá: si 'message' contiene un ``` de código (Jarvis explicándole
     # código a un dev), el split partiría el JSON serializado → json.loads falla → se perdería
@@ -882,14 +700,6 @@ def _mensajes_con_historial(historial, user_content,
     return mensajes
 
 
-def _system_con_cache() -> list:
-    """System prompt como bloque con cache_control: el prefijo estable
-    (tools + system) se cachea entre mensajes → el costo de input de cada
-    turno del chat baja ~90% en la porción cacheada."""
-    return [{"type": "text", "text": SYSTEM_PROMPT,
-             "cache_control": {"type": "ephemeral"}}]
-
-
 _BLOQUE_OJOS = """
 
 ══════════════════════════════════════════════════════════════════════
@@ -910,40 +720,6 @@ def _system_prompt_cli() -> str:
     """Prompt del modo suscripción: el base + el bloque de exploración
     (solo el CLI tiene tools de lectura)."""
     return SYSTEM_PROMPT + _BLOQUE_OJOS
-
-
-_anthropic_cliente = None
-_anthropic_key = None
-
-
-def _guard_api_key() -> str:
-    """Devuelve la ANTHROPIC_API_KEY o lanza un 409 ESTRUCTURADO (no un 500 crudo)
-    para que el frontend lo muestre como empty-state limpio. El chat de Jarvis (motor
-    `api`) es el único que usa esta key; los agentes en terminales (BYOK)
-    NO la necesitan. Forma del error: status 409, body
-    {"detail": {"error": "no_api_key", "message": "..."}}."""
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=409, detail={
-            "error": "no_api_key",
-            "message": L("Configurá ANTHROPIC_API_KEY (plotspace/.env) para usar el chat "
-                         "de Jarvis. Los agentes en terminales (BYOK) no la necesitan.",
-                         "Set ANTHROPIC_API_KEY (plotspace/.env) to use the Jarvis chat. "
-                         "Agents in terminals (BYOK) don't need it."),
-        })
-    return api_key
-
-
-def _cliente_anthropic(api_key: str):
-    """Cliente AsyncAnthropic GLOBAL reutilizado entre requests: su pool httpx mantiene
-    la conexión TLS viva (keep-alive) → ahorra el handshake (~100-200ms) en el
-    time-to-first-token de cada mensaje. Patrón recomendado del SDK (crear una vez, reusar).
-    Si la API key CAMBIA (el usuario la reconfiguró), se reconstruye → no queda cacheada la vieja."""
-    global _anthropic_cliente, _anthropic_key
-    if _anthropic_cliente is None or _anthropic_key != api_key:
-        _anthropic_cliente = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0)
-        _anthropic_key = api_key
-    return _anthropic_cliente
 
 
 def _bloque_memoria_para_orden(project_ruta: str, mensaje: str) -> str:
@@ -1010,8 +786,8 @@ def _formatear_dev_servers(project_id: int) -> str:
 
 async def _preparar_contexto_chat(req):
     """Contexto COMPARTIDO por /chat y /chat-stream: trae el proyecto + terminales,
-    arma el prompt con contexto, valida la API key y devuelve el cliente Anthropic.
-    Lanza HTTPException 404/500 igual que antes (sin cambios de comportamiento)."""
+    arma el prompt con contexto y valida que el CLI exista. Lanza HTTPException
+    404/409. Devuelve (project, terminals_activas, mensajes)."""
     if getattr(req, 'lang', None):
         idioma_ui.fijar(req.lang)
     conn = get_db()
@@ -1070,41 +846,19 @@ async def _preparar_contexto_chat(req):
     bloques.append(f"[Orden]\n{req.message}")
     msg_con_ctx = "\n\n".join(bloques)
 
-    if ORQUESTADOR_MOTOR == 'api':
-        api_key = _guard_api_key()
-        if req.image_base64:
-            user_content = [
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": req.media_type or "image/jpeg",
-                        "data": req.image_base64,
-                    },
-                },
-                {"type": "text", "text": msg_con_ctx},
-            ]
-        else:
-            user_content = msg_con_ctx
-        # Cliente GLOBAL reutilizado: su pool httpx mantiene la conexión TLS
-        # viva (keep-alive) → ahorra el handshake (~100-200ms) por mensaje.
-        client = _cliente_anthropic(api_key)
-    else:
-        # Modo suscripción (claude -p): sin API key ni cliente. La imagen no
-        # viaja inline — se guarda a archivo y el orquestador la mira con Read.
-        _guard_cli()
-        if req.image_base64:
-            ruta_img = _guardar_imagen_temporal(req.image_base64, req.media_type)
-            if ruta_img:
-                msg_con_ctx += (f"\n\n[Imagen adjunta del usuario guardada en "
-                                f"{ruta_img} — mirala con Read antes de responder]")
-        user_content = msg_con_ctx
-        client = None
+    # claude -p: la imagen no viaja inline — se guarda a archivo y el
+    # orquestador la mira con Read.
+    _guard_cli()
+    if req.image_base64:
+        ruta_img = _guardar_imagen_temporal(req.image_base64, req.media_type)
+        if ruta_img:
+            msg_con_ctx += (f"\n\n[Imagen adjunta del usuario guardada en "
+                            f"{ruta_img} — mirala con Read antes de responder]")
 
-    # Memoria conversacional: los turnos previos del thread (saneados) preceden
+    # Memoria conversacional: los turnos previos del chat (saneados) preceden
     # al mensaje actual — "ahora agregale X" por fin tiene ancla.
-    mensajes = _mensajes_con_historial(req.historial, user_content)
-    return project, terminals_activas, mensajes, client
+    mensajes = _mensajes_con_historial(req.historial, msg_con_ctx)
+    return project, terminals_activas, mensajes
 
 
 _TITULO_BLOQUE_RE = re.compile(r'^\[([^\]\n]{2,80})\]', re.M)
@@ -1127,8 +881,7 @@ def _titulos_contexto(mensajes: list) -> list:
 
 
 def _guard_cli():
-    """409 estructurado si el CLI `claude` no está disponible (modo
-    suscripción). Espejo de _guard_api_key para el motor nuevo."""
+    """409 estructurado si el CLI `claude` no está disponible."""
     import shutil
     from plotspace.core import orq_cli
     if not shutil.which(orq_cli.BIN):     # el MISMO binario que después se ejecuta
@@ -1136,10 +889,10 @@ def _guard_cli():
             "error": "no_cli",
             "message": L("El orquestador corre con tu suscripción de Claude vía "
                          "el CLI `claude`, pero no lo encuentro en el PATH. "
-                         "Instalalo y logueá tu cuenta (o usá ORQUESTADOR_MOTOR=api).",
+                         "Instalalo y logueá tu cuenta.",
                          "The orchestrator runs on your Claude subscription through "
                          "the `claude` CLI, but I can't find it in PATH. "
-                         "Install it and log in (or use ORQUESTADOR_MOTOR=api)."),
+                         "Install it and log in."),
         })
 
 
@@ -1215,37 +968,16 @@ async def _consultar_cli(mensajes: list, project: dict):
 @router.post("/chat")
 async def chat_orquestador(req: ChatRequest):
     """Procesa mensaje del usuario, llama a Claude y ejecuta sus acciones."""
-    project, terminals_activas, mensajes, client = await _preparar_contexto_chat(req)
-
-    if ORQUESTADOR_MOTOR != 'api':
-        # Motor SUSCRIPCIÓN (default): claude -p con la cuenta OAuth activa.
-        from plotspace.core.orq_cli import OrqCliError
-        try:
-            raw_text, usage, stop = await _consultar_cli(mensajes, project)
-        except OrqCliError as e:
-            raise HTTPException(status_code=502, detail={"error": e.codigo, "message": _mensaje_error_orq(e)})
-        return await _procesar_respuesta_orquestador(
-            raw_text, usage, project, req, terminals_activas, stop_reason=stop)
-
+    project, terminals_activas, mensajes = await _preparar_contexto_chat(req)
+    from plotspace.core.orq_cli import OrqCliError
     try:
-        response = await client.messages.create(
-            model=ORQUESTADOR_MODEL,
-            max_tokens=16000,
-            system=_system_con_cache(),
-            output_config=_FORMATO_SALIDA_API,
-            messages=mensajes,
-        )
-        raw_text = _texto_respuesta(response)
-    except anthropic.AuthenticationError:
-        raise HTTPException(status_code=401, detail=L("ANTHROPIC_API_KEY inválida", "Invalid ANTHROPIC_API_KEY"))
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=L("Error de la API de Claude: ", "Claude API error: ") + str(e))
-
-    # Post-procesado (parse JSON + ejecutar actions + uso) en un
-    # helper COMPARTIDO con /chat-stream, así no hay drift en la lógica crítica.
+        raw_text, usage, stop = await _consultar_cli(mensajes, project)
+    except OrqCliError as e:
+        raise HTTPException(status_code=502, detail={"error": e.codigo, "message": _mensaje_error_orq(e)})
+    # Post-procesado (parse JSON + ejecutar actions) en un helper COMPARTIDO
+    # con /chat-stream, así no hay drift en la lógica crítica.
     return await _procesar_respuesta_orquestador(
-        raw_text, getattr(response, 'usage', None), project, req, terminals_activas,
-        stop_reason=getattr(response, 'stop_reason', None))
+        raw_text, usage, project, req, terminals_activas, stop_reason=stop)
 
 
 @router.post("/chat-stream")
@@ -1253,7 +985,7 @@ async def chat_orquestador_stream(req: ChatRequest):
     """Igual que /chat pero STREAMEA el 'message' token a token (SSE) para que la
     respuesta aparezca en vivo. Las actions se ejecutan AL FINAL con el
     MISMO helper que /chat (cero drift). Si el front falla con esto, cae a /chat."""
-    project, terminals_activas, mensajes, client = await _preparar_contexto_chat(req)
+    project, terminals_activas, mensajes = await _preparar_contexto_chat(req)
 
     async def gen():
         def sse(obj):
@@ -1263,102 +995,58 @@ async def chat_orquestador_stream(req: ChatRequest):
         # usuario lo ve mientras espera, en vez de tres puntitos mudos.
         yield sse({"type": "contexto", "bloques": _titulos_contexto(mensajes)})
 
-        if ORQUESTADOR_MOTOR != 'api':
-            # Motor SUSCRIPCIÓN: streamear el 'message' desde los deltas del
-            # claude -p. En 'reinicio' (mensaje nuevo del asistente, p.ej. tras
-            # una tool de lectura) el acumulador arranca de cero: solo el
-            # ÚLTIMO mensaje es la respuesta JSON.
-            from types import SimpleNamespace
-            from plotspace.core import orq_cli
-            raw_cli, emitido_cli, resultado = "", 0, None
-            try:
-                prompt = orq_cli.prompt_desde_mensajes(mensajes)
-                async for ev in orq_cli.stream(
-                        prompt, _system_prompt_cli(), ORQUESTADOR_MODEL,
-                        cwd=(project.get('ruta') or None),
-                        schema=RESPONDER_SCHEMA):
-                    if ev['tipo'] == 'reinicio':
-                        # El cliente también resetea: antes seguía acumulando
-                        # y el texto se veía duplicado hasta el 'done'.
-                        if emitido_cli:
-                            yield sse({"type": "reinicio"})
-                        raw_cli, emitido_cli = "", 0
-                    elif ev['tipo'] == 'herramienta':
-                        yield sse({"type": "progreso", "herramienta": ev['nombre'],
-                                   "detalle": ev['detalle']})
-                    elif ev['tipo'] == 'delta':
-                        raw_cli += ev['texto']
-                        msg = _extraer_message_parcial(raw_cli)
-                        if len(msg) > emitido_cli:
-                            yield sse({"type": "token", "chunk": msg[emitido_cli:]})
-                            emitido_cli = len(msg)
-                    elif ev['tipo'] == 'resultado':
-                        resultado = ev
-            except orq_cli.OrqCliError as e:
-                yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
-                return
-            if resultado is None or resultado['error']:
-                # Con el texto REAL del CLI: «sin sesión», «sin cuota»… — antes
-                # todo llegaba como «sin resultado utilizable».
-                e = orq_cli.error_de_resultado(resultado)
-                yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
-                return
-            usage_cli = SimpleNamespace(input_tokens=resultado['input_tokens'],
-                                        output_tokens=resultado['output_tokens'])
-            try:
-                # Blindado: si el usuario cancela o se corta la conexión a mitad
-                # de las acciones, un enjambre a medio spawnear queda peor que
-                # uno terminado — las acciones se completan igual.
-                res = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
-                    resultado['texto'], usage_cli, project, req,
-                    terminals_activas, stop_reason='end_turn')))
-            except Exception as e:
-                yield sse({"type": "error", "detail": L("Error procesando la respuesta: ", "Error processing the response: ") + str(e)})
-                return
-            yield sse({"type": "done", **res})
-            return
-
-        raw = ""
-        emitido = 0          # nº de chars del 'message' ya enviados al cliente
-        usage = None
-        stop = None          # stop_reason del modelo (para descartar tareas truncadas)
+        # Streamear el 'message' desde los deltas del
+        # claude -p. En 'reinicio' (mensaje nuevo del asistente, p.ej. tras
+        # una tool de lectura) el acumulador arranca de cero: solo el
+        # ÚLTIMO mensaje es la respuesta JSON.
+        from types import SimpleNamespace
+        from plotspace.core import orq_cli
+        raw_cli, emitido_cli, resultado = "", 0, None
         try:
-            async with client.messages.stream(
-                model=ORQUESTADOR_MODEL,
-                max_tokens=16000,
-                system=_system_con_cache(),
-                output_config=_FORMATO_SALIDA_API,
-                messages=mensajes,
-            ) as stream:
-                # Structured outputs: el JSON llega como texto ({"message": ...}
-                # primero) → _extraer_message_parcial lo streamea igual que en el CLI.
-                async for texto in stream.text_stream:
-                    raw += texto
-                    msg = _extraer_message_parcial(raw)
-                    if len(msg) > emitido:
-                        yield sse({"type": "token", "chunk": msg[emitido:]})
-                        emitido = len(msg)
-                final = await stream.get_final_message()
-                usage = getattr(final, "usage", None)
-                stop = getattr(final, "stop_reason", None)
-                raw = _texto_respuesta(final)
-        except anthropic.AuthenticationError:
-            yield sse({"type": "error", "detail": L("ANTHROPIC_API_KEY inválida", "Invalid ANTHROPIC_API_KEY")})
+            prompt = orq_cli.prompt_desde_mensajes(mensajes)
+            async for ev in orq_cli.stream(
+                    prompt, _system_prompt_cli(), ORQUESTADOR_MODEL,
+                    cwd=(project.get('ruta') or None),
+                    schema=RESPONDER_SCHEMA):
+                if ev['tipo'] == 'reinicio':
+                    # El cliente también resetea: antes seguía acumulando
+                    # y el texto se veía duplicado hasta el 'done'.
+                    if emitido_cli:
+                        yield sse({"type": "reinicio"})
+                    raw_cli, emitido_cli = "", 0
+                elif ev['tipo'] == 'herramienta':
+                    yield sse({"type": "progreso", "herramienta": ev['nombre'],
+                               "detalle": ev['detalle']})
+                elif ev['tipo'] == 'delta':
+                    raw_cli += ev['texto']
+                    msg = _extraer_message_parcial(raw_cli)
+                    if len(msg) > emitido_cli:
+                        yield sse({"type": "token", "chunk": msg[emitido_cli:]})
+                        emitido_cli = len(msg)
+                elif ev['tipo'] == 'resultado':
+                    resultado = ev
+        except orq_cli.OrqCliError as e:
+            yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
             return
-        except Exception as e:
-            yield sse({"type": "error", "detail": L("Error de la API de Claude: ", "Claude API error: ") + str(e)})
+        if resultado is None or resultado['error']:
+            # Con el texto REAL del CLI: «sin sesión», «sin cuota»… — antes
+            # todo llegaba como «sin resultado utilizable».
+            e = orq_cli.error_de_resultado(resultado)
+            yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
             return
-
-        # Ejecutar actions + uso (idéntico a /chat).
+        usage_cli = SimpleNamespace(input_tokens=resultado['input_tokens'],
+                                    output_tokens=resultado['output_tokens'])
         try:
-            resultado = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
-                raw, usage, project, req, terminals_activas, stop_reason=stop)))
+            # Blindado: si el usuario cancela o se corta la conexión a mitad
+            # de las acciones, un enjambre a medio spawnear queda peor que
+            # uno terminado — las acciones se completan igual.
+            res = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
+                resultado['texto'], usage_cli, project, req,
+                terminals_activas, stop_reason='end_turn')))
         except Exception as e:
             yield sse({"type": "error", "detail": L("Error procesando la respuesta: ", "Error processing the response: ") + str(e)})
             return
-
-        # Evento final con TODO lo estructurado (el cliente ejecuta/renderiza igual que /chat).
-        yield sse({"type": "done", **resultado})
+        yield sse({"type": "done", **res})
 
     return StreamingResponse(
         gen(),

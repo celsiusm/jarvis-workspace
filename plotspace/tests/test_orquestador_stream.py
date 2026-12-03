@@ -117,34 +117,6 @@ def test_schema_no_pide_escribir_el_cierre():
     assert "CIERRE LITERAL" not in json.dumps(RESPONDER_SCHEMA, ensure_ascii=False)
 
 
-def test_formato_api_cierra_todos_los_objetos():
-    """Structured outputs exige additionalProperties:false en cada objeto; el
-    schema original (el que usa el CLI) no se toca."""
-    from plotspace.routers.orchestrator import RESPONDER_SCHEMA, _FORMATO_SALIDA_API
-
-    def objetos(n):
-        if isinstance(n, dict):
-            if n.get("type") == "object":
-                yield n
-            for v in n.values():
-                yield from objetos(v)
-        elif isinstance(n, list):
-            for v in n:
-                yield from objetos(v)
-    schema = _FORMATO_SALIDA_API["format"]["schema"]
-    assert _FORMATO_SALIDA_API["format"]["type"] == "json_schema"
-    assert all(o.get("additionalProperties") is False for o in objetos(schema))
-    assert "additionalProperties" not in RESPONDER_SCHEMA
-
-
-def test_texto_respuesta_lee_el_json_del_bloque_de_texto():
-    from types import SimpleNamespace as NS
-    from plotspace.routers.orchestrator import _texto_respuesta
-    msg = NS(content=[NS(type="text", text='{"message": "ok"}')])
-    assert _texto_respuesta(msg) == '{"message": "ok"}'
-    assert _texto_respuesta(NS(content=[])) == "{}"
-
-
 def test_fence_dentro_del_message_no_se_strippea():
     # Fase 7 fix: un ``` DENTRO del valor de 'message' (Jarvis explicando código) se PRESERVA
     # (antes el strip de fences descartaba el prefijo "message": y el stream se congelaba).

@@ -102,12 +102,6 @@ async def _startup():
 
     jarvis_auth.imprimir_banner()
 
-    # 0.6 Avisar temprano si falta la API key: sin esto, el primer chat al
-    #     orquestador fallaba con un 500 confuso desconectado de la causa.
-    if not os.environ.get('ANTHROPIC_API_KEY'):
-        print('[startup] ⚠️  ANTHROPIC_API_KEY no está seteada (plotspace/.env). '
-              'El orquestador fallará hasta configurarla.')
-
     # 0.7 Salud del event loop. Si el server arrancó SIN `--loop asyncio` quedó en
     #     uvloop, que en este entorno (WSL2 + Py3.14) traba el loop ~0.4-1s de
     #     forma periódica bajo el workload subprocess/PTY → corta el eco de TODAS

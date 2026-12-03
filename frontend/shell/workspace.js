@@ -3702,188 +3702,20 @@ function _onDockTabShown(tab) {
 window._onDockTabShown = _onDockTabShown;
 
 // ═══════════════════════════════════════════════════════════════════
-//  ORQUESTADOR — Historial, nuevo thread, export
+//  ORQUESTADOR — Nueva conversación
 // ═══════════════════════════════════════════════════════════════════
-
-// thread_id del thread actual (se genera al cargar el proyecto)
-let currentThreadId = (crypto.randomUUID?.() ?? `t-${Date.now()}`);
+// (El historial de threads guardados, su modal y el export a .md se
+// eliminaron en 2026-12: «Nueva conversación» / /clear solo limpia el chat.)
 
 // Bridge del header del panel orquestador
 window._orchOnHeaderAction = async (action) => {
-  switch (action) {
-    case 'history':       return abrirModalHistorial();
-    case 'new-thread':    return nuevoThread();
-    case 'export':        return exportarConversacion();
-    case 'clear-history': return limpiarHistorialCompleto();
-  }
+  if (action === 'new-thread') nuevaConversacion();
 };
 
-// ─── Nuevo thread: guarda el actual y limpia el chat ────────────────
-
-async function guardarThreadActual() {
-  const mensajes = window.jarvisPanel?.getMessages?.() || [];
-  // No guardar threads vacíos o que solo tengan el saludo inicial
-  const userMsgs = mensajes.filter(m => m.role === 'user');
-  if (userMsgs.length === 0) return;
-
-  try {
-    await fetch(`/api/orchestrator/historial/${projectId}`, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({
-        thread_id: currentThreadId,
-        mensajes:  mensajes.map(m => ({
-          rol:   m.role === 'jarvis' ? 'jarvis' : 'user',
-          texto: m.content,
-          ts:    m.timestamp ? new Date(m.timestamp).toISOString() : null,
-        })),
-      }),
-    });
-  } catch (err) {
-    console.warn('No se pudo guardar el thread:', err);
-  }
-}
-
-async function nuevoThread() {
-  await guardarThreadActual();
+function nuevaConversacion() {
   window.jarvisPanel?.clearMessages?.();
   if (chatSesiones[projectId]) chatSesiones[projectId] = [];
-  currentThreadId = (crypto.randomUUID?.() ?? `t-${Date.now()}`);
   agregarMensajeChat('jarvis', '¿Qué hacemos, señor?');
-}
-
-// ─── Modal: historial de threads ────────────────────────────────────
-
-const modalHistorial = document.getElementById('modal-historial');
-
-async function abrirModalHistorial() {
-  if (!modalHistorial) return;
-  modalHistorial.style.display = 'flex';
-  const cont = document.getElementById('historial-lista');
-  if (!cont) return;
-  cont.innerHTML = '<div class="hist-empty" aria-hidden="true"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
-
-  try {
-    const res = await fetch(`/api/orchestrator/historial/${projectId}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const threads = await res.json();
-
-    if (threads.length === 0) {
-      cont.innerHTML = '<div class="hist-empty">No hay conversaciones guardadas todavía.</div>';
-      return;
-    }
-
-    cont.innerHTML = '';
-    for (const t of threads) {
-      const fecha = t.updated_at ? new Date(t.updated_at).toLocaleString('es-AR', {
-        day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
-      }) : '—';
-      const el = document.createElement('div');
-      el.className = 'hist-item';
-      el.innerHTML = `
-        <div class="hist-item-text">
-          <div class="hist-item-preview">${esc(t.preview)}</div>
-          <div class="hist-item-meta">${fecha} · ${t.count} mensaje${t.count !== 1 ? 's' : ''}</div>
-        </div>
-        <div class="hist-item-actions">
-          <button class="hist-load-btn" data-id="${esc(t.thread_id)}" title="Cargar este thread">Cargar</button>
-          <button class="hist-del-btn"  data-id="${esc(t.thread_id)}" title="Eliminar">${icon('trash')}</button>
-        </div>
-      `;
-      el.querySelector('.hist-load-btn').addEventListener('click', () => cargarThread(t.thread_id));
-      el.querySelector('.hist-del-btn').addEventListener('click', () => eliminarThread(t.thread_id));
-      cont.appendChild(el);
-    }
-  } catch (err) {
-    cont.innerHTML = `<div class="hist-empty">Error: ${esc(err.message)}</div>`;
-  }
-}
-
-function cerrarModalHistorial() {
-  if (modalHistorial) modalHistorial.style.display = 'none';
-}
-document.getElementById('modal-historial-close')?.addEventListener('click', cerrarModalHistorial);
-modalHistorial?.addEventListener('click', e => {
-  if (e.target === modalHistorial) cerrarModalHistorial();
-});
-
-async function cargarThread(threadId) {
-  try {
-    await guardarThreadActual();
-    const res = await fetch(`/api/orchestrator/historial/${projectId}/${encodeURIComponent(threadId)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-
-    window.jarvisPanel?.clearMessages?.();
-    chatSesiones[projectId] = [];
-    currentThreadId = threadId;
-
-    for (const m of (data.mensajes || [])) {
-      const rol = m.rol === 'jarvis' ? 'jarvis' : 'user';
-      agregarMensajeChat(rol, m.texto || '');
-    }
-    cerrarModalHistorial();
-  } catch (err) {
-    toast(_sbT('Error cargando thread: {m}').replace('{m}', _sbT(err.message)), 'error');
-  }
-}
-
-async function eliminarThread(threadId) {
-  if (!(await confirmar('¿Eliminar esta conversación?', { peligro: true, confirmText: 'Eliminar' }))) return;
-  try {
-    const res = await fetch(`/api/orchestrator/historial/${projectId}/${encodeURIComponent(threadId)}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 204) throw new Error(`HTTP ${res.status}`);
-    abrirModalHistorial();
-  } catch (err) {
-    toast(`Error: ${err.message}`, 'error');
-  }
-}
-
-async function limpiarHistorialCompleto() {
-  if (!(await confirmar('¿Borrar TODO el historial de conversaciones de este proyecto? Esta acción no se puede deshacer.', { titulo: 'Borrar historial', peligro: true, confirmText: 'Borrar todo' }))) return;
-  try {
-    const res = await fetch(`/api/orchestrator/historial/${projectId}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 204) throw new Error(`HTTP ${res.status}`);
-    toast('Historial limpio.', 'success');
-  } catch (err) {
-    toast(`Error: ${err.message}`, 'error');
-  }
-}
-
-// ─── Export conversación a .md ──────────────────────────────────────
-
-function exportarConversacion() {
-  const mensajes = window.jarvisPanel?.getMessages?.() || [];
-  if (mensajes.length === 0) {
-    toast('No hay mensajes para exportar.', 'info');
-    return;
-  }
-
-  const proyectoNombre = elTitulo?.textContent?.trim() || 'proyecto';
-  const fecha          = new Date();
-  const fechaISO       = fecha.toISOString().slice(0, 10);
-  const fechaHumana    = fecha.toLocaleString('es-AR', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
-
-  const lineas = [`${_sbT('# Conversación JARVIS —')} ${proyectoNombre} — ${fechaHumana}`, ''];
-  for (const m of mensajes) {
-    const autor = m.role === 'jarvis' ? 'JARVIS' : _sbT('Usuario');   // archivo descargado: fuera del DOM → t()
-    lineas.push(`**${autor}:** ${m.content || ''}`, '');
-  }
-  const md = lineas.join('\n');
-
-  const slug = proyectoNombre.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'proyecto';
-  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href     = url;
-  a.download = `jarvis-${slug}-${fechaISO}.md`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 // El viejo "preview badge/pill" de la barra (● preview · :PUERTO) se eliminó:

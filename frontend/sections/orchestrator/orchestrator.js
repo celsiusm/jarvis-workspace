@@ -83,7 +83,6 @@ class OrchestratorPanel {
     this._build();
     this._refs();
     this._bindEvents();
-    this._initConstellation();     // canvas vivo detrás de todo
     this._renderMessages();
     this._updateSphere(this.sphereState);
   }
@@ -96,8 +95,6 @@ class OrchestratorPanel {
     this.el.dataset.state = this.sphereState;
 
     this.el.innerHTML = `
-      <!-- CONSTELACIÓN (fondo vivo — Jarvis es el nodo central) -->
-      <canvas class="orch-net" id="orch-net" aria-hidden="true"></canvas>
       <div class="orch-halo" aria-hidden="true"></div>
       <div class="orch-vignette" aria-hidden="true"></div>
       <div class="orch-grain" aria-hidden="true"></div>
@@ -115,15 +112,6 @@ class OrchestratorPanel {
           <div class="orch-more-menu" id="orch-more-menu" role="menu">
             <button class="orch-more-item" data-action="new-thread" role="menuitem">
               <span>Nueva conversación</span>
-            </button>
-            <button class="orch-more-item" data-action="history" role="menuitem">
-              <span>Historial de conversaciones</span>
-            </button>
-            <button class="orch-more-item" data-action="export" role="menuitem">
-              <span>Exportar conversación</span>
-            </button>
-            <button class="orch-more-item" data-action="clear-history" role="menuitem">
-              <span>Limpiar historial</span>
             </button>
           </div>
         </div>
@@ -196,7 +184,6 @@ class OrchestratorPanel {
   /* ── Cache refs ────────────────────────────────────────────── */
   _refs() {
     const q = id => this.el.querySelector(id);
-    this.$net            = q('#orch-net');            // canvas de la constelación
     this.$messages       = q('#orch-messages');
     this.$textarea       = q('#orch-textarea');
     this.$sendBtn        = q('#orch-send-btn');
@@ -315,7 +302,7 @@ class OrchestratorPanel {
       if (!ta.value.trim()) { ta.value = '/'; ta.focus(); this._checkMenuTriggers(); }
     });
 
-    // Header: solo el menú "⋯" (historial/nueva sesión viven adentro, ya no
+    // Header: solo el menú "⋯" («Nueva conversación» vive adentro, ya no
     // como botones sueltos del header — pedido del usuario 2026-07-04).
     this.$btnMore?.addEventListener('click', e => {
       e.stopPropagation();
@@ -524,11 +511,11 @@ class OrchestratorPanel {
 
   setSphereState(state) {
     this.sphereState = state;
-    this._updateSphere(state);   // la constelación (rAF) lee this.sphereState
+    this._updateSphere(state);
     // E2: typing indicator visible solo cuando Jarvis está "produciendo" output
     // Y ya hay conversación. Con el HERO a la vista (primer contacto), NO metemos
     // la burbuja suelta en la esquina: el hero mismo pasa a "Pensando" (ver
-    // _updateHeroVoice) para no romper el momento editorial de la constelación.
+    // _updateHeroVoice) para no romper el momento editorial del hero.
     const heroUp = !!this.$messages?.querySelector('.orch-empty');
     if ((state === 'processing' || state === 'responding') && !heroUp) {
       this._showTyping();
@@ -536,7 +523,7 @@ class OrchestratorPanel {
       this._hideTyping();
     }
     // Estado de voz en el hero: "Te estoy escuchando…" + transcript en vivo
-    // (listening) / "Pensando" (processing) sobre la constelación — el momento
+    // (listening) / "Pensando" (processing) sobre el hero — el momento
     // que pedía el concepto d4. Autocontenido: reacciona al estado que ya llega.
     this._updateHeroVoice(state);
     // H3: composer marca data-recording cuando estamos en listening — CSS
@@ -690,30 +677,16 @@ class OrchestratorPanel {
     this._renderMessages();
   }
 
-  // Devuelve copia plana de los mensajes (para guardar/exportar).
-  getMessages() {
-    return this.messages.map(m => ({
-      role:      m.role,
-      author:    m.author,
-      content:   m.content,
-      timestamp: m.timestamp,
-    }));
-  }
-
   /* ══════════════════════════════════════════════════════════
      PRIVATE RENDER
   ══════════════════════════════════════════════════════════ */
 
   _updateSphere(state) {
-    // El estado ahora se comunica por la CONSTELACIÓN (color + ondas) + el orbe
-    // de la marca. Sin chip "EN REPOSO" (pedido del usuario 2026-07-04).
+    // El estado se comunica por el orbe de la marca + el halo (CSS por
+    // data-state). Sin chip "EN REPOSO" (pedido del usuario 2026-07-04).
     this.el.dataset.state = state;                       // .orch-panel[data-state]
     const orb = this.el.querySelector('#orch-orb');
     if (orb) orb.dataset.state = state;
-    // Al entrar a un estado activo, disparamos una onda que recorre la red.
-    if (state === 'listening' || state === 'processing' || state === 'responding') {
-      this._spawnWave(state === 'processing' ? 0.55 : state === 'responding' ? 0.9 : 0.75);
-    }
   }
 
   // Se llama en cada cambio de mensajes.
@@ -727,7 +700,7 @@ class OrchestratorPanel {
 
   // El saludo de bienvenida ("¿Qué hacemos, señor?") lo inyecta workspace.js como
   // un MENSAJE (setMessages / nuevoThread) — pero en el diseño d4 ese saludo ES el
-  // HERO editorial gigante sobre la constelación, no una burbuja de chat. Detectamos
+  // HERO editorial gigante del panel, no una burbuja de chat. Detectamos
   // ese caso para mostrar el hero (y mantener la red brillante) hasta que haya un
   // turno REAL del usuario. Sin esto el hero no se veía NUNCA en la app real.
   _isWelcomeMsg(m) {
@@ -741,252 +714,6 @@ class OrchestratorPanel {
     return this.messages.length === 1 && this._isWelcomeMsg(this.messages[0]);
   }
 
-  /* ══════════════════════════════════════════════════════════
-     CONSTELACIÓN — Jarvis es el nodo central de una red viva.
-     Al hablar, ondas recorren la red y encienden los nodos; la
-     red vibra con tu voz real (window._orchVoiceLevel/_orchVoiceBins,
-     publicados por el analyser del PTT en workspace.js).
-     Portado del concepto D4 (preview-orquestador/d4.html).
-  ══════════════════════════════════════════════════════════ */
-  _initConstellation() {
-    const cv = this.$net;
-    if (!cv || !cv.getContext) return;
-    const ctx = cv.getContext('2d');
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    const DPR = Math.min(window.devicePixelRatio || 1, 2);
-    const EMPTY_BINS = new Array(64).fill(0);
-
-    // Colores oklch que ESPEJAN los tokens (el canvas no lee var(--ob-*)).
-    const COL = {
-      accent: a => `oklch(61% 0.22 293 / ${a})`,
-      accFg:  a => `oklch(80% 0.14 293 / ${a})`,
-      info:   a => `oklch(78% 0.15 230 / ${a})`,
-      fg:     a => `oklch(97% 0.006 300 / ${a})`,
-      line:   a => `oklch(44% 0.026 300 / ${a})`,
-    };
-
-    // PRNG determinista → misma red en cada carga
-    const mulberry = seed => () => {
-      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
-      let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-    const rng = mulberry(20260704);
-
-    const RINGS = [
-      { r: 0.17, n: 5 }, { r: 0.30, n: 7 }, { r: 0.44, n: 9 }, { r: 0.58, n: 10 },
-      { r: 0.72, n: 8 }, { r: 0.86, n: 7 }, { r: 1.00, n: 6 },
-    ];
-    const nodes = [];
-    nodes.push({ nx: 0, ny: 0, r: 0, central: true, size: 1, bin: 0, tw: 0, da: 0, dsx: 0.11, dsy: 0.09, dpx: 0, dpy: 0, lit: 0, x: 0, y: 0 });
-    const addNode = (nx, ny, r) => nodes.push({
-      nx, ny, r, central: false,
-      size: 0.32 + (1 - Math.min(r, 1)) * 0.5 + rng() * 0.22,
-      bin: Math.min(63, Math.floor(r * 30) + (nodes.length * 7) % 22),
-      tw: rng() * Math.PI * 2,
-      da: 0.008 + rng() * 0.014, dsx: 0.05 + rng() * 0.12, dsy: 0.05 + rng() * 0.12,
-      dpx: rng() * Math.PI * 2, dpy: rng() * Math.PI * 2, lit: 0, x: 0, y: 0,
-    });
-    RINGS.forEach(ring => {
-      const off = rng() * Math.PI * 2;
-      for (let i = 0; i < ring.n; i++) {
-        const a = off + (i / ring.n) * Math.PI * 2 + (rng() - 0.5) * 0.34;
-        const rr = ring.r + (rng() - 0.5) * 0.055;
-        addNode(Math.cos(a) * rr, Math.sin(a) * rr, rr);
-      }
-    });
-    for (let s = 0; s < 9; s++) {
-      const a2 = rng() * Math.PI * 2, rr2 = 1.12 + rng() * 0.30;
-      addNode(Math.cos(a2) * rr2, Math.sin(a2) * rr2, rr2);
-    }
-    let maxR = 0; nodes.forEach(n => { if (n.r > maxR) maxR = n.r; });
-
-    const edges = [], seen = {};
-    for (let i = 0; i < nodes.length; i++) {
-      const ds = [];
-      for (let j = 0; j < nodes.length; j++) {
-        if (j === i) continue;
-        const dx = nodes[i].nx - nodes[j].nx, dy = nodes[i].ny - nodes[j].ny;
-        ds.push([dx * dx + dy * dy, j]);
-      }
-      ds.sort((a, b) => a[0] - b[0]);
-      const k = nodes[i].central ? 6 : 3;
-      for (let m = 0; m < k && m < ds.length; m++) {
-        const d = Math.sqrt(ds[m][0]), jj = ds[m][1];
-        if (m > 0 && d > 0.44) break;
-        const key = Math.min(i, jj) + '-' + Math.max(i, jj);
-        if (seen[key]) continue; seen[key] = 1;
-        edges.push({ a: i, b: jj, base: Math.max(0.08, 0.2 - d * 0.22) });
-      }
-    }
-
-    this._nodes = nodes; this._edges = edges; this._maxR = maxR;
-    this._waves = [];
-    this._cyanEnv = 0; this._lastWave = -9999;
-    this._netCtx = ctx; this._netReduce = reduce;
-
-    let W = 0, H = 0, cx = 0, cy = 0, scale = 0;
-    const sizeCanvas = () => {
-      const w = this.el.clientWidth || 320, h = this.el.clientHeight || 480;
-      W = cv.width = Math.round(w * DPR); H = cv.height = Math.round(h * DPR);
-      cv.style.width = w + 'px'; cv.style.height = h + 'px';
-      cx = W * 0.5; cy = H * 0.42;
-      scale = Math.min(W, H) * 0.62;
-    };
-    sizeCanvas();
-    if ('ResizeObserver' in window) {
-      this._netRO = new ResizeObserver(() => sizeCanvas());
-      this._netRO.observe(this.el);
-    } else {
-      window.addEventListener('resize', sizeCanvas);
-    }
-
-    const WAVE_TRAVEL = 1500;
-    const draw = () => {
-      this._netRaf = requestAnimationFrame(draw);
-      // Panel oculto (dock en otra pestaña) → no dibujar (ahorra CPU)
-      if (this.el.clientWidth === 0) return;
-      if (cv.width !== Math.round(this.el.clientWidth * DPR)) sizeCanvas();
-
-      const now = performance.now();
-      const state = this.sphereState;
-      const level = Math.max(0, Math.min(1, window._orchVoiceLevel || 0));
-      const bins = window._orchVoiceBins || EMPTY_BINS;
-      ctx.clearRect(0, 0, W, H);
-
-      const listening = state === 'listening';
-      this._cyanEnv += ((listening ? 1 : 0) - this._cyanEnv) * 0.08;
-      const cyanEnv = this._cyanEnv;
-
-      if (!reduce) {
-        const interval = state === 'listening' ? 820 : state === 'responding' ? 1150
-                       : state === 'processing' ? 640 : 0;
-        if (interval && now - this._lastWave > interval) {
-          this._lastWave = now;
-          this._spawnWave(state === 'processing' ? 0.5 : state === 'responding' ? 0.85 : 0.7);
-        }
-      }
-
-      const t = now / 1000;
-      for (let a = 0; a < nodes.length; a++) {
-        const n = nodes[a], wob = reduce ? 0 : n.da;
-        n.x = cx + (n.nx + Math.sin(t * n.dsx + n.dpx) * wob) * scale;
-        n.y = cy + (n.ny + Math.cos(t * n.dsy * 0.9 + n.dpy) * wob) * scale;
-      }
-      const waves = this._waves;
-      for (let w = 0; w < waves.length; w++) {
-        waves[w].wr = ((now - waves[w].t0) / WAVE_TRAVEL) * maxR;
-        if (waves[w].wr > maxR * 1.18) { waves.splice(w, 1); w--; }
-      }
-
-      const sig = 0.055;
-      for (let b2 = 0; b2 < nodes.length; b2++) {
-        const nd = nodes[b2];
-        nd.lit *= 0.92;
-        let ig = 0;
-        for (let wv = 0; wv < waves.length; wv++) {
-          const dr = Math.abs(nd.r - waves[wv].wr);
-          let g = Math.exp(-(dr * dr) / (2 * sig * sig)) * waves[wv].strength;
-          g *= (1 - Math.min((now - waves[wv].t0) / WAVE_TRAVEL, 1) * 0.35);
-          if (g > ig) ig = g;
-        }
-        if (ig > nd.lit) nd.lit = ig;
-      }
-
-      ctx.globalCompositeOperation = 'lighter';
-      const glow = 0.5 + level * 0.9;
-      const strokeSeg = (u, v) => { ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(v.x, v.y); ctx.stroke(); };
-      for (let e = 0; e < edges.length; e++) {
-        const na = nodes[edges[e].a], nb = nodes[edges[e].b];
-        const litL = (na.lit + nb.lit) * 0.5;
-        let alpha = reduce ? edges[e].base * 0.9 + litL * 0.4 : edges[e].base * (0.55 + glow * 0.5) + litL * 0.5;
-        if (alpha < 0.015) continue;
-        if (alpha > 0.9) alpha = 0.9;
-        ctx.lineWidth = (0.8 + litL * 1.6) * DPR;
-        if (cyanEnv < 0.98) { ctx.strokeStyle = COL.line(alpha * (1 - cyanEnv) * 0.8 + litL * 0.3 * (1 - cyanEnv)); strokeSeg(na, nb); }
-        if (litL > 0.04 || cyanEnv > 0.02) {
-          ctx.strokeStyle = cyanEnv > 0.02 ? COL.info(alpha * cyanEnv * 0.7 + litL * 0.3) : COL.accent(litL * 0.45);
-          strokeSeg(na, nb);
-        }
-      }
-
-      for (let r2 = 0; r2 < waves.length; r2++) {
-        const rr3 = waves[r2].wr * scale;
-        if (rr3 <= 2) continue;
-        const wage2 = (now - waves[r2].t0) / WAVE_TRAVEL;
-        const ra = (1 - Math.min(wage2, 1)) * 0.24 * waves[r2].strength;
-        ctx.lineWidth = 1.6 * DPR;
-        ctx.strokeStyle = cyanEnv > 0.4 ? COL.info(ra) : COL.accFg(ra);
-        ctx.beginPath(); ctx.arc(cx, cy, rr3, 0, Math.PI * 2); ctx.stroke();
-      }
-
-      const drawGlow = (gx, gy, gr, bri) => {
-        const aV = Math.min(bri, 1.4);
-        if (cyanEnv < 0.98) {
-          const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-          g.addColorStop(0, COL.accFg(0.5 * aV * (1 - cyanEnv)));
-          g.addColorStop(0.4, COL.accent(0.18 * aV * (1 - cyanEnv)));
-          g.addColorStop(1, COL.accent(0));
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.fill();
-        }
-        if (cyanEnv > 0.02) {
-          const g2 = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-          g2.addColorStop(0, COL.info(0.5 * aV * cyanEnv));
-          g2.addColorStop(0.4, COL.info(0.18 * aV * cyanEnv));
-          g2.addColorStop(1, COL.info(0));
-          ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.fill();
-        }
-      };
-      for (let p = 0; p < nodes.length; p++) {
-        const no = nodes[p]; if (no.central) continue;
-        const rNorm = Math.min(no.r / maxR, 1);
-        const twk = reduce ? 0.5 : (0.5 + 0.5 * Math.sin(t * 0.6 + no.tw)) * 0.9;
-        const binB = (bins[no.bin] || 0) * Math.pow(1 - rNorm, 1.6) * 0.7;
-        let B = 0.14 + twk * 0.16 + no.lit * 1.0 + binB + level * 0.12;
-        if (B > 1.5) B = 1.5;
-        drawGlow(no.x, no.y, (2.4 + no.size * 5.0 + B * 7.5) * DPR, B);
-      }
-
-      const cn = nodes[0];
-      const beat = 1 + level * 0.55 + Math.sin(t * 2.2) * 0.04 + cn.lit * 0.4;
-      drawGlow(cn.x, cn.y, (10 + level * 10) * DPR * beat * 2.6, 1.4);
-
-      ctx.globalCompositeOperation = 'source-over';
-      const dotColor = (al, lit) => lit > 0.35
-        ? COL.fg(Math.min(0.6 + lit * 0.5, 1))
-        : (cyanEnv > 0.4 ? COL.info(al) : COL.accFg(al));
-      for (let q = 0; q < nodes.length; q++) {
-        const nq = nodes[q]; if (nq.central) continue;
-        const rN2 = Math.min(nq.r / maxR, 1);
-        const twk2 = reduce ? 0.5 : (0.5 + 0.5 * Math.sin(t * 0.6 + nq.tw)) * 0.9;
-        let B2 = 0.16 + twk2 * 0.18 + nq.lit * 1.0 + (bins[nq.bin] || 0) * Math.pow(1 - rN2, 1.6) * 0.6 + level * 0.12;
-        if (B2 > 1) B2 = 1;
-        const dot = (0.7 + nq.size * 1.5 + B2 * 1.4) * DPR;
-        ctx.beginPath(); ctx.arc(nq.x, nq.y, dot, 0, Math.PI * 2);
-        ctx.fillStyle = dotColor(0.35 + B2 * 0.65, nq.lit); ctx.fill();
-      }
-
-      ctx.beginPath(); ctx.arc(cn.x, cn.y, (5 + level * 4) * DPR * beat, 0, Math.PI * 2);
-      const cg = ctx.createRadialGradient(cn.x, cn.y, 0, cn.x, cn.y, (6 + level * 5) * DPR * beat);
-      cg.addColorStop(0, COL.fg(0.98));
-      cg.addColorStop(0.5, cyanEnv > 0.4 ? COL.info(0.85) : COL.accFg(0.9));
-      cg.addColorStop(1, cyanEnv > 0.4 ? COL.info(0) : COL.accent(0));
-      ctx.fillStyle = cg; ctx.fill();
-      ctx.beginPath(); ctx.arc(cn.x, cn.y, (9 + level * 8) * DPR * beat, 0, Math.PI * 2);
-      ctx.lineWidth = 1.4 * DPR;
-      ctx.strokeStyle = cyanEnv > 0.4 ? COL.info(0.4 + level * 0.4) : COL.accFg(0.35 + level * 0.4);
-      ctx.stroke();
-    };
-    this._netRaf = requestAnimationFrame(draw);
-  }
-
-  _spawnWave(strength) {
-    if (this._netReduce || !this._waves) return;
-    this._waves.push({ t0: performance.now(), strength, wr: 0 });
-    if (this._waves.length > 6) this._waves.shift();
-  }
-
   _renderMessages() {
     this.$messages.innerHTML = '';
     this._syncConv();
@@ -994,8 +721,7 @@ class OrchestratorPanel {
     // I1: empty state editorial cuando no hay mensajes.
     // Muestra la mark "J" grande + una frase editorial — coherente con el home/sidebar.
     if (this._isHeroState()) {
-      // Hero de la constelación: el saludo gigante pisa la red (el nodo central
-      // = Jarvis late detrás). Quick actions cablean a onQuickReply.
+      // Hero: el saludo gigante + quick actions (cablean a onQuickReply).
       const empty = document.createElement('div');
       empty.className = 'orch-empty';
       empty.innerHTML = `
@@ -1110,7 +836,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('orch-panel');
   if (!container) return;
 
-  // Arranca en el HERO de la constelación (saludo gigante + quick actions).
+  // Arranca en el HERO (saludo gigante + quick actions).
   // El historial real lo carga workspace.js con setMessages() al conectar.
   const panel = new OrchestratorPanel(container, {
     messages:    [],
@@ -1127,7 +853,7 @@ document.addEventListener('DOMContentLoaded', () => {
       window._orchOnStop?.();
     },
     onHeaderAction(action) {
-      // Bridge → workspace.js: 'history' | 'new-thread' | 'export' | 'clear-history'
+      // Bridge → workspace.js: 'new-thread'
       window._orchOnHeaderAction?.(action);
     },
   });

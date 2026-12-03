@@ -136,34 +136,14 @@ def init_db():
         ON project_skills(project_id, nombre)
     ''')
 
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS orquestador_historial (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            project_id  INTEGER NOT NULL,
-            thread_id   TEXT    NOT NULL,
-            mensajes    TEXT    NOT NULL DEFAULT '[]',
-            created_at  TEXT    NOT NULL,
-            updated_at  TEXT    NOT NULL,
-            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
-        )
-    ''')
+    # (orquestador_historial —threads guardados del chat de Jarvis— y
+    #  orquestador_uso —tokens del chat, que nadie leía— ya no se crean desde
+    #  2026-12. Una DB vieja las conserva intactas, sin uso.)
 
     # (El Web Builder v1 —tablas web_pages / wb_chats / wb_chat_mensajes— se
     #  eliminó 2026-07-11 para reconstruirlo desde cero. La nueva versión
     #  definirá su propio esquema. Una DB vieja conserva esas tablas huérfanas
     #  sin uso — no las dropeamos. Ver [[web-builder-v1-eliminado]].)
-
-    # Uso acumulado del orquestador por proyecto (tokens in/out + llamadas).
-    # Antes response.usage se tiraba — esto lo persiste para mostrar costo.
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS orquestador_uso (
-            project_id    INTEGER PRIMARY KEY,
-            input_tokens  INTEGER NOT NULL DEFAULT 0,
-            output_tokens INTEGER NOT NULL DEFAULT 0,
-            llamadas      INTEGER NOT NULL DEFAULT 0,
-            updated_at    TEXT    NOT NULL DEFAULT ''
-        )
-    ''')
 
     # (Las tablas jai_* del viejo "Jarvis AI" se quitaron junto con la feature;
     #  si una DB vieja todavía las tiene, quedan sin uso — no las dropeamos.)
@@ -308,43 +288,6 @@ def init_db():
 
     conn.commit()
     conn.close()
-
-
-def registrar_uso_orquestador(project_id: int, input_tokens: int, output_tokens: int):
-    """Acumula el uso de una llamada al orquestador en orquestador_uso (UPSERT).
-    Defensivo: nunca rompe el flujo del chat si falla."""
-    from datetime import datetime
-    conn = get_db()
-    try:
-        conn.execute(
-            '''INSERT INTO orquestador_uso (project_id, input_tokens, output_tokens, llamadas, updated_at)
-               VALUES (?, ?, ?, 1, ?)
-               ON CONFLICT(project_id) DO UPDATE SET
-                 input_tokens  = input_tokens  + excluded.input_tokens,
-                 output_tokens = output_tokens + excluded.output_tokens,
-                 llamadas      = llamadas      + 1,
-                 updated_at    = excluded.updated_at''',
-            (project_id, int(input_tokens or 0), int(output_tokens or 0), datetime.now().isoformat())
-        )
-        conn.commit()
-    finally:
-        conn.close()
-
-
-def obtener_uso_orquestador(project_id: int) -> dict:
-    """Uso acumulado del orquestador para un proyecto (ceros si no hay)."""
-    conn = get_db()
-    try:
-        row = conn.execute(
-            'SELECT input_tokens, output_tokens, llamadas FROM orquestador_uso WHERE project_id = ?',
-            (project_id,)
-        ).fetchone()
-    finally:
-        conn.close()
-    if not row:
-        return {'input_tokens': 0, 'output_tokens': 0, 'llamadas': 0}
-    return {'input_tokens': row['input_tokens'], 'output_tokens': row['output_tokens'],
-            'llamadas': row['llamadas']}
 
 
 def purgar_task_events(keep: int = 5000):
