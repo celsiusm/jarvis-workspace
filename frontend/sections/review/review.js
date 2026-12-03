@@ -204,7 +204,7 @@
           `aria-current="${activo}" data-tip="${escAttr(f.path)}" data-tip-side="left">` +
           `<input type="checkbox" class="check rv-check" data-path="${escAttr(f.path)}"${marcado} aria-label="${escAttr(_L('Seleccionar', 'Select') + ' ' + f.path)}">` +
           `<span class="rv-estado ${esc(st.estado)}" aria-hidden="true">${esc(st.estado)}</span>` +
-          `<span class="rv-path">&lrm;${esc(f.path)}</span>` +
+          `<span class="rv-path">&lrm;${esc(f.path)}&lrm;</span>` +
           ((f.tambien || []).length
             ? `<span class="rv-tambien" data-tip="${escAttr(_L('Otro agente también tiene cambios sin commitear acá. El commit del grupo sube solo los de este agente.', 'Another agent also has uncommitted changes here. The group commit only takes this agent\'s.') + ' (' + f.tambien.join(', ') + ')')}">+ ${esc(f.tambien.join(', '))}</span>`
             : '') +
@@ -347,7 +347,7 @@
 
   async function _mostrarDiff(path) {
     const bar = $('.rv-filebar');
-    if (bar) bar.innerHTML = `<span class="rv-fpath">&lrm;${esc(path)}</span>`;
+    if (bar) bar.innerHTML = `<span class="rv-fpath">&lrm;${esc(path)}&lrm;</span>`;
     const host = $('#rv-diff-host');
     const text = $('.rv-textdiff');
     if (text) { text.hidden = true; text.innerHTML = ''; }
