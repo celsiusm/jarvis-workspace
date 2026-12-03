@@ -106,11 +106,10 @@
 .sx-row-wrap { flex-wrap: wrap; row-gap: 8px; }
 .sx-row-wrap .group-row__control { margin-left: auto; }
 
-/* Jump from the search: a short, quiet highlight */
-.sx-hit { animation: sx-hit 1.4s var(--ease-out); }
-.group-row.sx-hit, .sx-grp.sx-hit > .group { animation-name: sx-hit-bg; }
-@keyframes sx-hit { from { opacity: .4; } to { opacity: 1; } }
-@keyframes sx-hit-bg { from { background-color: var(--ob-accent-14); } }
+/* Jump from the search: the target row (or group) flashes a faint accent
+   tint that fades out — motion that explains where you landed. */
+.group-row.sx-hit, .sx-grp.sx-hit > .group, .sx-grp.sx-hit > .ap-modos { animation: sx-hit 1.4s var(--ease-out); }
+@keyframes sx-hit { from { background-color: var(--ob-accent-14); } }
 
 .sx-loading, .sx-error {
   display: flex; align-items: center; gap: 8px;
