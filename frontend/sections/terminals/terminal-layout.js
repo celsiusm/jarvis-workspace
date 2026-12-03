@@ -977,10 +977,10 @@
           if (!el) continue;
           const esMax = (String(id) === String(_maximizedId));
           el.style.display = esMax ? '' : 'none';
-          if (esMax) {
+          if (esMax) {   // fills the grid, keeping the same outer gutter as the mosaic
             el.style.position = 'absolute';
-            el.style.left = '0px'; el.style.top = '0px';
-            el.style.width = '100%'; el.style.height = '100%';
+            el.style.left = GAP + 'px'; el.style.top = GAP + 'px';
+            el.style.width = `calc(100% - ${GAP * 2}px)`; el.style.height = `calc(100% - ${GAP * 2}px)`;
           }
         }
         return;
@@ -1383,7 +1383,7 @@
         if (cntBtn) {
           _previewN = Math.min(6, Math.max(2, _previewN + Number(cntBtn.dataset.cnt)));
           _hideGhost();                        // la proyección vieja no corresponde al nuevo conteo
-          _openDispPanel(document.getElementById('terminals-mode-btn'));
+          _openDispPanel(document.getElementById('jw-layout-btn'));
           return;
         }
         const tileEl = e.target.closest('.tsnap-tile');
@@ -1642,7 +1642,7 @@
     let _dispOpen = false;
     function _onDocDisp(e) {
       if (!_snapBar) return;
-      if (_snapBar.contains(e.target) || e.target.closest('#terminals-mode-btn')) return;
+      if (_snapBar.contains(e.target) || e.target.closest('#jw-layout-btn, .menu')) return;
       _closeDispPanel();
     }
     function _onKeyDisp(e) { if (e.key === 'Escape') _closeDispPanel(); }
@@ -1720,32 +1720,14 @@
         document.addEventListener('keydown', _onKeyDisp, true);
       }, 0);
     }
-    function _ensureModeBtn() {
-      if (typeof document === 'undefined') return;
-      const bar = document.querySelector('.jw-bar-right');
-      if (!bar) return;
-      // El botón "Reordenar" suelto sigue oculto: su acción vive dentro del panel.
-      const reset = document.getElementById('terminals-reset-btn');
-      if (reset) reset.style.display = 'none';
-      if (document.getElementById('terminals-mode-btn')) { _syncModeBtn(); return; }
-      const b = document.createElement('button');
-      b.id = 'terminals-mode-btn'; b.type = 'button'; b.className = 'jw-icon-btn';
-      b.setAttribute('aria-label', 'Disposición de terminales');
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        _dispOpen ? _closeDispPanel() : _openDispPanel(b);
-      });
-      if (reset && reset.parentNode === bar) reset.insertAdjacentElement('afterend', b);
-      else bar.insertBefore(b, bar.firstChild);
-      _syncModeBtn();
-    }
+    // The top bar owns the «Disposición» button (#jw-layout-btn, shell); its
+    // menu opens this picker through TerminalLayout.abrirDisposicion(). Here we
+    // only reflect the open state on it.
+    function _ensureModeBtn() { _syncModeBtn(); }
     function _syncModeBtn() {
       if (typeof document === 'undefined') return;
-      const b = document.getElementById('terminals-mode-btn');
-      if (!b) return;
-      b.innerHTML = _SVG.grid;
-      b.title = 'Disposición de terminales';
-      b.classList.toggle('activo', _dispOpen);
+      const b = document.getElementById('jw-layout-btn');
+      if (b) b.setAttribute('aria-pressed', _dispOpen ? 'true' : 'false');
     }
 
     Object.assign(global.TerminalLayout = global.TerminalLayout || {}, {
@@ -1779,6 +1761,9 @@
         _ensureModeBtn();
       },
       setRefitCallback(fn) { _refitCb = fn; },
+      /** Open / close the visual layout picker (the bar's «Disposición» menu). */
+      abrirDisposicion(anchor) { if (_dispOpen) _closeDispPanel(); else _openDispPanel(anchor || null); },
+      cerrarDisposicion() { if (_dispOpen) _closeDispPanel(); },
       isInteracting() { return _interacting; },
       // Drags EXTERNOS (splitter del dock): marcan interacción al agarrar y la
       // liberan al soltar; con el flag puesto, relayoutAll() solo renderiza.

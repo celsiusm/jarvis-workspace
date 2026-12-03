@@ -8,7 +8,7 @@
   'use strict';
 
   // ── Constantes ────────────────────────────────────────────────────
-  const DEFAULT_W = 320, MIN_W = 300, MAX_FRAC = 0.70;   // 340→320: +20px para terminales por defecto (la persistencia del usuario manda)
+  const DEFAULT_W = 360, MIN_W = 300, MAX_FRAC = 0.70;   // spec §8.4: 360 por defecto (la persistencia del usuario manda)
   // La pestaña «Archivos» tiene SU ancho (es angosta: un árbol): baja hasta 180 px
   // y por debajo de 240 px pasa a modo compacto (acciones en «⋯», chips de ícono).
   const DEFAULT_FILES_W = 260, MIN_FILES_W = 180, COMPACT_W = 240;
@@ -179,6 +179,18 @@
         editor: false, tasks: false, review: true, files: true, web: false },
     };
     let _wired = false;
+    // Agent mode (JarvisShell.abrirAgente): the dock shows #jw-agente-dock (the
+    // agent's context) instead of the project tabs. Its open state and width are
+    // its own (global, not per project) so each view keeps its shape.
+    let _modo = 'proyecto';
+    const K_AG_OPEN = 'jarvis.dock.agente.open', K_AG_W = 'jarvis.dock.agente.w';
+    let _ag = { open: true, width: 340 };
+    try {
+      if (localStorage.getItem(K_AG_OPEN) === '0') _ag.open = false;
+      const w = parseInt(localStorage.getItem(K_AG_W), 10);
+      if (!Number.isNaN(w)) _ag.width = Math.max(MIN_W, w);
+    } catch (_) {}
+    const _persistAg = () => { try { localStorage.setItem(K_AG_OPEN, _ag.open ? '1' : '0'); localStorage.setItem(K_AG_W, String(_ag.width)); } catch (_) {} };
 
     const $ = (id) => document.getElementById(id);
     const _dock = () => $('jw-dock');
@@ -294,6 +306,15 @@
 
     // ── Dispatch: aplica una acción pura y re-renderiza ─────────────
     function _dispatch(action) {
+      if (_modo === 'agente') {
+        if (action.type === 'open' || action.type === 'close' || action.type === 'toggle') {
+          _ag.open = action.type === 'toggle' ? !_ag.open : action.type === 'open';
+          _persistAg();
+          _renderAgente();
+          return;
+        }
+        if (action.type !== 'notify') return;   // project tabs don't exist in agent mode
+      }
       const prev = _state;
       _state = nextState(_state, action);
       _render(prev);
@@ -310,9 +331,28 @@
     }
 
     // ── Render: vuelca el estado al DOM del contrato ────────────────
+    function _renderAgente() {
+      const dock = _dock();
+      if (!dock) return;
+      dock.classList.add('jw-dock--agente');
+      dock.classList.remove('jw-dock--max', 'compacto');
+      dock.hidden = !_ag.open;
+      dock.style.width = clampWidth(_ag.width, _contentW() || 2000) + 'px';
+      const splitter = $('jw-dock-splitter');
+      if (splitter) splitter.hidden = !_ag.open;
+      const host = $('jw-agente-dock');
+      if (host) host.hidden = false;
+      const toggle = $('jw-dock-toggle');
+      if (toggle) { toggle.classList.toggle('activo', _ag.open); toggle.setAttribute('aria-pressed', _ag.open ? 'true' : 'false'); }
+      const tbadge = $('jw-dock-badge');
+      if (tbadge) tbadge.hidden = true;
+    }
+
     function _render(prev) {
       const dock = _dock();
       if (!dock) return;
+      if (_modo === 'agente') { _renderAgente(); return; }
+      dock.classList.remove('jw-dock--agente');
 
       // Visibilidad del dock + splitter
       dock.hidden = !_state.open;
@@ -335,11 +375,7 @@
         btn.classList.toggle('activa', _state.open && _state.tab === tab);
         btn.setAttribute('aria-selected', (_state.open && _state.tab === tab) ? 'true' : 'false');
         const b = btn.querySelector('.jw-badge');
-        if (b) {
-          const n = _state.badges[tab] | 0;
-          b.textContent = n > 99 ? '99+' : String(n);
-          b.hidden = n === 0;
-        }
+        if (b) b.hidden = (_state.badges[tab] | 0) === 0;   // unread = a dot, never a number
       });
 
       // Panes: solo el activo visible (display:none vía hidden)
@@ -353,6 +389,10 @@
         max.hidden = !MAXIMIZABLE.has(_state.tab);
         max.classList.toggle('activo', _state.maximized);
         max.setAttribute('aria-pressed', _state.maximized ? 'true' : 'false');
+        const tip = _state.maximized ? 'Restaurar panel' : 'Maximizar panel';
+        max.setAttribute('data-tip', tip);
+        max.setAttribute('aria-label', tip);
+        max.setAttribute('data-tip-kbd', _state.maximized ? 'Esc' : '');
       }
 
       // Toggle ▣ del bar: estado on/off + badge suma
@@ -362,11 +402,7 @@
         toggle.setAttribute('aria-pressed', _state.open ? 'true' : 'false');
       }
       const tbadge = $('jw-dock-badge');
-      if (tbadge) {
-        const total = badgeTotal(_state.badges);
-        tbadge.textContent = total > 99 ? '99+' : String(total);
-        tbadge.hidden = total === 0;
-      }
+      if (tbadge) tbadge.hidden = badgeTotal(_state.badges) === 0;
 
       // Callbacks de relayout/refit: se disparan cuando cambia algo que
       // afecta el espacio del mosaico o el contenido de un pane.
@@ -408,7 +444,7 @@
       // su banner en cada uno y tritura el scrollback. Mismo patrón que los
       // divisores internos del grid (terminal-layout.js _onDividerDown).
       global.TerminalLayout?.setInteracting?.(true);
-      _rz = { startX: e.clientX, baseW: anchoDe(_state), raf: 0 };
+      _rz = { startX: e.clientX, baseW: _modo === 'agente' ? _ag.width : anchoDe(_state), raf: 0 };
       document.getElementById('jw-dock-splitter')?.classList.add('drag');
       document.addEventListener('pointermove', _onSplitterMove);
       document.addEventListener('pointerup', _onSplitterUp, { once: true });
@@ -424,12 +460,13 @@
       // Escala puesta hay que traducirlo o el borde se escapa del cursor (a 125%
       // el dock crecía 125px por cada 100 de arrastre).
       const dx = global.JarvisEscala?.aCss?.(_rz.startX - e.clientX) ?? (_rz.startX - e.clientX);
-      const px = clampWidth(_rz.baseW + dx, _contentW(), minDe(_state.tab));
-      _state = Object.assign({}, _state, _state.tab === 'files' ? { filesWidth: px } : { width: px });
+      const px = clampWidth(_rz.baseW + dx, _contentW(), _modo === 'agente' ? MIN_W : minDe(_state.tab));
+      if (_modo === 'agente') _ag.width = px;
+      else _state = Object.assign({}, _state, _state.tab === 'files' ? { filesWidth: px } : { width: px });
       const dock = _dock();
       if (dock) {
         dock.style.width = px + 'px';   // px directos, sin transición
-        dock.classList.toggle('compacto', _state.tab === 'files' && esCompacto(px));
+        dock.classList.toggle('compacto', _modo !== 'agente' && _state.tab === 'files' && esCompacto(px));
       }
       const sp = document.getElementById('jw-dock-splitter');
       if (sp) sp.dataset.px = `${px} px`;
@@ -451,8 +488,8 @@
       document.body.classList.remove('jw-resizing');
       document.getElementById('jw-dock-splitter')?.classList.remove('drag');
       // Resize real del usuario: persiste el ancho al destino correcto (por-agente
-      // si hay una card maximizada, global si no).
-      _commitWidthPersist();
+      // si hay una card maximizada, global si no; el del modo agente, aparte).
+      if (_modo === 'agente') _persistAg(); else _commitWidthPersist();
       // Liberar la interacción ANTES del relayout: este es el refit ÚNICO
       // del drag (un solo resize a tmux, un solo redraw del TUI).
       global.TerminalLayout?.setInteracting?.(false);
@@ -544,10 +581,12 @@
         _restore();
         _render(null);
       },
-      open(tab)  { _dispatch({ type: 'open', tab }); },
+      // A project tab asked for from agent mode (Ctrl+J, «Revisar cambios»…)
+      // brings the project view back first (JarvisShell flips the mode synchronously).
+      open(tab)  { if (tab && _modo === 'agente') global.JarvisShell?.abrirProyecto?.(); _dispatch({ type: 'open', tab }); },
       close()    { _dispatch({ type: 'close' }); },
       toggle()   { _dispatch({ type: 'toggle' }); },
-      setTab(t)  { _dispatch({ type: 'setTab', tab: t }); },
+      setTab(t)  { if (_modo === 'agente') global.JarvisShell?.abrirProyecto?.(); _dispatch({ type: 'setTab', tab: t }); },
       notify(t, n = 1) { _dispatch({ type: 'notify', tab: t, n }); },
       setMaximized(v) { _dispatch({ type: 'setMax', value: v }); },
       // Pantalla completa de un AGENTE (card de terminal maximizada). No confundir
@@ -569,8 +608,22 @@
         if (id != null && _maxAgentId === String(id)) _exitAgentContext();
         try { if (id != null) { localStorage.removeItem(_kAgentW(id)); localStorage.removeItem(_kAgentTab(id)); localStorage.removeItem(_kAgentOpen(id)); } } catch (_) {}
       },
-      isOpen()   { return _state.open; },
-      activeTab(){ return _state.open ? _state.tab : null; },
+      isOpen()   { return _modo === 'agente' ? _ag.open : _state.open; },
+      /** 'proyecto' | 'agente' (JarvisShell). Agent mode shows #jw-agente-dock. */
+      setModo(m) {
+        const nuevo = m === 'agente' ? 'agente' : 'proyecto';
+        if (nuevo === _modo) return;
+        _modo = nuevo;
+        const host = $('jw-agente-dock');
+        if (host) host.hidden = _modo !== 'agente';
+        if (_modo === 'agente') { _renderAgente(); return; }
+        const dock = _dock();
+        if (dock) dock.classList.remove('jw-dock--agente');
+        _render(null);
+        if (_state.open) _cb.onTabShown?.(_state.tab);
+      },
+      modo() { return _modo; },
+      activeTab(){ return (_modo !== 'agente' && _state.open) ? _state.tab : null; },
       isMaximized() { return _state.maximized; },
       // Al cambiar de proyecto: re-apuntar y restaurar open/tab del nuevo.
       onProjectChanged(projectId) {

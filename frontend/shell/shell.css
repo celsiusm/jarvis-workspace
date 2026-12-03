@@ -1,0 +1,305 @@
+/* ═══════════════════════════════════════════════════════════════
+   JARVIS — Workspace shell (redesign 2026-12, spec ade-diseno §8)
+   The frame around everything: sidebar slot, top bar, content row,
+   the two agent hosts, empty states, the voice HUD and the command
+   palette. Tokens and primitives only (shared/DESIGN.md): no
+   gradients, glows, blur or decorative keyframes. Nothing here is
+   animated or blurred next to a live xterm canvas.
+═══════════════════════════════════════════════════════════════ */
+
+:root {
+  --jw-strip-w: 248px;   /* sidebar */
+  --jw-rail-w:  52px;    /* collapsed rail (Ctrl+B) */
+  --jw-bar-h:   40px;    /* top bar = sidebar header = dock header (one baseline) */
+}
+
+body { background: var(--ob-bg-0); }
+
+/* ── Frame ─────────────────────────────────────────────────────── */
+.jw-strip {
+  position: fixed; left: 0; top: 0; z-index: var(--z-panel);
+  width: var(--jw-strip-w); height: var(--jw-vh, 100vh);
+  display: flex; flex-direction: column;
+  background: var(--ob-bg-0);
+  border-right: 1px solid var(--ob-line-1);
+  color: var(--ob-fg-1);
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui);
+}
+body.jw-rail .jw-strip { width: var(--jw-rail-w); }
+
+/* Width changes are instant (never animate width: it reflows every xterm). */
+.jw-main {
+  margin-left: var(--jw-strip-w);
+  height: var(--jw-vh, 100vh);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  background: var(--ob-bg-0);
+}
+body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
+
+/* ── Top bar (40 px) ───────────────────────────────────────────── */
+.jw-bar {
+  position: relative;
+  height: var(--jw-bar-h); flex: none;
+  display: flex; align-items: center; gap: var(--sp-1);
+  padding: 0 var(--sp-2);
+  background: var(--ob-bg-0);
+  border-bottom: 1px solid var(--ob-line-1);
+}
+.jw-bar-right { margin-left: auto; display: flex; align-items: center; gap: var(--sp-0_5); }
+.jw-bar [hidden] { display: none !important; }
+.jw-bar .btn-icon[aria-pressed="true"] { background: var(--ob-active); color: var(--ob-fg-0); }
+
+/* Breadcrumb: left aligned. Project 13/500 · «/» · branch (mono). In agent
+   mode it reads «Agentes / Nombre». */
+.jw-crumb {
+  display: flex; align-items: center; gap: var(--sp-1_5);
+  min-width: 0; padding-left: var(--sp-1);
+  white-space: nowrap; overflow: hidden;
+}
+.jw-crumb-t { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; max-width: 40ch; }
+.jw-crumb-sep { color: var(--ob-fg-4); flex: none; }
+.jw-crumb-sub { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-3);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jw-crumb-sub:empty, .jw-crumb-sub:empty + * { display: none; }
+.jw-crumb-sep:has(+ .jw-crumb-sub:empty) { display: none; }
+.jw-crumb-btn {
+  display: inline-flex; align-items: center; gap: var(--sp-1_5); min-width: 0;
+  height: var(--h-sm); padding: 0 var(--sp-1_5); margin-left: calc(-1 * var(--sp-1_5));
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit;
+  cursor: default;
+}
+.jw-crumb-btn:hover { background: var(--ob-hover); }
+.jw-crumb [hidden] { display: none; }
+
+/* WS state: only when NOT connected, as quiet text (ws-status.js sets title). */
+.jw-ws-dot { font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-work); white-space: nowrap; }
+.jw-ws-dot[hidden] { display: none; }
+.jw-ws-dot::after { content: attr(title); }
+.jw-ws-dot[data-estado="caido"] { color: var(--ob-err); }
+
+/* ── Content row: editor · terminals · agent host · splitter · dock ── */
+.jw-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: var(--ob-bg-0); }
+.jw-content .panel-terminales { flex: 1; min-width: 0; }
+.panel-terminales { display: flex; flex-direction: column; overflow: hidden; background: var(--ob-bg-0); }
+.panel-terminales-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
+
+/* Agent mode (JarvisShell.modo() === 'agente'): the agent chat owns the main
+   column; terminals and editor step aside (display:none — xterm freezes its
+   size under 60×40 and refits when the project comes back). */
+.jw-agente-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  overflow: hidden; background: var(--ob-bg-1); }
+.jw-agente-main[hidden] { display: none; }
+.jw-content[data-modo="agente"] .panel-terminales,
+.jw-content[data-modo="agente"] #jw-editor,
+.jw-content[data-modo="agente"] #jw-editor-split { display: none !important; }
+
+/* ── Empty states (§8.8): one recipe ──────────────────────────── */
+.terminals-empty, .jw-welcome {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  padding: var(--sp-6);
+  overflow: auto;
+  animation: ob-fade-in var(--dur-3) var(--ease-out);
+}
+.terminals-empty.oculto, .jw-welcome.oculto { display: none; }
+.es { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+  max-width: 420px; text-align: center; }
+/* The original Jarvis mark (owner decision: keep it exactly). Static; while
+   dictating it scales a hair with the voice (voice-field.js writes --vf-i). */
+.es-mark { width: 56px; height: 56px; object-fit: contain; margin-bottom: var(--sp-2);
+  scale: calc(1 + var(--vf-i, 0) * 0.05); }
+.es-title { margin: 0; font: 600 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-0); }
+.es-title--xl { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: -0.015em; }
+.es-desc { margin: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); max-width: 46ch; }
+.es-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); }
+.es-hint { margin: var(--sp-4) 0 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+  display: inline-flex; align-items: center; gap: var(--sp-1_5); }
+
+/* ── Voice HUD (#ptt-indicator .voice-pill) — flat float ─────────
+   A raised chip at the bottom centre: bg-2 + one shadow. No blur (it
+   floats over live terminals), no glow, no breathing. Recording reads as
+   the --ob-info mic + the live waveform; the transcript is plain Inter. */
+.voice-pill {
+  position: fixed; bottom: var(--sp-6); left: 50%; z-index: var(--z-ptt);
+  transform: translateX(-50%) translateY(4px);
+  display: inline-flex; align-items: center; gap: var(--sp-2);
+  height: var(--h-xl); padding: 0 var(--sp-2) 0 var(--sp-1);
+  border-radius: var(--radius-pill);
+  background: var(--ob-bg-2); color: var(--ob-fg-1);
+  box-shadow: var(--shadow-pop);
+  font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui);
+  opacity: 0; pointer-events: none; isolation: isolate;
+  cursor: grab; touch-action: none;
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+}
+.voice-pill.visible { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+.voice-pill[data-mode="idle"] { height: var(--h-lg); }
+.voice-pill.moved, .voice-pill.moved.visible { transform: none; right: auto; bottom: auto; }
+.voice-pill.dragging { cursor: grabbing; transition: none; user-select: none; }
+.voice-pill::after { content: none; }
+
+.vp-orb { position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--ob-info); background: var(--ob-info-08); }
+.voice-pill[data-mode="idle"] .vp-orb { width: 24px; height: 24px; color: var(--ob-fg-2); background: var(--ob-hover); }
+.vp-orb svg { width: 14px; height: 14px; }
+.vp-orb::before { content: none; }
+.vp-rec-dot { position: absolute; top: 0; right: 0; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--ob-err); box-shadow: 0 0 0 2px var(--ob-bg-2); }
+
+.vp-wave { display: flex; align-items: center; gap: 2px; height: 20px; flex: none; }
+.vp-wave i { width: 2px; height: 20px; border-radius: var(--radius-pill); background: var(--ob-fg-2);
+  transform: scaleY(.12); transform-origin: center; transition: transform 80ms linear; will-change: transform; }
+.voice-pill[data-mode="idle"] .vp-wave { height: 14px; }
+.voice-pill[data-mode="idle"] .vp-wave i { height: 14px; opacity: .45; transform: scaleY(.3); }
+
+.vp-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding-right: var(--sp-0_5); }
+.vp-status { display: flex; align-items: center; gap: var(--sp-1); font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui);
+  color: var(--ob-fg-3); white-space: nowrap; }
+.vp-en { font: 500 var(--text-2xs)/var(--leading-2xs) var(--font-ui); color: var(--ob-fg-2); background: var(--ob-hover);
+  border-radius: var(--radius-xs); padding: 0 var(--sp-1); }
+.vp-transrow { display: flex; align-items: baseline; gap: 1px; min-width: 0; }
+.vp-transrow:has(.vp-trans:empty) { display: none; }
+.vp-trans { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0);
+  max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vp-cursor { display: none; }
+
+.vp-right { display: flex; align-items: center; gap: var(--sp-1_5); flex: none; }
+.vp-hint { font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; }
+.vp-kbd { font: 500 var(--text-xs)/18px var(--font-ui); color: var(--ob-fg-2); background: var(--ob-hover);
+  border-radius: var(--radius-xs); padding: 0 var(--sp-1); box-shadow: inset 0 -1px 0 var(--ob-line-2); white-space: nowrap; }
+.vp-kbd:empty { display: none; }
+.vp-gear { flex: none; width: var(--h-sm); height: var(--h-sm); border: 0; border-radius: var(--radius-sm);
+  display: grid; place-items: center; background: transparent; color: var(--ob-fg-3); cursor: default; }
+.vp-gear:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
+.vp-gear svg { width: 14px; height: 14px; }
+
+.voice-pill[data-mode="rec"] .vp-text, .voice-pill[data-mode="rec"] .vp-right, .voice-pill[data-mode="rec"] .vp-gear { display: none; }
+.voice-pill[data-mode="idle"] .vp-text, .voice-pill[data-mode="idle"] .vp-right, .voice-pill[data-mode="idle"] .vp-rec-dot { display: none; }
+.voice-pill[data-mode="warn"] :is(.vp-wave, .vp-status, .vp-right, .vp-gear, .vp-rec-dot) { display: none; }
+.voice-pill[data-mode="warn"] .vp-orb { color: var(--ob-work); background: var(--ob-work-08); }
+.voice-pill[data-mode="warn"] .vp-trans { color: var(--ob-fg-1); white-space: normal; }
+.voice-pill[data-mode="proc"] :is(.vp-wave, .vp-right, .vp-gear, .vp-status, .vp-rec-dot) { display: none; }
+.voice-pill[data-mode="proc"] .vp-trans { color: var(--ob-fg-2); }
+/* Transcribing: the working spinner (the only infinite animation) in the orb. */
+.voice-pill[data-mode="proc"] .vp-orb svg { display: none; }
+.voice-pill[data-mode="proc"] .vp-orb::after {
+  content: ""; width: 12px; height: 12px; border-radius: 50%;
+  border: 1.5px solid color-mix(in oklch, var(--ob-fg-2) 25%, transparent); border-top-color: var(--ob-fg-2);
+  animation: ob-spin .8s steps(8) infinite;
+}
+
+/* Voice options popover (opens from the idle pill) */
+.vp-pop {
+  position: fixed; z-index: var(--z-popover); width: 280px; padding: var(--sp-1);
+  border-radius: var(--radius); background: var(--ob-bg-2); box-shadow: var(--shadow-pop);
+  color: var(--ob-fg-1); font: 400 var(--text-base)/var(--leading-base) var(--font-ui);
+  opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(4px);
+  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+}
+.vp-pop.visible { opacity: 1; pointer-events: auto; transform: translateX(-50%); }
+.vp-pop-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-2); }
+.vp-pop-head .vp-orb { width: 22px; height: 22px; }
+.vp-pop-title { font-weight: 600; color: var(--ob-fg-0); }
+.vp-grip { flex: none; width: 16px; height: 24px; display: grid; place-items: center; color: var(--ob-fg-3); cursor: grab; touch-action: none; }
+.vp-grip:hover { color: var(--ob-fg-1); }
+.vp-grip svg { width: 13px; height: 13px; }
+body:has(.voice-pill.dragging) .vp-grip { cursor: grabbing; }
+.vp-opt { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1_5) var(--sp-2); border-radius: var(--radius-sm); cursor: default; }
+.vp-opt:hover { background: var(--ob-bg-3); }
+.vp-opt-ic { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--ob-fg-2); }
+.vp-opt-ic svg { width: 16px; height: 16px; }
+.vp-opt-tx { display: flex; flex-direction: column; min-width: 0; }
+.vp-opt-tit { font-weight: 500; color: var(--ob-fg-0); }
+.vp-opt-sub { font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
+.vp-sw { margin-left: auto; flex: none; width: 28px; height: 16px; border-radius: var(--radius-pill); position: relative;
+  background: color-mix(in oklch, var(--ob-fg-0) 18%, transparent); transition: background var(--dur-2) var(--ease-out); }
+.vp-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--ob-bg-void); transition: transform var(--dur-2) var(--ease-out); }
+:root:not([data-mode="light"]) .vp-sw::after { background: var(--ob-fg-0); }
+.vp-opt[data-on="1"] .vp-sw { background: var(--ob-accent); }
+.vp-opt[data-on="1"] .vp-sw::after { transform: translateX(12px); background: var(--ob-on-accent); }
+.vp-pop-div { height: 1px; background: var(--ob-line-1); margin: var(--sp-1) calc(-1 * var(--sp-1)); }
+.vp-pop-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1_5) var(--sp-2) var(--sp-1); flex-wrap: wrap; }
+.vp-foot-hint { font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; }
+.vp-foot-link { margin-left: auto; font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-accent-fg);
+  background: none; border: 0; padding: 0; cursor: pointer; }
+.vp-foot-link:hover { text-decoration: underline; }
+
+/* ── «La ventana te escucha» (voice-field.js) — empty state only ──
+   Reduced to the one thing that carries information: a quiet spectrum of
+   the live mic level along the bottom edge. Flat bars, no gradients, no
+   halo. It never mounts over the terminal mosaic. */
+.vfield { position: fixed; inset: 0; pointer-events: none; z-index: var(--z-modal);
+  opacity: 0; transition: opacity var(--dur-3) var(--ease-out); --vf-i: 0; }
+.vfield.on { opacity: 1; }
+.vf-e, .vf-breath { display: none; }
+.vf-spec { position: absolute; left: 0; right: 0; bottom: 0; height: 64px;
+  display: flex; align-items: flex-end; justify-content: center; gap: 6px; padding: 0 var(--sp-6);
+  opacity: 0; transition: opacity var(--dur-3) var(--ease-out); }
+.vfield[data-mode="rec"] .vf-spec { opacity: .55; }
+.vf-spec i { width: 3px; height: 100%; transform-origin: bottom; transform: scaleY(.02);
+  border-radius: var(--radius-pill); background: var(--ob-info); will-change: transform; }
+
+/* ── Command palette (Ctrl+K, shell/paleta.js) — §7.15 ──────────── */
+.pal-scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--ob-overlay);
+  display: flex; justify-content: center; align-items: flex-start;
+  padding-top: calc(var(--jw-vh, 100vh) * .14);
+  animation: ob-fade-in var(--dur-2) var(--ease-out); }
+.pal {
+  width: min(600px, calc(var(--jw-vw, 100vw) - 32px));
+  max-height: calc(var(--jw-vh, 100vh) * .7);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--ob-bg-2); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog);
+  animation: ob-modal-in var(--dur-3) var(--ease-out);
+}
+.pal-in { display: flex; align-items: center; gap: var(--sp-2); height: 44px; padding: 0 var(--sp-4);
+  border-bottom: 1px solid var(--ob-line-1); color: var(--ob-fg-3); flex: none; }
+.pal-in > svg { flex: none; }
+.pal-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
+  font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-0); }
+.pal-in input::placeholder { color: var(--ob-fg-4); }
+.pal-in .pal-scope { flex: none; }
+.pal-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1); }
+.pal-group { padding: var(--sp-2) var(--sp-2) var(--sp-0_5); font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
+.pal-row {
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%;
+  height: var(--h-lg); padding: 0 var(--sp-2); border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--ob-fg-1); text-align: left; cursor: default;
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui);
+}
+.pal-row[aria-selected="true"] { background: var(--ob-bg-3); color: var(--ob-fg-0); }
+.pal-ic { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--ob-fg-2); }
+.pal-ic > svg, .pal-ic > img { width: 16px; height: 16px; }
+.pal-tile { width: 16px; height: 16px; border-radius: var(--radius-xs); display: grid; place-items: center;
+  font: 600 var(--text-2xs)/1 var(--font-ui); background: var(--ob-active); color: var(--ob-fg-1); }
+.pal-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pal-t mark { background: none; color: var(--ob-fg-0); font-weight: 600; }
+.pal-m { margin-left: auto; flex: 0 1 auto; min-width: 0; padding-left: var(--sp-3);
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pal-row .kbd { flex: none; margin-left: var(--sp-2); }
+.pal-m + .kbd { margin-left: var(--sp-2); }
+.pal-vacio { padding: var(--sp-6) var(--sp-4); text-align: center; color: var(--ob-fg-3); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.pal-foot { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--h-md); padding: 0 var(--sp-4);
+  border-top: 1px solid var(--ob-line-1); font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
+.pal-foot .kbd { margin-right: var(--sp-1); }
+
+/* Transitional: what the shell paints in the agent host while the agents
+   module has no montar() yet (see shell/modo.js _placeholder). */
+.jw-agente-main > .es { margin: auto; }
+.jw-agente-main > .es svg { width: 48px; height: 48px; }
+
+/* Breadcrumb link «Agentes» (agent mode) */
+.jw-crumb-lnk { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+.jw-crumb-btn:hover .jw-crumb-lnk { color: var(--ob-fg-1); }
+
+/* In agent mode the project rows step back: no selection, no nested terminals. */
+body.jw-modo-agente .sb-row.activo { background: transparent; }
+body.jw-modo-agente .sb-row.activo .sb-row-name { font-weight: 400; color: var(--ob-fg-1); }
+body.jw-modo-agente .sb-terms { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .terminals-empty, .jw-welcome, .pal-scrim, .pal { animation: none; }
+}

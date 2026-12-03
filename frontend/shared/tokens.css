@@ -496,3 +496,25 @@ body {
 /* Deprecated names kept so old `animation:` declarations stay valid (now static). */
 @keyframes ob-pulse    { from { opacity: 1 } to { opacity: 1 } }
 @keyframes ob-shimmer  { from { opacity: 1 } to { opacity: 1 } }
+
+/* ═══ LIGHT TERMINAL (opt-in, shell redesign 2026-12) ═══
+   By default the terminal stays graphite in light mode: Claude Code / Codex
+   dark themes paint truecolor white text that a light canvas would hide.
+   Who runs their CLIs with a light theme can turn this on (the top bar's
+   «Disposición» menu → «Terminal clara»; html[data-terminal="clara"],
+   persisted in localStorage jarvis.terminal.clara). terminal.js re-reads
+   --ob-term-* on 'theme-changed'. Palette ≥ 4.5:1 on white (GitHub light). */
+:root[data-mode="light"][data-terminal="clara"] {
+  --ob-bg-terminal:    #ffffff;
+  --ob-term-fg:        #1f2328;
+  --ob-term-cursor:    #18181b;
+  --ob-term-sel:       color-mix(in oklch, var(--ob-accent) 20%, transparent);
+  --ob-term-black:     #24292f;  --ob-term-black-b:   #57606a;
+  --ob-term-red:       #cf222e;  --ob-term-red-b:     #a40e26;
+  --ob-term-green:     #116329;  --ob-term-green-b:   #1a7f37;
+  --ob-term-yellow:    #7d4e00;  --ob-term-yellow-b:  #633c01;
+  --ob-term-blue:      #0969da;  --ob-term-blue-b:    #0550ae;
+  --ob-term-magenta:   #8250df;  --ob-term-magenta-b: #6639ba;
+  --ob-term-cyan:      #1b7c83;  --ob-term-cyan-b:    #136061;
+  --ob-term-white:     #6e7781;  --ob-term-white-b:   #8c959f;
+}

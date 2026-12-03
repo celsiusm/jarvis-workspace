@@ -266,11 +266,71 @@
     return { cuenta: c, nombre: c.label || c.email || c.tipo, plan, uso: u || null };
   }
 
+  // ── Shell redesign 2026-12: nested terminals, project hue, agent rows ──
+  const TONOS = ['azul', 'turquesa', 'verde', 'ambar', 'naranja', 'rojo', 'marron'];
+  /** Identity hue of a project tile by its position in the list (adjacent
+   *  projects never share a hue). */
+  function tonoProyecto(i) { return TONOS[((i | 0) % TONOS.length + TONOS.length) % TONOS.length]; }
+
+  /** Quiet status dot of a terminal row: work (spinner) | wait | err | fin | ''. */
+  function puntoTerminal(a) {
+    const anillo = anilloDe(a);
+    if (anillo === 'wait' || anillo === 'err' || anillo === 'work') return anillo;
+    if (anillo === 'done') return 'fin';
+    return '';
+  }
+
+  /** Live terminals of project `pid`, in creation order, as sidebar rows. */
+  function terminalesDe(agentes, pid, t) {
+    return (Array.isArray(agentes) ? agentes : [])
+      .filter((a) => a && String(a.project_id) === String(pid))
+      .sort((x, y) => Number(x.id) - Number(y.id))
+      .map((a) => ({ id: a.id, nombre: a.nombre, tipo: a.tipo_ia, titulo: a.titulo || '', linea: lineaAgente(a, t), punto: puntoTerminal(a) }));
+  }
+
+  /** Persistent agents (bots) that need you: an approval card or action. */
+  function botEspera(b) {
+    return !!(b && !b.archivado && (b.aprobacion || (b.pendientes | 0) > 0 || b.estado_vivo === 'esperando'));
+  }
+  function bandejaBots(bots) {
+    return (Array.isArray(bots) ? bots : []).filter(botEspera);
+  }
+
+  /** Right side of an agent row: espera (needs you dot) | trabajando (spinner) |
+   *  nuevo (unread count) | hora (last message time) | ''. */
+  function ladoBot(b, hora) {
+    if (botEspera(b)) return { tipo: 'espera', texto: '' };
+    if (b && b.estado_vivo === 'trabajando') return { tipo: 'trabajando', texto: '' };
+    const n = (b && b.no_leidos) | 0;
+    if (n > 0) return { tipo: 'nuevo', texto: n > 9 ? '9+' : String(n) };
+    return { tipo: hora ? 'hora' : '', texto: hora || '' };
+  }
+
+  /** Bots for the «Agentes» section: alive ones, needs-you first, then the most
+   *  recently active. Archived ones are left out. */
+  function ordenarBots(bots) {
+    const ts = (b) => Date.parse((b.ultimo && b.ultimo.ts) || b.actualizado || '') || 0;
+    return (Array.isArray(bots) ? bots : []).filter((b) => b && !b.archivado)
+      .map((b, i) => ({ b, i }))
+      .sort((x, y) => (Number(botEspera(y.b)) - Number(botEspera(x.b))) || (ts(y.b) - ts(x.b)) || (x.i - y.i))
+      .map((x) => x.b);
+  }
+
+  /** Class of the 5 h usage ring: '' (< 80 %), 'medio' (≥ 80 %), 'alto' (100 %). */
+  function claseAnillo(pct) {
+    const p = Number(pct);
+    if (!Number.isFinite(p)) return '';
+    if (p >= 100) return 'alto';
+    if (p >= 80) return 'medio';
+    return '';
+  }
+
   const pure = {
     inicial, estadoFila, hace, esShell, motivoDe, anilloDe, finTs, esVisto, marcaVisto,
     bandeja, contarAtencion, respuestasRapidas, textoProblema, lineaAgente, recientes,
     FILTROS, filtrarActividad, fraseActividad, porDia,
     ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie,
+    TONOS, tonoProyecto, puntoTerminal, terminalesDe, botEspera, bandejaBots, ladoBot, ordenarBots, claseAnillo,
   };
   global.JarvisSidebarPure = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;

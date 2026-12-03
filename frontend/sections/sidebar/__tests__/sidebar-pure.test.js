@@ -135,4 +135,51 @@ assert.strictEqual(pie.nombre, 'Personal');
 assert.strictEqual(pie.plan, 'Max');
 assert.strictEqual(S.resumenPie([], {}), null);
 
+// ── shell redesign: project hue, nested terminals, agent rows, usage ring ──
+assert.strictEqual(S.tonoProyecto(0), 'azul');
+assert.strictEqual(S.tonoProyecto(7), 'azul', 'wraps');
+assert.strictEqual(S.tonoProyecto(-1), 'marron');
+assert.notStrictEqual(S.tonoProyecto(1), S.tonoProyecto(2), 'adjacent projects differ');
+
+assert.strictEqual(S.puntoTerminal({ estado: 'trabajando' }), 'work');
+assert.strictEqual(S.puntoTerminal({ estado: 'esperando' }), 'wait');
+assert.strictEqual(S.puntoTerminal({ estado: 'quieto', atencion: { motivo: 'error' } }), 'err');
+assert.strictEqual(S.puntoTerminal({ estado: 'termino' }), 'fin');
+assert.strictEqual(S.puntoTerminal({ estado: 'quieto' }), '');
+
+const ags = [
+  { id: 5, project_id: 2, nombre: 'Docs', tipo_ia: 'claude', estado: 'trabajando', titulo: 'Escribiendo README' },
+  { id: 3, project_id: 1, nombre: 'Back', tipo_ia: 'codex', estado: 'quieto' },
+  { id: 1, project_id: 1, nombre: 'Front', tipo_ia: 'claude', estado: 'esperando' },
+];
+const tt = S.terminalesDe(ags, 1, T);
+assert.deepStrictEqual(tt.map((x) => x.id), [1, 3], 'only that project, creation order');
+assert.strictEqual(tt[0].punto, 'wait');
+assert.strictEqual(tt[0].tipo, 'claude');
+assert.strictEqual(S.terminalesDe(ags, '2', T)[0].linea, 'Escribiendo README');
+assert.deepStrictEqual(S.terminalesDe(null, 1), []);
+
+const bots = [
+  { id: 1, nombre: 'Ana', actualizado: '2026-12-03T10:00:00' },
+  { id: 2, nombre: 'Bruno', actualizado: '2026-12-03T12:00:00', estado_vivo: 'trabajando' },
+  { id: 3, nombre: 'Caro', actualizado: '2026-12-01T10:00:00', aprobacion: { categoria: 'comandos' } },
+  { id: 4, nombre: 'Viejo', archivado: true },
+];
+assert.deepStrictEqual(S.ordenarBots(bots).map((b) => b.id), [3, 2, 1], 'needs-you first, then recent; archived out');
+assert.deepStrictEqual(S.bandejaBots(bots).map((b) => b.id), [3]);
+assert.strictEqual(S.botEspera({ pendientes: 2 }), true);
+assert.strictEqual(S.botEspera({ estado_vivo: 'esperando' }), true);
+assert.strictEqual(S.botEspera({ aprobacion: {}, archivado: true }), false);
+assert.deepStrictEqual(S.ladoBot(bots[2]), { tipo: 'espera', texto: '' });
+assert.deepStrictEqual(S.ladoBot(bots[1]), { tipo: 'trabajando', texto: '' });
+assert.deepStrictEqual(S.ladoBot({ no_leidos: 3 }), { tipo: 'nuevo', texto: '3' });
+assert.deepStrictEqual(S.ladoBot({ no_leidos: 12 }), { tipo: 'nuevo', texto: '9+' });
+assert.deepStrictEqual(S.ladoBot({}, '10:42'), { tipo: 'hora', texto: '10:42' });
+assert.deepStrictEqual(S.ladoBot({}), { tipo: '', texto: '' });
+
+assert.strictEqual(S.claseAnillo(40), '');
+assert.strictEqual(S.claseAnillo(80), 'medio');
+assert.strictEqual(S.claseAnillo(100), 'alto');
+assert.strictEqual(S.claseAnillo('x'), '');
+
 console.log('sidebar-pure: ok');

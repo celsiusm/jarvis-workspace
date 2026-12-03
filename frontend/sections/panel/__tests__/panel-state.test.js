@@ -124,9 +124,9 @@ console.log('OK maximize');
   assert.strictEqual(s.width, 700, 'setWidth clampea al 70%');
   s = nextState(s, { type: 'setWidth', px: 120, contentW: 1000 });
   assert.strictEqual(s.width, 300, 'setWidth clampea al min');
-  // resetWidth vuelve a DEFAULT_W (320)
+  // resetWidth vuelve a DEFAULT_W (360)
   s = nextState(s, { type: 'resetWidth' });
-  assert.strictEqual(s.width, 320, 'resetWidth → 320');
+  assert.strictEqual(s.width, 360, 'resetWidth → 360');
 }
 console.log('OK setWidth/resetWidth');
 

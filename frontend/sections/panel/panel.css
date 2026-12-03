@@ -1,608 +1,166 @@
 /* ═══════════════════════════════════════════════════════════════
-   ARMAZÓN del workspace — franja (224px) + barra mínima (36px)
-   + contenido (mosaico + panel único). Sin backdrop-filter:
-   este árbol envuelve terminales xterm (regla de performance).
+   JARVIS — JarvisDock (right panel) + «Actualizar Jarvis»
+   (redesign 2026-12, spec §8.4). The frame (strip, bar, content row)
+   lives in shell/shell.css. Width is set inline by panel.js and is
+   NEVER transitioned (xterm rule). No blur, no glow, no gradients.
 ═══════════════════════════════════════════════════════════════ */
 
-:root {
-  --jw-strip-w: 252px;   /* sidebar del rediseño 2026-12 (sections/sidebar/) */
-  --jw-bar-h:   36px;   /* altura del mockup (rediseño 2026-07-10) */
-}
-
-/* Canvas más profundo detrás de los paneles */
-body { background: var(--ob-bg-void); } /* override intencional del body bg de base.css — panel.css debe cargar después */
-
-/* ── Franja de proyectos ──────────────────────────────────────── */
-.jw-strip {
-  position: fixed;
-  left: 0; top: 0;
-  width: var(--jw-strip-w);
-  height: var(--jw-vh, 100vh);
-  background: var(--ob-bg-0);   /* the frame: flat, neutral (redesign 2026-12 — no accent aurora) */
-  display: flex;
-  flex-direction: column;
-  z-index: 100;
-  padding: 8px;
-  font-family: var(--font-ui);
-  color: var(--sb-fg-1);
-  /* El ancho cambia INSTANTÁNEO (riel ⇄ lleno): animar el width forzaba el
-     reflow continuo del mosaico xterm → lag y parpadeos. Un solo relayout, sin
-     transición. Lo que SÍ transiciona son cosas baratas (la puerta, el crumb). */
-}
-/* Right hairline (flat, no accent glow). */
-.jw-strip::after {
-  content: '';
-  position: absolute; right: 0; top: 0; bottom: 0; width: 1px;
-  background: var(--ob-line-1);
-  pointer-events: none;
-}
-/* ── Modo riel (franja colapsada a 58px de cuadraditos) ──────────
-   Reemplaza al viejo body.jw-strip-off (display:none). La puerta del
-   header togglea esta clase (workspace.js). */
-body.jw-rail .jw-strip { width: 58px; padding: 8px 6px; }
-body.jw-rail .jw-main { margin-left: 58px; }
-
-/* La puerta del header: relleno visible (franja llena) → se desvanece en riel. */
-.jw-door .jw-door-fill { opacity: .55; transition: opacity 300ms cubic-bezier(.22,1,.36,1); }
-body.jw-rail .jw-door .jw-door-fill { opacity: 0; }
-
-/* ── Área principal (a la derecha de la franja) ───────────────── */
-.jw-main {
-  margin-left: var(--jw-strip-w);
-  height: var(--jw-vh, 100vh);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  /* margin instantáneo: la franja entra/sale sin animar width (regla xterm) */
-}
-
-/* ── Barra superior mínima ────────────────────────────────────── */
-.jw-bar {
-  height: var(--jw-bar-h);
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 6px 0 12px;
-  border-bottom: 1px solid color-mix(in oklch, var(--ob-line-1) 60%, transparent);
-  background: var(--ob-bg-void);
-}
-.jw-bar-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.jw-bar-right .jw-icon-btn { height: 26px; }
-
-.jw-bar { position: relative; }   /* ancla del breadcrumb centrado */
-
-/* Costura de vida (portada del mockup preview-shell-chrome, pedido del usuario):
-   un pulso de acento recorre la hairline inferior de la barra cada 13s — quieto
-   más de la mitad del ciclo, después barre todo el ancho. Solo transform
-   (compositor, regla xterm); sigue al tema vía --ob-accent-*. */
-.jw-seam {
-  position: absolute; left: 0; right: 0; bottom: -1px;
-  height: 1px; overflow: hidden; pointer-events: none;
-}
-.jw-seam i { display: none; }   /* (the accent pulse along the bar was removed 2026-12) */
-@keyframes jw-seam {
-  0%, 55%   { transform: translateX(0); }
-  85%, 100% { transform: translateX(calc(var(--jw-vw, 100vw) + 220px)); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .jw-seam { display: none; }
-}
-
-/* ── Breadcrumb centrado ──────────────────────────────────────── */
-/* left: 50% es relativo al .jw-bar (que empieza en --jw-strip-w).
-   Para centrar en el VIEWPORT restamos la mitad del ancho de la franja. */
-.gh-crumb-center {
-  position: absolute;
-  left: calc(50% - var(--jw-strip-w) / 2);
-  top: 50%;
-  transform: translate(-50%, -50%);
-  /* Baseline, no center: el nombre (11.5px UI) y la ruta (10px mono) tienen
-     métricas de línea distintas y con `center` la ruta quedaba unos px más
-     arriba. Sobre la MISMA baseline se leen alineados. */
-  display: flex; align-items: baseline; gap: 8px;
-  /* Dos topes, gana el más chico: el histórico (36% del ancho útil) y el que
-     mide la CANCHA REAL — el breadcrumb está centrado en el viewport, así que
-     no puede pasarse del cluster de la marca (franja + ~206px). Sin el segundo,
-     con la Escala de la app al 150% el ancho útil cae a ~1067px y el nombre del
-     proyecto se montaba encima de la marca y del chip de versión. */
-  max-width: min(calc(var(--jw-vw, 100vw) * .36),
-                 calc(var(--jw-vw, 100vw) - var(--jw-strip-w) * 2 - 412px));
-  white-space: nowrap; overflow: hidden;
-  pointer-events: none;
-}
-/* Con la franja oculta (.jw-main empieza en 0), no hay offset a compensar */
-/* En riel la franja mide 58px → el offset a compensar es su mitad (29px). */
-body.jw-rail .gh-crumb-center { left: calc(50% - 29px); }
-/* min-width:0 + ellipsis: cuando el tope de arriba muerde, el nombre se recorta
-   con puntos suspensivos en vez de desbordar (o de cortarse a cuchillo). */
-/* El NOMBRE no cede (flex-shrink: 0) hasta ocupar todo el ancho: la que cede
-   primero es la ruta. Antes cedían los dos a la vez y a 1024px quedaba
-   «d.. › /tmp/claude-0/…» — se perdía justo lo que identifica al proyecto. */
-.gh-crumb-ws { color: var(--ob-fg-1); font: 600 11.5px var(--font-ui); flex-shrink: 0; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* Mismo criterio que la franja (.sb-row-name): el nombre nunca arranca en minúscula. */
-.gh-crumb-ws::first-letter { text-transform: uppercase; }
-.gh-crumb-center .gh-crumb-sep { color: var(--ob-fg-3); font-size: 10px; align-self: center; }
-.gh-crumb-center .gh-project {
-  font: 500 10px var(--font-mono);
-  color: var(--ob-fg-3);
-  min-width: 0;          /* la ruta es lo primero que cede al angostarse */
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ── Icon button genérico de la barra/panel ───────────────────── */
-.jw-icon-btn {
-  position: relative;
-  width: 28px; height: 28px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-btn);
-  color: var(--sb-fg-2);
-  cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-  flex-shrink: 0;
-}
-.jw-icon-btn:hover { background: var(--sb-bg-2); color: var(--sb-fg-0); border-color: var(--sb-line-2); }
-.jw-icon-btn.activo { background: var(--sb-bg-3); color: var(--sb-fg-0); border-color: var(--sb-line-3); }
-.jw-icon-btn svg { flex-shrink: 0; }
-
-/* ── Badge rojo de actividad ──────────────────────────────────── */
-.jw-badge {
-  position: absolute;
-  top: -3px; right: -3px;
-  min-width: 14px; height: 14px;
-  padding: 0 3px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--ob-err);
-  color: #fff;
-  font: 600 9px var(--sb-mono);
-  line-height: 1;
-  border-radius: var(--radius-btn);
-  pointer-events: none;
-}
-.jw-badge[hidden] { display: none; }
-
-/* ── Breadcrumb del proyecto activo (movido del header global) ── */
-.gh-crumb-sep {
-  color: var(--sb-fg-3);
-  font: 300 14px var(--font-ui);
-  user-select: none;
-  flex-shrink: 0;
-}
-.gh-project {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size:   12.5px;
-  font-weight: 500;
-  color:       var(--sb-fg-1);
-  white-space: nowrap;
-  overflow:    hidden;
-  text-overflow: ellipsis;
-  letter-spacing: -0.01em;
-  max-width:   240px;
-  user-select: none;
-}
-
-/* ── Sprint 3: semáforo de agentes + dot de estado del WS (en #jw-bar) ── */
-#jw-semaphore {
-  display:        inline-flex;
-  align-items:    center;
-  gap:            9px;
-  margin-left:    10px;
-  font-family:    'JetBrains Mono', ui-monospace, monospace;
-  font-size:      11px;
-  font-weight:    600;
-  line-height:    1;
-  user-select:    none;
-}
-#jw-semaphore[hidden] { display: none; }
-.jw-sem-it   { display: inline-flex; align-items: center; }
-.jw-sem-work { color: var(--ob-run); }
-.jw-sem-wait { color: var(--ob-work); }
-.jw-sem-err  { color: var(--ob-err); }
-
-#jw-ws-dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  margin-left: 8px; flex-shrink: 0;
-  background: var(--ob-work);
-}
-#jw-ws-dot[hidden] { display: none; }
-#jw-ws-dot[data-estado="caido"] { background: var(--ob-err); }
-@media (prefers-reduced-motion: no-preference) {
-  #jw-ws-dot[data-estado="reconectando"] { animation: jw-ws-pulse 1s ease-in-out infinite; }
-}
-@keyframes jw-ws-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
-
-/* ── Contenido: mosaico + splitter + panel único ──────────────── */
-.jw-content {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  overflow: hidden;
-}
-/* El mosaico ocupa todo el resto (regla heredada de .panel-terminales) */
-.jw-content .panel-terminales { flex: 1; min-width: 0; }
-
-/* ═══════════════════════════════════════════════════════════════
-   JARVIS — JarvisDock: el Panel Único (dock) a la derecha del mosaico.
-   El ancho lo fija JS por style inline (NUNCA transición de width — xterm).
-   Prefijo: jw-  ·  tokens --ob-* (shared/tokens.css)
-═══════════════════════════════════════════════════════════════ */
-
-/* ── Dock root ───────────────────────────────────────────────────── */
+/* ── Dock root ─────────────────────────────────────────────────── */
 .jw-dock {
-  flex: 0 0 auto;            /* el ancho lo manda style.width inline desde JS */
-  width: 340px;             /* default; JS lo sobrescribe */
-  min-width: 180px;         /* «Archivos» baja hasta 180 (modo compacto); el resto lo acota el JS a 300 */
-  display: flex;
-  flex-direction: column;
+  flex: 0 0 auto;
+  width: 360px;             /* default; panel.js writes the real width */
+  min-width: 180px;         /* «Archivos» goes down to 180 (compact mode) */
+  display: flex; flex-direction: column;
   background: var(--ob-bg-1);
   border-left: 1px solid var(--ob-line-1);
-  box-shadow: -8px 0 24px -16px oklch(0% 0 0 / 0.5);
   overflow: hidden;
-  /* sin transition de width: la salida es instantánea (hidden) y el resize
-     mueve px directos. La aparición puede animar opacity (no width). */
 }
 .jw-dock[hidden] { display: none; }
+.jw-dock--max { position: fixed; inset: 0; z-index: 900; width: 100% !important; border-left: 0; }
 
-/* Maximizado: cubre todo el contenido por encima del mosaico (editor/preview). */
-.jw-dock--max {
-  position: fixed;
-  inset: 0;
-  z-index: 6000;
-  width: 100% !important;   /* pisa el inline de JS mientras está max */
-  border-left: none;
-}
-
-/* ── Header de pestañas (36px, iconos 18px) ──────────────────────────
-   Pestaña ACTIVA = pill con ícono + nombre; inactivas = solo ícono (el
-   nombre colapsa con max-width/opacity — NO es el ancho del dock, así que
-   la regla xterm "nunca animar width" no aplica). El nombre visible da a
-   la activa su etiqueta; las inactivas conservan title/aria-label (tooltip
-   + lectores de pantalla). ── */
+/* ── Header: pane tabs (§7.8) + actions, 40 px on the bar baseline ── */
 .jw-dock-tabs {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  height: 36px;
-  padding: 0 6px;
-  border-bottom: 1px solid var(--ob-line-2);
-  background: var(--ob-bg-2);
-  flex-shrink: 0;
+  flex: none; display: flex; align-items: center; gap: var(--sp-0_5);
+  height: var(--jw-bar-h, 40px); padding: 0 var(--sp-1) 0 var(--sp-2);
+  background: var(--ob-bg-1);
+  border-bottom: 1px solid var(--ob-line-1);
+  overflow: hidden;
 }
 .jw-tab {
-  position: relative;
-  height: 28px;
-  min-width: 30px;                 /* solo-ícono: cuadrado-ish; crece con el label */
-  padding: 0 6px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--ob-fg-3);
-  cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  position: relative; flex: none;
+  display: inline-flex; align-items: center; gap: var(--sp-1_5);
+  height: var(--h-md); padding: 0 var(--sp-2);
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--ob-fg-3); font: 500 var(--text-base)/1 var(--font-ui);
+  cursor: default; white-space: nowrap;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .jw-tab[hidden] { display: none; }
-.jw-tab svg { width: 18px; height: 18px; flex-shrink: 0; }
-.jw-tab:hover  { background: var(--ob-accent-08); color: var(--ob-fg-1); }
-.jw-tab.activa { background: var(--ob-accent-14); color: var(--ob-accent-fg); }
-.jw-tab:focus-visible {
-  outline: 2px solid var(--ob-accent);
-  outline-offset: 1px;
-}
+.jw-tab > svg { display: none; width: 16px; height: 16px; flex: none; }
+.jw-tab:hover { background: var(--ob-hover); color: var(--ob-fg-1); }
+.jw-tab.activa { background: var(--ob-active); color: var(--ob-fg-0); }
+/* Unread: a 6 px dot after the label (never a number on a tab). */
+.jw-tab .jw-badge { width: 6px; height: 6px; border-radius: 50%; background: var(--ob-accent); font-size: 0; flex: none; }
+.jw-tab .jw-badge[hidden] { display: none; }
+.jw-dock-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 0; flex: none; }
+.jw-dock-actions [hidden] { display: none; }
+#jw-dock-max[aria-pressed="true"] { background: var(--ob-active); color: var(--ob-fg-0); }
 
-/* Nombre de la pestaña: colapsado por defecto, se despliega en la activa. */
-.jw-tab-lbl {
-  display: inline-block;
-  max-width: 0;
-  margin-left: 0;
-  overflow: hidden;
-  opacity: 0;
-  white-space: nowrap;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.01em;
-  transition: max-width 260ms cubic-bezier(.22, 1, .36, 1),
-              margin-left 260ms cubic-bezier(.22, 1, .36, 1),
-              opacity 170ms ease;
-}
-.jw-tab.activa .jw-tab-lbl {
-  max-width: 96px;
-  margin-left: 6px;
-  opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  .jw-tab-lbl { transition: none; }
-}
+/* Narrow dock (Archivos < 240 px): icon tabs with tooltips. */
+.jw-dock.compacto .jw-tab { padding: 0; width: var(--h-md); justify-content: center; }
+.jw-dock.compacto .jw-tab > svg { display: block; }
+.jw-dock.compacto .jw-tab-lbl { display: none; }
+.jw-dock.compacto .jw-tab .jw-badge { position: absolute; top: 4px; right: 4px; }
 
-.jw-dock-actions { margin-left: auto; display: inline-flex; gap: 2px; }
-
-/* Iconos de acción del header (⤢ / ✕) reusan .jw-icon-btn del bar (base.css);
-   acá solo el ajuste de tamaño dentro del header del dock. */
-.jw-dock-tabs .jw-icon-btn { width: 24px; height: 24px; }
-.jw-dock-tabs .jw-icon-btn svg { width: 15px; height: 15px; }
-.jw-dock-tabs .jw-icon-btn[hidden] { display: none; }
-
-/* La regla `.jw-badge` (badge rojo en pestaña y en el toggle ▣) ya está
-   definida en panel.css por la Fase 1 — NO se redeclara acá. */
-
-/* ── Body + panes ────────────────────────────────────────────────── */
-.jw-dock-body {
-  flex: 1 1 0;
-  min-height: 0;
-  position: relative;
-  overflow: hidden;
-}
-.jw-pane {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
+/* ── Body + panes ─────────────────────────────────────────────── */
+.jw-dock-body { flex: 1 1 0; min-height: 0; position: relative; overflow: hidden; }
+.jw-pane { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
 .jw-pane[hidden] { display: none; }
-/* El pane del editor es contenedor de consulta: en el dock angosto, cuando no hay
-   archivo abierto, el árbol se apila ARRIBA del placeholder (ver editor.css @container)
-   en vez de comprimirlo a ~100px. */
-.jw-pane[data-pane="editor"] { container-type: inline-size; }
-/* Aparición suave del pane activo (opacity/transform — NUNCA width). */
-.jw-pane:not([hidden]) {
-  animation: ob-fade-in var(--dur-2) var(--ease-out);
-}
+.jw-pane:not([hidden]) { animation: ob-fade-in var(--dur-2) var(--ease-out); }
 
-/* ── Splitter (4px, hover violeta) — vive entre mosaico y dock ────── */
-.jw-dock-splitter {
-  flex: 0 0 4px;
-  width: 4px;
-  cursor: col-resize;
-  background: transparent;
-  position: relative;
-  z-index: 5;
-  transition: background var(--transition);
-}
+/* Agent mode: no project tabs, the agents module renders its context here. */
+.jw-agente-dock { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.jw-agente-dock[hidden] { display: none; }
+.jw-dock.jw-dock--agente .jw-dock-tabs,
+.jw-dock.jw-dock--agente .jw-dock-body { display: none; }
+
+/* ── Splitter: 1 px hairline with a 6 px hit area; shows on hover ── */
+.jw-dock-splitter { flex: 0 0 1px; width: 1px; position: relative; z-index: 5; cursor: col-resize; background: transparent; }
 .jw-dock-splitter[hidden] { display: none; }
-.jw-dock-splitter:hover,
-body.jw-resizing .jw-dock-splitter {
-  background: var(--ob-accent);
-}
-
-/* Mientras se arrastra el splitter: cursor global + sin selección. */
+.jw-dock-splitter::before { content: ''; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px; }
+.jw-dock-splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px;
+  background: var(--ob-line-3); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
+.jw-dock-splitter:hover::after, .jw-dock-splitter.drag::after { opacity: 1; }
 body.jw-resizing { cursor: col-resize; user-select: none; }
 
-
-/* Variante de acento (CTA primario del dock/settings) */
-
-/* Variante icon-only cuadrado (sin label) */
-
 /* ═══════════════════════════════════════════════════════════════
-   Sprint 3+ — In-app updater: banner "nueva versión" (abajo de la
-   franja) + modal con novedades + overlay de "actualizando". Lo crea
-   updater.js. Theme-aware (var(--ob-*)), con prefers-reduced-motion.
+   «Actualizar Jarvis» — a calm 28 px row above the account footer
+   (updater.js). Not a filled block, not a pill, no glow.
 ═══════════════════════════════════════════════════════════════ */
-/* «Actualizar Jarvis» (rediseño 2026-12): un botón claro a todo el ancho al pie
-   del sidebar, ícono de descarga + texto. Sin versión (vive en ⚙) ni halo
-   animado: el botón ya dice todo por estar ahí. Theme-aware (var(--ob-*)). */
-#jw-update-banner {
-  position: relative; display: block; width: 100%; height: 38px; padding: 0; border: 0; cursor: pointer;
-  border-radius: 10px; color: var(--ob-bg-0); background: color-mix(in oklch, var(--ob-fg-0) 88%, transparent);
-  box-shadow: 0 6px 18px -10px color-mix(in oklch, var(--ob-bg-void) 70%, transparent);
-  transition: background 140ms ease, transform 120ms ease;
+#jw-update-banner, #jw-loop-banner {
+  display: flex; align-items: center; gap: var(--sp-2);
+  width: 100%; height: var(--h-md); padding: 0 var(--sp-1) 0 var(--sp-2);
+  border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--ob-fg-1); font: 500 var(--text-base)/var(--leading-base) var(--font-ui);
+  text-align: left; cursor: default;
 }
-#jw-update-banner[hidden] { display: none; }
-#jw-update-banner:hover { background: var(--ob-fg-0); }
-#jw-update-banner:active { transform: scale(.985); }
-#jw-update-banner:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-.jw-up-in { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-.jw-up-face { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.jw-up-face b { font: 650 13px var(--font-ui); color: inherit; letter-spacing: .005em; }
-.jw-up-mark { width: 15px; height: 15px; display: grid; place-items: center; }
-.jw-up-mark svg { width: 15px; height: 15px; display: block; }
-body.jw-rail #jw-update-banner { width: 40px; height: 40px; margin: 0 auto; border-radius: 12px; }
-body.jw-rail .jw-up-face b { display: none; }
+#jw-update-banner[hidden], #jw-loop-banner[hidden] { display: none; }
+#jw-update-banner:hover, #jw-loop-banner:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
+.jw-up-ic { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--ob-fg-2); position: relative; }
+.jw-up-ic svg { width: 16px; height: 16px; display: block; }
+#jw-update-banner .jw-up-ic::after { content: ''; position: absolute; top: -1px; right: -2px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ob-accent); box-shadow: 0 0 0 2px var(--ob-bg-0); }
+.jw-up-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jw-up-cta { flex: none; display: inline-flex; align-items: center; height: var(--h-sm); padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm); border: 1px solid var(--ob-line-2); color: var(--ob-fg-1);
+  font: 500 var(--text-sm)/1 var(--font-ui); }
+#jw-update-banner:hover .jw-up-cta { border-color: var(--ob-line-3); color: var(--ob-fg-0); }
+body.jw-rail :is(#jw-update-banner, #jw-loop-banner) { justify-content: center; padding: 0; height: 32px; }
+body.jw-rail :is(.jw-up-lbl, .jw-up-cta) { display: none; }
 
-/* Banner de RENDIMIENTO (server en uvloop → cortes de tipeo). Pill plana,
-   theme-aware (tokens --ob-*), distinta del halo animado del de update. */
-#jw-loop-banner {
-  margin-top: 4px;
-  margin-bottom: 4px;
-  width: 100%;
-  border: 0;
-  padding: 0;
-  border-radius: 12px;
-  cursor: pointer;
-  background: transparent;
-}
-#jw-loop-banner[hidden] { display: none; }
-#jw-loop-banner:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-.jw-lb-in {
-  display: flex; align-items: center; justify-content: center; gap: 7px;
-  border-radius: 12px;
-  padding: 8px 10px;
-  font: 700 12px var(--font-ui);
-  color: var(--ob-fg-0);
-  background: var(--ob-bg-2);
-  border: 1px solid var(--ob-line-2);
-  transition: background 140ms ease;
-}
-#jw-loop-banner:hover .jw-lb-in { background: var(--ob-bg-3); }
-.jw-lb-ic { font-size: 13px; line-height: 1; }
-
-
-/* Overlay + card del modal */
-.jw-up-overlay {
-  position: fixed; inset: 0; z-index: 950;
+/* ── Updater dialogs (novedades · rendimiento · canary · caída) ── */
+.jw-up-overlay { position: fixed; inset: 0; z-index: var(--z-modal);
   display: flex; align-items: center; justify-content: center;
-  background: color-mix(in oklch, var(--ob-bg-0) 62%, transparent);
-  backdrop-filter: blur(4px);
-  animation: jw-up-fade 160ms ease;
-}
-.jw-up-card {
-  position: relative;
-  width: min(440px, calc(var(--jw-vw, 100vw) * .92));
-  max-height: calc(var(--jw-vh, 100vh) * .84); overflow: auto;
-  background: var(--ob-bg-1);
-  border: 0;
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-dialog);
-  padding: 24px 24px 20px;
-  font-family: var(--font-ui);
-  color: var(--ob-fg-1);
-  text-align: left;
-  animation: jw-up-rise 360ms cubic-bezier(.2,.8,.2,1) both;
-}
-.jw-up-card::before { content: none; }
+  background: var(--ob-overlay); animation: ob-fade-in var(--dur-2) var(--ease-out); }
+.jw-up-card { position: relative; width: min(460px, calc(var(--jw-vw, 100vw) - 32px));
+  max-height: calc(var(--jw-vh, 100vh) - 80px); overflow: auto;
+  background: var(--ob-bg-1); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog);
+  padding: var(--sp-5); color: var(--ob-fg-1); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left;
+  animation: ob-modal-in var(--dur-3) var(--ease-out); }
+:root[data-mode="light"] .jw-up-card { background: var(--ob-bg-2); }
 .jw-up-card.actualizando { text-align: center; }
-.jw-up-card.actualizando::before { display: none; }
-
-/* Header: medallón + eyebrow/título + badge de versión */
-.jw-up-head-row { display: flex; align-items: center; gap: 13px; margin-bottom: 14px; }
-.jw-up-medal {
-  width: 44px; height: 44px; flex-shrink: 0; border-radius: var(--radius-lg);
-  display: grid; place-items: center; font-size: 21px;
-  background: var(--ob-hover);
-  border: 1px solid var(--ob-line-2);
-  box-shadow: none;
-}
-.jw-up-meta { flex: 1; min-width: 0; }
-.jw-up-eyebrow { font-size: 9.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--ob-accent-fg); margin-bottom: 3px; }
-.jw-up-title { font-size: 19px; font-weight: 800; color: var(--ob-fg-0); letter-spacing: -.02em; line-height: 1; }
-.jw-up-badge {
-  align-self: flex-start; font-size: 11px; font-weight: 800; color: var(--ob-accent-fg);
-  background: var(--ob-accent-14); border: 1px solid var(--ob-accent-24);
-  padding: 3px 10px; border-radius: var(--radius-pill); font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.jw-up-head { font-size: 16px; font-weight: 700; color: var(--ob-fg-0); margin-bottom: 6px; }
-.jw-up-sub  {
-  font-size: 12px; color: var(--ob-fg-3); line-height: 1.5; margin: 0;
-  padding-bottom: 15px; border-bottom: 1px solid color-mix(in oklch, var(--ob-line-1) 70%, transparent);
-}
-.jw-up-card.actualizando .jw-up-sub { border-bottom: 0; padding-bottom: 0; }
-
-/* Novedades agrupadas por área */
-.jw-up-cats { margin: 15px 0 2px; }
-.jw-up-cat { display: grid; grid-template-columns: 34px 1fr; gap: 13px; padding: 9px 0; }
-.jw-up-cat + .jw-up-cat { border-top: 1px solid color-mix(in oklch, var(--ob-line-1) 45%, transparent); }
-.jw-up-cat-ic {
-  width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 16px;
-  background: var(--ob-accent-08); border: 1px solid var(--ob-accent-14);
-}
-.jw-up-cat-name { font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ob-fg-2); margin: 2px 0 6px; }
+.jw-up-head-row { display: flex; align-items: flex-start; gap: var(--sp-3); margin-bottom: var(--sp-1); }
+.jw-up-medal { display: none; }   /* (emoji medals retired: type does the hierarchy) */
+.jw-up-meta { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; gap: var(--sp-0_5); }
+.jw-up-eyebrow { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+.jw-up-title { font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); color: var(--ob-fg-0); letter-spacing: -0.005em; }
+.jw-up-badge { flex: none; height: 20px; padding: 0 var(--sp-1_5); border-radius: var(--radius-xs); display: inline-flex; align-items: center;
+  background: var(--ob-hover); color: var(--ob-fg-2); font: 500 var(--text-xs)/1 var(--font-mono); white-space: nowrap; }
+.jw-up-head { font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); color: var(--ob-fg-0); margin-bottom: var(--sp-1); }
+.jw-up-sub { margin: var(--sp-2) 0 0; color: var(--ob-fg-2); }
+.jw-up-sub b { font-weight: 500; color: var(--ob-fg-1); }
+.jw-up-cats { margin-top: var(--sp-4); border-top: 1px solid var(--ob-line-1); }
+.jw-up-cat { padding: var(--sp-3) 0; }
+.jw-up-cat + .jw-up-cat { border-top: 1px solid var(--ob-line-1); }
+.jw-up-cat-ic { display: none; }
+.jw-up-cat-name { font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); margin-bottom: var(--sp-1); }
 .jw-up-cat ul { list-style: none; margin: 0; padding: 0; }
-.jw-up-cat li { position: relative; font-size: 13px; color: var(--ob-fg-1); line-height: 1.5; padding-left: 16px; margin: 5px 0; }
-.jw-up-cat li::before {
-  content: ""; position: absolute; left: 1px; top: 8px; width: 5px; height: 5px; border-radius: 50%;
-  background: var(--ob-accent); box-shadow: 0 0 8px var(--ob-accent-glow);
-}
-.jw-up-empty { font-size: 13px; color: var(--ob-fg-2); line-height: 1.5; margin: 14px 0 0; }
-.jw-up-err {                          /* cola del traceback cuando el canary rechaza */
-  margin: 12px 0 0; padding: 10px 12px; max-height: 180px; overflow: auto;
-  font: 11px/1.6 ui-monospace, 'Cascadia Code', monospace;
-  color: var(--ob-err); background: var(--ob-bg-3);
-  border: 1px solid var(--ob-line-1); border-radius: 9px;
-  white-space: pre-wrap; word-break: break-word; text-align: left;
-}
-
-.jw-up-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
-/* Caída del server: aviso NO-bloqueante (nadie lo pidió, así que no puede
-   secuestrar la pantalla). El fondo deja pasar el mouse y no oscurece nada;
-   la card queda flotando abajo del centro de la barra, compacta. El botón de
-   escape "Seguir usando Jarvis" se eliminó: sin secuestro no hace falta salida. */
-.jw-up-overlay.jw-up-caida {
-  pointer-events: none;
-  background: transparent;
-  backdrop-filter: none;
-  align-items: flex-start;
-  padding-top: 58px;
-}
-.jw-up-caida .jw-up-card {
-  pointer-events: auto;
-  width: min(340px, calc(var(--jw-vw, 100vw) * .86));
-  padding: 14px 20px 13px;
-  box-shadow: var(--shadow-pop);
-}
-.jw-up-caida .jw-up-head { font-size: 14px; }
-.jw-up-btn-ghost, .jw-up-btn-go {
-  padding: 11px 17px; border-radius: var(--radius-lg); font: 750 13px var(--font-ui);
-  cursor: pointer; border: 1px solid transparent; transition: background 120ms ease, filter 120ms ease, transform 120ms ease;
-}
-.jw-up-btn-ghost { background: transparent; color: var(--ob-fg-2); border-color: var(--ob-line-1); }
-.jw-up-btn-ghost:hover { background: var(--ob-bg-3); color: var(--ob-fg-0); }
-.jw-up-btn-go {   /* primary = ink (redesign 2026-12) */
-  color: var(--ob-bg-0);
-  background: var(--ob-fg-0);
-  box-shadow: none;
-}
+.jw-up-cat li { position: relative; padding-left: var(--sp-3); margin: var(--sp-1) 0; color: var(--ob-fg-1); }
+.jw-up-cat li::before { content: ""; position: absolute; left: 1px; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: var(--ob-fg-3); }
+.jw-up-empty { margin: var(--sp-3) 0 0; color: var(--ob-fg-2); }
+.jw-up-err { margin: var(--sp-3) 0 0; padding: var(--sp-2) var(--sp-3); max-height: 180px; overflow: auto;
+  font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--ob-err); background: var(--ob-bg-2);
+  border: 1px solid var(--ob-line-1); border-radius: var(--radius); white-space: pre-wrap; word-break: break-word; text-align: left; }
+.jw-up-actions { display: flex; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-5); }
+.jw-up-btn-ghost, .jw-up-btn-go { display: inline-flex; align-items: center; height: var(--h-lg); padding: 0 var(--sp-3);
+  border-radius: var(--radius-sm); font: 500 var(--text-base)/1 var(--font-ui); cursor: default;
+  border: 1px solid transparent; transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
+.jw-up-btn-ghost { background: transparent; color: var(--ob-fg-1); border-color: var(--ob-line-2); }
+.jw-up-btn-ghost:hover { background: var(--ob-hover); border-color: var(--ob-line-3); color: var(--ob-fg-0); }
+.jw-up-btn-go { color: var(--ob-bg-0); background: var(--ob-fg-0); }
 .jw-up-btn-go:hover { background: color-mix(in oklch, var(--ob-fg-0) 88%, var(--ob-bg-0)); }
-
-/* Spinner del estado "actualizando" */
-.jw-up-spinner {
-  width: 34px; height: 34px; margin: 4px auto 14px;
-  border-radius: 50%;
-  border: 3px solid var(--ob-accent-24);
-  border-top-color: var(--ob-accent);
-  animation: jw-up-spin 0.8s linear infinite;
-}
-@keyframes jw-up-spin { to { transform: rotate(360deg); } }
-@keyframes jw-up-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes jw-up-rise { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: none; } }
-
-/* ── Mini-terminales del overlay post-reload ("Reconectando las terminales…") ──
-   Un tile por attach; se van ENCENDIENDO con el progreso real de la cola
-   (attach-queue): pendiente (tenue) → .run conectando (pulso de acento, el
-   lenguaje "trabajando" del producto) → .on lista (encendida). El ::before es
-   la barrita de título del mini-terminal. Tokens --ob-* (jamás hex). */
-.jw-up-terms {
-  display: flex; justify-content: center; flex-wrap: wrap;
-  gap: 7px; margin: 12px auto 2px; min-height: 18px;
-}
-.jw-up-terms .jw-t {
-  width: 26px; height: 18px; border-radius: 5px;
-  position: relative;
-  border: 1px solid var(--ob-line-1);
-  background: color-mix(in oklch, var(--ob-bg-2) 70%, transparent);
-  transition: background .3s cubic-bezier(.19,1,.22,1), border-color .3s ease-out,
-              box-shadow .3s ease-out;
-}
-.jw-up-terms .jw-t::before {
-  content: ""; position: absolute; top: 3px; left: 4px; right: 4px; height: 2px;
-  border-radius: 1px; background: var(--ob-line-1);
-  transition: background .3s ease-out;
-}
-.jw-up-terms .jw-t.run {
-  border-color: var(--ob-accent-24);
-  animation: jw-t-pulso 1.1s ease-in-out infinite alternate;
-}
-.jw-up-terms .jw-t.run::before { background: var(--ob-accent-fg); }
-.jw-up-terms .jw-t.on {
-  background: var(--ob-accent-14);
-  border-color: var(--ob-accent-24);
-  box-shadow: 0 0 12px -4px var(--ob-accent-glow);
-}
-.jw-up-terms .jw-t.on::before { background: var(--ob-accent-fg); }
-@keyframes jw-t-pulso {
-  from { box-shadow: 0 0 0 0 transparent; }
-  to   { box-shadow: 0 0 14px -2px var(--ob-accent-glow); }
-}
+/* server went down on its own: a non-blocking float under the bar */
+.jw-up-overlay.jw-up-caida { pointer-events: none; background: transparent; align-items: flex-start; padding-top: 56px; }
+.jw-up-caida .jw-up-card { pointer-events: auto; width: min(340px, calc(var(--jw-vw, 100vw) - 32px)); padding: var(--sp-3) var(--sp-4);
+  box-shadow: var(--shadow-pop); background: var(--ob-bg-2); }
+.jw-up-caida .jw-up-head { font-size: var(--text-base); line-height: var(--leading-base); margin: 0; }
+.jw-up-caida .jw-up-sub { margin-top: var(--sp-0_5); font-size: var(--text-sm); line-height: var(--leading-sm); }
+/* "updating": the working spinner */
+.jw-up-spinner { width: 20px; height: 20px; margin: var(--sp-1) auto var(--sp-3); border-radius: 50%;
+  border: 2px solid color-mix(in oklch, var(--ob-fg-2) 25%, transparent); border-top-color: var(--ob-fg-2);
+  animation: ob-spin .8s steps(8) infinite; }
+/* mini terminals that light up as each one re-attaches (attach-queue) */
+.jw-up-terms { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--sp-1_5); margin: var(--sp-3) auto var(--sp-0_5); min-height: 18px; }
+.jw-up-terms .jw-t { position: relative; width: 24px; height: 16px; border-radius: var(--radius-xs);
+  border: 1px solid var(--ob-line-2); background: var(--ob-bg-2); transition: background var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out); }
+.jw-up-terms .jw-t::before { content: ""; position: absolute; top: 3px; left: 4px; right: 4px; height: 2px; border-radius: 1px; background: var(--ob-line-2); }
+.jw-up-terms .jw-t.run { border-color: var(--ob-line-3); }
+.jw-up-terms .jw-t.run::before { background: var(--ob-fg-3); }
+.jw-up-terms .jw-t.on { background: var(--ob-active); border-color: var(--ob-line-3); }
+.jw-up-terms .jw-t.on::before { background: var(--ob-run); }
 .jw-up-terms-n { font-variant-numeric: tabular-nums; color: var(--ob-fg-3); }
 
 @media (prefers-reduced-motion: reduce) {
-  .jw-up-overlay { animation: none; }
-  .jw-up-card    { animation: none; }
-  .jw-up-spinner { animation: none; border-top-color: var(--ob-accent); }
-  /* los estados de los mini-terminales siguen cambiando (info real): sin pulso ni transición */
-  .jw-up-terms .jw-t { transition: none; animation: none; }
-  .jw-up-terms .jw-t.run { animation: none; box-shadow: 0 0 10px -4px var(--ob-accent-glow); }
+  .jw-up-overlay, .jw-up-card, .jw-pane:not([hidden]) { animation: none; }
+  .jw-up-terms .jw-t { transition: none; }
 }
