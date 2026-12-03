@@ -362,7 +362,7 @@ body {
 .tea-txt small { display: block; margin-top: 2px; font: 400 var(--text-xs) var(--font-ui); color: var(--ob-fg-3); }
 .tea-clis { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
 .tea-clis img { width: 17px; height: 17px; object-fit: contain; padding: 2.5px; border-radius: 5px;
-  background: oklch(96% 0.005 300/.9); box-shadow: 0 1px 3px oklch(0% 0 0/.35); }
+  background: oklch(96% 0 0/.9); box-shadow: none; }
 .tea-clis span { font: 400 var(--text-xs) var(--font-ui); color: var(--ob-fg-3); margin-left: 2px; }
 
 /* keycap con relieve (cornisa inferior); al hover de la card se ELEVA */
@@ -1671,14 +1671,9 @@ body {
   border-color: var(--sb-violet-line);
   background: var(--sb-bg-2);
 }
-.settings-keybind.capturando {
-  border-color: var(--sb-violet);
-  background: oklch(64% 0.22 295 / 0.12);
-  animation: settings-keybind-pulse 1.4s ease-in-out infinite;
-}
-@keyframes settings-keybind-pulse {
-  0%, 100% { box-shadow: 0 0 0 0    oklch(64% 0.22 295 / 0); }
-  50%      { box-shadow: 0 0 0 4px  oklch(64% 0.22 295 / 0.18); }
+.settings-keybind.capturando {   /* capturing a key: accent border, static (no violet pulse — 2026-12) */
+  border-color: var(--ob-accent);
+  background: var(--ob-accent-08);
 }
 .settings-kbd {
   display: inline-flex;

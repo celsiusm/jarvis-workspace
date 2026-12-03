@@ -78,9 +78,9 @@
       bg: _token('--ob-bg-void', '#0b0b0b'),
       fg: _token('--ob-fg-1', '#e2e2e2'),
       linea: _token('--ob-fg-3', '#3a3a3a'),
-      acento: _token('--ob-accent', '#7c3aed'),
-      cursor: _token('--ob-accent-fg', '#a78bfa'),
-      seleccion: _token('--ob-accent-24', '#7c3aed44'),
+      acento: _token('--ob-accent', '#336fe6'),
+      cursor: _token('--ob-accent-fg', '#8ab4ff'),
+      seleccion: _token('--ob-accent-24', '#336fe644'),
       lineaActiva: _token('--ob-bg-1', '#141414'),
     };
   }
