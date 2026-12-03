@@ -2503,5 +2503,8 @@
     "Espera que le devuelvas el navegador": "Waiting for you to hand back the browser",
     "Espera que le devuelvas su escritorio": "Waiting for you to hand back its desktop",
     "Devolver el control": "Hand back control",
+    "Buscando los modelos de OpenCode…": "Looking for OpenCode's models…",
+    "OpenCode tardó demasiado en listar sus modelos.": "OpenCode took too long to list its models.",
+    "No pude leer los modelos de OpenCode.": "Couldn't read OpenCode's models.",
   });
 })();

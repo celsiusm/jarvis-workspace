@@ -136,6 +136,9 @@
     </div>`;
   }
 
+  // Avisa a quien muestra los modelos (el selector de los agentes) que la lista cambió.
+  function _cambio() { try { global.dispatchEvent(new CustomEvent('jw-modelos')); } catch (_) {} }
+
   async function cargar(detectar) {
     try {
       _datos = await _api(`/api/bots/proveedores${detectar ? '?detectar=1' : ''}`);
@@ -167,7 +170,7 @@
       case 'forma': _forma[id] = b.dataset.v; _pintar(); break;
       case 'ir-cuentas': global.JarvisSettings?.open?.('cuentas'); break;
       case 'instalar-oc': global.JarvisSettings?.close?.(); global.JarvisCliInstalar?.instalar?.('opencode'); break;
-      case 'recargar': await cargar(); break;
+      case 'recargar': _cambio(); await cargar(); break;
       case 'login': {
         const pid = _ctx.proyecto?.();
         if (!pid) break;
@@ -191,6 +194,7 @@
         try {
           await _api(`/api/bots/proveedores/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ clave }) });
           _aviso(`${p.nombre}: ${_t(prueba.estado === 'ok' ? 'conectada. Sus modelos ya aparecen en tus agentes.' : _TEXTO_PRUEBA[prueba.estado] || 'Guardada.')}`, prueba.estado === 'ok' ? 'success' : 'info');
+          _cambio();
           await cargar();
         } catch (e) { b.disabled = false; _res(fila, e.message, 'err'); }
         break;
@@ -228,12 +232,13 @@
           else await _api(`/api/bots/proveedores/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(cuerpo) });
           _abierto = null;
           _aviso(_t('Listo: esos modelos ya aparecen en tus agentes.'), 'success');
+          _cambio();
           await cargar();
         } catch (e) { _res(fila, e.message, 'err'); }
         break;
       }
       case 'quitar': {
-        try { await _api(`/api/bots/proveedores/${encodeURIComponent(id)}`, { method: 'DELETE' }); _abierto = null; await cargar(); }
+        try { await _api(`/api/bots/proveedores/${encodeURIComponent(id)}`, { method: 'DELETE' }); _abierto = null; _cambio(); await cargar(); }
         catch (e) { _res(fila, e.message, 'err'); }
         break;
       }

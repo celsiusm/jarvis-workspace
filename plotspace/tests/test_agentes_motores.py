@@ -10,6 +10,7 @@ import os
 import stat
 import sys
 import textwrap
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -62,6 +63,28 @@ def test_modelos_endpoint_sin_opencode(monkeypatch):
     assert M.modelos('claude')['modelos'][0]['id'] == 'opus'
 
 
+def test_modelos_lentos_no_bloquean_y_no_se_cortan(monkeypatch, tmp_path):
+    """La primera vez OpenCode tarda (instala sus plugins): quien pide espera poco y
+    recibe 'cargando'; el listado sigue en su hilo (no se corta) y la próxima llamada
+    lo encuentra. Un error se reintenta al minuto, no a los 10."""
+    marca = tmp_path / 'listo'
+    falso = tmp_path / 'opencode'
+    falso.write_text(f'#!/bin/sh\nsleep 0.6\ntouch {marca}\nprintf "opencode/big-pickle\\n"\n')
+    falso.chmod(0o755)
+    monkeypatch.setenv('JARVIS_AGENTES_OPENCODE', str(falso))
+    M._cache_modelos.clear()
+    assert M.modelos('opencode', esperar=0.05) == {'modelos': [], 'error': 'cargando'}
+    r = M.modelos('opencode', esperar=5)                     # el mismo hilo, no otro listado
+    assert r['error'] is None and [m['id'] for m in r['modelos']] == ['opencode/big-pickle']
+    assert M.modelos('opencode', esperar=0)['modelos']        # cacheado
+    # un error vale 1 min: pasado ese rato se vuelve a listar
+    huella = M.PV.huella()
+    M._cache_modelos['opencode'] = (time.time() - M.VALE_ERROR_S - 1, {'modelos': [], 'error': 'timeout'}, huella)
+    assert M.modelos('opencode', esperar=5)['error'] is None
+    M._cache_modelos['opencode'] = (time.time() - 30, {'modelos': [], 'error': 'timeout'}, huella)
+    assert M.modelos('opencode', esperar=5)['error'] == 'timeout'
+
+
 # ─── argv / config / herramientas ────────────────────────────────────────────
 
 def test_argv_config_y_env():
@@ -75,6 +98,8 @@ def test_argv_config_y_env():
     assert cfg['mcp']['jarvis'] == {'type': 'local', 'command': ['py', '/x/agentes_mcp.py'],
                                     'environment': env_mcp, 'enabled': True}
     assert cfg['plugin'] == ['file:///x/plugin.js'] and cfg['instructions'] == ['/d/sistema.md']
+    # el permiso lo pide el plugin por HTTP: el modelo no tiene que ver «jarvis_permiso» como herramienta
+    assert cfg['tools'] == {'jarvis_permiso': False}
     env = M.env_opencode({'PATH': '/bin', 'PWD': '/jarvis'}, cfg, env_mcp, '/w/a')
     assert json.loads(env['OPENCODE_CONFIG_CONTENT']) == cfg and env['PWD'] == '/w/a'
     assert env['JARVIS_AGENTE_ID'] == '4' and env['PATH'] == '/bin'

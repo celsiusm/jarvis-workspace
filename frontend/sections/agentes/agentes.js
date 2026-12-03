@@ -772,14 +772,20 @@
   // Los modelos que la persona PUEDE usar, por compañía: su suscripción de Claude
   // (motor Claude Code) y lo que OpenCode ve con lo conectado en ⚙ → Modelos.
   // Elegir un modelo elige también el motor (data-cli).
+  // La lista vale 10 min (como el caché del server) o hasta que la persona conecta o
+  // quita una compañía en ⚙ → Modelos (evento `jw-modelos`): mientras se renueva se
+  // sigue viendo la anterior.
+  const MODELOS_VALEN_MS = 10 * 60 * 1000;
   async function _cargarModelos(refrescar) {
     const c = S.modelos;
-    if (c && (c.estado === 'cargando' || (c.estado === 'ok' && !refrescar))) return;
-    S.modelos = { estado: 'cargando', grupos: (c && c.grupos) || [], error: null };
+    if (c && (c.estado === 'cargando' || (c.estado === 'ok' && !refrescar && !c.viejo && Date.now() - (c.ts || 0) < MODELOS_VALEN_MS))) return;
+    S.modelos = { estado: 'cargando', grupos: (c && c.grupos) || [], error: null, opencode: c ? c.opencode : true };
     setTimeout(_repintarModelos, 0);
     try {
       const d = await _api(`/api/bots/modelos/todos${refrescar ? '?refrescar=1' : ''}`);
-      S.modelos = { estado: 'ok', grupos: d.grupos || [], error: d.error, opencode: d.opencode !== false };
+      S.modelos = { estado: 'ok', grupos: d.grupos || [], error: d.error, opencode: d.opencode !== false, ts: Date.now() };
+      // OpenCode todavía está listando (la primera vez tarda): Claude ya se ve; se vuelve a pedir solo.
+      if (d.error === 'cargando') { S.modelos.viejo = true; setTimeout(() => { if (document.querySelector('.ag-mod')) _cargarModelos(); }, 4000); }
     } catch (e) {
       S.modelos = { estado: 'error', grupos: [], error: e.message };
     }
@@ -825,6 +831,13 @@
     h += grupos.map((g) => `<div class="ag-mod-g"><span data-i18n-skip>${esc(g.nombre)}</span><i>${esc(t(VIA[g.via] || ''))}</i></div>`
       + g.modelos.slice(0, 120).map((m) => fila(g.cli, m.id, m.nombre, m.nota, m.gratis, g.cli === cli && m.id === sel)).join('')).join('');
     if (!grupos.length) h += `<p class="ag-mod-msg">${esc(q ? t('Ningún modelo coincide.') : t('Todavía no hay modelos: conectá una compañía.'))}</p>`;
+    // OpenCode no contestó (la primera vez puede tardar): decirlo, no esconder sus modelos en silencio.
+    const ocBuscando = c.error === 'cargando' || (c.estado === 'cargando' && c.grupos.length);
+    if (!q && ocBuscando && c.opencode !== false && !c.grupos.some((g) => g.cli === 'opencode')) {
+      h += `<p class="ag-mod-msg"><span class="spinner"></span>${esc(t('Buscando los modelos de OpenCode…'))}</p>`;
+    } else if (!q && c.estado === 'ok' && c.error && c.opencode !== false && !c.grupos.some((g) => g.cli === 'opencode')) {
+      h += `<p class="ag-mod-msg">${esc(c.error === 'timeout' ? t('OpenCode tardó demasiado en listar sus modelos.') : t('No pude leer los modelos de OpenCode.'))} <button class="link" type="button" data-a="reintentar-modelos">${esc(t('Reintentar'))}</button></p>`;
+    }
     if (c.opencode === false && !q) {
       h += `<p class="ag-mod-msg">${esc(t('Los modelos gratis y los de otras compañías corren con OpenCode, que no está instalado.'))} <button class="link" type="button" data-a="instalar-motor" data-v="opencode">${esc(t('Instalar OpenCode'))}</button></p>`;
     }
@@ -964,6 +977,7 @@
   function nuevo() {
     init();
     if (!UI().dialogo) return;
+    _cargarModelos();                 // «Más opciones» suele abrirse enseguida: que la lista ya venga
     if (!S.opciones) _api('/api/bots/opciones').then((o) => { S.opciones = o; }).catch(() => {});
     const n = S.agentes.length;
     const st = { color: AV.COLORES[(n * 5 + 1) % 12], forma: AV.FORMAS[(n * 7) % 12], mas: false, cli: 'claude', modelo: 'sonnet', equipo: [], inst: '', proy: '' };
@@ -1493,6 +1507,8 @@
     S.iniciado = true;
     S.tabPanel = _leer(LS_TAB, 'actividad') === 'memoria' ? 'memoria' : 'actividad';
     document.addEventListener('keydown', _onKeyDoc);
+    // ⚙ → Modelos conectó o quitó una compañía: la próxima vez se vuelve a pedir la lista.
+    global.addEventListener('jw-modelos', () => { if (S.modelos && S.modelos.estado !== 'cargando') S.modelos.viejo = true; });
     // Contexto para los módulos de rutinas y computadora.
     const ctx = {
       api: _api, t, avatar: _avatar, irA: _irA, agente: _ag, det: () => S.det, toast: _toast,
