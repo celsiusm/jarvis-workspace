@@ -93,7 +93,7 @@ const _panel  = () => window.jarvisPanel;
 const _panelTA = () => _panel()?.$textarea;
 
 // True si el usuario tiene el foco en otro campo editable o dentro de un
-// iframe (la app del mobile preview / web builder): no hay que robárselo.
+// iframe: no hay que robárselo.
 function _focoOcupadoEnOtroLado() {
   const a = document.activeElement;
   if (!a || a === document.body) return false;
@@ -408,7 +408,6 @@ function _renderMensaje(rol, texto, extras) {
 
 // ─── WebSocket de eventos ─────────────────────────────────────────────────────
 
-let _wsEstuvoCaido = false;  // hubo una desconexión → resync al reconectar
 let _wsIntentos    = 0;      // # de reintentos (backoff exponencial del WS)
 let _bootIdServer = null;    // boot_id del server al cargar la página (FE Watch)
 // Última fase conocida de cada terminal según agent_watch (WS agente_*): el ✕
@@ -445,12 +444,6 @@ function conectarEventosWs() {
   eventsWs.onopen = () => {
     _wsIntentos = 0;
     window.WsStatus?.set?.('conectado');
-    // Tras una reconexión (server reiniciado / WS caído) los broadcasts del
-    // medio se perdieron: resincronizar el estado del mobile preview.
-    if (_wsEstuvoCaido) {
-      _wsEstuvoCaido = false;
-      consultarMobilePreview();
-    }
   };
 
   eventsWs.onmessage = e => {
@@ -506,11 +499,6 @@ function conectarEventosWs() {
     if (data.type === 'codigo_commiteado') {
       window.JarvisUpdater?.chequear?.();
       return;
-    }
-    // Actividad de agentes → panel del preview móvil (solo visual, no altera
-    // el comportamiento existente de estas ramas).
-    if (data.type === 'task_event') {
-      window.MobilePreview?.onActividad?.(data);
     }
     // Monitor en vivo de agentes (pestaña Tasks): cualquier cambio de estado de
     // un agente lo refresca. La pestaña levanta su propio badge.
@@ -679,7 +667,6 @@ function conectarEventosWs() {
 
   eventsWs.onerror  = () => { window.WsStatus?.set?.('caido'); };
   eventsWs.onclose  = (event) => {
-    _wsEstuvoCaido = true;
     window.WsStatus?.set?.('reconectando');
     // ¿El server murió de verdad? (p.ej. un agente lo reinició) → el updater
     // prueba /api/health y, si no responde, muestra el aviso "Un agente está
@@ -716,61 +703,6 @@ if (typeof document !== 'undefined') {
       conectarEventosWs();
     }
   });
-}
-
-// ─── Mobile Preview: mostrar la pestaña Móvil del dock solo en proyectos Expo ─
-
-async function consultarMobilePreview(autoAbrir = false) {
-  const pid = projectId;   // proyecto al que pertenece ESTA consulta (projectId es global mutable)
-  try {
-    const r = await fetch(`/api/mobile-preview/${pid}/estado`);
-    const d = await r.json();
-    // Si cambiaste de proyecto mientras el fetch estaba en vuelo, esta respuesta
-    // es de un proyecto VIEJO: descartarla (el proyecto nuevo dispara su propia
-    // consulta). Sin este guard, el es_expo de A pisaría el estado de B y —con el
-    // restore pendiente del dock— podría flashear la pestaña Móvil en un proyecto
-    // no-Expo (y abrir() correría apuntando al proyecto equivocado).
-    if (String(projectId) !== String(pid)) return;
-    if (!d.es_expo) {
-      // Proyecto no-Expo: ocultar la pestaña y apagar el polling/iframe si estaba
-      // activo (Metro queda vivo). La pestaña Móvil solo existe en Expo (§2.4).
-      window.JarvisDock?.setTabVisible?.('mobile', false);
-      window.MobilePreview?.cerrar?.();
-      return;
-    }
-    // init ANTES de setTabVisible: hacer visible la pestaña Móvil puede re-activar
-    // un restore pendiente (volviste con el dock en Móvil) → dispara onTabShown
-    // ('mobile') → MobilePreview.abrir(), que necesita el panel ya montado y
-    // apuntando a ESTE proyecto. Sin esto, abrir() correría pre-init (proyecto
-    // viejo / panel sin montar).
-    window.MobilePreview?.init(pid);
-    window.JarvisDock?.setTabVisible?.('mobile', true);
-
-    // El panel NO arranca Metro: solo detecta el Expo que ya corre en una
-    // terminal (sincronizar → detección) y lo muestra. Si no hay, espera.
-    window.MobilePreview?.sincronizar?.(d);
-
-    // Al entrar al proyecto, mostrar la pestaña Móvil si el auto-preview está ON.
-    // Anti-molestia v2 (pedido 2026-07-07): el dock ya NO se DESPLIEGA solo —
-    // el auto-open persistía open=1 y el panel quedaba "desplegado para
-    // siempre" en proyectos Expo que el usuario nunca usó (parecía contagio
-    // entre proyectos; QA lo confirmó). Ahora la primera vez avisa con un
-    // BADGE en la pestaña Móvil y el usuario decide si abrir. El estado
-    // abierto/cerrado del dock queda 100% en manos del usuario, por proyecto.
-    const autoMostrar = localStorage.getItem('jarvis.autoMobilePreview') !== '0';
-    const enMobile = window.JarvisDock?.isOpen?.() && window.JarvisDock?.activeTab?.() === 'mobile';
-    const vistoKey = `jarvis.mobilePreview.visto.${pid}`;
-    const yaVisto = localStorage.getItem(vistoKey) === '1';
-    const dec = window.MobilePreviewPure?.debeAutoAbrir?.(autoAbrir, autoMostrar, enMobile, yaVisto)
-      || { abrir: autoAbrir && autoMostrar && !enMobile && !yaVisto, visto: yaVisto };
-    if (dec.visto && !yaVisto) { try { localStorage.setItem(vistoKey, '1'); } catch (_) {} }
-    if (dec.abrir) window.JarvisDock?.notify?.('mobile');
-  } catch {
-    // Mismo guard de proyecto en el camino de error: no pisar el dock del nuevo.
-    if (String(projectId) !== String(pid)) return;
-    window.JarvisDock?.setTabVisible?.('mobile', false);
-    window.MobilePreview?.cerrar?.();
-  }
 }
 
 // ─── Sonido de notificación al terminar/atascarse una tarea ───────────────────
@@ -1162,7 +1094,7 @@ async function inicializar() {
       await reproducirBienvenida();
       setEstado('idle');
       // No robar el foco si el usuario ya se puso a escribir en otro campo
-      // o está interactuando con un iframe (p.ej. la app del mobile preview).
+      // o está interactuando con un iframe.
       if (!_focoOcupadoEnOtroLado()) _panelTA()?.focus();
     }, 1400);
 
@@ -1199,7 +1131,6 @@ async function cargarProyecto() {
     agregarTarjetaTerminal(t);
   }
   actualizarVista();
-  consultarMobilePreview(true);  // al entrar: auto-abre el panel si es Expo
   // Vínculos del enjambre: las cards recién creadas tienen que nacer con su
   // ícono si ya venían enredadas (el WS solo avisa los CAMBIOS).
   window.SwarmLink?.recargar?.(projectId);
@@ -2251,10 +2182,6 @@ async function cambiarProyecto(nuevoId) {
   // 1. Desconectar terminales del proyecto actual (tmux sigue vivo)
   desconectarTodasLasTerminales();
 
-  // El preview móvil NO se cierra al cambiar de proyecto: MobilePreview.init
-  // (más abajo) ESTACIONA sus teléfonos/cards con los iframes VIVOS (pool) y al
-  // volver reaparecen al instante, sin reconectar (pedido 2026-07-07).
-
   // 2. Actualizar ID y URL sin recargar
   projectId = String(nuevoId);
   history.pushState({ projectId }, '', `/workspace?id=${projectId}`);
@@ -2268,11 +2195,6 @@ async function cambiarProyecto(nuevoId) {
   window.JarvisSidebar?.onProjectChanged?.(projectId);
   window.JarvisArchivos?.onProjectChanged?.(projectId);
   window.WebPreview?.onProjectChanged?.(projectId);
-  // Re-apuntar el mobile preview ANTES de que el dock restaure: si restaura
-  // DIRECTO a Móvil (sin flash), dispara onTabShown('mobile') → abrir(), que
-  // necesita el panel apuntando a ESTE proyecto (su init real corre después en
-  // consultarMobilePreview). init es idempotente: solo re-apunta + monta una vez.
-  window.MobilePreview?.init?.(projectId);
   window.JarvisDock?.onProjectChanged(projectId);
   window.TerminalAura?.reset?.();  // las auras son del proyecto que dejamos
   window.AgentSemaphore?.reset?.();   // el semáforo también es del proyecto viejo
@@ -2303,7 +2225,6 @@ async function cambiarProyecto(nuevoId) {
   actualizarSidebarActivo();
   actualizarSidebarBadge(terminales.size);
   window.JarvisDevServers?.cargar?.(projectId);
-  consultarMobilePreview();
 
   } finally {
     _cambioEnCurso = false;
@@ -2369,7 +2290,6 @@ window.addEventListener('popstate', async e => {
     window.JarvisSidebar?.onProjectChanged?.(projectId);
     window.JarvisArchivos?.onProjectChanged?.(projectId);
     window.WebPreview?.onProjectChanged?.(projectId);
-    window.MobilePreview?.init?.(projectId);   // re-apuntar antes del restore directo a Móvil (ver cambiarProyecto)
     window.JarvisDock?.onProjectChanged(projectId);
     window.TerminalAura?.reset?.();                   // auras/semáforo eran del proyecto viejo
     window.AgentSemaphore?.reset?.();
@@ -3828,9 +3748,6 @@ function _onDockTabShown(tab) {
       window.WebPreview?.detectar?.(projectId);  // Fase 3
       break;
     }
-    case 'mobile':
-      window.MobilePreview?.abrir?.();
-      break;
   }
 }
 window._onDockTabShown = _onDockTabShown;

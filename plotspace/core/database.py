@@ -239,28 +239,8 @@ def init_db():
     # aporta y sí puede llevarse datos si alguien reintroduce el nombre—.
     # Ver [[web-builder-eliminado]].)
 
-    # Notas del proyecto (Mobile Studio): papeles pegados al lienzo con el saber
-    # operativo del proyecto — credenciales de Expo/EAS, comandos, pendientes.
-    # Viven SOLO acá (data/jarvis.db es local y gitignoreado): nunca en el repo.
-    # `secreta` = la nota nace tapada (se destapa a mano) — no es cifrado.
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS project_notes (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            project_id  INTEGER NOT NULL,
-            titulo      TEXT    NOT NULL DEFAULT '',
-            cuerpo      TEXT    NOT NULL DEFAULT '',
-            secreta     INTEGER NOT NULL DEFAULT 0,
-            color       TEXT    NOT NULL DEFAULT 'papel',
-            x           REAL    NOT NULL DEFAULT 0,
-            y           REAL    NOT NULL DEFAULT 0,
-            w           REAL    NOT NULL DEFAULT 320,
-            h           REAL    NOT NULL DEFAULT 300,
-            creado      TEXT    NOT NULL,
-            actualizado TEXT    NOT NULL,
-            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
-        )
-    ''')
-    cursor.execute('CREATE INDEX IF NOT EXISTS idx_project_notes_proj ON project_notes(project_id)')
+    # (project_notes — las notas del lienzo de Mobile Studio — ya no se crea:
+    # la sección se eliminó en 2026-12. Una DB vieja la conserva intacta.)
 
     # Agentes persistentes (sección «Agentes», estilo OpenBot/Grok Bot): cada uno
     # con su identidad (nombre, avatar, color), sus instrucciones, el CLI que lo

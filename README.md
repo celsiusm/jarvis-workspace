@@ -41,7 +41,7 @@ Engine runs in [WSL2](docs/install/windows.md). One reboot if WSL is new. Leaves
 </tr>
 </table>
 
-Full app (terminals, voice, preview, Mobile Studio, …). Link your own CLIs in ⚙ → Accounts. Server, NAS or Unraid: [Docker image](docs/install/docker.md) (`docker compose up -d`, protected by an access token on your network).
+Full app (terminals, voice, preview, …). Link your own CLIs in ⚙ → Accounts. Server, NAS or Unraid: [Docker image](docs/install/docker.md) (`docker compose up -d`, protected by an access token on your network).
 
 ---
 
@@ -89,18 +89,6 @@ The right-hand dock keeps the rest of the loop next to the terminals. **Review**
   <img src="docs/images/browser.png?v=2" alt="Browser — a real browser in the dock with tabs, split-view layouts and an address bar" width="920">
 </p>
 
-### Mobile Studio
-
-Preview your app in a live phone frame — add phone frames, web browsers or project notes to the canvas, zoom to taste. Phones connect to the Expo/Metro the agent started: the empty canvas explains the three steps — start the project, run Metro, the app lands on the frame. Mobile Studio also **detects Expo projects** — when the agent starts Metro, the mobile tab opens on its own (⚙ → Appearance → auto-start).
-
-<p align="center">
-  <img src="docs/images/mobile-studio-signal.png" alt="Mobile Studio — empty canvas waiting for the signal, with the 3-step guide: Expo project, Metro --web, live preview" width="800">
-</p>
-
-<p align="center">
-  <img src="docs/images/mobile-studio-live-frame.png" alt="Mobile Studio — the empty home and the studio side by side: iPhone 15 Pro frame, dock with phone, web, note" width="800">
-</p>
-
 ### Memory, as a graph of constellations
 
 The shared memory of the swarm. Each memory is a node, grouped into constellations by topic (here: *Environment · WSL & Git*); links between memories draw the lines. Switch between List, Graph, Live and Summary, zoom, pan and click a node to open it.
@@ -136,7 +124,7 @@ Windows only: the launcher (`Jarvis.exe`) pushes your fleet to Discord — live 
 **Liquid Glass** gives bars, panels and dialogs a translucent material, and an optional custom background (gradients or your own image) sits behind it, with blur, saturation, veil and opacity controls.
 
 <p align="center">
-  <img src="docs/images/appearance-glass.png?v=2" alt="Settings → Appearance — language, Liquid Glass and mobile preview toggles, and the custom background with Aurora, Dusk, Ocean, Ember and Forest presets" width="920">
+  <img src="docs/images/appearance-glass.png?v=2" alt="Settings → Appearance — language and Liquid Glass toggles, and the custom background with Aurora, Dusk, Ocean, Ember and Forest presets" width="920">
 </p>
 
 ### Extensions

@@ -480,15 +480,32 @@ async def _capture_pane(terminal_id: int) -> str:
     return await pane_capture.capturar(terminal_id)
 
 
+def es_proyecto_expo(ruta: str) -> bool:
+    """True si la carpeta tiene config de Expo + dependencia expo en su
+    package.json (dependencies o devDependencies). Decide si :8081 es el Metro
+    del proyecto (excluido del menú de localhost) o un dev server cualquiera."""
+    if not ruta or not os.path.isdir(ruta):
+        return False
+    if not any(os.path.isfile(os.path.join(ruta, f))
+               for f in ('app.json', 'app.config.js', 'app.config.ts')):
+        return False
+    try:
+        with open(os.path.join(ruta, 'package.json'), encoding='utf-8') as fh:
+            pkg = json.load(fh)
+        deps = {**(pkg.get('dependencies') or {}), **(pkg.get('devDependencies') or {})}
+    except Exception:
+        return False
+    return 'expo' in deps
+
+
 def _proyecto_es_expo(ruta: str) -> bool:
-    """Lazy import (core → router, solo acá) + cache: lee disco cada 60s máx."""
+    """es_proyecto_expo con cache: lee disco cada 60s máx."""
     ahora = time.monotonic()
     cacheado = _cache_expo.get(ruta)
     if cacheado and ahora - cacheado[0] < _CACHE_EXPO_TTL:
         return cacheado[1]
     try:
-        from plotspace.routers.mobile_preview import _es_proyecto_expo
-        es = _es_proyecto_expo(ruta)
+        es = es_proyecto_expo(ruta)
     except Exception:
         es = False
     _cache_expo[ruta] = (ahora, es)

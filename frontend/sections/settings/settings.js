@@ -819,11 +819,7 @@
         setRow('Liquid Glass',
           'Material de vidrio translúcido en barras, paneles, modales y botones. Apagado: superficies sólidas.',
           sw('ap-glass', (window.JarvisGlass?.actual?.() ?? 'on') === 'on', 'Liquid Glass'),
-          'Liquid Glass') +
-        setRow('Auto-iniciar el preview móvil',
-          'En proyectos Expo, abre la pestaña móvil cuando detecta el Metro que levantó el agente.',
-          sw('ap-mob', localStorage.getItem('jarvis.autoMobilePreview') !== '0', _t('Auto-iniciar el preview móvil')),
-          'Auto-iniciar el preview móvil'),
+          'Liquid Glass'),
         { key: 'Interfaz' }) +
       // Fondo del modo Glass: bloque propio (fondo-ui.js), justo debajo del interruptor de Liquid Glass.
       blk('fondo', 'imagen detrás del vidrio', '<div id="ap-fondo"></div>', { wide: true, key: 'Fondo' });
@@ -925,8 +921,6 @@
     });
     b.querySelector('#ap-glass')?.addEventListener('change', (e) =>
       window.JarvisGlass?.aplicar(e.target.checked ? 'on' : 'off'));
-    b.querySelector('#ap-mob').addEventListener('change', (e) =>
-      localStorage.setItem('jarvis.autoMobilePreview', e.target.checked ? '1' : '0'));
   }
 
   /* ═══════════════════════════════════════════════════════════
