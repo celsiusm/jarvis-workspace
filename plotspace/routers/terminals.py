@@ -514,18 +514,19 @@ def _preparar_proyecto_sync(project_path: str, project_id: Optional[int] = None)
             return project_path
     try:
         _asegurar_git(project_path)
-        # Memoria compartida: .jarvis/memory/ + protocolo en CLAUDE.md
+        # Memoria compartida: .jarvis/memory/ + INDEX + semillas
         from plotspace.routers.memory import asegurar_memoria_proyecto
         asegurar_memoria_proyecto(project_path)
-        # Mailbox entre agentes: .jarvis/MAILBOX.md + protocolo en CLAUDE.md
+        # Mailbox entre agentes: .jarvis/MAILBOX.md (el canal de `jv msg`)
         from plotspace.core.mailbox import asegurar_mailbox
         asegurar_mailbox(project_path)
-        # Regla de puertos: 3000 es de Jarvis + chequear puertos antes de servir
-        from plotspace.core.puertos import asegurar_protocolo_puertos
-        asegurar_protocolo_puertos(project_path)
-        # Agents Live: protocolo LIVE en CLAUDE.md + .jarvis/LIVE.md en .gitignore
+        # Agents Live: .jarvis/LIVE.md en .gitignore + el CLI `.jarvis/jv`
         from plotspace.core.agent_live import asegurar_live
         asegurar_live(project_path)
+        # El ÚNICO bloque generado en CLAUDE.md/AGENTS.md (memoria, jv, puertos,
+        # cierre); quita los seis bloques viejos si quedaron.
+        from plotspace.core.protocolo_proyecto import asegurar as asegurar_protocolo
+        asegurar_protocolo(project_path)
     except Exception as e:
         print(f'[proyecto] Excepción: {e}')
     return project_path

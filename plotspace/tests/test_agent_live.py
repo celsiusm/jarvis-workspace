@@ -158,7 +158,6 @@ from plotspace.core.agent_live import (
     armar_snapshot,
     generar_live_md,
     asegurar_live,
-    PROTOCOLO_MARKER_START,
 )
 
 
@@ -267,47 +266,15 @@ def test_un_estado_desconocido_cae_a_idle_no_a_basura():
     assert snap['agentes'][0]['estado'] == 'idle'
 
 
-def test_protocolo_explica_que_msg_no_despierta():
-    """El cambio de comportamiento (solo `ask`/HANDOFF despiertan) TIENE que estar
-    en el protocolo que leen los agentes: si no, mandan un `jv msg` urgente y se
-    extrañan de que el otro no reaccione. Y avisa que `@jarvis` no es destinatario
-    (36 de los 54 mensajes huérfanos medidos iban ahí)."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert 'does NOT wake' in PROTOCOLO
-    assert 'jv ask' in PROTOCOLO and 'HANDOFF' in PROTOCOLO
-    assert '@jarvis' in PROTOCOLO
-
-
-def test_protocolo_dice_que_hacer_con_un_muerto_y_su_herencia():
-    """Sin esto, el agente ve el 💀 y no sabe si esperarlo; y ve la herencia y no
-    sabe que es suya para commitear. La marca sin instrucción no sirve de nada."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert '💀' in PROTOCOLO and 'is not coming back' in PROTOCOLO
-    assert 'Inheritance' in PROTOCOLO
-
-
-def test_protocolo_fija_que_se_commitea_y_que_no():
-    """El pedido explícito del usuario: commitear SIEMPRE el trabajo real antes
-    de cerrar, y NUNCA las pruebas/mockups/artefactos."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert 'Commit before closing' in PROTOCOLO
-    assert 'mockups' in PROTOCOLO and 'gitignore' in PROTOCOLO.lower()
-
-
 # ─── asegurar_live ────────────────────────────────────────────────────────────
 
-def test_asegurar_live_inyecta_protocolo(tmp_path):
+def test_asegurar_live_gitignorea_y_no_toca_claude_md(tmp_path):
     (tmp_path / 'CLAUDE.md').write_text('# Mi proyecto\n', encoding='utf-8')
     asegurar_live(str(tmp_path))
-    contenido = (tmp_path / 'CLAUDE.md').read_text(encoding='utf-8')
-    assert PROTOCOLO_MARKER_START in contenido
-    assert 'LIVE.md' in contenido
-    # idempotente
-    asegurar_live(str(tmp_path))
-    contenido2 = (tmp_path / 'CLAUDE.md').read_text(encoding='utf-8')
-    assert contenido2.count(PROTOCOLO_MARKER_START) == 1
-    # gitignore del proyecto gana la línea
-    assert '.jarvis/LIVE.md' in (tmp_path / '.gitignore').read_text(encoding='utf-8')
+    # Las instrucciones van en el bloque único (core/protocolo_proyecto).
+    assert (tmp_path / 'CLAUDE.md').read_text(encoding='utf-8') == '# Mi proyecto\n'
+    gi = (tmp_path / '.gitignore').read_text(encoding='utf-8')
+    assert '.jarvis/LIVE.md' in gi and '.jarvis/jv' in gi
 
 
 def test_asegurar_live_gitignore_idempotente(tmp_path):
@@ -631,23 +598,3 @@ def test_live_md_renderea_reservas():
     md = generar_live_md(snap, '2026-07-19 03:00:00')
     assert '## Reservas' in md
     assert '🔖 `a.js` — Frontend' in md
-
-
-def test_protocolo_corta_el_ping_pong_de_verificacion():
-    """Medido en este proyecto (2026-08-02): 74 mensajes entre DOS agentes en
-    un feature, la mayoría re-verificaciones del trabajo ajeno y acuses de
-    cortesía — cada uno despierta un turno entero y muchos re-corren la suite
-    completa sobre commits del otro. El protocolo tiene que ponerle tope."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert 'YOUR task' in PROTOCOLO
-    assert 'acks' in PROTOCOLO.lower()
-    assert '2 of your messages' in PROTOCOLO
-
-
-def test_protocolo_prohibe_esperar_el_commit_ajeno():
-    """El interlock real del MAILBOX: «¿Podés COMMITEAR ya? Avisame cuando
-    commiteaste» — con la entrega idle promediando UNA HORA, eso es un agente
-    parado. jv commit (hunks por provenance) lo resuelve sin esperar a nadie."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert 'never wait for someone' in PROTOCOLO.lower()
-    assert 'jv commit' in PROTOCOLO

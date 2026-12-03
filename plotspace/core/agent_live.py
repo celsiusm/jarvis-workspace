@@ -39,7 +39,6 @@ from datetime import datetime
 from plotspace.core.database import get_db
 from plotspace.core.events import broadcaster
 from plotspace.core.idioma_ui import L
-from plotspace import protocolos
 
 INTERVALO_S = 2
 PROPIEDAD_TTL_S = 600      # 10 min sin tocar el archivo → propiedad expira
@@ -264,12 +263,6 @@ def aplicar_permiso(permisos: list, de: str, para: str, parsed: dict, ahora: flo
 
 LIVE_NOMBRE = os.path.join('.jarvis', 'LIVE.md')
 
-PROTOCOLO_MARKER_START = '<!-- JARVIS_LIVE_START -->'
-PROTOCOLO_MARKER_END   = '<!-- JARVIS_LIVE_END -->'
-
-# El TEXTO vive en `plotspace/protocolos/live.md` — ver ese paquete.
-PROTOCOLO = protocolos.leer('live')
-
 
 def _fmt_hace(s: int) -> str:
     if s < 60:
@@ -392,30 +385,9 @@ def escribir_live_md(project_path: str, contenido: str):
 
 
 def asegurar_live(project_path: str):
-    """Inyecta el protocolo LIVE en CLAUDE.md (markers idempotentes, mismo
-    patrón que asegurar_mailbox) + agrega .jarvis/LIVE.md al .gitignore
-    del proyecto (es estado efímero, no se versiona)."""
-    claude_md = os.path.join(project_path, 'CLAUDE.md')
-    try:
-        contenido = ''
-        if os.path.exists(claude_md):
-            with open(claude_md, encoding='utf-8') as f:
-                contenido = f.read()
-        if PROTOCOLO_MARKER_START in contenido:
-            inicio = contenido.index(PROTOCOLO_MARKER_START)
-            # Si falta el END marker (corrupción manual), index() tira ValueError → lo traga el except: se loguea y no se repara (aceptable, localhost single-user).
-            fin    = contenido.index(PROTOCOLO_MARKER_END) + len(PROTOCOLO_MARKER_END)
-            nuevo  = contenido[:inicio] + PROTOCOLO + contenido[fin:]
-        else:
-            sep   = '' if (not contenido or contenido.endswith('\n\n')) else ('\n' if contenido.endswith('\n') else '\n\n')
-            nuevo = contenido + sep + PROTOCOLO + '\n'
-        if nuevo != contenido:
-            with open(claude_md, 'w', encoding='utf-8') as f:
-                f.write(nuevo)
-            print(f'[agent-live] Protocolo inyectado en {claude_md}')
-    except Exception as e:
-        print(f'[agent-live] No pude inyectar el protocolo: {e}')
-
+    """Agrega .jarvis/LIVE.md y .jarvis/jv al .gitignore del proyecto (estado
+    efímero, no se versiona) e instala el CLI `.jarvis/jv`. (Las instrucciones
+    para los agentes van en el bloque único de core/protocolo_proyecto.py.)"""
     gitignore = os.path.join(project_path, '.gitignore')
     try:
         gi = ''

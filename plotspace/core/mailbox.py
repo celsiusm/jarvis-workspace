@@ -18,7 +18,6 @@ import re
 
 from plotspace.core.database import get_db
 from plotspace.core.datadir import ruta_data
-from plotspace import protocolos
 
 MAILBOX_NOMBRE = os.path.join('.jarvis', 'MAILBOX.md')
 OFFSETS_PATH   = ruta_data('mailbox-offsets.json')
@@ -40,12 +39,6 @@ _ENTREGAR_EN_TERMINAL = os.getenv('MAILBOX_ENTREGA_TERMINAL', 'off').strip().low
 _LINEA_RE = re.compile(
     r'^-\s*@?(?P<de>[^@\n]+?)\s*(?:→|->)\s*@?(?P<para>[^:\n]+?)\s*:\s*(?P<msg>.+)$'
 )
-
-PROTOCOLO_MARKER_START = '<!-- JARVIS_MAILBOX_START -->'
-PROTOCOLO_MARKER_END   = '<!-- JARVIS_MAILBOX_END -->'
-
-# El TEXTO vive en `plotspace/protocolos/mailbox.md` — ver ese paquete.
-PROTOCOLO = protocolos.leer('mailbox')
 
 # offset de lectura por proyecto (bytes ya procesados) — PERSISTIDO en
 # data/mailbox-offsets.json: antes vivía en memoria y un reinicio del server
@@ -145,8 +138,9 @@ def leer_lineas_nuevas(archivo: str, offset: int) -> tuple:
 
 
 def asegurar_mailbox(project_path: str):
-    """Crea el MAILBOX seed + inyecta el protocolo en CLAUDE.md (mismo
-    patrón de markers que skills/memoria). Idempotente."""
+    """Crea el MAILBOX seed (el canal que escribe `jv msg`) y gitignorea lo
+    efímero. Idempotente. (Las instrucciones para los agentes viven en el
+    bloque único de core/protocolo_proyecto.py.)"""
     archivo = os.path.join(project_path, MAILBOX_NOMBRE)
     if not os.path.exists(archivo):
         os.makedirs(os.path.dirname(archivo), exist_ok=True)
@@ -173,26 +167,6 @@ def asegurar_mailbox(project_path: str):
                 f.write('\n'.join(faltan) + '\n')
     except Exception:
         pass
-
-    claude_md = os.path.join(project_path, 'CLAUDE.md')
-    try:
-        contenido = ''
-        if os.path.exists(claude_md):
-            with open(claude_md, encoding='utf-8') as f:
-                contenido = f.read()
-        if PROTOCOLO_MARKER_START in contenido:
-            inicio = contenido.index(PROTOCOLO_MARKER_START)
-            fin    = contenido.index(PROTOCOLO_MARKER_END) + len(PROTOCOLO_MARKER_END)
-            nuevo  = contenido[:inicio] + PROTOCOLO + contenido[fin:]
-        else:
-            sep   = '' if (not contenido or contenido.endswith('\n\n')) else ('\n' if contenido.endswith('\n') else '\n\n')
-            nuevo = contenido + sep + PROTOCOLO + '\n'
-        if nuevo != contenido:
-            with open(claude_md, 'w', encoding='utf-8') as f:
-                f.write(nuevo)
-            print(f'[mailbox] Protocolo inyectado en {claude_md}')
-    except Exception as e:
-        print(f'[mailbox] No pude inyectar el protocolo: {e}')
 
 
 def _proyectos_con_terminales() -> list:

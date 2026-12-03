@@ -2,9 +2,9 @@
 # Grafo de conocimiento en `.jarvis/memory/` del proyecto: archivos markdown
 # versionables (se commitean con el repo) con wikilinks [[slug]] entre sí.
 #
-# Cómo lo usan los AGENTES (Claude Code, Codex, Gemini): un protocolo
-# inyectado en el CLAUDE.md del proyecto (markers JARVIS_MEMORY_*) les dice
-# que lean INDEX.md al arrancar y escriban memorias al descubrir algo.
+# Cómo lo usan los AGENTES (Claude Code, Codex, Gemini): el bloque único que
+# Jarvis escribe en el CLAUDE.md/AGENTS.md del proyecto (core/protocolo_proyecto)
+# les dice que grepeen INDEX.md y escriban memorias al descubrir algo.
 # Los agentes escriben ARCHIVOS directamente (no esta API); el INDEX se
 # regenera acá en cada lectura, así nunca queda stale.
 #
@@ -22,7 +22,6 @@ from pydantic import BaseModel
 
 from plotspace.core.database import get_db
 from plotspace.core import memoria_categorias as mcat
-from plotspace import protocolos
 
 router = APIRouter(prefix="/api", tags=["memory"])
 
@@ -32,15 +31,8 @@ _WIKILINK_RE   = re.compile(r'\[\[([^\]\n]+)\]\]')
 _FRONT_RE      = re.compile(r'^---\s*\n(.*?)\n---\s*\n?', re.DOTALL)
 _SLUG_LIMPIO   = re.compile(r'[^a-z0-9]+')
 
-PROTOCOLO_MARKER_START = '<!-- JARVIS_MEMORY_START -->'
-PROTOCOLO_MARKER_END   = '<!-- JARVIS_MEMORY_END -->'
-
-# El TEXTO vive en `plotspace/protocolos/memoria.md`, no acá: es lo que recibe
-# cada agente en cada sesión, y el motor Rust tiene que poder inyectar
-# exactamente lo mismo. Dos copias de un texto largo se separan sin que nadie lo
-# note, y ese día cada agente recibe instrucciones distintas según qué motor le
-# armó la sesión. Ver plotspace/protocolos/__init__.py.
-PROTOCOLO = protocolos.memoria(mcat.bloque_protocolo())
+# (El protocolo de memoria que se inyectaba en CLAUDE.md/AGENTS.md ahora es una
+# parte del bloque único de core/protocolo_proyecto.py.)
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -221,33 +213,11 @@ def _regenerar_index(project_path: str, memorias: Optional[list] = None):
         f.write(nuevo)
 
 
-def _inyectar_protocolo_en(archivo_md: str):
-    """Inserta/refresca el bloque del protocolo (markers JARVIS_MEMORY_*) en un
-    archivo de instrucciones. Crea el archivo si no existe."""
-    contenido = ''
-    if os.path.exists(archivo_md):
-        with open(archivo_md, encoding='utf-8') as f:
-            contenido = f.read()
-    if PROTOCOLO_MARKER_START in contenido:
-        # Refrescar el bloque por si el protocolo evolucionó
-        inicio = contenido.index(PROTOCOLO_MARKER_START)
-        fin    = contenido.index(PROTOCOLO_MARKER_END) + len(PROTOCOLO_MARKER_END)
-        nuevo  = contenido[:inicio] + PROTOCOLO + contenido[fin:]
-    else:
-        sep   = '' if (not contenido or contenido.endswith('\n\n')) else ('\n' if contenido.endswith('\n') else '\n\n')
-        nuevo = contenido + sep + PROTOCOLO + '\n'
-    if nuevo != contenido:
-        with open(archivo_md, 'w', encoding='utf-8') as f:
-            f.write(nuevo)
-        print(f'[memoria] Protocolo inyectado en {archivo_md}')
-
-
 def asegurar_memoria_proyecto(project_path: str):
     """Hook para _preparar_proyecto (terminals.py): crea .jarvis/memory/ con
-    su INDEX e inyecta el protocolo en CLAUDE.md **y AGENTS.md** del proyecto
-    (mismo patrón de markers que las skills). AGENTS.md es lo que leen
-    Codex/qwen/opencode/grok — con CLAUDE.md solo, medio enjambre no se
-    enteraba de que la memoria existe. Idempotente."""
+    su INDEX y siembra las memorias de entorno + el scan del repo. Idempotente.
+    (Las instrucciones para los agentes van en el bloque único de
+    core/protocolo_proyecto.py.)"""
     d = _mem_dir(project_path)
     if not os.path.isdir(d):
         os.makedirs(d, exist_ok=True)
@@ -270,12 +240,6 @@ def asegurar_memoria_proyecto(project_path: str):
             print(f'[memoria] Scan del repo sembrado en {project_path}')
     except Exception as e:
         print(f'[memoria] No pude sembrar el scan del repo: {e}')
-
-    for nombre in ('CLAUDE.md', 'AGENTS.md'):
-        try:
-            _inyectar_protocolo_en(os.path.join(project_path, nombre))
-        except Exception as e:
-            print(f'[memoria] No pude inyectar el protocolo en {nombre}: {e}')
 
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
