@@ -19,16 +19,14 @@
   --mem-well: color-mix(in oklch, var(--ob-bg-void) 55%, transparent);
   --mem-r: 20px;
 }
-html[data-theme="papel"] .mem-modal,
-html[data-theme="alba"] .mem-modal {
+:root[data-mode="light"] .mem-modal {
   --mc-l: 54%;
   --mc-c: 0.15;
   --mem-hair: color-mix(in oklch, var(--ob-fg-0) 9%, transparent);
   --mem-hair-2: color-mix(in oklch, var(--ob-fg-0) 15%, transparent);
   --mem-well: color-mix(in oklch, var(--ob-bg-void) 70%, transparent);
 }
-html[data-theme="papel"] .mem-overlay,
-html[data-theme="alba"] .mem-overlay { --mem-scrim: color-mix(in oklch, var(--ob-fg-0) 22%, transparent); }
+:root[data-mode="light"] .mem-overlay { --mem-scrim: color-mix(in oklch, var(--ob-fg-0) 22%, transparent); }
 
 .mem-modal .mc {
   --cat: oklch(var(--mc-l) var(--mc-c) var(--h, 290));

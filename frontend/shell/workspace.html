@@ -10,41 +10,43 @@
   <!-- PWA: instalá Jarvis como app (Chrome ⋮ → Instalar). En modo standalone no
        hay chrome del navegador ni el botón ✕ nativo de salir de pantalla completa. -->
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#0d0d12">
+  <meta name="theme-color" content="#0f0f11">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="JARVIS">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="/static/shared/tokens.css?v=28">
+  <!-- Fonts vendored (frontend/vendor/fonts, SIL OFL): no CDN. Preload the two
+       files every screen needs so text and the terminal cells measure right. -->
+  <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/jetbrains-mono/jetbrains-mono-wght.woff2" crossorigin>
+  <link rel="stylesheet" href="/static/shared/tokens.css?v=29">
   <link rel="stylesheet" href="/static/shared/base.css?v=161">
+  <!-- Primitives (.btn, .btn-icon, .input, .seg, .switch, tabs, .row, badge, menu,
+       popover, tooltip, toast, dialog): after base.css, before every section. -->
+  <link rel="stylesheet" href="/static/shared/controls.css?v=1">
   <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=35">
   <link rel="stylesheet" href="/static/shared/abrir-rapido.css?v=1">
-  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=18">
-  <link rel="stylesheet" href="/static/sections/files/files.css?v=1">
+  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=19">
+  <link rel="stylesheet" href="/static/sections/files/files.css?v=2">
   <link rel="stylesheet" href="/static/sections/mobile-preview/mobile-preview.css?v=38">
   <link rel="stylesheet" href="/static/sections/tasks/tasks.css?v=11">
-  <link rel="stylesheet" href="/static/sections/memory/memory.css?v=20">
+  <link rel="stylesheet" href="/static/sections/memory/memory.css?v=21">
   <link rel="stylesheet" href="/static/sections/review/review.css?v=15">
   <link rel="stylesheet" href="/static/sections/browser/browser.css?v=5">
   <link rel="stylesheet" href="/static/sections/radio/radio.css?v=20">
   <link rel="stylesheet" href="/static/sections/panel/panel.css?v=63">
-  <link rel="stylesheet" href="/static/sections/settings/settings.css?v=49">
-  <link rel="stylesheet" href="/static/sections/settings/extensions.css?v=2">
+  <link rel="stylesheet" href="/static/sections/settings/settings.css?v=50">
+  <link rel="stylesheet" href="/static/sections/settings/extensions.css?v=3">
   <link rel="stylesheet" href="/static/sections/settings/groq-setup.css?v=2">
   <link rel="stylesheet" href="/static/sections/terminals/quick-picker.css?v=20">
   <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css?v=2">
-  <link rel="stylesheet" href="/static/sections/agentes/agentes.css?v=3">
+  <link rel="stylesheet" href="/static/sections/agentes/agentes.css?v=4">
   <link rel="stylesheet" href="/static/sections/proyecto-nuevo/proyecto-nuevo.css?v=1">
   <link rel="stylesheet" href="/static/sections/terminals/swarm.css?v=5">
   <link rel="stylesheet" href="/static/sections/preview/dev-servers.css?v=11">
   <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
        del CDN): las terminales no dependen de internet para renderizar. -->
   <link rel="stylesheet" href="/static/vendor/xterm/xterm.css?v=530">
-  <link rel="stylesheet" href="/static/shared/liquid-glass.css?v=9">
-  <link rel="stylesheet" href="/static/shared/fondo.css?v=6">
 </head>
 <body>
   <!-- Estado de la franja ANTES del primer pintado: este script corre síncrono apenas se
@@ -52,9 +54,7 @@
        workspace.js (al final de la página) se pintaba un frame ancho y recién después se
        achicaba. Misma clave que workspace.js (_STRIP_KEY). -->
   <script>try { if (localStorage.getItem('jarvis.strip.hidden') === '1') document.body.classList.add('jw-rail'); } catch (e) {}</script>
-  <script src="/static/shared/themes.js?v=9"></script>
-  <script src="/static/shared/glass.js?v=2"></script>
-  <script src="/static/shared/fondo.js?v=3"></script>
+  <script src="/static/shared/themes.js?v=10"></script>
   <!-- Escala de la app (⚙→Apariencia): zoom global de la interfaz. Va acá
        arriba, junto al tema, para que la app nazca ya escalada (sin salto). -->
   <script src="/static/shared/escala.js?v=5"></script>
@@ -66,21 +66,9 @@
        la pinta workspace.js (renderSidebar); lo demás, sidebar.js. ── -->
   <aside class="jw-strip sb2" id="jw-strip" role="navigation" aria-label="Proyectos">
     <div class="sb2-brand">
-      <span class="sb2-logo" aria-hidden="true">
-      <svg viewBox="0 0 64 64" fill="none">
-      <defs><linearGradient id="jw-brand-cinta" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#5b3fd6"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#b9a6ff"/>
-      </linearGradient></defs>
-      <path d="M12 46 L24 35 L32 41 L50 15" stroke="rgba(124,92,255,.35)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" filter="blur(4px)"/>
-      <path d="M12 46 L24 35 L32 41 L50 15" stroke="url(#jw-brand-cinta)" stroke-width="7" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="5"/>
-      <path d="M12 46 L24 35 L32 41 L50 15" stroke="rgba(255,255,255,.38)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" transform="translate(-0.7,-1.6)"/>
-      <circle cx="12" cy="46" r="3.4" fill="#4a30b8"/><circle cx="12" cy="46" r="1.6" fill="#c9bcff"/>
-      <circle cx="24" cy="35" r="1.7" fill="#2c1e63"/><circle cx="32" cy="41" r="1.7" fill="#2c1e63"/>
-      <g class="jw-brand-chispa">
-      <circle cx="50" cy="15" r="7.5" fill="rgba(185,166,255,.3)"/><circle cx="50" cy="15" r="3.4" fill="#fff"/>
-      <g stroke="#fff" stroke-width="1.6" stroke-linecap="round"><path d="M50 5.5 V9.5"/><path d="M50 20.5 V24.5"/><path d="M40.5 15 H44.5"/><path d="M55.5 15 H59.5"/></g>
-      </g>
-      </svg>
+      <!-- Brand mark (brand/svg, the bow tie), one colour: currentColor. -->
+      <span class="sb2-logo" aria-hidden="true" style="color: var(--ob-fg-0)">
+      <svg viewBox="78 128 362 256" fill="none"><path d="M108.88 140.51Q161.99 190.18 215 226.68L215 285.32Q161.99 321.82 108.88 371.49Q104.95 375.17 99.57 374.99Q94.18 374.81 90.51 370.88Q87.57 367.74 87.08 363.46Q74.92 256 87.08 148.54Q87.69 143.19 91.9 139.83Q96.11 136.48 101.46 137.08Q105.74 137.57 108.88 140.51ZM403.12 140.51Q406.26 137.57 410.54 137.08Q415.89 136.48 420.1 139.83Q424.31 143.19 424.92 148.54Q437.08 256 424.92 363.46Q424.43 367.74 421.49 370.88Q417.82 374.81 412.43 374.99Q407.05 375.17 403.12 371.49Q350.01 321.82 297 285.32L297 226.68Q350.01 190.18 403.12 140.51ZM249 194L263 194C275.15 194 285 203.85 285 216L285 296C285 308.15 275.15 318 263 318L249 318C236.85 318 227 308.15 227 296L227 216C227 203.85 236.85 194 249 194Z" fill="currentColor"/></svg>
       </span>
       <b class="sb2-word">Jarvis</b>
     </div>
@@ -410,13 +398,15 @@
        esto, las tablas U6 default desalinean el cursor en los redibujos de
        readline (el historial "se tragaba" el prompt, bug 2026-07-17) -->
   <script src="/static/vendor/xterm/xterm-addon-unicode11.js?v=1"></script>
-  <script src="/static/shared/ui.js?v=17"></script>
+  <!-- Tooltip engine BEFORE ui.js and i18n.js: its title→data-tip observer must run first. -->
+  <script src="/static/shared/tip.js?v=1"></script>
+  <script src="/static/shared/ui.js?v=18"></script>
   <script src="/static/shared/cli-instalar.js?v=2"></script>
   <script src="/static/shared/ruta-corta.js?v=1"></script>
   <script src="/static/shared/audio-meter.js?v=2"></script>
   <script src="/static/shared/ws-status.js?v=2"></script>
-  <script src="/static/shared/i18n.js?v=6"></script>
-  <script src="/static/shared/i18n-dict.js?v=99"></script>
+  <script src="/static/shared/i18n.js?v=7"></script>
+  <script src="/static/shared/i18n-dict.js?v=100"></script>
   <script src="/static/shared/notify.js?v=4"></script>
   <script src="/static/shared/atencion.js?v=1"></script>
   <script src="/static/shared/sonido-fin.js?v=1"></script>
@@ -436,7 +426,7 @@
   <script src="/static/sections/terminals/terminal-drop.js?v=1"></script>
   <script src="/static/sections/terminals/terminal-links.js?v=1"></script>
   <script src="/static/sections/terminals/terminal-consultas.js?v=1"></script>
-  <script src="/static/sections/terminals/terminal.js?v=176"></script>
+  <script src="/static/sections/terminals/terminal.js?v=177"></script>
   <script src="/static/sections/terminals/terminal-layout.js?v=60"></script>
   <script src="/static/sections/terminals/terminal-aura.js?v=2"></script>
   <script src="/static/sections/terminals/titulos-i18n.js?v=1"></script>
@@ -464,8 +454,7 @@
   <script src="/static/sections/settings/plugin-icons.js?v=3"></script>
   <script src="/static/sections/settings/extensions.js?v=3"></script>
   <script src="/static/sections/settings/uso-cuentas.js?v=3"></script>
-  <script src="/static/sections/settings/fondo-ui.js?v=3"></script>
-  <script src="/static/sections/settings/settings.js?v=55"></script>
+  <script src="/static/sections/settings/settings.js?v=56"></script>
   <script src="/static/sections/settings/groq-setup.js?v=3"></script>
   <script src="/static/shell/ptt-fijado.js?v=4"></script>
   <script src="/static/shell/ptt-captura.js?v=1"></script>
@@ -473,7 +462,7 @@
   <script src="/static/shell/voice-target.js?v=1"></script>
   <script src="/static/shell/foco-hover.js?v=1"></script>
   <script src="/static/shell/window-chrome.js?v=6"></script>
-  <script src="/static/shell/workspace.js?v=338"></script>
+  <script src="/static/shell/workspace.js?v=339"></script>
   <script src="/static/shared/monaco.js?v=2"></script>
   <script src="/static/shared/abrir-rapido.js?v=1"></script>
   <script src="/static/sections/files/files.js?v=1"></script>

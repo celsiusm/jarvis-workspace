@@ -1195,6 +1195,9 @@ async function cargarProyecto() {
   // and swallows its buttons' clicks (overlap bug 2026-09-10).
   document.getElementById('jw-welcome')?.classList.add('oculto');
 
+  // xterm measures its cells with the font loaded at open(): wait (bounded)
+  // for the vendored JetBrains Mono before creating the cards (terminal.js).
+  await window.esperarFuenteTerminal?.();
   for (const t of estado.terminals) {
     agregarTarjetaTerminal(t);
   }

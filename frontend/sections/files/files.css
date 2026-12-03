@@ -48,8 +48,8 @@
 .fx-ic { width: 15px; flex: none; display: grid; place-items: center; color: var(--ob-fg-3); }
 .fx-r.dir .fx-ic { color: oklch(76% 0.09 80); }
 .fx-ic-f { color: oklch(70% 0.11 var(--fx-h, 260)); }
-:root[data-theme="papel"] .fx-ic-f, :root[data-theme="alba"] .fx-ic-f { color: oklch(52% 0.12 var(--fx-h, 260)); }
-:root[data-theme="papel"] .fx-r.dir .fx-ic, :root[data-theme="alba"] .fx-r.dir .fx-ic { color: oklch(62% 0.11 75); }
+:root[data-mode="light"] .fx-ic-f { color: oklch(52% 0.12 var(--fx-h, 260)); }
+:root[data-mode="light"] .fx-r.dir .fx-ic { color: oklch(62% 0.11 75); }
 .fx-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fx-g { margin-left: auto; flex: none; font: 600 10.5px var(--font-mono); }
 .fx-g.m { color: var(--ob-work); } .fx-g.a { color: var(--ob-run); } .fx-g.d { color: var(--ob-err); }

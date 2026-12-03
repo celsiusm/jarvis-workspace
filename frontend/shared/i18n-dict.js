@@ -2734,4 +2734,21 @@
     "Con un equipo, este agente se vuelve orquestador: planifica y le reparte el trabajo a los que marques, que pueden ser más fuertes que él (por ejemplo, un modelo gratis dirigiendo a Claude Opus).": "With a team, this agent becomes an orchestrator: it plans and hands the work to the ones you tick, which can be stronger than it (for example, a free model directing Claude Opus).",
     "Orquesta a (opcional)": "Orchestrates (optional)",
   });
+  // Design system 2026-12: Apariencia (Modo × Acento × Contraste) + primitives
+  window.JarvisI18n.agregar({
+    "Sistema": "System",
+    "Claro": "Light",
+    "Oscuro": "Dark",
+    "Color de acento": "Accent color",
+    "Interruptores, foco, selección y links. Nada más.": "Switches, focus, selection and links. Nothing else.",
+    "Contraste": "Contrast",
+    "Estándar": "Standard",
+    "Alto": "High",
+    "Más contraste en el texto secundario y los bordes.": "More contrast on secondary text and borders.",
+    "Azul": "Blue",
+    "Cielo": "Sky",
+    "Turquesa": "Teal",
+    "Mono": "Mono",
+    "Modo, color de acento, contraste, idioma y escala. Se aplica al instante.": "Mode, accent color, contrast, language and scale. Applied instantly.",
+  });
 })();

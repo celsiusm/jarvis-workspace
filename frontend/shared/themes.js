@@ -1,153 +1,185 @@
-// JARVIS — Temas de color + tonalidad global. Lógica pura testeable en Node + aplicación DOM.
-// El tema vive en html[data-theme] (mismo elemento que :root), para que las derivadas
-// color-mix y los aliases legacy trackeen el acento; 'violeta' es el default (sin atributo).
-// La tonalidad (Apariencia → Tonalidad) ajusta los tokens OKLCH del tema activo con
-// overrides inline en <html> — nunca toca tokens.css y se re-aplica al cambiar de tema.
+// JARVIS — Appearance: Mode × Accent × Contrast (redesign 2026-12).
+// Replaces the 24 themes + Tonalidad. Three settings, written on <html>:
+//   data-mode="dark|light"   (System resolves through prefers-color-scheme)
+//   data-accent="<swatch>"   (blue = default → no attribute)
+//   data-contrast="high"     (std = default → no attribute)
+// tokens.css owns the values; this module only picks the attributes.
+// Pure logic (normalizar, migrar, resolverModo…) is tested in Node
+// (shared/__tests__/themes.test.js); the DOM part runs only in the browser.
 (function (global) {
   'use strict';
 
-  // 24 temas, cada uno con su bloque html[data-theme] en tokens.css. La colección
-  // 2026-07-10 reemplazó indigo/cian/ambar/bordo (casi duplicados) por 6 ejes nuevos;
-  // el mismo día entraron bosque/petroleo (parejas bg/acento de tonos distintos) y
-  // papel/alba (los primeros temas CLAROS: invierten fondos, texto, vidrio y señales).
-  // El orden de ESTA lista es canónico (tests); el picker de Apariencia los muestra
-  // ordenados por rueda de color, no por este array.
-  const TEMAS = [
-    'violeta', 'azul', 'verde', 'rosa', 'rojo',
-    'oceano', 'esmeralda', 'lima', 'naranja', 'oro',
-    'orquidea', 'grafito', 'hielo', 'medianoche',
-    'sakura', 'salvia', 'neon', 'crepusculo', 'aurora', 'tinta',
-    'bosque', 'petroleo', 'papel', 'alba',
-  ];
-  const DEFAULT_TEMA = 'violeta';
-  function normalizarTema(t) { return TEMAS.includes(t) ? t : DEFAULT_TEMA; }
+  const MODOS = ['system', 'light', 'dark'];
+  // Cool + neutral on purpose: NO violet / pink / magenta swatch (owner
+  // decision 2026-12 — the old violet/pink gradient look is retired).
+  const ACENTOS = ['blue', 'sky', 'teal', 'green', 'orange', 'mono'];
+  const CONTRASTES = ['std', 'high'];
+  const DEFAULT = Object.freeze({ modo: 'system', acento: 'blue', contraste: 'std' });
 
-  // Temas CLAROS (fondo alto + texto oscuro; invierten fg/vidrio/señales en
-  // tokens.css). Fuente canónica de la clasificación — el filtro del picker
-  // de Apariencia lee esto; todo tema claro futuro se suma acá.
-  const TEMAS_CLAROS = ['papel', 'alba'];
-  function esTemaClaro(t) { return TEMAS_CLAROS.includes(t); }
+  // Visible names (Spanish source; i18n-dict.js has the English). Settings
+  // paints each swatch with var(--swatch-<accent>) from tokens.css.
+  const NOMBRES = {
+    modo: { system: 'Sistema', light: 'Claro', dark: 'Oscuro' },
+    acento: { blue: 'Azul', sky: 'Cielo', teal: 'Turquesa', green: 'Verde', orange: 'Naranja', mono: 'Mono' },
+    contraste: { std: 'Estándar', high: 'Alto' },
+  };
 
-  // ── Tonalidad ──
-  // matiz: giro de rueda en grados (−40…40) · saturacion: % del croma (50…150) ·
-  // profundidad: puntos de luminosidad de fondos/líneas (−3…3, negativo = más hondo).
-  const TINTE_DEFAULT = { matiz: 0, saturacion: 100, profundidad: 0 };
+  // <meta name="theme-color"> per effective mode (= --ob-bg-0).
+  const META_COLOR = { dark: '#0f0f11', light: '#f4f4f5' };
 
-  function normalizarTinte(t) {
-    const src = (t && typeof t === 'object') ? t : {};
-    const num = (v, min, max, def) => {
-      const n = Number(v);
-      return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
-    };
+  // Migration of the old 24 themes (localStorage 'jarvis.theme'):
+  // papel/alba were the light ones; every other theme was dark. The accent
+  // maps to the nearest swatch of the new set (spec §4.1) — except that every
+  // violet / pink / magenta theme (the old default 'violeta' included) lands
+  // on the neutral palette + Blue: that look does not survive the redesign.
+  // crepusculo, neon and aurora had an orange / cyan / teal accent on a
+  // violet-ish background, so they keep their accent's hue.
+  const ACENTO_DE_TEMA = {
+    violeta: 'blue', medianoche: 'blue', orquidea: 'blue', rosa: 'blue', sakura: 'blue',
+    azul: 'blue', hielo: 'blue', oceano: 'blue', tinta: 'blue',
+    neon: 'sky', aurora: 'teal', crepusculo: 'orange',
+    verde: 'green', esmeralda: 'green', lima: 'green', salvia: 'green', bosque: 'green', petroleo: 'green',
+    naranja: 'orange', oro: 'orange', rojo: 'orange',
+    grafito: 'mono',
+    papel: 'blue', alba: 'blue',
+  };
+  const TEMAS_CLAROS_VIEJOS = ['papel', 'alba'];
+  // Keys of removed features, deleted once on migration.
+  const CLAVES_VIEJAS = ['jarvis.theme', 'jarvis.tinte', 'jarvis.glass', 'jarvis.fondo'];
+
+  function _de(lista, v, def) { return lista.includes(v) ? v : def; }
+
+  // Any input (null, junk, partial object) → a complete, valid appearance.
+  function normalizar(a) {
+    const src = (a && typeof a === 'object') ? a : {};
     return {
-      matiz:       num(src.matiz, -40, 40, 0),
-      saturacion:  num(src.saturacion, 50, 150, 100),
-      profundidad: num(src.profundidad, -3, 3, 0),
+      modo: _de(MODOS, src.modo, DEFAULT.modo),
+      acento: _de(ACENTOS, src.acento, DEFAULT.acento),
+      contraste: _de(CONTRASTES, src.contraste, DEFAULT.contraste),
     };
   }
-  function esTinteNeutro(t) {
-    return t.matiz === 0 && t.saturacion === 100 && t.profundidad === 0;
+
+  // Old theme name → { modo, acento } (unknown/removed names → null).
+  function migrarTema(nombre) {
+    if (!Object.prototype.hasOwnProperty.call(ACENTO_DE_TEMA, nombre)) return null;
+    return {
+      modo: TEMAS_CLAROS_VIEJOS.includes(nombre) ? 'light' : 'dark',
+      acento: ACENTO_DE_TEMA[nombre],
+    };
   }
 
-  // 'oklch(61% 0.22 293)' → {l, c, h}. Solo el formato de tokens.css (sin alpha).
-  const OKLCH_RE = /^oklch\(\s*([\d.]+)%\s+([\d.]+)\s+([\d.]+)\s*\)$/;
-  function parseOklch(str) {
-    const m = OKLCH_RE.exec(String(str || '').trim());
-    return m ? { l: +m[1], c: +m[2], h: +m[3] } : null;
+  // What to boot with, from the raw localStorage values:
+  //   guardado = 'jarvis.apariencia' (JSON string or null)
+  //   temaViejo = 'jarvis.theme' (old theme name or null)
+  // → { apariencia, migrado } — migrado=true means "persist it and delete the
+  // old keys". A saved appearance always wins over the old theme.
+  function arrancar(guardado, temaViejo) {
+    if (guardado != null) {
+      let obj = null;
+      try { obj = JSON.parse(guardado); } catch (_) { obj = null; }
+      if (obj && typeof obj === 'object') return { apariencia: normalizar(obj), migrado: false };
+    }
+    const m = temaViejo != null ? migrarTema(String(temaViejo)) : null;
+    if (m) return { apariencia: normalizar({ ...m, contraste: 'std' }), migrado: true };
+    return { apariencia: normalizar(null), migrado: temaViejo != null };
   }
 
-  // Ajusta un color de token según el tinte. La profundidad solo mueve fondos/líneas
-  // (conProfundidad=true); el acento conserva su luminosidad para no perder contraste.
-  function ajustarOklch(str, tinte, conProfundidad) {
-    const col = parseOklch(str);
-    if (!col) return null;
-    const r3 = (x) => Math.round(x * 1000) / 1000;
-    const l = Math.min(97, Math.max(3, col.l + (conProfundidad ? tinte.profundidad : 0)));
-    const c = Math.min(0.27, Math.max(0, col.c * (tinte.saturacion / 100)));
-    const h = ((col.h + tinte.matiz) % 360 + 360) % 360;
-    return `oklch(${r3(l)}% ${r3(c)} ${r3(h)})`;
+  // 'system' + the OS preference → the mode actually painted.
+  function resolverModo(modo, prefiereOscuro) {
+    if (modo === 'light' || modo === 'dark') return modo;
+    return prefiereOscuro === false ? 'light' : 'dark';
+  }
+
+  // The attributes to write on <html> (null = remove the attribute).
+  function atributos(apariencia, prefiereOscuro) {
+    const a = normalizar(apariencia);
+    return {
+      'data-mode': resolverModo(a.modo, prefiereOscuro),
+      'data-accent': a.acento === DEFAULT.acento ? null : a.acento,
+      'data-contrast': a.contraste === 'high' ? 'high' : null,
+    };
   }
 
   const pure = {
-    TEMAS, DEFAULT_TEMA, normalizarTema, TEMAS_CLAROS, esTemaClaro,
-    TINTE_DEFAULT, normalizarTinte, esTinteNeutro, parseOklch, ajustarOklch,
+    MODOS, ACENTOS, CONTRASTES, DEFAULT, NOMBRES, META_COLOR, ACENTO_DE_TEMA,
+    CLAVES_VIEJAS, normalizar, migrarTema, arrancar, resolverModo, atributos,
   };
   global.JarvisThemes = Object.assign(global.JarvisThemes || {}, { _pure: pure, ...pure });
 
   if (typeof document !== 'undefined') {
-    const KEY = 'jarvis.theme';
-    const KEY_TINTE = 'jarvis.tinte';
+    const KEY = 'jarvis.apariencia';
+    let _actual = null;
+    let _mq = null;
 
-    // Tokens que la tonalidad reescribe. Las derivadas (--ob-accent-14, aliases
-    // legacy, color-mix de secciones) trackean solas porque referencian a estos.
-    const VARS_FONDO = [
-      '--ob-bg-void', '--ob-bg-terminal', '--ob-bg-0', '--ob-bg-1', '--ob-bg-2',
-      '--ob-bg-3', '--ob-bg-4', '--ob-line-1', '--ob-line-2', '--ob-line-3',
-    ];
-    const VARS_ACENTO = ['--ob-accent', '--ob-accent-fg', '--ob-accent-dim'];
+    const _ls = {
+      get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+      set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
+      del(k) { try { localStorage.removeItem(k); } catch (_) {} },
+    };
+    function _prefiereOscuro() {
+      try { return !window.matchMedia || window.matchMedia('(prefers-color-scheme: dark)').matches; }
+      catch (_) { return true; }
+    }
+
+    function _pintar() {
+      const el = document.documentElement;
+      const attrs = atributos(_actual, _prefiereOscuro());
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v == null) el.removeAttribute(k); else el.setAttribute(k, v);
+      }
+      // Old theme attributes must never linger (sections had papel/alba rules).
+      el.removeAttribute('data-theme');
+      el.removeAttribute('data-glass');
+      el.removeAttribute('data-fondo');
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', META_COLOR[attrs['data-mode']]);
+    }
+
+    function _avisar() {
+      try {
+        window.dispatchEvent(new CustomEvent('theme-changed', {
+          detail: { ..._actual, modoEfectivo: modoEfectivo() },
+        }));
+      } catch (_) {}
+    }
 
     function actual() {
-      try { return normalizarTema(localStorage.getItem(KEY)); } catch { return DEFAULT_TEMA; }
+      if (!_actual) _actual = arrancar(_ls.get(KEY), _ls.get('jarvis.theme')).apariencia;
+      return { ..._actual };
     }
-    function tinte() {
-      try { return normalizarTinte(JSON.parse(localStorage.getItem(KEY_TINTE) || 'null')); }
-      catch { return normalizarTinte(null); }
+    function modoEfectivo() { return resolverModo(actual().modo, _prefiereOscuro()); }
+
+    // aplicar({ modo?, acento?, contraste? }) — merges, persists, repaints.
+    function aplicar(parcial) {
+      _actual = normalizar({ ...actual(), ...(parcial || {}) });
+      _ls.set(KEY, JSON.stringify(_actual));
+      _pintar();
+      _avisar();
+      return { ..._actual };
     }
 
-    // Limpia SIEMPRE los overrides primero (los computed deben ser los del tema
-    // base) y recién ahí escribe los ajustados — así el switch de tema no arrastra
-    // los valores tintados del tema anterior.
-    function _pintarTinte(t) {
-      const el = document.documentElement;
-      for (const v of VARS_FONDO) el.style.removeProperty(v);
-      for (const v of VARS_ACENTO) el.style.removeProperty(v);
-      if (esTinteNeutro(t)) return;
-      const cs = getComputedStyle(el);
-      for (const v of VARS_FONDO) {
-        const adj = ajustarOklch(cs.getPropertyValue(v), t, true);
-        if (adj) el.style.setProperty(v, adj);
+    function init() {
+      const { apariencia, migrado } = arrancar(_ls.get(KEY), _ls.get('jarvis.theme'));
+      _actual = apariencia;
+      if (migrado) _ls.set(KEY, JSON.stringify(_actual));
+      // Keys of the removed theme/tint/glass/background features go for good
+      // (a saved appearance already won over any of them).
+      for (const k of CLAVES_VIEJAS) _ls.del(k);
+      _pintar();
+      // System mode follows the OS live.
+      if (!_mq && window.matchMedia) {
+        try {
+          _mq = window.matchMedia('(prefers-color-scheme: dark)');
+          _mq.addEventListener('change', () => {
+            if (actual().modo !== 'system') return;
+            _pintar();
+            _avisar();
+          });
+        } catch (_) {}
       }
-      for (const v of VARS_ACENTO) {
-        const adj = ajustarOklch(cs.getPropertyValue(v), t, false);
-        if (adj) el.style.setProperty(v, adj);
-      }
     }
 
-    // El fondo NATIVO de la ventana, cuando corremos dentro del shell.
-    //
-    function _avisar(tema) {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('theme-changed', { detail: tema }));
-      }
-    }
-
-    function aplicar(tema) {
-      const t = normalizarTema(tema);
-      if (t === DEFAULT_TEMA) document.documentElement.removeAttribute('data-theme');
-      else document.documentElement.dataset.theme = t;
-      try { localStorage.setItem(KEY, t); } catch {}
-      _pintarTinte(tinte());
-      _avisar(t);
-      return t;
-    }
-
-    // silencioso=true: para el arrastre vivo de los sliders (sin re-tematizar
-    // xterm/strands en cada frame); al soltar, un setTinte normal emite el evento.
-    function setTinte(valor, opts) {
-      const t = normalizarTinte(valor);
-      try {
-        if (esTinteNeutro(t)) localStorage.removeItem(KEY_TINTE);
-        else localStorage.setItem(KEY_TINTE, JSON.stringify(t));
-      } catch {}
-      _pintarTinte(t);
-      if (!(opts && opts.silencioso)) _avisar(actual());
-      return t;
-    }
-
-    Object.assign(global.JarvisThemes, {
-      actual, aplicar, tinte, setTinte,
-      init() { aplicar(actual()); },
-    });
+    Object.assign(global.JarvisThemes, { actual, aplicar, modoEfectivo, init });
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;

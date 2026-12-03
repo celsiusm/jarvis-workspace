@@ -682,8 +682,7 @@
 
 /* Logos monocromos (opencode, cursor, antigravity…): base.css los invierte a
    blanco para los temas oscuros; en papel/alba eso los borraba. */
-html[data-theme="papel"] .ex .cli-logo-inv,
-html[data-theme="alba"] .ex .cli-logo-inv { filter: none; }
+:root[data-mode="light"] .ex .cli-logo-inv { filter: none; }
 
 /* ═══ Ancho útil (container queries) ══════════════════════════════════════ */
 @container ex (max-width: 720px) {
