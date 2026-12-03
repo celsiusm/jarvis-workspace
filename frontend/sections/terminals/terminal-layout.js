@@ -713,8 +713,10 @@
   // ── Sin lugar: reacomodo TEMPORAL en más filas ──────────────────────────
   // Por debajo de ESTRECHO_W una card no sirve: xterm queda con <20 columnas (tmux
   // ignora esos resize → la pantalla se ve partida y ilegible). Pasa con muchas
-  // terminales y el editor abierto, el dock ancho o una ventana chica.
-  const ESTRECHO_W = 180, ESTRECHO_H = 110;
+  // terminales y el editor abierto, el dock ancho o una ventana chica. ESTRECHO_H
+  // = chrome + las 5 filas mínimas de xterm (terminal-fit MIN_ROWS): más bajo, la
+  // última fila queda recortada.
+  const ESTRECHO_W = 180, ESTRECHO_H = 165;
   /**
    * `free` medido en W×H px (con `gap`): si alguna card queda más angosta que
    * ESTRECHO_W, devuelve un arreglo temporal (mismo orden de lectura, filas
