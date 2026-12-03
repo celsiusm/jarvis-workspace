@@ -1149,7 +1149,6 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
             # empieza con '-' o que contiene nombres de teclas tmux se
             # interpretaba como flags/teclas (argument injection). El Enter va
             # en un send-keys aparte (igual que send_to_agent).
-            sess = f'jarvis_{terminal_id}'
             # to_thread: los send-keys son síncronos y bloquearían el event loop
             # por cada terminal del lote (un lote grande con comando inicial
             # congelaba todas las requests/WS hasta terminar).

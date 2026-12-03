@@ -95,7 +95,6 @@ def swarm_fragmentos(terminal_id: int):
     sin commitear del otro que vive en el mismo archivo. Con esto el filtro se
     hace con datos (quién escribió qué) y no con heurísticas de número de línea
     — que ya se llevaron puesta una función ajena."""
-    import asyncio as _asyncio     # noqa: F401  (import local, patrón del módulo)
     row = agent_live._row_terminal(terminal_id)
     if not row:
         return {'mios': {}, 'ajenos': {}, 'archivos': []}
