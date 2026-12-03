@@ -129,13 +129,63 @@ def atribuir_cambios(archivos_cambiados: list, duenos: list) -> dict:
     return {'agentes': agentes, 'sin_atribuir': sin_atribuir}
 
 
+def expandir_carpetas_untracked(entradas: list, propios: set, listar) -> list:
+    """PURA (listar inyectado). `git status --porcelain` reports a new folder as
+    ONE row («web/»). A folder holding a file some agent owns is replaced by its
+    files (`listar(carpeta)` → paths), so each one lands in its owner's group;
+    any other folder stays one row. Order is kept."""
+    out = []
+    for e in entradas:
+        if e.endswith('/') and any(p.startswith(e) for p in propios):
+            out.extend(listar(e) or [e])
+        else:
+            out.append(e)
+    return out
+
+
+def _listar_untracked(cwd: str, carpeta: str) -> list:
+    """Untracked files under `carpeta` (respects .gitignore)."""
+    _, salida = _git(cwd, '-c', 'core.quotepath=false', 'ls-files', '--others',
+                     '--exclude-standard', '--', carpeta)
+    return [l.strip() for l in salida.splitlines() if l.strip()]
+
+
+def duenos_con_libro(vivos: list, libro: list, activas: dict) -> list:
+    """PURA. Live owners (agent_live) + the FIRST writer of every other file in
+    the provenance ledger, as long as that terminal is still active.
+
+    Live ownership is the anti-collision lock and expires 10 min after the last
+    touch, so an agent that had FINISHED — the moment you review — lost its
+    group and all its files fell into «sin atribuir». The ledger keeps who
+    wrote what (in memory: it doesn't survive a server restart).
+    `activas` = {terminal_id: nombre}. Order: live owners, then by first edit."""
+    out = [{'terminal_id': d['terminal_id'], 'nombre': d['nombre'],
+            'archivos': list(d.get('archivos') or [])} for d in vivos]
+    tomados = {_norm_path(p) for d in out for p in d['archivos']}
+    por_tid = {d['terminal_id']: d for d in out}
+    for e in sorted(libro, key=lambda r: r.get('ts') or 0):
+        p, tid = _norm_path(e.get('path')), e.get('tid')
+        if not p or p in tomados or tid not in activas:
+            continue
+        tomados.add(p)
+        d = por_tid.get(tid)
+        if d is None:
+            d = por_tid[tid] = {'terminal_id': tid, 'nombre': activas[tid] or e.get('nombre') or '',
+                                'archivos': []}
+            out.append(d)
+        d['archivos'].append(p)
+    return out
+
+
 def _duenos_para(project_id: int) -> list:
-    """Mapeo dueño→archivos del proyecto, leído del estado VIVO de agent_live.
+    """Mapeo dueño→archivos del proyecto: el estado VIVO de agent_live + el libro
+    de la provenance para lo que ya venció (duenos_con_libro).
     Aislado en una función para poder mockearlo en los tests (seam)."""
-    from plotspace.core import agent_live
+    from plotspace.core import agent_live, provenance
     rows = agent_live._rows_de(project_id)
     snap = agent_live.snapshot(project_id, rows)
-    return duenos_desde_snapshot(snap)
+    activas = {r['tid']: r['tnombre'] for r in rows}
+    return duenos_con_libro(duenos_desde_snapshot(snap), provenance.ediciones(pid=project_id), activas)
 
 
 def _cap_diff(diff: str) -> str:
@@ -197,6 +247,12 @@ def review_por_agente(project_id: int):
     _, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
     untracked = [l[3:].strip() for l in porcelain.splitlines()
                  if l.startswith('??') and len(l) > 3]
+    # A NEW folder is one porcelain row («web/»): when an agent wrote inside it,
+    # list its files one by one so each one reaches its owner's group.
+    duenos = _duenos_para(project_id)
+    untracked = expandir_carpetas_untracked(
+        untracked, {_norm_path(p) for d in duenos for p in d.get('archivos', [])},
+        lambda carpeta: _listar_untracked(cwd, carpeta))
     for path in untracked[:MAX_UNTRACKED]:
         _, diff = _git(cwd, 'diff', '--no-color', '--no-index', '/dev/null', path)
         archivos_cambiados.append({'path': path, 'status': '??',
@@ -206,7 +262,6 @@ def review_por_agente(project_id: int):
     # real: el panel los separa para que no se commiteen por reflejo.
     for f in archivos_cambiados:
         f['clase'] = politica_commit.clasificar(f['path'])
-    duenos = _duenos_para(project_id)
     res = atribuir_cambios(archivos_cambiados, duenos)
     # Archivos donde OTRO agente también escribió: la UI lo marca y el commit
     # por agente los sube por hunk (solo lo del dueño del grupo).
@@ -439,10 +494,16 @@ def _rels_seguros(cwd: str, archivos) -> list:
 
 
 def _untracked(cwd: str) -> set:
-    """Paths untracked tal cual los da `git status --porcelain` (carpetas con '/')."""
+    """Untracked paths at BOTH granularities: the porcelain rows (a new folder as
+    «web», without the '/') and every untracked file inside them («web/index.html»)
+    — Review lists either one, and a file inside a new folder is not in HEAD
+    (restoring it failed with «pathspec did not match»)."""
     _, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
-    return {l[3:].strip().rstrip('/') for l in porcelain.splitlines()
-            if l.startswith('??') and len(l) > 3}
+    filas = {l[3:].strip().rstrip('/') for l in porcelain.splitlines()
+             if l.startswith('??') and len(l) > 3}
+    if any(os.path.isdir(os.path.join(cwd, f)) for f in filas):
+        filas |= set(_listar_untracked(cwd, '.'))
+    return filas
 
 
 @router.post("/projects/{project_id}/review/revert")
