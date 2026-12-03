@@ -14,7 +14,8 @@ ok('resumen del sistema: distro, WSL y arquitectura', () => {
 
 ok('estado de una parte: apagada > falta instalar > lista', () => {
   assert.deepStrictEqual(C.estadoParte({ activa: false, disponible: true }), { texto: 'Apagada', nivel: 'off' });
-  assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: false }), { texto: 'Falta instalar', nivel: 'work' });
+  assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: false, instalar: 'sudo apt install -y xvfb' }), { texto: 'Falta instalar', nivel: 'work' });
+  assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: false, instalar: null, faltan: [{ id: 'display' }] }), { texto: 'No disponible', nivel: 'work' });
   assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: true }), { texto: 'Lista para usar', nivel: 'run' });
 });
 

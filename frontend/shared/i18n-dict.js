@@ -2506,5 +2506,6 @@
     "Buscando los modelos de OpenCode…": "Looking for OpenCode's models…",
     "OpenCode tardó demasiado en listar sus modelos.": "OpenCode took too long to list its models.",
     "No pude leer los modelos de OpenCode.": "Couldn't read OpenCode's models.",
+    "No disponible": "Not available",
   });
 })();
