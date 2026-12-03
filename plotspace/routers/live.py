@@ -15,30 +15,13 @@ import asyncio
 import time
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
 
 from plotspace.core import agent_live, provenance
 from plotspace.core.database import get_db
 
 router = APIRouter(prefix="/api", tags=["live"])
-
-
-@router.get("/projects/{project_id}/live")
-def get_live(project_id: int):
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('SELECT id FROM projects WHERE id = ?', (project_id,))
-        if not cursor.fetchone():
-            raise HTTPException(status_code=404, detail="Proyecto no encontrado")
-        cursor.execute(
-            'SELECT id AS tid, nombre AS tnombre, tipo_ia AS tipo_ia '
-            'FROM terminals WHERE project_id = ? AND activa = 1', (project_id,))
-        rows = [dict(r) for r in cursor.fetchall()]
-    finally:
-        conn.close()
-    return agent_live.snapshot(project_id, rows)
 
 
 # ─── API del enjambre (la consume el hook del CLI) ────────────────────────────
