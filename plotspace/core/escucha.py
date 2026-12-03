@@ -71,3 +71,13 @@ def hosts_posibles(argv=None, env=None) -> set:
         if v:
             out.add(v)
     return {h for h in out if h}
+
+
+def puerto_actual(argv=None, env=None) -> int:
+    """El puerto en el que escucha ESTE server (ver host_puerto_actuales). Lo
+    usan las terminales (JARVIS_PORT de `jv` y de los hooks de los CLIs) y
+    dev_detect (no anunciar a Jarvis como dev server de un proyecto)."""
+    try:
+        return int(host_puerto_actuales(argv, env)[1])
+    except (TypeError, ValueError):
+        return 3000

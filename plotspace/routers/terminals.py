@@ -599,7 +599,11 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
     # siempre apunta al transcript actual (claude rota el .jsonl al compactar).
     from plotspace.core.datadir import DATA_DIR as _DATA_DIR
     entorno['JARVIS_TERMINAL_ID'] = str(terminal_id)
-    entorno['JARVIS_PORT'] = os.environ.get('JARVIS_PORT', '3000')
+    # El puerto REAL (core/escucha, como lo resuelve uvicorn): con `uvicorn
+    # --port N` sin JARVIS_PORT, `jv` y los hooks de los CLIs le hablaban al
+    # 3000 — a nadie, o a OTRO Jarvis que corriera ahí.
+    from plotspace.core.escucha import host_puerto_actuales
+    entorno['JARVIS_PORT'] = host_puerto_actuales()[1]
     entorno['JARVIS_DATA_DIR'] = _DATA_DIR
 
     # Codex aislado por cuenta: TODA terminal nueva se lanza con CODEX_HOME = home
