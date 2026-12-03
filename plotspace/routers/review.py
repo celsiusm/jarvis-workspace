@@ -10,6 +10,7 @@ import subprocess
 from fastapi import APIRouter, Body, HTTPException, Query
 
 from plotspace.core import politica_commit
+from plotspace.core.idioma_ui import L
 from plotspace.core.database import get_db
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -223,7 +224,7 @@ def review_por_agente(project_id: int):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
     archivos_cambiados = []
 
@@ -344,10 +345,11 @@ def _stage_hunks(cwd, archivo, mios, ajenos, hp):
     (ok, motivo_si_no)."""
     rc, diff = _git(cwd, 'diff', '-U0', '--no-color', '--', archivo)
     if rc != 0 or not diff.strip():
-        return False, 'sin cambios'
+        return False, L('sin cambios', 'no changes')
     parche = hp.filtrar_parche(diff, mios, ajenos)
     if not parche:
-        return False, 'no hay cambios atribuibles a este agente (o están pegados a los de otro)'
+        return False, L('no hay cambios atribuibles a este agente (o están pegados a los de otro)',
+                     "none of these changes are this agent's (or they touch another agent's lines)")
     import tempfile
     fd, tmp = tempfile.mkstemp(suffix='.patch', dir=_dir_git(cwd))
     try:
@@ -386,11 +388,11 @@ def commit_por_agente(project_id: int, body: dict = Body(default=None)):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
     if not isinstance(archivos, list) or not archivos:
         raise HTTPException(status_code=400, detail="Faltan archivos para commitear")
     if not mensaje:
-        raise HTTPException(status_code=400, detail="Falta el mensaje de commit")
+        raise HTTPException(status_code=400, detail=L("Falta el mensaje de commit", "The commit message is missing"))
 
     # Anti-traversal: cada path debe caer dentro del proyecto.
     rels = []
@@ -455,7 +457,7 @@ def commit_por_agente(project_id: int, body: dict = Body(default=None)):
                     omitidos.append({'path': f, 'motivo': motivo})
             if not staged:
                 return {"ok": False, "omitidos": omitidos,
-                        "error": "Nada de este agente para commitear: "
+                        "error": L("Nada de este agente para commitear: ", "Nothing of this agent's to commit: ")
                                  + '; '.join(f"{o['path']} ({o['motivo']})" for o in omitidos)}
             args = ['commit', '-m', mensaje] + (['-m', trailer] if trailer else [])
             rc, out, err = _git_full(cwd, *args, timeout=GIT_COMMIT_TIMEOUT)
@@ -522,14 +524,15 @@ def revertir_archivos(project_id: int, body: dict = Body(default=None)):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
     rels = _rels_seguros(cwd, body.get('archivos'))
 
     from plotspace.core import wip_snapshots
     respaldo = wip_snapshots.snapshot_wip(cwd)
     if not respaldo and wip_snapshots.ultimo_fallo():
         return {"ok": False,
-                "error": "No pude guardar una copia antes de descartar, así que no descarté nada: "
+                "error": L("No pude guardar una copia antes de descartar, así que no descarté nada: ",
+                           "I couldn't save a copy before discarding, so I discarded nothing: ")
                          + wip_snapshots.ultimo_fallo()}
 
     nuevos = _untracked(cwd)
@@ -624,20 +627,21 @@ def abrir_pr(project_id: int, body: dict = Body(default=None)):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
     _, rama = _git(cwd, 'branch', '--show-current')
     rama = rama.strip()
     if not rama:
-        raise HTTPException(status_code=400, detail="HEAD desacoplado: no hay rama para el PR")
+        raise HTTPException(status_code=400, detail=L("HEAD desacoplado: no hay rama para el PR", "Detached HEAD: there's no branch for the PR"))
     base = str(body.get('base') or '').strip() or _rama_base(cwd)
     if not base:
-        raise HTTPException(status_code=400, detail="No se pudo determinar la rama base")
+        raise HTTPException(status_code=400, detail=L("No se pudo determinar la rama base", "Couldn't tell the base branch"))
     if rama == base:
         raise HTTPException(status_code=400,
-                            detail=f"Estás en la rama base ({base}): creá una rama para abrir un PR")
+                            detail=L(f"Estás en la rama base ({base}): creá una rama para abrir un PR",
+                                     f"You're on the base branch ({base}): create a branch to open a PR"))
     rc, _ = _git(cwd, 'remote', 'get-url', 'origin')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no tiene remoto 'origin'")
+        raise HTTPException(status_code=400, detail=L("El proyecto no tiene remoto 'origin'", "The project has no 'origin' remote"))
 
     # El pre-push corre (sin --no-verify): el scanner de secretos sigue activo.
     rc, out, err = _git_full(cwd, 'push', '-u', 'origin', rama, timeout=GIT_COMMIT_TIMEOUT)
@@ -668,7 +672,7 @@ def estado_review(project_id: int):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
     # Lista de archivos con su estado
     _, porcelain = _git(cwd, 'status', '--porcelain')
@@ -819,7 +823,7 @@ def review_file(project_id: int, path: str = Query(...)):
         raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
     rc, original = _git(cwd, 'show', f'HEAD:{rel}')
     if rc != 0:

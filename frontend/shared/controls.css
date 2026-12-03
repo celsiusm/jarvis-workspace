@@ -10,6 +10,14 @@
    app is a tool, not a web page) except on links.
 ═══════════════════════════════════════════════════════════════ */
 
+/* The `hidden` attribute always wins over a primitive's own display (the UA's
+   [hidden] rule loses to `.btn { display: inline-flex }`): Review's «Abrir PR»
+   showed on main, where a PR makes no sense. No per-section patch needed. */
+:is(.btn, .btn-icon, .input, .textarea, .input-wrap, .field, .seg, .switch, .check,
+    .radio, .tabs, .tab, .row, .group, .group-row, .badge, .tag, .kbd, .dot)[hidden] {
+  display: none !important;
+}
+
 /* ── 1 · Button ───────────────────────────────────────────────── */
 .btn {
   --btn-h: var(--h-md);

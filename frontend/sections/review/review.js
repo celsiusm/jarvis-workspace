@@ -66,14 +66,22 @@
     _byAgent = byAgent;
     _cargadoEn = Date.now();
     // Depurar la selección de paths que ya no existen.
-    const vivos = new Set((_data.archivos || []).map(a => a.path));
+    const vivos = new Set([...(_data.archivos || []), ..._entradasByAgent()].map(a => a.path));
     for (const p of [..._selected]) if (!vivos.has(p)) _selected.delete(p);
     return true;
   }
 
   // ── Datos derivados ─────────────────────────────────────────────────
+  // Every path by-agent knows (incl. the files of a new folder /review lists as «web/»).
+  const _entradasByAgent = () => [...(_byAgent?.sin_atribuir || []),
+    ...(_byAgent?.agentes || []).flatMap(g => g.archivos || [])];
+
   function _statDe(path) {
     const a = (_data?.archivos || []).find(x => x.path === path);
+    if (!a) {
+      const s = window.JarvisReviewGrupos?.statDeEntrada?.(_entradasByAgent().find(f => f.path === path));
+      if (s) return s;
+    }
     return { mas: a?.mas ?? '·', menos: a?.menos ?? '·', estado: a?.estado || 'M' };
   }
 
