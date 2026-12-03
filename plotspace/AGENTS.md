@@ -73,6 +73,21 @@ plotspace/
   `agentes_computadora.con_recibo` (receipts). Xvfb/xdotool/import/notify-send/powershell are blocking:
   `subprocess.run` inside `asyncio.to_thread`, Popen only for long-lived processes (Xvfb, openbox, apps).
 
+## Terminals: attach, capture, liveness (rules)
+- **Seed of an attach** (`terminals._sesion_control` + `core/control_mode`): a control-mode capture is a
+  `%begin/%end` block — turn it into text with `captura_de_bloque` (every row ends in `\n`, the empty cursor
+  row too; a plain `'\n'.join` drops a row and the seed lands one line off). After the capture, drop from the
+  WS queue only what came before its `%end` (`comando_con_respuesta(..., con_marca=True)` +
+  `descartar_capturado`): output in the same chunk after `%end` must still be sent.
+- **Pane text for pollers** (`pane_capture`) is captured with `-J` (`capturar_async(unir=True)`): wrapped
+  lines come back whole (Bandeja questions, URLs, limits). The seed keeps the raw grid (no `-J`).
+- **Resize ≠ work:** every WS resize/attach calls `agent_watch.registrar_resize`; for `RESIZE_GRACIA_S` the
+  pane's new screen is the baseline (no «trabajando», a pending «terminé» re-bases).
+- **Pane programs run with job control:** `set -m; <cli>; exec bash -l` (resumes, `limpio`, qwen, Jarvis
+  agents) — without it tmux reports `bash` and an idle CLI looks crashed.
+- `wip_snapshots` signs its internal commit as Jarvis when git has no identity (new machines); Review's
+  commit unstages what it staged if git refuses the commit.
+
 ## Verification
 `python3 -c "import plotspace.main"` + run the suite: `python -m pytest`
 (or `for t in plotspace/tests/test_*.py; do python3 "$t"; done`).

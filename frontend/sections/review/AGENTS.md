@@ -29,3 +29,7 @@ explicit selection (never `git add -A`).
   `_untracked()` knows both granularities (commit / discard of `web/index.html` work).
   Those files are only in `/by-agent`: `_statDe` takes their status and `+N −M` from
   there (`JarvisReviewGrupos.statDeEntrada`).
+- Paths shown right-aligned (`direction: rtl` ellipsis) get `&lrm;` on BOTH ends — a trailing `/` of an
+  untracked folder otherwise jumps to the front («/.jarvis»).
+- A commit git refuses (hook, no `user.name/email`) unstages what the Review staged; the no-identity case
+  returns one sentence with the two `git config` commands (`review._error_commit`).
