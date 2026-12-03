@@ -58,6 +58,15 @@ def _dev_detect_persistencia_aislada(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _proveedores_aislados(tmp_path, monkeypatch):
+    """Las compañías conectadas (claves) y las sesiones de OpenCode de la máquina
+    nunca entran a la suite: cada test arranca sin nada conectado."""
+    import plotspace.core.proveedores as pv
+    monkeypatch.setattr(pv, '_ruta', lambda: str(tmp_path / 'proveedores.json'))
+    monkeypatch.setattr(pv, 'ruta_auth_opencode', lambda: str(tmp_path / 'opencode-auth.json'))
+
+
+@pytest.fixture(autouse=True)
 def _stt_env_aislado(monkeypatch):
     """La suite no debe depender del plotspace/.env del box: cualquier import de
     backend.main corre load_dotenv y, con STT_MOTOR=groq + GROQ_API_KEY reales

@@ -64,7 +64,7 @@
     iniciado: false, abierto: false, agentes: [], sel: null, det: null, vista: 'chat',
     panel: true, tabPanel: 'actividad', filtro: '', buscando: false, opciones: null,
     pasosAbiertos: new Set(), vivoAbierto: true, tick: null, borradores: {},
-    pc: null, compu: null, modelos: {},
+    pc: null, compu: null, modelos: null,
   };
   let _root = null;
 
@@ -283,31 +283,20 @@
     if (global.innerWidth > 700) setTimeout(() => ta.focus(), 30);
   }
 
-  // ── Motor y modelo (crear agente · ajustes · menú de la cabecera) ─
-  function _motorInstalado(cli) {
-    const m = ((S.opciones && S.opciones.motores) || []).find((x) => x.id === cli);
-    return m ? m.instalado : true;
-  }
-
-  function _htmlMotor(cli, attr) {
-    return `<div class="ag-seg chico ag-motor">${['claude', 'opencode'].map((c) => `<button type="button" ${attr} data-v="${c}" class="${c === (cli || 'claude') ? 'on' : ''}">${esc(P.NOMBRE_MOTOR[c])}${_motorInstalado(c) ? '' : `<i class="ag-noinst">${esc(t('no instalado'))}</i>`}</button>`).join('')}</div>
-      <p class="ag-aj-nota2">${esc((cli || 'claude') === 'opencode'
-        ? t('OpenCode mueve cualquier modelo: los gratis de OpenCode Zen (DeepSeek Flash y otros), Gemini, OpenRouter, modelos locales… los que tengas configurados.')
-        : t('Claude Code con tu suscripción de Claude.'))}</p>`;
-  }
-
-  async function _cargarModelos(cli, refrescar) {
-    if (cli !== 'opencode') return;
-    const c = S.modelos[cli];
+  // ── Modelo (crear agente · ajustes · menú de la cabecera) ─
+  // UN selector: los modelos que la persona PUEDE usar, por compañía — su suscripción de
+  // Claude (motor Claude Code) y todo lo que OpenCode ve con lo conectado en ⚙ → Modelos.
+  // Elegir un modelo elige también el motor (data-cli).
+  async function _cargarModelos(refrescar) {
+    const c = S.modelos;
     if (c && (c.estado === 'cargando' || (c.estado === 'ok' && !refrescar))) return;
-    S.modelos[cli] = { estado: 'cargando', lista: [], error: null };
+    S.modelos = { estado: 'cargando', grupos: (c && c.grupos) || [], error: null };
     setTimeout(_repintarModelos, 0);
     try {
-      const d = await _api(`/api/bots/modelos?cli=${cli}${refrescar ? '&refrescar=1' : ''}`);
-      const lista = d.modelos || [];
-      S.modelos[cli] = { estado: d.error && !lista.length ? 'error' : 'ok', lista, error: d.error };
+      const d = await _api(`/api/bots/modelos/todos${refrescar ? '?refrescar=1' : ''}`);
+      S.modelos = { estado: 'ok', grupos: d.grupos || [], error: d.error, opencode: d.opencode !== false };
     } catch (e) {
-      S.modelos[cli] = { estado: 'error', lista: [], error: e.message };
+      S.modelos = { estado: 'error', grupos: [], error: e.message };
     }
     _repintarModelos();
   }
@@ -316,51 +305,55 @@
     document.querySelectorAll('.ag-mod').forEach((box) => {
       const l = box.querySelector('.ag-mod-l');
       if (l) l.innerHTML = _htmlListaModelos(box.dataset.cli, box.dataset.sel, (box.querySelector('.ag-mod-q') || {}).value || '');
+      _verElegido(box);
     });
   }
 
+  // El modelo elegido a la vista dentro de la lista (sin mover la página).
+  function _verElegido(box) {
+    const l = box && box.querySelector('.ag-mod-l');
+    const on = l && l.querySelector('.on');
+    if (on && !(box.querySelector('.ag-mod-q') || {}).value) l.scrollTop = Math.max(0, on.offsetTop - l.clientHeight / 2 + on.offsetHeight / 2);
+  }
+
   function _htmlModelos(cli, modelo, ctx) {
-    if ((cli || 'claude') !== 'opencode') {
-      const ms = (S.opciones && S.opciones.modelos) || [{ id: 'opus', nombre: 'Opus' }, { id: 'sonnet', nombre: 'Sonnet' }, { id: 'haiku', nombre: 'Haiku' }];
-      return `<div class="ag-segm" data-ctx="${ctx}">${ms.map((m) => `<button type="button" data-a="elegir-modelo" data-v="${esc(m.id)}" class="${modelo === m.id ? 'on' : ''}"><b>${esc(m.nombre)}</b>${m.nota ? `<i>${esc(t(m.nota))}</i>` : ''}</button>`).join('')}</div>`;
-    }
-    _cargarModelos('opencode');
-    return `<div class="ag-mod" data-cli="opencode" data-sel="${esc(modelo || '')}" data-ctx="${ctx}">
-      <input class="ag-mod-q" type="search" placeholder="${esc(t('Buscar modelo: deepseek, flash, gemini…'))}" autocomplete="off" spellcheck="false">
-      <div class="ag-mod-l">${_htmlListaModelos('opencode', modelo || '', '')}</div>
-      <div class="ag-mod-otro"><input class="ag-mod-in" placeholder="${esc(t('u otro: proveedor/modelo'))}" autocomplete="off" spellcheck="false"><button class="ag-btn sm" type="button" data-a="elegir-modelo-otro">${esc(t('Usar'))}</button></div>
+    _cargarModelos();
+    return `<div class="ag-mod" data-cli="${esc(cli || 'claude')}" data-sel="${esc(modelo || '')}" data-ctx="${ctx}">
+      <input class="ag-mod-q" type="search" placeholder="${esc(t('Buscar un modelo o una compañía'))}" autocomplete="off" spellcheck="false">
+      <div class="ag-mod-l">${_htmlListaModelos(cli, modelo || '', '')}</div>
+      <div class="ag-mod-pie"><button class="ag-lnk" type="button" data-a="conectar-modelos">${esc(t('Conectar compañías'))}</button>
+        <span class="ag-mod-otro"><input class="ag-mod-in" placeholder="${esc(t('u otro: proveedor/modelo'))}" autocomplete="off" spellcheck="false"><button class="ag-btn sm" type="button" data-a="elegir-modelo-otro">${esc(t('Usar'))}</button></span></div>
     </div>`;
   }
 
+  const VIA = { suscripcion: 'Tu suscripción', gratis: 'Gratis', clave: 'Tu clave', local: 'En esta máquina', compatible: 'Tu servicio', opencode: 'Desde OpenCode' };
+
   function _htmlListaModelos(cli, sel, q) {
-    const c = S.modelos[cli] || { estado: 'cargando', lista: [] };
-    let h = `<button type="button" data-a="elegir-modelo" data-v="" class="${!sel ? 'on' : ''}"><b>${esc(t('Predeterminado de OpenCode'))}</b><i>${esc(t('El que tengas configurado en OpenCode'))}</i></button>`;
-    if (c.estado === 'cargando') return h + `<p class="ag-mod-msg">${esc(t('Buscando los modelos de OpenCode…'))}</p>`;
-    if (c.estado === 'error') {
-      if (c.error === 'no_instalado') {
-        return h + `<p class="ag-mod-msg">${esc(t('OpenCode no está instalado en esta máquina.'))} <button class="ag-lnk" type="button" data-a="instalar-motor" data-v="opencode">${esc(t('Instalar OpenCode'))}</button></p>`;
-      }
-      return h + `<p class="ag-mod-msg">${esc(t('No pude leer los modelos de OpenCode.'))} <button class="ag-lnk" type="button" data-a="reintentar-modelos">${esc(t('Reintentar'))}</button></p>`;
+    const c = S.modelos || { estado: 'cargando', grupos: [] };
+    cli = cli || 'claude';
+    if (c.estado === 'cargando' && !c.grupos.length) return `<p class="ag-mod-msg">${esc(t('Buscando tus modelos…'))}</p>`;
+    if (c.estado === 'error') return `<p class="ag-mod-msg">${esc(t('No pude leer tus modelos.'))} <button class="ag-lnk" type="button" data-a="reintentar-modelos">${esc(t('Reintentar'))}</button></p>`;
+    const grupos = P.filtrarGrupos(c.grupos, q);
+    let h = '';
+    if (sel && !q && !P.grupoDe(c.grupos, cli, sel)) {        // uno escrito a mano: arriba, elegido
+      h += `<button type="button" data-a="elegir-modelo" data-cli="${esc(cli)}" data-v="${esc(sel)}" class="on"><b data-i18n-skip>${esc(P.etiquetaModelo(cli, sel, t))}</b><i data-i18n-skip>${esc(sel.split('/')[0])}</i></button>`;
     }
-    let lista = P.filtrarModelos(c.lista, q);
-    // El elegido va arriba (sin filtro): si no, uno de proveedor propio queda perdido al fondo.
-    if (sel && !q) {
-      const elegido = c.lista.find((m) => m.id === sel)
-        || { id: sel, nombre: P.etiquetaModelo('opencode', sel), proveedor: sel.split('/')[0], gratis: P.esGratis(sel) };
-      lista = [elegido, ...lista.filter((m) => m.id !== sel)];
+    h += grupos.map((g) => `<div class="ag-mod-g"><span data-i18n-skip>${esc(g.nombre)}</span><i>${esc(t(VIA[g.via] || ''))}</i></div>`
+      + g.modelos.slice(0, 120).map((m) => `<button type="button" data-a="elegir-modelo" data-cli="${esc(g.cli)}" data-v="${esc(m.id)}" class="${g.cli === cli && m.id === sel ? 'on' : ''}"><b data-i18n-skip>${esc(m.nombre)}</b>${m.nota ? `<i>${esc(t(m.nota))}</i>` : ''}${m.gratis ? `<span class="ag-gratis">${esc(t('Gratis'))}</span>` : ''}</button>`).join('')).join('');
+    if (!grupos.length) h += `<p class="ag-mod-msg">${esc(q ? t('Ningún modelo coincide.') : t('Todavía no hay modelos: conectá una compañía.'))}</p>`;
+    if (c.opencode === false && !q) {
+      h += `<p class="ag-mod-msg">${esc(t('Los modelos gratis y los de otras compañías corren con OpenCode, que no está instalado.'))} <button class="ag-lnk" type="button" data-a="instalar-motor" data-v="opencode">${esc(t('Instalar OpenCode'))}</button></p>`;
     }
-    h += lista.slice(0, 200).map((m) => `<button type="button" data-a="elegir-modelo" data-v="${esc(m.id)}" class="${m.id === sel ? 'on' : ''}"><b data-i18n-skip>${esc(m.nombre)}</b><i data-i18n-skip>${esc(m.proveedor)}</i>${m.gratis ? `<span class="ag-gratis">${esc(t('Gratis'))}</span>` : ''}</button>`).join('');
-    if (!lista.length) h += `<p class="ag-mod-msg">${esc(t('Ningún modelo coincide.'))}</p>`;
     return h;
   }
 
-  // El valor elegido, desde un clic adentro de un selector.
+  // {cli, modelo} desde un clic adentro de un selector.
   function _modeloDe(b) {
     if (b.dataset.a === 'elegir-modelo-otro') {
-      const v = ((b.closest('.ag-mod') || document).querySelector('.ag-mod-in') || {}).value || '';
-      return v.trim();
+      const v = (((b.closest('.ag-mod') || document).querySelector('.ag-mod-in') || {}).value || '').trim();
+      return { cli: P.motorDeModelo(v), modelo: v };
     }
-    return b.dataset.v || '';
+    return { cli: b.dataset.cli || 'claude', modelo: b.dataset.v || '' };
   }
 
   function _htmlEquipo(a) {
@@ -657,8 +650,8 @@
       <section class="ag-aj-c"><h3>${esc(t('Rol e instrucciones'))}</h3>
         <textarea id="ag-aj-inst" rows="6" placeholder="${esc(t('Qué hace este agente, cómo trabaja, qué tiene que evitar…'))}">${esc(a.instrucciones || '')}</textarea>
         <div class="ag-aj-acc" id="ag-aj-acc" hidden><button class="ag-btn ghost" type="button" data-a="inst-cancelar">${esc(t('Cancelar'))}</button><button class="ag-btn pri" type="button" data-a="inst-guardar">${esc(t('Guardar'))}</button></div></section>
-      <section class="ag-aj-c"><h3>${esc(t('Motor y modelo'))}</h3>
-        ${_htmlMotor(a.cli, 'data-a="set-cli"')}
+      <section class="ag-aj-c"><h3>${esc(t('Modelo'))}</h3>
+        <p class="ag-aj-nota2">${esc(t('Corre con {x}.').replace('{x}', P.NOMBRE_MOTOR[a.cli] || a.cli))}</p>
         ${_htmlModelos(a.cli, a.modelo, 'aj')}</section>
       <section class="ag-aj-c"><h3>${esc(t('Dónde trabaja'))}</h3>
         <label class="ag-campo"><span>${esc(t('Proyecto'))}</span><select id="ag-aj-proy"><option value="">${esc(t('Su carpeta propia'))}</option>
@@ -721,7 +714,7 @@
         <button class="ag-lnk ag-n-mas" type="button" data-n="mas">${esc(st.mas ? t('Menos opciones') : t('Más opciones'))}</button>
         <div class="ag-n-ops" ${st.mas ? '' : 'hidden'}>
           <label class="ag-campo"><span>${esc(t('Para qué está'))}</span><textarea id="ag-n-inst" rows="3" placeholder="${esc(t('Ej.: revisá el deploy cada mañana y avisame si algo falla'))}">${esc(st.inst || '')}</textarea></label>
-          <div class="ag-campo"><span>${esc(t('Motor y modelo'))}</span>${_htmlMotor(st.cli, 'data-n="cli"')}${_htmlModelos(st.cli, st.modelo, 'n')}</div>
+          <div class="ag-campo"><span>${esc(t('Modelo'))}</span>${_htmlModelos(st.cli, st.modelo, 'n')}</div>
           <label class="ag-campo"><span>${esc(t('Dónde trabaja'))}</span><select id="ag-n-proy"><option value="">${esc(t('Su carpeta propia'))}</option>${proys.map((p) => `<option value="${esc(p.id)}"${String(st.proy || '') === String(p.id) ? ' selected' : ''}>${esc(p.name || p.nombre)}</option>`).join('')}</select></label>
           ${S.agentes.length ? `<div class="ag-campo"><span>${esc(t('Orquesta a (opcional)'))}</span><div class="ag-n-eq">${S.agentes.filter((o) => !o.archivado).map((o) => `<button type="button" data-n="equipo" data-id="${o.id}" class="${st.equipo.includes(o.id) ? 'on' : ''}">${_avatar(o, 22, null, true)}<span data-i18n-skip>${esc(o.nombre)}</span></button>`).join('')}</div></div>` : ''}
         </div>
@@ -737,21 +730,23 @@
     const cerrarM = () => { m.remove(); };
     m.addEventListener('click', async (e) => {
       if (e.target === m) { cerrarM(); return; }
-      const b = e.target.closest('[data-n], [data-a^="pick-"], [data-a^="elegir-modelo"], [data-a="reintentar-modelos"], [data-a="instalar-motor"]');
+      const b = e.target.closest('[data-n], [data-a^="pick-"], [data-a^="elegir-modelo"], [data-a="reintentar-modelos"], [data-a="instalar-motor"], [data-a="conectar-modelos"]');
       if (!b) return;
       guardarOps();
       if (b.dataset.a === 'elegir-modelo' || b.dataset.a === 'elegir-modelo-otro') {
-        st.modelo = _modeloDe(b);
-        const box = b.closest('.ag-mod, .ag-segm');
+        const e2 = _modeloDe(b);
+        if (b.dataset.a === 'elegir-modelo-otro' && !e2.modelo) return;
+        st.cli = e2.cli; st.modelo = e2.modelo;
+        const box = b.closest('.ag-mod');
         if (box) {
-          if (box.dataset) box.dataset.sel = st.modelo;
-          box.querySelectorAll('[data-a="elegir-modelo"]').forEach((x) => x.classList.toggle('on', (x.dataset.v || '') === st.modelo));
+          box.dataset.sel = st.modelo; box.dataset.cli = st.cli;
+          box.querySelectorAll('[data-a="elegir-modelo"]').forEach((x) => x.classList.toggle('on', x.dataset.cli === st.cli && (x.dataset.v || '') === st.modelo));
         }
         return;
       }
-      if (b.dataset.a === 'reintentar-modelos') { _cargarModelos('opencode', true); return; }
+      if (b.dataset.a === 'reintentar-modelos') { _cargarModelos(true); return; }
       if (b.dataset.a === 'instalar-motor') { cerrarM(); cerrar(); global.JarvisCliInstalar?.instalar?.(b.dataset.v); return; }
-      if (b.dataset.n === 'cli') { st.cli = b.dataset.v; st.modelo = st.cli === 'claude' ? 'sonnet' : ''; pintar(); return; }
+      if (b.dataset.a === 'conectar-modelos') { cerrarM(); cerrar(); global.JarvisSettings?.open?.('modelos'); return; }
       if (b.dataset.n === 'equipo') {
         const id = Number(b.dataset.id);
         st.equipo = st.equipo.includes(id) ? st.equipo.filter((x) => x !== id) : st.equipo.concat([id]);
@@ -964,14 +959,14 @@
       case 'elegir-modelo-otro': {
         const ctx = (b.closest('[data-ctx]') || {}).dataset ? b.closest('[data-ctx]').dataset.ctx : '';
         const v = _modeloDe(b);
-        if (b.dataset.a === 'elegir-modelo-otro' && !v) break;
+        if (b.dataset.a === 'elegir-modelo-otro' && !v.modelo) break;
         _root.querySelectorAll('.ag-pop').forEach((x) => x.remove());
-        await _patch({ modelo: v });
+        await _patch(v.cli !== (det && det.cli) ? { cli: v.cli, modelo: v.modelo } : { modelo: v.modelo });
         if (ctx === 'menu' || ctx === 'aj') _pintarMain();
         break;
       }
-      case 'set-cli': if (det && det.cli !== b.dataset.v) { await _patch({ cli: b.dataset.v }); _pintarMain(); } break;
-      case 'reintentar-modelos': _cargarModelos('opencode', true); break;
+      case 'conectar-modelos': cerrar(); global.JarvisSettings?.open?.('modelos'); break;
+      case 'reintentar-modelos': _cargarModelos(true); break;
       case 'instalar-motor': cerrar(); global.JarvisCliInstalar?.instalar?.(b.dataset.v); break;
       case 'aprobar-menu': { const m = b.closest('.ag-card').querySelector('.ag-menu'); m.hidden = !m.hidden; break; }
       case 'aprobar': {
@@ -1027,13 +1022,14 @@
     _root.querySelectorAll('.ag-pop').forEach((m) => m.remove());
     if (abierto) return;                                       // segundo clic: cierra
     const m = document.createElement('div');
-    m.className = 'ag-pop' + (a.cli === 'opencode' ? ' ancho' : '');
+    m.className = 'ag-pop ancho';
     m.setAttribute('role', 'menu');
-    m.innerHTML = `<div class="ag-pop-h">${esc(P.NOMBRE_MOTOR[a.cli] || a.cli)}</div>${_htmlModelos(a.cli, a.modelo, 'menu')}`;
+    m.innerHTML = `<div class="ag-pop-h">${esc(t('Modelo'))}</div>${_htmlModelos(a.cli, a.modelo, 'menu')}`;
     const r = btn.getBoundingClientRect(), z = (global.JarvisEscala && global.JarvisEscala.zoom && global.JarvisEscala.zoom()) || 1;
     m.style.top = `${r.bottom / z + 6}px`;
     m.style.right = `${Math.max(8, (global.innerWidth - r.right) / z)}px`;
     _root.appendChild(m);
+    _verElegido(m.querySelector('.ag-mod'));
     const q = m.querySelector('.ag-mod-q');
     if (q) q.focus();
   }

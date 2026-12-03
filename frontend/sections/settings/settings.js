@@ -32,6 +32,7 @@
       { id: 'atajos',     label: 'Teclado',     icon: 'keyboard' },
       { id: 'apariencia', label: 'Apariencia',  icon: 'sparkles' },
       { id: 'cuentas',    label: 'Cuentas y uso', icon: 'key' },
+      { id: 'modelos',    label: 'Modelos',     icon: 'cpu' },
     ]},
     { grupo: 'proyecto', items: [
       { id: 'skills',    label: 'Extensiones', icon: 'plug' },
@@ -44,6 +45,7 @@
     atajos:     { t: 'Teclado',     sub: 'Todo el workspace en un teclado. Tocá una tecla para reasignarla.' },
     apariencia: { t: 'Apariencia',  sub: '24 temas, tonalidad fina e idioma. Se aplica al instante.' },
     cuentas:    { t: 'Cuentas y uso', sub: 'Cuánto le queda a cada cuenta y cuál usa cada CLI. Cambiás sin re-loguearte.' },
+    modelos:    { t: 'Modelos',     sub: 'Conectá las compañías de IA que usás: sus modelos aparecen al elegir el modelo de un agente.' },
     skills:     { t: 'Extensiones', sub: 'Plugins de Claude Code y las skills y reglas que lee cada IA.' },
     memoria:    { t: 'Memoria',     sub: 'El conocimiento que comparten los agentes: estado y salud.' },
   };
@@ -227,6 +229,7 @@
     ({
       voz: _renderVoz, atajos: _renderAtajos, apariencia: _renderApariencia,
       cuentas: _renderCuentas, skills: _renderSkills,
+      modelos: (sh) => window.JarvisModelos?.montar?.(sh, { proyecto: () => _projectId }),
     }[_seccion] || (() => {}))(sheet);
     sheet.classList.remove('sx-in'); void sheet.offsetWidth; sheet.classList.add('sx-in');
     $('#sx-scroll').scrollTop = 0;
@@ -294,6 +297,7 @@
     push('cuentas', 'Uso de la suscripción', 'cuota límite plan barras sesión semana mes usage quota limit bars week month');
     push('cuentas', 'Rotación automática', 'cuota límite cambiar sola siguiente cuenta auto rotate quota limit switch');
     push('cuentas', 'Conectar cuenta nueva', 'login oauth vincular cli account link');
+    push('modelos', 'Conectar una compañía', 'anthropic openai google gemini xai grok deepseek openrouter groq mistral ollama lm studio clave api key provider modelos gratis free');
     push('skills', 'Plugins instalados', 'marketplace extensiones claude', null);
     push('skills', 'Skills e instrucciones', 'skill regla agents.md gemini codex cursor copilot qwen opencode windsurf', null);
     push('memoria', 'Explorar memoria', 'wikilinks grafo notas salud memory graph notes health');

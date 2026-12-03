@@ -300,6 +300,28 @@
     return xs.slice().sort((a, b) => (b.gratis ? 1 : 0) - (a.gratis ? 1 : 0));
   }
 
+  // Los grupos por compañía de /api/bots/modelos/todos filtrados por texto: si el texto
+  // nombra a la compañía («google») quedan todos sus modelos; si no, los que coinciden.
+  function filtrarGrupos(grupos, q) {
+    const f = String(q || '').trim().toLowerCase();
+    return (grupos || []).map((g) => {
+      if (!f || String(g.nombre || '').toLowerCase().includes(f) || String(g.id || '').toLowerCase().includes(f)) return g;
+      const ms = (g.modelos || []).filter((m) => String(m.id).toLowerCase().includes(f) || String(m.nombre || '').toLowerCase().includes(f));
+      return ms.length ? Object.assign({}, g, { modelos: ms }) : null;
+    }).filter(Boolean);
+  }
+
+  // ¿En qué grupo está ese modelo con ese motor? (null = uno escrito a mano).
+  function grupoDe(grupos, cli, modelo) {
+    return (grupos || []).find((g) => g.cli === cli && (g.modelos || []).some((m) => m.id === modelo)) || null;
+  }
+
+  // «u otro»: proveedor/modelo corre con OpenCode; opus/sonnet/haiku, con Claude Code.
+  function motorDeModelo(modelo) {
+    const m = String(modelo || '').trim().toLowerCase();
+    return MODELOS_CLAUDE[m] ? 'claude' : 'opencode';
+  }
+
   // El equipo de un orquestador (en su orden) y los orquestadores de un agente.
   function equipoDe(agentes, ids) {
     const por = new Map((agentes || []).map((a) => [a.id, a]));
@@ -309,7 +331,7 @@
     return (agentes || []).filter((a) => a.id !== id && (a.equipo || []).map(Number).includes(Number(id)));
   }
 
-  const api = { esc, ms, animo, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
+  const api = { esc, ms, animo, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, filtrarGrupos, grupoDe, motorDeModelo, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
     transcurrido, items, separador, tarjeta, lugar, estadoPanel, tinta, md, recorte, FRASES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesPure = api;

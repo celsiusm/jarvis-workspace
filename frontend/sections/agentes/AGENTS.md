@@ -24,10 +24,12 @@ sidebar's «Agentes» or `?agente=<id>`. Backend: `plotspace/routers/agentes.py`
     only own palette is the 12 identity colors `--ag-<color>`; mood animations;
     no `backdrop-filter`.
   - `__tests__/agentes.test.js` — Node tests of the two pure modules.
-- **Engine and model:** ONE chooser (`_htmlModelos(cli, modelo, ctx)`) serves the «Nuevo agente»
-  modal (`ctx 'n'`), the settings page (`'aj'`) and the header menu (`'menu'`): Claude = segmented
-  Opus/Sonnet/Haiku; OpenCode = search + list from `GET /api/bots/modelos?cli=opencode` (selected
-  one on top, «Gratis» chip) + «u otro: proveedor/modelo». The header keeps the name and the
+- **Model:** ONE chooser (`_htmlModelos(cli, modelo, ctx)`) serves the «Nuevo agente»
+  modal (`ctx 'n'`), the settings page (`'aj'`) and the header menu (`'menu'`): search + the
+  models the person CAN use grouped by company from `GET /api/bots/modelos/todos` (Claude
+  subscription, OpenCode Zen free ones, each connected company) — each button carries
+  `data-cli`, so picking a model picks the engine; «Conectar compañías» opens ⚙ → Modelos;
+  «u otro: proveedor/modelo» (`P.motorDeModelo`). The header keeps the name and the
   model from shrinking (half a pixel already ellipsizes them): only the folder pill gives way.
 - **Team:** «Equipo» in settings/modal (checkbox/chips), «Orquesta a N» chip in the header,
   «Su equipo» / «Trabaja para» rows in the panel (click = open that agent).

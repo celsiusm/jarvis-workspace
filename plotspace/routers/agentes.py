@@ -17,6 +17,7 @@ from plotspace.core import agentes as A
 from plotspace.core import agentes_herramientas as H
 from plotspace.core import agentes_motores as M
 from plotspace.core import auth as jarvis_auth
+from plotspace.core import proveedores as PV
 from plotspace.core.agentes_pc import backend_pantalla, computadoras
 from plotspace.core.events import broadcaster
 
@@ -59,6 +60,55 @@ async def modelos(cli: str = 'claude', refrescar: bool = False):
     if cli not in M.MOTORES:
         raise HTTPException(400, 'Motor desconocido.')
     return await asyncio.to_thread(M.modelos, cli, refrescar)
+
+
+@router.get('/api/bots/modelos/todos')
+async def modelos_todos(refrescar: bool = False):
+    """Lo que la persona puede elegir, agrupado por compañía (suscripción de Claude +
+    todo lo que OpenCode ve con lo conectado), cada grupo con su motor."""
+    return await asyncio.to_thread(M.modelos_agrupados, refrescar)
+
+
+# ─── Compañías de modelos (⚙ → Modelos) ───────────────────────────────────────
+
+@router.get('/api/bots/proveedores')
+async def proveedores(detectar: bool = False):
+    out = {'proveedores': await asyncio.to_thread(PV.estado),
+           'opencode': M.instalado('opencode'), 'claude': M.instalado('claude')}
+    if detectar:
+        out['locales'] = await asyncio.to_thread(PV.detectar_locales)
+    return out
+
+
+@router.post('/api/bots/proveedores', status_code=201)
+async def proveedor_propio(datos: dict = Body(...)):
+    """Un servicio compatible con OpenAI que no está en la lista."""
+    pid = PV.slug_propio(datos.get('nombre'))
+    try:
+        return await asyncio.to_thread(PV.guardar, pid, datos)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.put('/api/bots/proveedores/{pid}')
+async def proveedor_guardar(pid: str, datos: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(PV.guardar, pid, datos)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.delete('/api/bots/proveedores/{pid}')
+async def proveedor_borrar(pid: str):
+    if not await asyncio.to_thread(PV.borrar, pid):
+        raise HTTPException(404, 'Esa compañía no estaba conectada desde Jarvis.')
+    return {'ok': True}
+
+
+@router.post('/api/bots/proveedores/{pid}/probar')
+async def proveedor_probar(pid: str, datos: dict = Body(default={})):
+    datos = datos or {}
+    return await asyncio.to_thread(PV.probar, pid, datos.get('clave'), datos.get('base_url'))
 
 
 @router.get('/api/bots')

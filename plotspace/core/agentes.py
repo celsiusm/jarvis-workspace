@@ -749,7 +749,8 @@ class Motor:
             puente = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'agentes_mcp.py')
             plugin = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'agentes_opencode_plugin.js')
             mcp_env = {'JARVIS_URL': url, 'JARVIS_AGENTE_ID': str(aid), 'JARVIS_AGENTE_TOKEN': self.token(aid)}
-            cfg = M.config_opencode([sys.executable, puente], mcp_env, plugin, instr)
+            from plotspace.core import proveedores as PV
+            cfg = M.config_opencode([sys.executable, puente], mcp_env, plugin, instr, PV.config_turno())
             directorio = agente.get('directorio') or ''
             return (M.argv_opencode(agente, binario, directorio),
                     M.env_opencode(env_agente(), cfg, mcp_env, directorio))

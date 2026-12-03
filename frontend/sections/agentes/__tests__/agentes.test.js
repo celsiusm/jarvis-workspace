@@ -183,6 +183,21 @@ test('motores y modelos: gratis, etiquetas, filtro', () => {
   const lista = [{ id: 'anthropic/claude', gratis: false }, { id: 'opencode/deepseek-flash-free', gratis: true }, { id: 'google/gemini-flash', gratis: false }];
   assert.deepStrictEqual(P.filtrarModelos(lista).map((m) => m.id)[0], 'opencode/deepseek-flash-free');
   assert.deepStrictEqual(P.filtrarModelos(lista, 'FLASH').map((m) => m.id), ['opencode/deepseek-flash-free', 'google/gemini-flash']);
+  const grupos = [
+    { id: 'claude', nombre: 'Claude', via: 'suscripcion', cli: 'claude', modelos: [{ id: 'opus', nombre: 'Opus' }, { id: 'sonnet', nombre: 'Sonnet' }] },
+    { id: 'opencode', nombre: 'OpenCode Zen', via: 'gratis', cli: 'opencode', modelos: [{ id: 'opencode/deepseek-flash-free', nombre: 'deepseek-flash-free', gratis: true }] },
+    { id: 'google', nombre: 'Google', via: 'clave', cli: 'opencode', modelos: [{ id: 'google/gemini-flash', nombre: 'gemini-flash' }, { id: 'google/gemini-pro', nombre: 'gemini-pro' }] },
+  ];
+  assert.strictEqual(P.filtrarGrupos(grupos, '').length, 3);
+  assert.deepStrictEqual(P.filtrarGrupos(grupos, 'google').map((g) => g.modelos.length), [2]);       // la compañía: todos
+  assert.deepStrictEqual(P.filtrarGrupos(grupos, 'flash').map((g) => [g.id, g.modelos.map((m) => m.id)]),
+    [['opencode', ['opencode/deepseek-flash-free']], ['google', ['google/gemini-flash']]]);
+  assert.deepStrictEqual(P.filtrarGrupos(grupos, 'nada'), []);
+  assert.strictEqual(P.grupoDe(grupos, 'claude', 'opus').id, 'claude');
+  assert.strictEqual(P.grupoDe(grupos, 'opencode', 'opus'), null);
+  assert.strictEqual(P.grupoDe(grupos, 'opencode', 'falso/m1'), null);
+  assert.strictEqual(P.motorDeModelo('Opus'), 'claude');
+  assert.strictEqual(P.motorDeModelo('openrouter/qwen/qwen3-coder:free'), 'opencode');
   assert.strictEqual(P.NOMBRE_MOTOR.opencode, 'OpenCode');
 });
 test('equipo: miembros en orden y jefes de un agente', () => {
