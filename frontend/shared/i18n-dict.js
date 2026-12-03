@@ -8,7 +8,7 @@
     "Red de agentes": "Agent network",
     "señor": "sir",
     "¿Qué hacemos,": "What should we do,",
-    "Sostené tu tecla de voz y hablá, o escribí abajo. Coordino agentes y ejecuto workflows por vos.": "Hold your voice key and speak, or type below. I coordinate agents and run workflows for you.",
+    "Sostené tu tecla de voz y hablá, o escribí abajo. Coordino agentes y les reparto el trabajo por vos.": "Hold your voice key and speak, or type below. I coordinate agents and split the work among them for you.",
     "Te estoy escuchando…": "I'm listening…",
     "Pensando": "Thinking",
     // ── Orquestador · progreso en vivo y cancelar ──
