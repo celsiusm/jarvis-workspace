@@ -710,6 +710,36 @@
       counts.push(base + ((heavy === 'bottom' ? r >= R - extra : r < extra) ? 1 : 0));
     return _rowsOf(counts);
   }
+  // ── Sin lugar: reacomodo TEMPORAL en más filas ──────────────────────────
+  // Por debajo de ESTRECHO_W una card no sirve: xterm queda con <20 columnas (tmux
+  // ignora esos resize → la pantalla se ve partida y ilegible). Pasa con muchas
+  // terminales y el editor abierto, el dock ancho o una ventana chica.
+  const ESTRECHO_W = 180, ESTRECHO_H = 110;
+  /**
+   * `free` medido en W×H px (con `gap`): si alguna card queda más angosta que
+   * ESTRECHO_W, devuelve un arreglo temporal (mismo orden de lectura, filas
+   * parejas) con la MENOR cantidad de filas en que todas entran a lo ancho sin
+   * bajar de ESTRECHO_H de alto; si ninguna entra, el mejor compromiso. null =
+   * el arreglo de la persona entra tal cual. Nunca se persiste: es solo cómo se
+   * ve mientras falta lugar.
+   */
+  function ajusteEstrecho(free, W, H, gap) {
+    const ids = Object.keys(free || {});
+    const n = ids.length;
+    if (n < 2 || !(W > 0) || !(H > 0)) return null;
+    const g = gap || 0;
+    if (ids.every(id => free[id].w * W - g >= ESTRECHO_W)) return null;
+    const orden = ids.slice().sort((a, b) =>
+      (Math.round(free[a].y * 1000) - Math.round(free[b].y * 1000)) || (free[a].x - free[b].x));
+    let elegido = 0, mejor = -1, mejorR = 1;
+    for (let R = 1; R <= n; R++) {
+      const cw = W / Math.ceil(n / R) - g, ch = H / R - g;
+      if (!elegido && cw >= ESTRECHO_W && ch >= ESTRECHO_H) elegido = R;
+      const nota = Math.min(cw / ESTRECHO_W, ch / ESTRECHO_H);
+      if (nota > mejor + 1e-9) { mejor = nota; mejorR = R; }
+    }
+    return cellsToFree(balancedRowsCells(n, elegido || mejorR), orden);
+  }
   // Nº de filas distintas de un arreglo de celdas (por su `y`, redondeado — evita
   // que el error de float parta una fila en dos).
   function distinctYCount(cells) {
@@ -801,7 +831,7 @@
     resizeVertical, resizeHorizontal, swapCells,
     snapPresets, applyPreset, hitZone,
     balancedRowsCells, distinctYCount, rowCountsOf, distFromPreset, distCells,
-    cellsToFree, presetMatchesFree, sinPresetActual, applyDistribution,
+    cellsToFree, presetMatchesFree, sinPresetActual, applyDistribution, ajusteEstrecho, ESTRECHO_W,
     clampF, sanearFreeF, ajustarF, topeF, findGapF, tileF, tile2col, contarFilasF, agregarVerticalF, _overlapF,
     agregarEnBandaF, quitarDeBandaF, expandirF, deriveWallsF, moverParedF, bordesF, podarFreeF,
     MIN_W, MIN_H, GAP,
@@ -922,12 +952,16 @@
       const W = _gridW() || 1, H = _gridH() || 1;
       return { minW: Math.min(0.9, MIN_PX_W / W), minH: Math.min(0.9, MIN_PX_H / H) };
     }
-    // FRACCIONES → rects px (con gutter GAP). Es lo que posiciona las cards.
+    // Arreglo temporal mientras falta lugar (ajusteEstrecho) — null = el de la persona.
+    let _estrecho = null;
+    // FRACCIONES → rects px (con gutter GAP). Es lo que posiciona las cards: el
+    // arreglo que SE VE (el temporal si falta lugar).
     function _freeRectsPx(W, H) {
       const out = {};
       const g = GAP / 2;
-      for (const id in _free) {
-        const f = _free[id];
+      const base = _estrecho || _free;
+      for (const id in base) {
+        const f = base[id];
         out[id] = { x: Math.round(f.x * W + g), y: Math.round(f.y * H + g),
                     w: Math.round(f.w * W - GAP), h: Math.round(f.h * H - GAP) };
       }
@@ -981,6 +1015,7 @@
             el.style.position = 'absolute';
             el.style.left = GAP + 'px'; el.style.top = GAP + 'px';
             el.style.width = `calc(100% - ${GAP * 2}px)`; el.style.height = `calc(100% - ${GAP * 2}px)`;
+            _narrow(el, W - GAP * 2);   // a narrow card keeps its compact chrome otherwise
           }
         }
         return;
@@ -1014,11 +1049,14 @@
     }
 
     function _renderLibre(W, H) {
-      _renderDividers();   // en libre los dividers son las paredes acopladas
       const ids = gridIds(_layout);
       for (const id of ids) if (!_free[id]) _free[id] = _spotLibre();
       // Poda PROTEGIDA: las posiciones guardadas que esperan su add() no se tocan.
       _free = podarFreeF(_free, ids, _restaurando);
+      const vivas = {};
+      for (const id of ids) if (_free[id]) vivas[id] = _free[id];
+      _estrecho = ajusteEstrecho(vivas, W, H, GAP);
+      _renderDividers();   // en libre los dividers son las paredes acopladas (ninguna si es temporal)
       const rects = _freeRectsPx(W, H);
       for (const id of ids) {
         const el = _cardEl(id);
@@ -1083,7 +1121,10 @@
       if (!_gridEl) return;
       let divs = [];
       _walls = [];
-      if (_maximizedId === null && _mode === 'libre') {
+      if (_maximizedId === null && _mode === 'libre' && _estrecho) {
+        // Arreglo temporal (falta lugar): sin paredes que arrastrar — moverlas
+        // tocaría el arreglo guardado, que no es el que se ve.
+      } else if (_maximizedId === null && _mode === 'libre') {
         const W = _gridW(), H = _gridH();
         _walls = deriveWallsF(_free);
         const rects = _freeRectsPx(W, H);
@@ -1239,7 +1280,7 @@
     const SNAP_HYST = 28;       // px de histéresis: se oculta recién pasada la banda (sin titileo)
     let _drag = null;
     function _onPointerDown(e) {
-      if (_maximizedId !== null) return;
+      if (_maximizedId !== null || _estrecho) return;   // temporal: no se reordena
       const chrome = e.target.closest('.terminal-chrome');
       if (!chrome) return;
       if (e.target.closest('select, button, [contenteditable], input')) return;

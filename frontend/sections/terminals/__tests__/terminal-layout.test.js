@@ -926,3 +926,37 @@ console.log('OK swapCells');
   assert.deepStrictEqual(P.podarFreeF(null, [], null), {});
   console.log('OK podarFreeF (poda protegida)');
 }
+
+// ═════════ ajusteEstrecho: sin lugar, las cards se reacomodan en más filas ═════════
+// Con 9 terminales (6 arriba · 3 abajo) y el editor abierto, la grilla quedaba en
+// ~460 px y cada card de arriba medía ~50 px: xterm de 6 columnas (tmux ignora <20)
+// = basura ilegible. Mientras el lugar no alcanza, se muestra un arreglo TEMPORAL
+// en más filas (mismo orden de lectura); el guardado vuelve solo al haber lugar.
+{
+  const P = L;
+  const nueve = P.tile2col(['1', '2', '3', '4', '5', '6', '7', '8', '9'], 6);   // 6 · 3
+  const filas = (f) => P.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y || a.x - b.x));
+  // Con lugar (1190 px): el arreglo de la persona queda tal cual.
+  assert.strictEqual(P.ajusteEstrecho(nueve, 1190, 857, 6), null, 'con lugar no se toca');
+  // Sin lugar (466 px, editor abierto): menos columnas, todas >= el piso de ancho.
+  const t = P.ajusteEstrecho(nueve, 466, 857, 6);
+  assert.ok(t, 'sin lugar hay arreglo temporal');
+  assert.deepStrictEqual(Object.keys(t).sort(), Object.keys(nueve).sort(), 'las mismas terminales');
+  for (const id of Object.keys(t)) assert.ok(t[id].w * 466 - 6 >= P.ESTRECHO_W, 'card ' + id + ' angosta');
+  assert.deepStrictEqual(filas(t), [2, 2, 2, 2, 1]);
+  // Mismo orden de lectura: la 1 arriba a la izquierda, la 9 al final.
+  assert.ok(t['1'].x === 0 && t['1'].y === 0);
+  assert.ok(t['9'].y >= t['8'].y);
+  // La menor cantidad de filas que entra: 1032 px (ventana de 1280) -> sigue en 2 filas.
+  const t2 = P.ajusteEstrecho(nueve, 1032, 857, 6);
+  assert.ok(t2, 'a 1032 px la fila de 6 no entra');
+  assert.deepStrictEqual(filas(t2), [5, 4]);
+  // Ni el alto alcanza: el mejor compromiso, nunca null ni NaN.
+  const t3 = P.ajusteEstrecho(nueve, 200, 200, 6);
+  assert.ok(t3 && Object.values(t3).every(f => Number.isFinite(f.x) && f.w > 0));
+  // Una sola terminal, o sin medida: nada que reacomodar.
+  assert.strictEqual(P.ajusteEstrecho({ a: { x: 0, y: 0, w: 1, h: 1 } }, 100, 100, 6), null);
+  assert.strictEqual(P.ajusteEstrecho(nueve, 0, 0, 6), null);
+  assert.strictEqual(P.ajusteEstrecho(null, 500, 500, 6), null);
+  console.log('OK ajusteEstrecho (reacomodo temporal sin lugar)');
+}

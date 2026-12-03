@@ -111,6 +111,18 @@
   const _z = () => (global.JarvisEscala && global.JarvisEscala.zoom) ? global.JarvisEscala.zoom() : 1;
   const setInteract = (v) => { try { global.TerminalLayout?.setInteracting?.(v); } catch (_) {} };
   const _avisar = (detail) => { try { global.dispatchEvent(new CustomEvent('jarvis:editor', { detail })); } catch (_) {} };
+  // Room the editor shares with the terminals: #jw-content minus the right dock
+  // (it lives inside #jw-content). Counting the dock made «at most half» give the
+  // editor ~2/3 of the real space and squeezed 9 terminals to ~50 px each.
+  function _espacioW() {
+    const c = contentEl(); if (!c) return 0;
+    let w = c.getBoundingClientRect().width;
+    for (const id of ['jw-dock', 'jw-dock-splitter']) {
+      const el = $(id);
+      if (el && !el.hidden && el.offsetParent !== null) w -= el.getBoundingClientRect().width;
+    }
+    return Math.max(0, w) / _z();
+  }
   const _kAncho = () => `jarvis.editor.w.${_projId}`;
   function _anchoGuardado() { try { return parseInt(localStorage.getItem(_kAncho()), 10); } catch (_) { return NaN; } }
 
@@ -175,7 +187,7 @@
     state.editorOpen = true;
     const c = contentEl(), ed = editorEl();
     if (!c || !ed) return;
-    if (!ya) state.w = anchoInicial(_anchoGuardado(), c.getBoundingClientRect().width / _z());
+    if (!ya) state.w = anchoInicial(_anchoGuardado(), _espacioW());
     c.setAttribute('data-editor-open', '');
     if (!c.classList.contains('jw-ed-max')) ed.style.width = state.w + 'px';
     if (!ya) _animRefit();   // instant open; one xterm refit on the next frame
@@ -554,7 +566,7 @@
     sp.addEventListener('pointermove', e => {
       if (!drag) return;
       const d = -(e.clientX - x0) / _z();   // el editor está a la DERECHA del divisor
-      const cw = contentEl().getBoundingClientRect().width / _z();
+      const cw = _espacioW();
       const w = Math.max(320, Math.min(cw * 0.72, w0 + d));
       ed.style.width = w + 'px'; state.w = w;
       sp.dataset.px = `${Math.round(w)} px`;
@@ -569,7 +581,7 @@
     sp.addEventListener('pointerup', fin);
     sp.addEventListener('pointercancel', fin);
     sp.addEventListener('dblclick', () => {   // doble click: vuelve al ancho por defecto
-      state.w = anchoInicial(NaN, contentEl().getBoundingClientRect().width / _z());
+      state.w = anchoInicial(NaN, _espacioW());
       ed.style.width = state.w + 'px';
       try { localStorage.removeItem(_kAncho()); } catch (_) {}
       relayoutTerms();
