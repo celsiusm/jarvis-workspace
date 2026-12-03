@@ -125,8 +125,9 @@
 
 /* Narrow cards (the engine sets these from the real width) */
 .terminal-card.t-narrow .terminal-chrome { gap: var(--sp-1_5); padding-left: var(--sp-2); }
-.terminal-card.t-narrow .t-name { display: none; }
-.terminal-card.t-xnarrow .t-btn-more { display: none; }
+/* priority when shrinking: the logo NEVER hides; the name ellipsizes, then goes at < 150px */
+.terminal-card.t-narrow .t-name { min-width: 0; }
+.terminal-card.t-xnarrow .t-name, .terminal-card.t-xnarrow .t-btn-more { display: none; }
 
 /* ── Body (the xterm canvas) ───────────────────────────────────── */
 .terminal-body {

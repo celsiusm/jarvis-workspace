@@ -90,7 +90,8 @@
   /** Ancho del editor a restaurar: el guardado del proyecto, acotado. */
   function anchoInicial(guardado, contentW) {
     const max = Math.max(320, Math.round((contentW || 0) * 0.72));
-    const w = Number.isFinite(guardado) ? guardado : 600;
+    // No saved width: 600, but never more than half the content (the terminals keep room).
+    const w = Number.isFinite(guardado) ? guardado : Math.min(600, Math.round((contentW || 0) * 0.5));
     return Math.min(max, Math.max(320, Math.round(w)));
   }
   const pure = { marcasDeHunks, anchoInicial };

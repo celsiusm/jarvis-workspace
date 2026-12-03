@@ -3,8 +3,9 @@
    panes and device sizes. Spec §8.4: a 32 px toolbar of .btn-icon--sm-sized
    controls, mono URL, no pills or gloss. Tokens only, no blur (live terminals). */
 
-#jw-pane-preview { min-height: 0; background: var(--ob-bg-1); position: relative; container-type: inline-size; }
-.br-wrap { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--ob-bg-1); }
+/* .jw-pane is already absolute (inset 0): never override its position here. */
+#jw-pane-preview { min-height: 0; background: var(--ob-bg-1); container-type: inline-size; }
+.br-wrap { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; height: 100%; min-height: 0; background: var(--ob-bg-1); }
 .br-wrap[hidden] { display: none; }
 
 /* ── Tabs row ───────────────────────────────────────────────────── */
@@ -70,7 +71,7 @@
 .br-disp { flex: none; margin-left: var(--sp-1); }
 .br-disp > button { padding: 0 var(--sp-1_5); }
 .br-disp svg { width: 14px; height: 14px; }
-@container (max-width: 380px) { .br-disp { display: none; } }
+@container (max-width: 300px) { .br-disp { display: none; } }
 
 /* suggestions dropdown: a §7.4 menu */
 .br-dd { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: var(--z-dropdown);

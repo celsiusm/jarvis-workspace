@@ -25,6 +25,7 @@
   background: var(--ob-bg-1);
   border-bottom: 1px solid var(--ob-line-1);
   overflow: hidden;
+  container-type: inline-size;   /* the tabs turn to icons when labels don't fit */
 }
 .jw-tab {
   position: relative; flex: none;
@@ -46,11 +47,17 @@
 .jw-dock-actions [hidden] { display: none; }
 #jw-dock-max[aria-pressed="true"] { background: var(--ob-active); color: var(--ob-fg-0); }
 
-/* Narrow dock (Archivos < 240 px): icon tabs with tooltips. */
+/* Narrow dock (Archivos at 260 px, or < 240 = .compacto): icon tabs with tooltips. */
 .jw-dock.compacto .jw-tab { padding: 0; width: var(--h-md); justify-content: center; }
 .jw-dock.compacto .jw-tab > svg { display: block; }
 .jw-dock.compacto .jw-tab-lbl { display: none; }
 .jw-dock.compacto .jw-tab .jw-badge { position: absolute; top: 4px; right: 4px; }
+@container (max-width: 340px) {
+  .jw-tab { padding: 0; width: var(--h-md); justify-content: center; }
+  .jw-tab > svg { display: block; }
+  .jw-tab-lbl { display: none; }
+  .jw-tab .jw-badge { position: absolute; top: 4px; right: 4px; }
+}
 
 /* ── Body + panes ─────────────────────────────────────────────── */
 .jw-dock-body { flex: 1 1 0; min-height: 0; position: relative; overflow: hidden; }

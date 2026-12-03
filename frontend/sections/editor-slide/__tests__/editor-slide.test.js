@@ -22,5 +22,6 @@ assert.strictEqual(E.anchoInicial(700, 1400), 700);
 assert.strictEqual(E.anchoInicial(200, 1400), 320);
 assert.strictEqual(E.anchoInicial(1300, 1400), 1008);
 assert.strictEqual(E.anchoInicial(NaN, 300), 320, 'contenido chico: gana el mínimo');
+assert.strictEqual(E.anchoInicial(NaN, 832), 416, 'sin ancho guardado: a lo sumo la mitad del contenido');
 
 console.log('editor-slide: ok');
