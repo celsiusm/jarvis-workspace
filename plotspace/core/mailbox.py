@@ -2,7 +2,7 @@
 # Buzón compartido en .jarvis/MAILBOX.md del proyecto: los agentes se dejan
 # mensajes append-only con el formato `- @De -> @Para: mensaje`.
 #
-# Un watcher (background task, mismo patrón que STATE.md) detecta líneas nuevas.
+# Un watcher (background task) detecta líneas nuevas.
 # La ENTREGA EN VIVO (inyectar el mensaje en la terminal del destinatario vía
 # send_to_agent) está DESACTIVADA por defecto desde 2026-06-18 (pedido del usuario:
 # interrumpía a los agentes). El watcher igual procesa permisos de Agents Live y
@@ -161,8 +161,8 @@ def asegurar_mailbox(project_path: str):
         if os.path.exists(gi):
             with open(gi, encoding='utf-8') as f:
                 actual = f.read()
-        # .workspace/ = STATE.md + logs por terminal que Jarvis reescribe cada
-        # 10s: sin esta línea aparecía como cambio sin commitear en Review.
+        # .workspace/ = artefactos de Jarvis (snapshots del scrollback de las
+        # shells): sin esta línea aparecía como cambio sin commitear en Review.
         ya = set(actual.splitlines())
         faltan = [e for e in ('.jarvis/mailbox-pendientes.json', '.workspace/')
                   if e not in ya]

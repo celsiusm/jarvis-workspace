@@ -181,7 +181,7 @@
         `<span class="rv-gcount">${files.length}</span>` +
         (g.artefacto
           ? `<button type="button" class="rv-gtoggle" aria-expanded="${!plegado}" ` +
-            `title="${_L('Salida de herramientas (STATE.md, builds, logs): normalmente no se commitea', 'Tool output (STATE.md, builds, logs): usually not committed')}">` +
+            `title="${_L('Salida de herramientas (builds, logs): normalmente no se commitea', 'Tool output (builds, logs): usually not committed')}">` +
             `${plegado ? _L('Mostrar', 'Show') : _L('Ocultar', 'Hide')}</button>`
           : '') +
         `</div>`

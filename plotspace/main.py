@@ -1,6 +1,5 @@
 import asyncio
 import os
-import subprocess
 import sys
 from contextlib import asynccontextmanager
 
@@ -34,13 +33,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from plotspace.core.database import init_db, get_db
+from plotspace.core.database import init_db
 from plotspace.core.events import broadcaster
 from plotspace.routers import agentes, browser, cuentas, fondo, fs, live, memory, review, orchestrator, plugins, projects, projects_files, system, tasks, terminals, voice, workspace
 
 # Referencias a los background tasks del startup: asyncio solo guarda weakrefs
 # a las tasks, así que sin esto el GC podía recogerlas a mitad de ejecución.
-_state_task = None
 _dev_detect_task = None
 _bg_tasks: list = []
 
@@ -88,142 +86,10 @@ app.add_middleware(
 init_db()
 
 
-# ─── Git helper (para STATE.md y limpieza de worktrees) ───────────────────────
-
-async def _run_git(cwd: str, *args: str) -> tuple:
-    """Ejecuta 'git <args>' en cwd. Devuelve (returncode, salida).
-    Regla del proyecto: git por subprocess.run SÍNCRONO (create_subprocess_exec
-    puede colgarse heredando FDs), en un thread para no frenar el loop y con
-    timeout: un repo trabado no cuelga el loop de STATE.md."""
-    try:
-        r = await asyncio.to_thread(
-            subprocess.run, ['git', '--no-optional-locks', *args], cwd=cwd,   # no pisar index.lock de los agentes
-            capture_output=True, text=True, errors='replace', timeout=10)
-        # stdout solo en éxito: los warnings de stderr no son archivos.
-        salida = r.stdout if r.returncode == 0 else (r.stdout or '') + (r.stderr or '')
-        return r.returncode, salida
-    except subprocess.TimeoutExpired:
-        return -1, 'git timeout'
-    except Exception as e:
-        return -1, str(e)
-
-
-# ─── Background task: STATE.md cada 10 segundos ───────────────────────────────
-
-async def _tarea_state_md():
-    """Genera STATE.md para cada proyecto con terminales activas. Nunca crashea el servidor."""
-    while True:
-        await asyncio.sleep(10)
-        try:
-            await _actualizar_state_md()
-        except Exception as e:
-            print(f'[STATE.md] Error en ciclo: {e}')
-
-
-def _state_md_query():
-    """Query SYNC de SQLite (conexión nueva → thread-safe). Se corre en un thread
-    para NO bloquear el event loop en el ciclo de 10s (audit latencia)."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('''
-            SELECT p.id, p.nombre, p.ruta,
-                   t.id AS tid, t.nombre AS tnombre, t.tipo_ia, t.fecha_creacion
-            FROM projects p
-            JOIN terminals t ON t.project_id = p.id
-            WHERE t.activa = 1
-        ''')
-        return cursor.fetchall()
-    finally:
-        conn.close()
-
-
-async def _actualizar_state_md():
-    rows = await asyncio.to_thread(_state_md_query)
-
-    # Agrupar por proyecto
-    proyectos: dict = {}
-    for row in rows:
-        pid = row['id']
-        if pid not in proyectos:
-            proyectos[pid] = {
-                'nombre': row['nombre'],
-                'ruta':   row['ruta'],
-                'terminales': [],
-            }
-        proyectos[pid]['terminales'].append({
-            'id':             row['tid'],
-            'nombre':         row['tnombre'],
-            'tipo_ia':        row['tipo_ia'],
-            'fecha_creacion': row['fecha_creacion'],
-        })
-
-    for proyecto in proyectos.values():
-        try:
-            await _escribir_state_md(proyecto)
-        except Exception as e:
-            print(f'[STATE.md] Error escribiendo para {proyecto["nombre"]}: {e}')
-
-
-async def _escribir_state_md(proyecto: dict):
-    ruta = proyecto['ruta']
-    if not os.path.isdir(ruta):
-        return
-
-    workspace_dir = os.path.join(ruta, '.workspace')
-    os.makedirs(workspace_dir, exist_ok=True)
-
-    ahora = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-    lineas = [
-        f'# Estado del workspace — {ahora}\n\n',
-        f'**Proyecto:** {proyecto["nombre"]}  \n',
-        f'**Ruta:** `{ruta}`\n\n',
-        '## Agentes activos\n\n',
-        '| ID | Nombre | IA | Desde |\n',
-        '|----|--------|----|-------|\n',
-    ]
-
-    for t in proyecto['terminales']:
-        try:
-            dt    = datetime.fromisoformat(t['fecha_creacion'])
-            desde = dt.strftime('%H:%M')
-        except Exception:
-            desde = '—'
-
-        lineas.append(f'| {t["id"]} | {t["nombre"]} | {t["tipo_ia"]} | {desde} |\n')
-
-    lineas.append('\n')
-    lineas.append('## Archivos modificados\n\n')
-
-    # Todos los agentes trabajan en main: un solo git status compartido.
-    rc, out = await _run_git(ruta, 'status', '--porcelain')
-    if rc == 0 and out.strip():
-        archivos = [l.strip() for l in out.strip().splitlines() if l.strip()][:30]
-        for archivo in archivos:
-            lineas.append(f'- `{archivo}`\n')
-        lineas.append('\n')
-    else:
-        lineas.append('_Sin cambios pendientes._\n\n')
-
-    # Write atómico: a un .tmp en el MISMO dir y os.replace al destino. Si el disco
-    # se llena a mitad de la escritura, el STATE.md viejo queda intacto (los agentes
-    # lo leen para coordinarse: nunca debe quedar truncado a medias).
-    state_path = os.path.join(workspace_dir, 'STATE.md')
-
-    def _escribir_atomico():
-        tmp_path = state_path + '.tmp'
-        with open(tmp_path, 'w', encoding='utf-8') as f:
-            f.writelines(lineas)
-        os.replace(tmp_path, state_path)
-
-    await asyncio.to_thread(_escribir_atomico)   # I/O de disco fuera del único event loop
-
-
 # ─── Startup ──────────────────────────────────────────────────────────────────
 
 async def _startup():
-    global _state_task, _dev_detect_task
+    global _dev_detect_task
 
     # 0. Executor default más amplio. El default de Python es min(32, CPUs+4)
     #    — con 4 CPUs son 8 threads, que se agotan rápido entre tareas
@@ -371,9 +237,6 @@ async def _startup():
         purgar_task_events()
     except Exception as e:
         print(f'[startup] purgar_task_events falló: {e}')
-
-    # 4. Arrancar background task STATE.md
-    _state_task = asyncio.create_task(_tarea_state_md())
 
     # 5. Mailbox entre agentes: watcher que entrega mensajes en vivo
     from plotspace.core.mailbox import vigilar_mailboxes

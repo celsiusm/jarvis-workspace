@@ -583,8 +583,8 @@ def _sanitizar_respuesta(parsed, raw_text):
 
 
 async def _procesar_respuesta_orquestador(raw_text, usage, project, req, terminals_activas, stop_reason=None):
-    """Parsea la respuesta del modelo (JSON), ejecuta las actions, registra el uso
-    y actualiza STATE.md. Devuelve el dict de respuesta. COMPARTIDO por /chat y
+    """Parsea la respuesta del modelo (JSON), ejecuta las actions y registra el
+    uso. Devuelve el dict de respuesta. COMPARTIDO por /chat y
     /chat-stream → fuente ÚNICA de la lógica de ejecución (sin drift)."""
     try:
         if usage is not None:
@@ -741,8 +741,6 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
 
     if origen_escrito:
         await _avisar_agentes(req.project_id)
-
-    await _actualizar_state_md(project, req.project_id)
 
     return {
         "response":          jarvis_message,
@@ -1243,7 +1241,7 @@ async def chat_orquestador(req: ChatRequest):
     except Exception as e:
         raise HTTPException(status_code=502, detail=L("Error de la API de Claude: ", "Claude API error: ") + str(e))
 
-    # Post-procesado (parse JSON + ejecutar actions + uso + STATE.md) en un
+    # Post-procesado (parse JSON + ejecutar actions + uso) en un
     # helper COMPARTIDO con /chat-stream, así no hay drift en la lógica crítica.
     return await _procesar_respuesta_orquestador(
         raw_text, getattr(response, 'usage', None), project, req, terminals_activas,
@@ -1351,7 +1349,7 @@ async def chat_orquestador_stream(req: ChatRequest):
             yield sse({"type": "error", "detail": L("Error de la API de Claude: ", "Claude API error: ") + str(e)})
             return
 
-        # Ejecutar actions + uso + STATE.md (idéntico a /chat).
+        # Ejecutar actions + uso (idéntico a /chat).
         try:
             resultado = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
                 raw, usage, project, req, terminals_activas, stop_reason=stop)))
@@ -2076,44 +2074,3 @@ async def _cerrar_terminal(terminal_id: int, project_id: int = None):
     # Teardown real: matar el agente tmux, no solo marcar activa=0.
     await teardown_terminal(terminal_id)
     return None
-
-
-async def _actualizar_state_md(project: dict, project_id: int):
-    """Regenera .workspace/STATE.md con estado actual."""
-    ruta = project.get("ruta", "").strip()
-    if not ruta:
-        return
-    workspace_dir = os.path.join(ruta, ".workspace")
-    try:
-        os.makedirs(workspace_dir, exist_ok=True)
-    except OSError:
-        return
-
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'SELECT * FROM terminals WHERE project_id = ? AND activa = 1 ORDER BY fecha_creacion ASC',
-            (project_id,)
-        )
-        terminals = [dict(t) for t in cursor.fetchall()]
-    finally:
-        conn.close()
-
-    ahora  = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    lineas = [f"# Estado del workspace — {ahora}", "", "## Agentes activos"]
-    if terminals:
-        lineas += ["| ID | Nombre | IA | Estado | Desde |", "|----|--------|----|--------|-------|"]
-        for t in terminals:
-            desde = t["fecha_creacion"][11:16] if len(t["fecha_creacion"]) >= 16 else "-"
-            lineas.append(f"| {t['id']} | {t['nombre']} | {t['tipo_ia']} | activo | {desde} |")
-    else:
-        lineas.append("_(sin agentes activos)_")
-    lineas += ["", "## Archivos en uso", "_(sin cambios registrados)_", ""]
-
-    state_path = os.path.join(workspace_dir, "STATE.md")
-    try:
-        with open(state_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(lineas))
-    except OSError:
-        pass
