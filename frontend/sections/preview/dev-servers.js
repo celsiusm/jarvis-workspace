@@ -195,7 +195,7 @@
     }
     const quien = document.createElement('span');
     quien.className = 'jw-ds-quien';
-    quien.textContent = s.propio ? 'Jarvis' : (s.terminal_nombre || 'un agente');
+    quien.textContent = s.terminal_nombre || 'un agente';
     main.appendChild(host);
     main.appendChild(quien);
 

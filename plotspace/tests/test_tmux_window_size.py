@@ -44,7 +44,6 @@ def test_crear_sesion_setea_window_size_latest():
     with mock.patch.object(term, "_sesion_tmux_existe", return_value=False), \
          mock.patch.object(_tb.TmuxBackend, "existe", return_value=False), \
          mock.patch.object(term.os.path, "isdir", return_value=True), \
-         mock.patch.object(term, "_instalar_bindings_copy_mode"), \
          mock.patch.object(term.subprocess, "run") as m:
         m.return_value = mock.Mock(returncode=0, stderr="", stdout="")
         asyncio.run(term._crear_sesion_tmux(999, "/tmp/x"))

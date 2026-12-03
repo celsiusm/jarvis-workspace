@@ -75,6 +75,16 @@
     ],
   };
 
+  // Aviso de una VIGILANCIA de un agente (llegó un correo, cambió una página):
+  // dos notas cortas y claras hacia arriba, distintas del «terminé» y del «mirame».
+  const VIGILANCIA = {
+    tipo: 'sine',
+    notas: [
+      { freq: 1174.66, start: 0.00, dur: 0.12, g: 0.8 },   // D6
+      { freq: 1567.98, start: 0.10, dur: 0.24, g: 0.7 },   // G6
+    ],
+  };
+
   function perfilValido(p) { return ORDEN.indexOf(p) >= 0 ? p : PERFIL_DEFAULT; }
 
   function volValido(v) {
@@ -87,7 +97,8 @@
   function gananciaDe(vol) { return GANANCIA_MAX * volValido(vol) / 100; }
 
   // Qué tocar para un evento: {notas, tipo, gain} | null (evento sin sonido).
-  // 'TASK_DONE' = terminó · 'TASK_BLOCKED' / 'TASK_ERROR' = necesita atención.
+  // 'TASK_DONE' = terminó · 'TASK_BLOCKED' / 'TASK_ERROR' = necesita atención ·
+  // 'VIGILANCIA' = una vigilancia de un agente trajo algo (sections/agentes).
   function plan(evento, prefs) {
     const p = prefs || {};
     const gain = gananciaDe(p.vol);
@@ -98,6 +109,7 @@
     if (evento === 'TASK_BLOCKED' || evento === 'TASK_ERROR') {
       return { notas: ATENCION.notas, tipo: ATENCION.tipo, gain: gain * FACTOR_ESPERA };
     }
+    if (evento === 'VIGILANCIA') return { notas: VIGILANCIA.notas, tipo: VIGILANCIA.tipo, gain };
     return null;
   }
 

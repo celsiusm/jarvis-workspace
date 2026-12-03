@@ -113,34 +113,6 @@ def test_transcribe_endpoint_con_parakeet_y_translate(monkeypatch):
     assert r.json()["text"] == "hola mundo"
 
 
-# ─── POST /dictado-log (registro local de dictados) ──────────────────────────
-
-def test_dictado_log_escribe_json_line(tmp_path, monkeypatch):
-    import json
-    destino = tmp_path / "dictados.log"
-    monkeypatch.setattr(voice, "_DICTADOS_LOG", str(destino))
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    app = FastAPI()
-    app.include_router(voice.router)
-    client = TestClient(app)
-
-    r = client.post("/api/voice/dictado-log",
-                    json={"texto": "hacé commit", "fuente": "sr", "conf": 0.91})
-    assert r.status_code == 200 and r.json() == {"ok": True}
-    linea = json.loads(destino.read_text(encoding="utf-8").strip())
-    assert linea["texto"] == "hacé commit"
-    assert linea["fuente"] == "sr"
-    assert linea["conf"] == 0.91
-    assert "ts" in linea
-
-    # Nunca falla hacia el cliente aunque el disco explote.
-    monkeypatch.setattr(voice, "_escribir_dictado_log", lambda *_a, **_k: 1 / 0)
-    r = client.post("/api/voice/dictado-log", json={"texto": "x", "fuente": "sr"})
-    assert r.status_code == 200 and r.json() == {"ok": True}
-
-
 if __name__ == '__main__':
     import pytest
     raise SystemExit(pytest.main([__file__, '-q']))

@@ -179,10 +179,6 @@ class TerminalBackend(ABC):
         (el comportamiento de antes)."""
         return None
 
-    @abstractmethod
-    def estado_pane(self, terminal_id: int, formato: str) -> Optional[str]:
-        """Una propiedad del pane (pid, título, flags…) según el motor."""
-
     def preparar_servidor(self) -> None:
         """Configuración global del motor (estilos, bindings). Opcional: los
         motores que no tienen estado global la dejan en no-op."""
@@ -196,10 +192,8 @@ class TerminalBackend(ABC):
 #  tmux
 # ══════════════════════════════════════════════════════════════════════════
 
-# Guards de proceso: lo global del server tmux se aplica una vez, no una por
-# terminal (las ~190 bindings cuestan ~1.1s y se veían como demora del primer
-# pintado; los 11 `set -g` del estilo, repetidos por terminal, eran ruido).
-_COPY_MODE_BINDINGS_INSTALADOS = False
+# Guard de proceso: lo global del server tmux se aplica una vez, no una por
+# terminal (los 11 `set -g` del estilo, repetidos por terminal, eran ruido).
 _ESTILO_OBSIDIAN_APLICADO = False
 
 
@@ -423,17 +417,6 @@ class TmuxBackend(TerminalBackend):
         foto = self._foto_panes(max_edad=2.0)
         return ((foto or {}).get(self.nombre_sesion(terminal_id)) or {}).get('pid')
 
-    def estado_pane(self, terminal_id: int, formato: str) -> Optional[str]:
-        try:
-            r = subprocess.run(
-                ['tmux', 'display-message', '-p', '-t',
-                 self.nombre_sesion(terminal_id), formato],
-                capture_output=True, text=True, timeout=TIMEOUT_CONTROL,
-            )
-        except Exception:
-            return None
-        return r.stdout.strip() if r.returncode == 0 else None
-
     # ── entorno del pane ─────────────────────────────────────────────────
     def _entorno_global(self) -> Optional[Set[str]]:
         """Nombres del entorno GLOBAL del server tmux (lo que hereda cada pane
@@ -556,38 +539,6 @@ class TmuxBackend(TerminalBackend):
         ]
         for opcion, valor in estilos:
             subprocess.run(['tmux', 'set', '-g', opcion, valor], capture_output=True)
-
-    def instalar_bindings_copy_mode(self) -> None:
-        """Toda tecla imprimible en copy-mode cancela el modo y pasa al shell,
-        así se puede tipear normal cuando el scroll del mouse metió a tmux en
-        copy-mode. SOLO aplica al motor classic: en control-mode el scroll es
-        local de xterm, las bindings son inertes y encima —por globales— se
-        filtraban a las sesiones tmux PERSONALES del usuario."""
-        global _COPY_MODE_BINDINGS_INSTALADOS
-        if _COPY_MODE_BINDINGS_INSTALADOS:
-            return
-        chars = list('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')
-        chars += list('.,;:/?!@#$%&*()-_=+[]{}|\\\'\"<>~`^')
-        especiales = [('Space', 'Space'), ('Enter', 'Enter'),
-                      ('BSpace', 'BSpace'), ('Tab', 'Tab')]
-        for tabla in ('copy-mode', 'copy-mode-vi'):
-            for k in chars:
-                # La acción entera va como UN string: si ';' viaja como argv
-                # aparte, tmux lo toma como separador de su propio comando y
-                # ejecuta el send-keys sobre la pane activa.
-                subprocess.run(
-                    ['tmux', 'bind-key', '-T', tabla, k,
-                     f'send-keys -X cancel ; send-keys {k!r}'],
-                    capture_output=True,
-                )
-            for tecla, envio in especiales:
-                subprocess.run(
-                    ['tmux', 'bind-key', '-T', tabla, tecla,
-                     f'send-keys -X cancel ; send-keys {envio}'],
-                    capture_output=True,
-                )
-        _COPY_MODE_BINDINGS_INSTALADOS = True
-        print('[tmux] Bindings copy-mode → passthrough instaladas')
 
     def matar_sesion_por_nombre(self, nombre: str) -> None:
         """Kill de una sesión que no cuelga de un terminal_id (zombis del

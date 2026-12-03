@@ -2,14 +2,12 @@
 # Buzón compartido en .jarvis/MAILBOX.md del proyecto: los agentes se dejan
 # mensajes append-only con el formato `- @De -> @Para: mensaje`.
 #
-# Un watcher (background task, mismo patrón que STATE.md) detecta líneas nuevas.
-# La ENTREGA EN VIVO (inyectar el mensaje en la terminal del destinatario vía
-# send_to_agent) está DESACTIVADA por defecto desde 2026-06-18 (pedido del usuario:
-# interrumpía a los agentes). El watcher igual procesa permisos de Agents Live y
-# refleja la línea en el chat; solo no tipea nada en las terminales. Re-activable
-# con MAILBOX_ENTREGA_TERMINAL=on (ver _ENTREGAR_EN_TERMINAL). Cuando estaba activa,
-# la entrega era ESTRICTAMENTE 1-a-1: '@todos' nunca se inyectaba (interrumpía a
-# todos) y un destinatario ambiguo tampoco — solo match exacto o substring único.
+# Un watcher (background task) detecta líneas nuevas, las registra con estado y
+# enciende el aura del destinatario. Nada se tipea en la terminal al llegar (la
+# entrega inmediata interrumpía a los agentes y se quitó): lo que amerita
+# despertarlo (ask / HANDOFF) se le tipea en un momento idle (ver
+# _entregar_pendientes_idle). Estrictamente 1-a-1: '@todos' o un destinatario
+# ambiguo no llegan a nadie — solo match exacto o substring único.
 
 import asyncio
 import json
@@ -18,7 +16,6 @@ import re
 
 from plotspace.core.database import get_db
 from plotspace.core.datadir import ruta_data
-from plotspace import protocolos
 
 MAILBOX_NOMBRE = os.path.join('.jarvis', 'MAILBOX.md')
 OFFSETS_PATH   = ruta_data('mailbox-offsets.json')
@@ -29,23 +26,10 @@ OFFSETS_PATH   = ruta_data('mailbox-offsets.json')
 # apagó; la no-entrega dejaba mensajes muertos). Apagable sin código.
 _ENTREGA_IDLE = os.getenv('MAILBOX_ENTREGA_IDLE', 'on').strip().lower() in ('1', 'on', 'true', 'yes')
 
-# Inyección del mensaje en la TERMINAL del destinatario: DESACTIVADA por pedido del
-# usuario (2026-06-18). Los agentes se spameaban "leé/mirá/PERMISO …" entre ellos y
-# eso los interrumpía en pleno trabajo (sobre todo en proyectos con varios agentes).
-# El MAILBOX.md y Agents Live siguen vivos; solo NO se tipea nada en las terminales.
-# Re-activable sin tocar código: MAILBOX_ENTREGA_TERMINAL=on.
-_ENTREGAR_EN_TERMINAL = os.getenv('MAILBOX_ENTREGA_TERMINAL', 'off').strip().lower() in ('1', 'on', 'true', 'yes')
-
 # `- @Backend -> @Frontend: el endpoint quedó en /api/v2` (acepta → o ->)
 _LINEA_RE = re.compile(
     r'^-\s*@?(?P<de>[^@\n]+?)\s*(?:→|->)\s*@?(?P<para>[^:\n]+?)\s*:\s*(?P<msg>.+)$'
 )
-
-PROTOCOLO_MARKER_START = '<!-- JARVIS_MAILBOX_START -->'
-PROTOCOLO_MARKER_END   = '<!-- JARVIS_MAILBOX_END -->'
-
-# El TEXTO vive en `plotspace/protocolos/mailbox.md` — ver ese paquete.
-PROTOCOLO = protocolos.leer('mailbox')
 
 # offset de lectura por proyecto (bytes ya procesados) — PERSISTIDO en
 # data/mailbox-offsets.json: antes vivía en memoria y un reinicio del server
@@ -145,8 +129,9 @@ def leer_lineas_nuevas(archivo: str, offset: int) -> tuple:
 
 
 def asegurar_mailbox(project_path: str):
-    """Crea el MAILBOX seed + inyecta el protocolo en CLAUDE.md (mismo
-    patrón de markers que skills/memoria). Idempotente."""
+    """Crea el MAILBOX seed (el canal que escribe `jv msg`) y gitignorea lo
+    efímero. Idempotente. (Las instrucciones para los agentes viven en el
+    bloque único de core/protocolo_proyecto.py.)"""
     archivo = os.path.join(project_path, MAILBOX_NOMBRE)
     if not os.path.exists(archivo):
         os.makedirs(os.path.dirname(archivo), exist_ok=True)
@@ -161,8 +146,8 @@ def asegurar_mailbox(project_path: str):
         if os.path.exists(gi):
             with open(gi, encoding='utf-8') as f:
                 actual = f.read()
-        # .workspace/ = STATE.md + logs por terminal que Jarvis reescribe cada
-        # 10s: sin esta línea aparecía como cambio sin commitear en Review.
+        # .workspace/ = artefactos de Jarvis (snapshots del scrollback de las
+        # shells): sin esta línea aparecía como cambio sin commitear en Review.
         ya = set(actual.splitlines())
         faltan = [e for e in ('.jarvis/mailbox-pendientes.json', '.workspace/')
                   if e not in ya]
@@ -173,26 +158,6 @@ def asegurar_mailbox(project_path: str):
                 f.write('\n'.join(faltan) + '\n')
     except Exception:
         pass
-
-    claude_md = os.path.join(project_path, 'CLAUDE.md')
-    try:
-        contenido = ''
-        if os.path.exists(claude_md):
-            with open(claude_md, encoding='utf-8') as f:
-                contenido = f.read()
-        if PROTOCOLO_MARKER_START in contenido:
-            inicio = contenido.index(PROTOCOLO_MARKER_START)
-            fin    = contenido.index(PROTOCOLO_MARKER_END) + len(PROTOCOLO_MARKER_END)
-            nuevo  = contenido[:inicio] + PROTOCOLO + contenido[fin:]
-        else:
-            sep   = '' if (not contenido or contenido.endswith('\n\n')) else ('\n' if contenido.endswith('\n') else '\n\n')
-            nuevo = contenido + sep + PROTOCOLO + '\n'
-        if nuevo != contenido:
-            with open(claude_md, 'w', encoding='utf-8') as f:
-                f.write(nuevo)
-            print(f'[mailbox] Protocolo inyectado en {claude_md}')
-    except Exception as e:
-        print(f'[mailbox] No pude inyectar el protocolo: {e}')
 
 
 def _proyectos_con_terminales() -> list:
@@ -311,7 +276,7 @@ def _ordenar_mensajes(msgs: list) -> list:
 
 def armar_digest(msgs: list) -> str:
     """Digest de pendientes para tipear al destinatario en su momento idle.
-    Corto y accionable; la respuesta va por el archivo, como siempre.
+    Corto y accionable; la respuesta va por `jv msg`.
     Los HANDOFF van primero y completos."""
     if not msgs:
         return ''
@@ -322,8 +287,8 @@ def armar_digest(msgs: list) -> str:
         tope = 1500 if _es_handoff(m['msg']) else 300
         lineas.append(f"  - de {m['de']}: {m['msg'][:tope]}")
     if len(msgs) > 6:
-        lineas.append(f"  (+{len(msgs) - 6} más en .jarvis/MAILBOX.md)")
-    lineas.append("Respondé por .jarvis/MAILBOX.md si hace falta y seguí con lo tuyo.")
+        lineas.append(f"  (+{len(msgs) - 6} más: `.jarvis/jv inbox`)")
+    lineas.append("Respondé con `.jarvis/jv msg` si hace falta y seguí con lo tuyo.")
     return '\n'.join(lineas)
 
 
@@ -344,7 +309,6 @@ def construir_avisos(destinos: list, de: str, msg: str) -> list:
 async def _entregar(project_id: int, de: str, para: str, msg: str):
     """Registra el mensaje con estado + avisa por aura; la entrega real la
     hace el ciclo idle (o el engine al despachar tarea)."""
-    from plotspace.routers.orchestrator import send_to_agent
     from plotspace.core.events import broadcaster
 
     # CANDADO CONTRA LA RE-ENTREGA DEL HISTORIAL. El offset en bytes era el
@@ -376,19 +340,7 @@ async def _entregar(project_id: int, de: str, para: str, msg: str):
     except Exception as e:
         print(f'[mailbox] no pude persistir el mensaje: {e}')
 
-    # Inyección en terminal gateada (ver _ENTREGAR_EN_TERMINAL): por defecto NO se
-    # tipea el mensaje en la terminal del destinatario — antes interrumpía al agente.
-    if _ENTREGAR_EN_TERMINAL:
-        for t in destinos:
-            try:
-                await send_to_agent(
-                    t['id'],
-                    f"📬 Mensaje de {de.strip()} (mailbox): {msg.strip()}",
-                )
-            except Exception as e:
-                print(f'[mailbox] No pude entregar a terminal {t["id"]}: {e}')
-
-    # Aviso NO intrusivo (siempre, esté o no el push): un WS por destinatario
+    # Aviso NO intrusivo: un WS por destinatario
     # concreto enciende el aura de su card — sabe que tiene mensaje sin que se
     # le tipee nada en el pane (lo consume el frontend con TerminalAura).
     for ev in construir_avisos(destinos, de, msg):
@@ -415,40 +367,11 @@ async def _entregar(project_id: int, de: str, para: str, msg: str):
               f'(broadcast deshabilitado, o destinatario ambiguo/inexistente)')
 
 
-PENDIENTES_NOMBRE = os.path.join('.jarvis', 'mailbox-pendientes.json')
-
-
-def _escribir_pendientes_json(project_ruta: str, pendientes: list):
-    """Refleja los pendientes en .jarvis/mailbox-pendientes.json (por
-    terminal_id destino) — lo lee el aviso del pre-commit sin server.
-    Compare-before-write; sin pendientes escribe {} (estado limpio)."""
-    data = {}
-    for m in pendientes:
-        data.setdefault(str(m['terminal_id']), []).append(
-            {'de': m['de'], 'msg': m['msg'][:300]})
-    try:
-        path = os.path.join(project_ruta, PENDIENTES_NOMBRE)
-        nuevo = json.dumps(data, ensure_ascii=False)
-        try:
-            with open(path, encoding='utf-8') as f:
-                if f.read() == nuevo:
-                    return
-        except OSError:
-            pass
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(nuevo)
-    except Exception:
-        pass
-
-
 async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
     """Mailbox v2: tipea el digest de pendientes a cada destinatario que esté
     en un momento SEGURO (idle puro según agent_watch). Marca entregados."""
     from plotspace.core.database import mensajes_pendientes_mailbox, marcar_mensajes_entregados
     pendientes = await asyncio.to_thread(mensajes_pendientes_mailbox, project_id)
-    if project_ruta:
-        _escribir_pendientes_json(project_ruta, pendientes)
     if not pendientes or not _ENTREGA_IDLE:
         return
     from plotspace.core import agent_watch
@@ -470,7 +393,6 @@ async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
     except Exception:
         vivos = {}                     # sin dato: se entrega igual
 
-    entregados = False
     for tid, msgs in por_terminal.items():
         if not es_momento_seguro(agent_watch._estados.get(tid), vivos.get(tid)):
             continue
@@ -486,13 +408,9 @@ async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
             await send_to_agent(tid, armar_digest(despiertan))
             await asyncio.to_thread(marcar_mensajes_entregados,
                                     [m['id'] for m in despiertan])
-            entregados = True
             print(f'[mailbox] digest de {len(despiertan)} mensaje(s) entregado a terminal {tid} (idle)')
         except Exception as e:
             print(f'[mailbox] no pude entregar el digest a terminal {tid}: {e}')
-    if entregados and project_ruta:
-        pendientes = await asyncio.to_thread(mensajes_pendientes_mailbox, project_id)
-        _escribir_pendientes_json(project_ruta, pendientes)
 
 
 def bloque_pendientes_para_tarea(terminal_id: int) -> str:

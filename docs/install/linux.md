@@ -58,7 +58,6 @@ those products.
 
 Optional:
 
-- `ANTHROPIC_API_KEY` in `plotspace/.env` — only for orchestrator-chat extras.
 - `GROQ_API_KEY` — cloud STT for push-to-talk (otherwise local STT extras apply).
 
 ## Where data lives

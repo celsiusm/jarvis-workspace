@@ -1,6 +1,6 @@
 """Consolidación del motor de terminales (auditoría 2026-07-02):
-TTL de _preparar_proyecto, kill verificado con target exacto, reconcile de
-zombies (activa=0 con sesión viva) y bindings de copy-mode solo en classic."""
+TTL de _preparar_proyecto, kill verificado con target exacto y reconcile de
+zombies (activa=0 con sesión viva)."""
 import asyncio
 import subprocess
 
@@ -160,30 +160,3 @@ def test_reconciliar_subprocesos_con_timeout(monkeypatch):
     term._reconciliar_tmux_sync(set())
     assert kws, 'debe correr al menos list-sessions'
     assert all(kw.get('timeout') for _, kw in kws), kws
-
-
-# ─── Bindings de copy-mode: solo motor classic ────────────────────────────────
-
-def test_bindings_copy_mode_solo_en_classic(monkeypatch):
-    """En control-mode el scroll es local de xterm (el copy-mode no participa):
-    las ~190 bindings son inertes ahí y además se filtran a las sesiones tmux
-    PERSONALES del usuario. Solo se instalan con TERMINALES_MOTOR=classic."""
-    instaladas = []
-    monkeypatch.setattr(term, '_crear_sesion_tmux_sync',
-                        lambda tid, cwd, comando_cli=None, es_reanudacion=False: None)
-    monkeypatch.setattr(term, '_instalar_bindings_copy_mode',
-                        lambda: instaladas.append(1))
-
-    async def correr():
-        await term._crear_sesion_tmux(999, '/tmp')
-        await asyncio.sleep(0.05)       # deja correr la task en background
-
-    monkeypatch.setenv('TERMINALES_MOTOR', 'control')
-    monkeypatch.setattr(term, '_COPY_MODE_BINDINGS_STARTED', False)
-    asyncio.run(correr())
-    assert instaladas == [], 'en control-mode NO se instalan'
-
-    monkeypatch.setenv('TERMINALES_MOTOR', 'classic')
-    monkeypatch.setattr(term, '_COPY_MODE_BINDINGS_STARTED', False)
-    asyncio.run(correr())
-    assert instaladas == [1], 'en classic sí'

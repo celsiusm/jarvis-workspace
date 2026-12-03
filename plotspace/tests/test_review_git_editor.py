@@ -1,6 +1,6 @@
 import pytest
 
-from plotspace.routers.review import _parse_diff_hunks, _parse_blame
+from plotspace.routers.review import _parse_diff_hunks
 
 
 DIFF = """diff --git a/x.py b/x.py
@@ -34,30 +34,6 @@ def test_hunks_vacio():
 def test_hunk_solo_agrega():
     d = '@@ -0,0 +1,2 @@\n+a\n+b\n'
     assert _parse_diff_hunks(d) == [{'start': 1, 'end': 2, 'type': 'add'}]
-
-
-BLAME = """abcd1234abcd1234abcd1234abcd1234abcd1234 1 1 1
-author Juan Perez
-author-mail <juan@example.com>
-author-time 1700000000
-author-tz -0300
-committer Juan Perez
-summary Arregla el bug de login
-filename x.py
-\tprint(1)
-"""
-
-
-def test_parse_blame():
-    b = _parse_blame(BLAME)
-    assert b['hash'] == 'abcd1234'
-    assert b['autor'] == 'Juan Perez'
-    assert b['tiempo'] == 1700000000
-    assert b['resumen'] == 'Arregla el bug de login'
-
-
-def test_parse_blame_vacio():
-    assert _parse_blame('') == {}
 
 
 # ─── GET /projects/{id}/review/conteo (badge «Revisar cambios») ──────────────

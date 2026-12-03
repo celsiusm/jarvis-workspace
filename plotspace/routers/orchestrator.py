@@ -8,8 +8,6 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-import anthropic
-import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -26,20 +24,12 @@ from plotspace.routers.terminals import MAX_TERMINALES
 
 router = APIRouter(prefix="/api/orchestrator", tags=["orchestrator"])
 
-# Motor del orquestador: 'suscripcion' (default — claude -p headless con la
-# cuenta OAuth activa, cero tokens de API pagos; ver core/orq_cli.py) o 'api'
-# (el camino viejo con ANTHROPIC_API_KEY, vía de escape).
-ORQUESTADOR_MOTOR = os.environ.get('ORQUESTADOR_MOTOR', 'suscripcion')
-
-
-def _modelo_default(motor: str) -> str:
-    """En suscripción el costo por token desaparece → sonnet de fábrica
-    (alias del CLI, resuelve al sonnet vigente). La vía API mantiene haiku."""
-    return 'claude-haiku-4-5' if motor == 'api' else 'sonnet'
-
-
-# Modelo del orquestador — fuente ÚNICA. Override por ORQUESTADOR_MODEL.
-ORQUESTADOR_MODEL = os.environ.get('ORQUESTADOR_MODEL') or _modelo_default(ORQUESTADOR_MOTOR)
+# Motor del orquestador: la SUSCRIPCIÓN — claude -p headless con la cuenta
+# OAuth activa, cero tokens de API pagos (ver core/orq_cli.py). (La vía de
+# escape ORQUESTADOR_MOTOR=api con ANTHROPIC_API_KEY se eliminó en 2026-12.)
+# Modelo — fuente ÚNICA: el alias del CLI (resuelve al sonnet vigente).
+# Override por ORQUESTADOR_MODEL.
+ORQUESTADOR_MODEL = os.environ.get('ORQUESTADOR_MODEL') or 'sonnet'
 
 # ─── System prompt ─────────────────────────────────────────────────────────────
 
@@ -176,7 +166,6 @@ venir precedido por bloques del sistema:
   [Coordinación] — permisos pendientes, reservas y conflictos de archivos
                     entre agentes.
   [Dev servers] — todos los servers vivos y qué terminal levantó cada uno.
-  [Skills activas] — plugins/skills cargados en el proyecto (si aplica).
   [Memoria relevante al pedido] — memorias del proyecto que tocan el pedido.
 
 Usalos para:
@@ -219,9 +208,6 @@ actions[].type válidos (NADA MÁS):
                      vacías (el usuario las va a usar a mano).
   "close_terminal" — { terminal_id }  → mata la sesión tmux del agente
   "close_all"      — sin args        → mata todas las terminales del proyecto
-                                       (y también el preview si estaba activo)
-  "stop_preview"   — sin args        → apaga el servidor de preview activo.
-                                       Es un proceso aparte de las terminales.
   "enviar_prompt"  — { terminal_id, prompt } → tipea la tarea/mensaje en una
                      terminal VIVA y LIBRE. Es TU herramienta para "decile a
                      X que...", fixes sueltos o re-instruir a un agente que
@@ -232,17 +218,10 @@ actions[].type válidos (NADA MÁS):
                      RESPUESTA): se tipea tal cual ("y", "2", "usá JWT"), sin
                      envoltorio. Solo vale para una terminal que espera.
 
-Cerrar una terminal no es cerrar el preview:
-  • "cerrá la terminal" / "matá el agente X" / "borrá ese Claude"
-      → close_terminal (con terminal_id) o close_all
-  • "cerrá el servidor" / "apagá el preview" / "matá el puerto 8081" /
-    "bajá el servidor" / "cerrá la pestaña del preview"
-      → stop_preview (NO close_terminal)
-
-Si [Preview activo] aparece en el contexto, sabés exactamente qué URL hay
-para apagar. Si el usuario te pasa una URL/puerto y matchea con la del
-[Preview activo], usás stop_preview sin dudar. Si NO matchea, decile que
-ese puerto no lo lanzó JARVIS.
+Cerrar una terminal no es apagar un dev server: "cerrá la terminal" /
+"matá el agente X" → close_terminal (con terminal_id) o close_all. Vos NO
+apagás servidores: si te piden "apagá el server del puerto 5173", decí que
+se cierra con la ✕ de esa fila en el menú de localhost del Web Preview.
 
 ia_type válidos: "claude", "codex", "gemini", "opencode", "qwen",
 "antigravity", "grok", "manual"
@@ -283,17 +262,12 @@ Usuario: "agregá login"
 Usuario: "ponele tests al módulo de pagos"
 {"message":"De acuerdo. Asumo pytest. Decime si querés otro framework.","actions":[{"type":"spawn_terminal","name":"Tests","ia_type":"claude","archivos":["plotspace/tests/test_payments.py"],"tarea":"OBJETIVO: tests pytest cubriendo plotspace/payments/*. Leé los archivos primero. PERMITIDO editar: plotspace/tests/test_payments.py (nuevo). PROHIBIDO modificar plotspace/payments/*. CRITERIO DE ÉXITO: happy path + errores de cada función pública, pytest verde."}]}
 
-[8] CERRAR PREVIEW SERVER (NO confundir con cerrar terminal)
-Contexto: [Preview activo]\n  Servidor de preview corriendo en http://localhost:8081/
-Usuario: "cerrá el servidor del frontend" o "matá el puerto 8081"
-{"message":"Preview cerrado.","actions":[{"type":"stop_preview"}]}
-
-[9] DESTRABAR UN AGENTE BLOQUEADO
+[8] DESTRABAR UN AGENTE BLOQUEADO
 Contexto: [Estado actual]\n  - ID 42: Auth (claude) — ⚪ quieta hace 2 min — LIBRE\n    último cierre: TASK_BLOCKED hace 2 min: necesito saber si la tabla users ya existe o la creo
 Usuario: "la tabla no existe, que la cree"
 {"message":"Le paso la info a Auth.","actions":[{"type":"enviar_prompt","terminal_id":42,"prompt":"CONTINUACIÓN: la tabla users no existe — creala vos en plotspace/database.py con columnas id, email UNIQUE, password_hash, created_at. Después seguí con auth como estabas. PERMITIDO: plotspace/auth/*, plotspace/database.py (solo agregar la tabla), plotspace/main.py. PROHIBIDO: plotspace/tests/*."}]}
 
-[10] PROMPT DIRECTO A UNA TERMINAL VIVA
+[9] PROMPT DIRECTO A UNA TERMINAL VIVA
 Contexto: [Estado actual]\n  - ID 151: Claude Code #2 (claude) — ⚪ quieta hace 12 min — LIBRE
 Usuario: "decile a la claude libre que pula el diseño de la landing"
 {"message":"Le mando la tarea a Claude Code #2.","actions":[{"type":"enviar_prompt","terminal_id":151,"prompt":"OBJETIVO: pulir el diseño de la landing. Trabajá sobre los archivos de la landing que muestra el mapa del proyecto (HTML + CSS). CRITERIO DE ÉXITO: jerarquía tipográfica consistente, espaciado uniforme y paleta cohesiva, sin romper el layout existente."}]}
@@ -334,151 +308,11 @@ class ChatRequest(BaseModel):
     lang: Optional[str] = None
 
 
-class HistorialThread(BaseModel):
-    thread_id: str
-    mensajes:  list
-
-
-# ─── Endpoints: historial del orquestador ─────────────────────────────────────
-
-@router.get("/historial/{project_id}")
-async def listar_historial(project_id: int):
-    """Lista los threads del proyecto. Cada uno incluye un preview del primer mensaje."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'SELECT id, thread_id, mensajes, created_at, updated_at '
-            'FROM orquestador_historial WHERE project_id = ? ORDER BY updated_at DESC',
-            (project_id,)
-        )
-        rows = cursor.fetchall()
-    finally:
-        conn.close()
-
-    resultado = []
-    for r in rows:
-        try:
-            mensajes = json.loads(r['mensajes'])
-        except (json.JSONDecodeError, TypeError):
-            mensajes = []
-        preview = ''
-        for m in mensajes:
-            if m.get('rol') == 'user' and m.get('texto'):
-                preview = m['texto'][:80]
-                break
-        if not preview and mensajes:
-            preview = (mensajes[0].get('texto') or '')[:80]
-        resultado.append({
-            'id':         r['id'],
-            'thread_id':  r['thread_id'],
-            'preview':    preview or '(sin mensajes)',
-            'created_at': r['created_at'],
-            'updated_at': r['updated_at'],
-            'count':      len(mensajes),
-        })
-    return resultado
-
-
-@router.get("/historial/{project_id}/{thread_id}")
-async def obtener_thread(project_id: int, thread_id: str):
-    """Devuelve los mensajes completos de un thread específico."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'SELECT mensajes, created_at, updated_at FROM orquestador_historial '
-            'WHERE project_id = ? AND thread_id = ?',
-            (project_id, thread_id)
-        )
-        row = cursor.fetchone()
-    finally:
-        conn.close()
-
-    if not row:
-        raise HTTPException(status_code=404, detail="Thread no encontrado")
-    try:
-        mensajes = json.loads(row['mensajes'])
-    except (json.JSONDecodeError, TypeError):
-        mensajes = []
-    return {
-        'thread_id':  thread_id,
-        'mensajes':   mensajes,
-        'created_at': row['created_at'],
-        'updated_at': row['updated_at'],
-    }
-
-
-@router.post("/historial/{project_id}", status_code=201)
-async def guardar_thread(project_id: int, thread: HistorialThread):
-    """Guarda un thread del orquestador. Si thread_id ya existe, actualiza."""
-    ahora = datetime.now().isoformat()
-    payload = json.dumps(thread.mensajes, ensure_ascii=False)
-
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('SELECT id FROM projects WHERE id = ?', (project_id,))
-        if not cursor.fetchone():
-            raise HTTPException(status_code=404, detail="Proyecto no encontrado")
-
-        cursor.execute(
-            'SELECT id FROM orquestador_historial WHERE project_id = ? AND thread_id = ?',
-            (project_id, thread.thread_id)
-        )
-        existente = cursor.fetchone()
-        if existente:
-            cursor.execute(
-                'UPDATE orquestador_historial SET mensajes = ?, updated_at = ? WHERE id = ?',
-                (payload, ahora, existente['id'])
-            )
-        else:
-            cursor.execute(
-                'INSERT INTO orquestador_historial (project_id, thread_id, mensajes, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?)',
-                (project_id, thread.thread_id, payload, ahora, ahora)
-            )
-        conn.commit()
-    finally:
-        conn.close()
-    return {'ok': True, 'thread_id': thread.thread_id, 'count': len(thread.mensajes)}
-
-
-@router.delete("/historial/{project_id}", status_code=204)
-async def limpiar_historial(project_id: int):
-    """Borra TODOS los threads de un proyecto."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('DELETE FROM orquestador_historial WHERE project_id = ?', (project_id,))
-        conn.commit()
-    finally:
-        conn.close()
-
-
-@router.delete("/historial/{project_id}/{thread_id}", status_code=204)
-async def eliminar_thread(project_id: int, thread_id: str):
-    """Borra un thread individual."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'DELETE FROM orquestador_historial WHERE project_id = ? AND thread_id = ?',
-            (project_id, thread_id)
-        )
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Thread no encontrado")
-        conn.commit()
-    finally:
-        conn.close()
-
-
 # ─── Endpoints: chat ──────────────────────────────────────────────────────────
 
-# Schema de la respuesta del orquestador: {message, actions}. Lo usan los DOS
-# motores — el CLI con --json-schema y la API con structured outputs
-# (output_config.format), que garantiza JSON válido sin forzar una tool. El schema
-# es laxo a propósito; _sanitizar_respuesta queda como red de 2do nivel.
+# Schema de la respuesta del orquestador: {message, actions}. Va al CLI con
+# --json-schema. El schema es laxo a propósito; _sanitizar_respuesta queda como
+# red de 2do nivel.
 # 'message' va PRIMERO para que el stream lo entregue antes.
 _IA_TYPES = ["claude", "codex", "gemini", "opencode", "qwen", "antigravity", "grok", "manual"]
 
@@ -497,7 +331,7 @@ RESPONDER_SCHEMA = {
                 "properties": {
                     "type": {
                         "type": "string",
-                        "enum": ["none", "spawn_terminal", "close_terminal", "close_all", "stop_preview", "enviar_prompt"],
+                        "enum": ["none", "spawn_terminal", "close_terminal", "close_all", "enviar_prompt"],
                     },
                     "name": {"type": "string", "description": "Solo spawn_terminal: nombre de la terminal (ej 'Backend')."},
                     "ia_type": {"type": "string", "enum": _IA_TYPES, "description": "Solo spawn_terminal."},
@@ -514,29 +348,6 @@ RESPONDER_SCHEMA = {
     },
     "required": ["message", "actions"],
 }
-
-
-def _con_objetos_cerrados(schema):
-    """Copia del schema con additionalProperties:false en cada objeto: lo exige
-    structured outputs. El CLI recibe el schema original (--json-schema no lo pide)."""
-    if isinstance(schema, dict):
-        out = {k: _con_objetos_cerrados(v) for k, v in schema.items()}
-        if out.get('type') == 'object':
-            out.setdefault('additionalProperties', False)
-        return out
-    if isinstance(schema, list):
-        return [_con_objetos_cerrados(v) for v in schema]
-    return schema
-
-
-_FORMATO_SALIDA_API = {"format": {"type": "json_schema",
-                                  "schema": _con_objetos_cerrados(RESPONDER_SCHEMA)}}
-
-
-def _texto_respuesta(message) -> str:
-    """El JSON de la respuesta: con structured outputs llega como bloque de texto."""
-    return ''.join(getattr(b, "text", "") for b in (getattr(message, "content", None) or [])
-                   if getattr(b, "type", None) == "text") or "{}"
 
 
 _MSG_RE = re.compile(r'"message"\s*:\s*"((?:[^"\\]|\\.)*)', re.DOTALL)
@@ -598,19 +409,10 @@ def _sanitizar_respuesta(parsed, raw_text):
 
 
 async def _procesar_respuesta_orquestador(raw_text, usage, project, req, terminals_activas, stop_reason=None):
-    """Parsea la respuesta del modelo (JSON), ejecuta las actions, registra el uso
-    y actualiza STATE.md. Devuelve el dict de respuesta. COMPARTIDO por /chat y
+    """Parsea la respuesta del modelo (JSON) y ejecuta las actions. `usage` se
+    acepta por compatibilidad de firma y no se guarda. Devuelve el dict de
+    respuesta. COMPARTIDO por /chat y
     /chat-stream → fuente ÚNICA de la lógica de ejecución (sin drift)."""
-    try:
-        if usage is not None:
-            from plotspace.core.database import registrar_uso_orquestador
-            # DB sync fuera del loop: es el path caliente del chat (cada mensaje).
-            await asyncio.to_thread(registrar_uso_orquestador, req.project_id,
-                                    getattr(usage, 'input_tokens', 0) or 0,
-                                    getattr(usage, 'output_tokens', 0) or 0)
-    except Exception as e:
-        print(f'[uso] no pude registrar uso: {e}')
-
     # Con tool-use el raw es JSON PURO (re-serializado del tool input) → parsear DIRECTO.
     # NO strippear fences acá: si 'message' contiene un ``` de código (Jarvis explicándole
     # código a un dev), el split partiría el JSON serializado → json.loads falla → se perdería
@@ -701,7 +503,6 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                     "still want them closed, repeat the order.",
                 ).replace('{q}', ", ".join(trabajando))).strip()
             else:
-                _detener_preview_si_existe(req.project_id)
                 closed_all = True
 
         elif atype == "close_terminal":
@@ -711,9 +512,6 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                 if motivo:
                     jarvis_message = (jarvis_message + L(f" ⚠️ Ojo: {motivo}.",
                                                          f" ⚠️ Heads up: {motivo}.")).strip()
-
-        elif atype == "stop_preview":
-            _detener_preview_si_existe(req.project_id)
 
         elif atype == "enviar_prompt":
             # Mandarle una tarea (o la respuesta a una pregunta en pantalla) a
@@ -760,8 +558,6 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
 
     if origen_escrito:
         await _avisar_agentes(req.project_id)
-
-    await _actualizar_state_md(project, req.project_id)
 
     return {
         "response":          jarvis_message,
@@ -903,14 +699,6 @@ def _mensajes_con_historial(historial, user_content,
     return mensajes
 
 
-def _system_con_cache() -> list:
-    """System prompt como bloque con cache_control: el prefijo estable
-    (tools + system) se cachea entre mensajes → el costo de input de cada
-    turno del chat baja ~90% en la porción cacheada."""
-    return [{"type": "text", "text": SYSTEM_PROMPT,
-             "cache_control": {"type": "ephemeral"}}]
-
-
 _BLOQUE_OJOS = """
 
 ══════════════════════════════════════════════════════════════════════
@@ -931,40 +719,6 @@ def _system_prompt_cli() -> str:
     """Prompt del modo suscripción: el base + el bloque de exploración
     (solo el CLI tiene tools de lectura)."""
     return SYSTEM_PROMPT + _BLOQUE_OJOS
-
-
-_anthropic_cliente = None
-_anthropic_key = None
-
-
-def _guard_api_key() -> str:
-    """Devuelve la ANTHROPIC_API_KEY o lanza un 409 ESTRUCTURADO (no un 500 crudo)
-    para que el frontend lo muestre como empty-state limpio. El chat de Jarvis (motor
-    `api`) es el único que usa esta key; los agentes en terminales (BYOK)
-    NO la necesitan. Forma del error: status 409, body
-    {"detail": {"error": "no_api_key", "message": "..."}}."""
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise HTTPException(status_code=409, detail={
-            "error": "no_api_key",
-            "message": L("Configurá ANTHROPIC_API_KEY (plotspace/.env) para usar el chat "
-                         "de Jarvis. Los agentes en terminales (BYOK) no la necesitan.",
-                         "Set ANTHROPIC_API_KEY (plotspace/.env) to use the Jarvis chat. "
-                         "Agents in terminals (BYOK) don't need it."),
-        })
-    return api_key
-
-
-def _cliente_anthropic(api_key: str):
-    """Cliente AsyncAnthropic GLOBAL reutilizado entre requests: su pool httpx mantiene
-    la conexión TLS viva (keep-alive) → ahorra el handshake (~100-200ms) en el
-    time-to-first-token de cada mensaje. Patrón recomendado del SDK (crear una vez, reusar).
-    Si la API key CAMBIA (el usuario la reconfiguró), se reconstruye → no queda cacheada la vieja."""
-    global _anthropic_cliente, _anthropic_key
-    if _anthropic_cliente is None or _anthropic_key != api_key:
-        _anthropic_cliente = anthropic.AsyncAnthropic(api_key=api_key, timeout=60.0)
-        _anthropic_key = api_key
-    return _anthropic_cliente
 
 
 def _bloque_memoria_para_orden(project_ruta: str, mensaje: str) -> str:
@@ -1031,8 +785,8 @@ def _formatear_dev_servers(project_id: int) -> str:
 
 async def _preparar_contexto_chat(req):
     """Contexto COMPARTIDO por /chat y /chat-stream: trae el proyecto + terminales,
-    arma el prompt con contexto, valida la API key y devuelve el cliente Anthropic.
-    Lanza HTTPException 404/500 igual que antes (sin cambios de comportamiento)."""
+    arma el prompt con contexto y valida que el CLI exista. Lanza HTTPException
+    404/409. Devuelve (project, terminals_activas, mensajes)."""
     if getattr(req, 'lang', None):
         idioma_ui.fijar(req.lang)
     conn = get_db()
@@ -1075,20 +829,9 @@ async def _preparar_contexto_chat(req):
     if mapa:
         bloques.append(f"[Mapa del proyecto]\n{mapa}")
 
-    preview_url = _preview_url_activo(req.project_id)
-    if preview_url:
-        bloques.append(
-            f"[Preview activo]\n  Servidor de preview corriendo en {preview_url}\n"
-            f"  Para apagarlo usá la action 'stop_preview' (NO close_terminal — "
-            f"el preview NO es una terminal)."
-        )
     dev_str = _formatear_dev_servers(req.project_id)
     if dev_str:
         bloques.append(f"[Dev servers]\n{dev_str}")
-
-    skills_str = _formatear_skills_activas(req.project_id)
-    if skills_str:
-        bloques.append(f"[Skills activas]\n{skills_str}")
 
     mem_str = _bloque_memoria_para_orden(project.get('ruta'), req.message)
     if mem_str:
@@ -1098,41 +841,19 @@ async def _preparar_contexto_chat(req):
     bloques.append(f"[Orden]\n{req.message}")
     msg_con_ctx = "\n\n".join(bloques)
 
-    if ORQUESTADOR_MOTOR == 'api':
-        api_key = _guard_api_key()
-        if req.image_base64:
-            user_content = [
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": req.media_type or "image/jpeg",
-                        "data": req.image_base64,
-                    },
-                },
-                {"type": "text", "text": msg_con_ctx},
-            ]
-        else:
-            user_content = msg_con_ctx
-        # Cliente GLOBAL reutilizado: su pool httpx mantiene la conexión TLS
-        # viva (keep-alive) → ahorra el handshake (~100-200ms) por mensaje.
-        client = _cliente_anthropic(api_key)
-    else:
-        # Modo suscripción (claude -p): sin API key ni cliente. La imagen no
-        # viaja inline — se guarda a archivo y el orquestador la mira con Read.
-        _guard_cli()
-        if req.image_base64:
-            ruta_img = _guardar_imagen_temporal(req.image_base64, req.media_type)
-            if ruta_img:
-                msg_con_ctx += (f"\n\n[Imagen adjunta del usuario guardada en "
-                                f"{ruta_img} — mirala con Read antes de responder]")
-        user_content = msg_con_ctx
-        client = None
+    # claude -p: la imagen no viaja inline — se guarda a archivo y el
+    # orquestador la mira con Read.
+    _guard_cli()
+    if req.image_base64:
+        ruta_img = _guardar_imagen_temporal(req.image_base64, req.media_type)
+        if ruta_img:
+            msg_con_ctx += (f"\n\n[Imagen adjunta del usuario guardada en "
+                            f"{ruta_img} — mirala con Read antes de responder]")
 
-    # Memoria conversacional: los turnos previos del thread (saneados) preceden
+    # Memoria conversacional: los turnos previos del chat (saneados) preceden
     # al mensaje actual — "ahora agregale X" por fin tiene ancla.
-    mensajes = _mensajes_con_historial(req.historial, user_content)
-    return project, terminals_activas, mensajes, client
+    mensajes = _mensajes_con_historial(req.historial, msg_con_ctx)
+    return project, terminals_activas, mensajes
 
 
 _TITULO_BLOQUE_RE = re.compile(r'^\[([^\]\n]{2,80})\]', re.M)
@@ -1155,8 +876,7 @@ def _titulos_contexto(mensajes: list) -> list:
 
 
 def _guard_cli():
-    """409 estructurado si el CLI `claude` no está disponible (modo
-    suscripción). Espejo de _guard_api_key para el motor nuevo."""
+    """409 estructurado si el CLI `claude` no está disponible."""
     import shutil
     from plotspace.core import orq_cli
     if not shutil.which(orq_cli.BIN):     # el MISMO binario que después se ejecuta
@@ -1164,10 +884,10 @@ def _guard_cli():
             "error": "no_cli",
             "message": L("El orquestador corre con tu suscripción de Claude vía "
                          "el CLI `claude`, pero no lo encuentro en el PATH. "
-                         "Instalalo y logueá tu cuenta (o usá ORQUESTADOR_MOTOR=api).",
+                         "Instalalo y logueá tu cuenta.",
                          "The orchestrator runs on your Claude subscription through "
                          "the `claude` CLI, but I can't find it in PATH. "
-                         "Install it and log in (or use ORQUESTADOR_MOTOR=api)."),
+                         "Install it and log in."),
         })
 
 
@@ -1243,37 +963,16 @@ async def _consultar_cli(mensajes: list, project: dict):
 @router.post("/chat")
 async def chat_orquestador(req: ChatRequest):
     """Procesa mensaje del usuario, llama a Claude y ejecuta sus acciones."""
-    project, terminals_activas, mensajes, client = await _preparar_contexto_chat(req)
-
-    if ORQUESTADOR_MOTOR != 'api':
-        # Motor SUSCRIPCIÓN (default): claude -p con la cuenta OAuth activa.
-        from plotspace.core.orq_cli import OrqCliError
-        try:
-            raw_text, usage, stop = await _consultar_cli(mensajes, project)
-        except OrqCliError as e:
-            raise HTTPException(status_code=502, detail={"error": e.codigo, "message": _mensaje_error_orq(e)})
-        return await _procesar_respuesta_orquestador(
-            raw_text, usage, project, req, terminals_activas, stop_reason=stop)
-
+    project, terminals_activas, mensajes = await _preparar_contexto_chat(req)
+    from plotspace.core.orq_cli import OrqCliError
     try:
-        response = await client.messages.create(
-            model=ORQUESTADOR_MODEL,
-            max_tokens=16000,
-            system=_system_con_cache(),
-            output_config=_FORMATO_SALIDA_API,
-            messages=mensajes,
-        )
-        raw_text = _texto_respuesta(response)
-    except anthropic.AuthenticationError:
-        raise HTTPException(status_code=401, detail=L("ANTHROPIC_API_KEY inválida", "Invalid ANTHROPIC_API_KEY"))
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=L("Error de la API de Claude: ", "Claude API error: ") + str(e))
-
-    # Post-procesado (parse JSON + ejecutar actions + uso + STATE.md) en un
-    # helper COMPARTIDO con /chat-stream, así no hay drift en la lógica crítica.
+        raw_text, usage, stop = await _consultar_cli(mensajes, project)
+    except OrqCliError as e:
+        raise HTTPException(status_code=502, detail={"error": e.codigo, "message": _mensaje_error_orq(e)})
+    # Post-procesado (parse JSON + ejecutar actions) en un helper COMPARTIDO
+    # con /chat-stream, así no hay drift en la lógica crítica.
     return await _procesar_respuesta_orquestador(
-        raw_text, getattr(response, 'usage', None), project, req, terminals_activas,
-        stop_reason=getattr(response, 'stop_reason', None))
+        raw_text, usage, project, req, terminals_activas, stop_reason=stop)
 
 
 @router.post("/chat-stream")
@@ -1281,7 +980,7 @@ async def chat_orquestador_stream(req: ChatRequest):
     """Igual que /chat pero STREAMEA el 'message' token a token (SSE) para que la
     respuesta aparezca en vivo. Las actions se ejecutan AL FINAL con el
     MISMO helper que /chat (cero drift). Si el front falla con esto, cae a /chat."""
-    project, terminals_activas, mensajes, client = await _preparar_contexto_chat(req)
+    project, terminals_activas, mensajes = await _preparar_contexto_chat(req)
 
     async def gen():
         def sse(obj):
@@ -1291,102 +990,58 @@ async def chat_orquestador_stream(req: ChatRequest):
         # usuario lo ve mientras espera, en vez de tres puntitos mudos.
         yield sse({"type": "contexto", "bloques": _titulos_contexto(mensajes)})
 
-        if ORQUESTADOR_MOTOR != 'api':
-            # Motor SUSCRIPCIÓN: streamear el 'message' desde los deltas del
-            # claude -p. En 'reinicio' (mensaje nuevo del asistente, p.ej. tras
-            # una tool de lectura) el acumulador arranca de cero: solo el
-            # ÚLTIMO mensaje es la respuesta JSON.
-            from types import SimpleNamespace
-            from plotspace.core import orq_cli
-            raw_cli, emitido_cli, resultado = "", 0, None
-            try:
-                prompt = orq_cli.prompt_desde_mensajes(mensajes)
-                async for ev in orq_cli.stream(
-                        prompt, _system_prompt_cli(), ORQUESTADOR_MODEL,
-                        cwd=(project.get('ruta') or None),
-                        schema=RESPONDER_SCHEMA):
-                    if ev['tipo'] == 'reinicio':
-                        # El cliente también resetea: antes seguía acumulando
-                        # y el texto se veía duplicado hasta el 'done'.
-                        if emitido_cli:
-                            yield sse({"type": "reinicio"})
-                        raw_cli, emitido_cli = "", 0
-                    elif ev['tipo'] == 'herramienta':
-                        yield sse({"type": "progreso", "herramienta": ev['nombre'],
-                                   "detalle": ev['detalle']})
-                    elif ev['tipo'] == 'delta':
-                        raw_cli += ev['texto']
-                        msg = _extraer_message_parcial(raw_cli)
-                        if len(msg) > emitido_cli:
-                            yield sse({"type": "token", "chunk": msg[emitido_cli:]})
-                            emitido_cli = len(msg)
-                    elif ev['tipo'] == 'resultado':
-                        resultado = ev
-            except orq_cli.OrqCliError as e:
-                yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
-                return
-            if resultado is None or resultado['error']:
-                # Con el texto REAL del CLI: «sin sesión», «sin cuota»… — antes
-                # todo llegaba como «sin resultado utilizable».
-                e = orq_cli.error_de_resultado(resultado)
-                yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
-                return
-            usage_cli = SimpleNamespace(input_tokens=resultado['input_tokens'],
-                                        output_tokens=resultado['output_tokens'])
-            try:
-                # Blindado: si el usuario cancela o se corta la conexión a mitad
-                # de las acciones, un enjambre a medio spawnear queda peor que
-                # uno terminado — las acciones se completan igual.
-                res = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
-                    resultado['texto'], usage_cli, project, req,
-                    terminals_activas, stop_reason='end_turn')))
-            except Exception as e:
-                yield sse({"type": "error", "detail": L("Error procesando la respuesta: ", "Error processing the response: ") + str(e)})
-                return
-            yield sse({"type": "done", **res})
-            return
-
-        raw = ""
-        emitido = 0          # nº de chars del 'message' ya enviados al cliente
-        usage = None
-        stop = None          # stop_reason del modelo (para descartar tareas truncadas)
+        # Streamear el 'message' desde los deltas del
+        # claude -p. En 'reinicio' (mensaje nuevo del asistente, p.ej. tras
+        # una tool de lectura) el acumulador arranca de cero: solo el
+        # ÚLTIMO mensaje es la respuesta JSON.
+        from types import SimpleNamespace
+        from plotspace.core import orq_cli
+        raw_cli, emitido_cli, resultado = "", 0, None
         try:
-            async with client.messages.stream(
-                model=ORQUESTADOR_MODEL,
-                max_tokens=16000,
-                system=_system_con_cache(),
-                output_config=_FORMATO_SALIDA_API,
-                messages=mensajes,
-            ) as stream:
-                # Structured outputs: el JSON llega como texto ({"message": ...}
-                # primero) → _extraer_message_parcial lo streamea igual que en el CLI.
-                async for texto in stream.text_stream:
-                    raw += texto
-                    msg = _extraer_message_parcial(raw)
-                    if len(msg) > emitido:
-                        yield sse({"type": "token", "chunk": msg[emitido:]})
-                        emitido = len(msg)
-                final = await stream.get_final_message()
-                usage = getattr(final, "usage", None)
-                stop = getattr(final, "stop_reason", None)
-                raw = _texto_respuesta(final)
-        except anthropic.AuthenticationError:
-            yield sse({"type": "error", "detail": L("ANTHROPIC_API_KEY inválida", "Invalid ANTHROPIC_API_KEY")})
+            prompt = orq_cli.prompt_desde_mensajes(mensajes)
+            async for ev in orq_cli.stream(
+                    prompt, _system_prompt_cli(), ORQUESTADOR_MODEL,
+                    cwd=(project.get('ruta') or None),
+                    schema=RESPONDER_SCHEMA):
+                if ev['tipo'] == 'reinicio':
+                    # El cliente también resetea: antes seguía acumulando
+                    # y el texto se veía duplicado hasta el 'done'.
+                    if emitido_cli:
+                        yield sse({"type": "reinicio"})
+                    raw_cli, emitido_cli = "", 0
+                elif ev['tipo'] == 'herramienta':
+                    yield sse({"type": "progreso", "herramienta": ev['nombre'],
+                               "detalle": ev['detalle']})
+                elif ev['tipo'] == 'delta':
+                    raw_cli += ev['texto']
+                    msg = _extraer_message_parcial(raw_cli)
+                    if len(msg) > emitido_cli:
+                        yield sse({"type": "token", "chunk": msg[emitido_cli:]})
+                        emitido_cli = len(msg)
+                elif ev['tipo'] == 'resultado':
+                    resultado = ev
+        except orq_cli.OrqCliError as e:
+            yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
             return
-        except Exception as e:
-            yield sse({"type": "error", "detail": L("Error de la API de Claude: ", "Claude API error: ") + str(e)})
+        if resultado is None or resultado['error']:
+            # Con el texto REAL del CLI: «sin sesión», «sin cuota»… — antes
+            # todo llegaba como «sin resultado utilizable».
+            e = orq_cli.error_de_resultado(resultado)
+            yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
             return
-
-        # Ejecutar actions + uso + STATE.md (idéntico a /chat).
+        usage_cli = SimpleNamespace(input_tokens=resultado['input_tokens'],
+                                    output_tokens=resultado['output_tokens'])
         try:
-            resultado = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
-                raw, usage, project, req, terminals_activas, stop_reason=stop)))
+            # Blindado: si el usuario cancela o se corta la conexión a mitad
+            # de las acciones, un enjambre a medio spawnear queda peor que
+            # uno terminado — las acciones se completan igual.
+            res = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
+                resultado['texto'], usage_cli, project, req,
+                terminals_activas, stop_reason='end_turn')))
         except Exception as e:
             yield sse({"type": "error", "detail": L("Error procesando la respuesta: ", "Error processing the response: ") + str(e)})
             return
-
-        # Evento final con TODO lo estructurado (el cliente ejecuta/renderiza igual que /chat).
-        yield sse({"type": "done", **resultado})
+        yield sse({"type": "done", **res})
 
     return StreamingResponse(
         gen(),
@@ -1398,91 +1053,11 @@ async def chat_orquestador_stream(req: ChatRequest):
 # ELIMINADO (2026-09-12): _es_embebible + GET /preview/probe. El Browser ahora
 # es server-side (core/remote_browser.py) y ya no decide nada por XFO/CSP.
 
-@router.get("/preview/buscar")
-async def preview_buscar(q: str = '', modo: str = 'yt', token: str = ''):
-    """Búsqueda de la Radio (server-side, sin API keys).
-
-    modo 'yt' parsea el ytInitialData de la página de resultados de YouTube
-    vía httpx; modo 'ytmas' (token = el `token` que devolvió una tanda
-    anterior) trae la tanda SIGUIENTE de esa misma búsqueda — el "mostrar más"
-    de los dots de la Radio; modo 'ytrel' (q = id de video) trae los
-    relacionados REALES de un video vía youtubei/v1/next — las continuaciones
-    de la Radio. `modo=local` busca en la biblioteca local de música
-    (core/musica_local.py, data/music) y `modo=spotify` en Spotify con el
-    token del usuario (core/spotify_api.py); ambos usan `q` como filtro y
-    devuelven el MISMO shape (id/url/titulo/canal/duracion/thumb, sin vistas).
-    Su ÚNICO consumidor es la Radio (sections/radio/radio.js).
-
-    (Hasta 2026-07-26 servía además los modos 'web' —DuckDuckGo scrapeado con
-    el Chromium de Playwright— y 'twitch' para serp.html, el buscador viejo del
-    Web Preview. Se eliminaron con él: buscar ahora es navegar a Google /
-    YouTube de verdad. La ruta conserva el prefijo /preview/ por compatibilidad
-    del cliente.)
-
-    Fallas esperables (timeout, formato nuevo de YouTube) NO son 5xx: van como
-    {'resultados': [], 'error': texto} para que la Radio las muestre
-    amigables."""
-    from plotspace.core import web_search
-    consulta = (q or '').strip()
-    cont = (token or '').strip()
-    if modo not in ('yt', 'ytmas', 'ytrel', 'local', 'spotify'):
-        raise HTTPException(status_code=400,
-                            detail='modo inválido (yt|ytmas|ytrel|local|spotify)')
-    if modo == 'ytmas':
-        if not cont:
-            raise HTTPException(status_code=400, detail='falta el parámetro token')
-        if len(cont) > 4000:
-            raise HTTPException(status_code=400, detail='token demasiado largo')
-    elif modo in ('yt', 'ytrel', 'spotify'):
-        if not consulta:
-            raise HTTPException(status_code=400, detail='falta el parámetro q')
-        if len(consulta) > 200:
-            raise HTTPException(status_code=400, detail='consulta demasiado larga')
-    elif len(consulta) > 200:
-        # modo=local: sin q se lista TODO (el filtro es opcional)
-        raise HTTPException(status_code=400, detail='consulta demasiado larga')
-    try:
-        if modo == 'yt':
-            # Solo videos reproducibles EMBEBIDOS ("inline"): la Radio los
-            # reproduce adentro — un resultado no-embebible es un resultado
-            # roto (VEVO/sellos bloquean el embed; pedido 2026-07-08).
-            pagina = await web_search.buscar_youtube_pagina(consulta)
-            return {'resultados': await web_search.filtrar_embebibles(pagina['resultados']),
-                    'token': pagina.get('token'), 'error': None}
-        elif modo == 'ytmas':
-            pagina = await web_search.buscar_youtube_mas(cont)
-            return {'resultados': await web_search.filtrar_embebibles(pagina['resultados']),
-                    'token': pagina.get('token'), 'error': None}
-        elif modo == 'local':
-            from plotspace.core import musica_local
-            items = await asyncio.to_thread(musica_local.listar, '', consulta)
-            return {'resultados': [{k: it[k] for k in ('id', 'url', 'titulo', 'canal',
-                                                       'duracion', 'thumb')} for it in items],
-                    'token': None, 'error': None}
-        elif modo == 'spotify':
-            from plotspace.core import spotify_api
-            return {'resultados': await spotify_api.buscar(consulta),
-                    'token': None, 'error': None}
-        else:   # 'ytrel'
-            resultados = await web_search.filtrar_embebibles(
-                await web_search.relacionados_youtube(consulta))
-        return {'resultados': resultados, 'error': None}
-    except web_search.BusquedaError as e:
-        return {'resultados': [], 'error': str(e)}
-    except Exception as e:
-        from plotspace.core import musica_local, spotify_api
-        # Los errores catalogables de las fuentes propias (música local,
-        # Spotify) van al MISMO shape que BusquedaError: {resultados, error}.
-        if isinstance(e, (musica_local.MusicaError, spotify_api.SpotifyError)):
-            return {'resultados': [], 'error': str(e)}
-        raise
-
-
 @router.get("/preview/{project_id}/servers")
 async def listar_servers_preview(project_id: int):
     """Lo activo del proyecto para el menú de la barra: SOLO los localhost vivos
-    (el http.server propio de Jarvis + cada dev server de agente detectado, con
-    su puerto y qué terminal lo levantó). NO lista terminales/shells de agentes
+    (cada dev server de agente detectado, con su puerto y qué terminal lo
+    levantó). NO lista terminales/shells de agentes
     — el menú es exclusivamente de localhost detectados en los previews; las
     terminales que están trabajando NO cuentan acá (pedido del usuario
     2026-06-20)."""
@@ -1490,18 +1065,10 @@ async def listar_servers_preview(project_id: int):
     from plotspace.core.dev_detect import servers_detectados
 
     servers = []
-    entry = _preview_servers.get(project_id)
-    if entry:
-        proc, url = entry
-        if proc.poll() is None:
-            servers.append({'url': url, 'port': urlparse(url).port,
-                            'terminal_id': None, 'terminal_nombre': 'Jarvis', 'propio': True})
-        else:
-            _preview_servers.pop(project_id, None)
     for s in servers_detectados(project_id):
         servers.append({'url': s['url'], 'port': urlparse(s['url']).port,
                         'terminal_id': s.get('terminal_id'),
-                        'terminal_nombre': s.get('terminal_nombre'), 'propio': False,
+                        'terminal_nombre': s.get('terminal_nombre'),
                         'tipo': s.get('tipo') or 'server'})
 
     return {'servers': servers}
@@ -1530,15 +1097,11 @@ def _puerto_de_url(url: str) -> Optional[int]:
 
 
 def _puertos_del_proyecto(project_id: int) -> set:
-    """Puertos que el ✕ puede matar para ESTE proyecto: su http.server propio
-    (si vive) + los dev servers detectados (no los demos, que no tienen proceso)."""
+    """Puertos que el ✕ puede matar para ESTE proyecto: los dev servers
+    detectados (no los demos, que no tienen proceso)."""
     from urllib.parse import urlparse
     from plotspace.core.dev_detect import servers_detectados
-    urls = []
-    entry = _preview_servers.get(project_id)
-    if entry and entry[0].poll() is None:
-        urls.append(entry[1])
-    urls += [s['url'] for s in servers_detectados(project_id) if s.get('tipo') != 'demo']
+    urls = [s['url'] for s in servers_detectados(project_id) if s.get('tipo') != 'demo']
     puertos = set()
     for u in urls:
         try:
@@ -1559,32 +1122,27 @@ async def detener_preview(project_id: int, body: Optional[StopPreviewBody] = Non
     """Cierra un server de localhost de ese puerto (mata el proceso) y lo saca
     del pill/menú. Con `url` en el body cierra ESE server puntual (el ✕ de cada
     fila del menú de localhost); sin body cierra el más reciente (el ✕ del pill).
-    El http.server propio se termina por su proceso; un dev server detectado se
-    mata por el puerto. NUNCA toca el 3000 (Jarvis) — guard en matar_puerto.
+    Un dev server detectado se mata por el puerto. NUNCA toca el 3000 (Jarvis) —
+    guard en matar_puerto.
     Un DEMO del propio Jarvis (:3000/static/<dir>/…) no tiene proceso: acá solo
     se OCULTA del menú (descartar) sin tocar absolutamente nada del workspace."""
-    from plotspace.core.dev_detect import descartar, es_demo_jarvis
+    from plotspace.core.dev_detect import descartar, es_demo_jarvis, url_detectada
     from plotspace.core.puertos import matar_puerto
 
     pedida = body.url if (body and body.url) else None
     matado = None
-    propio = None
 
-    objetivo = pedida or _preview_url_activo(project_id)
+    objetivo = pedida or url_detectada(project_id)
     if objetivo and es_demo_jarvis(objetivo):
         descartar(project_id, objetivo)
         return {'ok': True, 'mensaje': f'Demo oculto ({objetivo})'}
 
     if pedida:
         port = _puerto_de_url(pedida)
-        # Cerrar SOLO ese server. ¿Es el http.server propio? → por proceso.
-        entry = _preview_servers.get(project_id)
-        if entry and entry[1] == pedida:
-            propio = _detener_preview_si_existe(project_id)
-        if not propio and port:
+        if port:
             # Anti "mata-lo-que-sea": el body es input del cliente — solo se
-            # mata un puerto que ES de este proyecto (dev server detectado o
-            # su preview propio). Cualquier otro puerto no se toca.
+            # mata un puerto que ES de este proyecto (dev server detectado).
+            # Cualquier otro puerto no se toca.
             if port not in _puertos_del_proyecto(project_id):
                 return {'ok': False,
                         'mensaje': f'El puerto {port} no es un server de este proyecto — no se cerró'}
@@ -1594,9 +1152,8 @@ async def detener_preview(project_id: int, body: Optional[StopPreviewBody] = Non
         descartar(project_id, pedida)
         url = pedida
     else:
-        # El ✕ del pill: el más reciente (+ el http.server propio si hay).
-        url = _preview_url_activo(project_id)
-        propio = _detener_preview_si_existe(project_id)
+        # El ✕ del pill: el más reciente.
+        url = url_detectada(project_id)
         if url:
             port = _puerto_de_url(url)
             if port:
@@ -1607,8 +1164,6 @@ async def detener_preview(project_id: int, body: Optional[StopPreviewBody] = Non
 
     if matado:
         return {'ok': True, 'mensaje': f'Server cerrado ({url})', 'pids': matado['pids']}
-    if propio:
-        return {'ok': True, 'mensaje': f'Preview detenido ({propio})'}
     if url:
         return {'ok': True, 'mensaje': f'Preview cerrado ({url})'}
     return {'ok': True, 'mensaje': 'No había preview activo'}
@@ -1780,7 +1335,8 @@ def _registrar_origen(terminal_id: int, tarea: str, orquestacion: str,
 
 
 async def _avisar_agentes(project_id: int) -> None:
-    """WS `agentes_update`: el monitor en vivo de Tasks re-lee los agentes."""
+    """WS `agentes_update`: Jarvis le escribió origen/tarea a una terminal → la
+    barra lateral (Recientes/Bandeja) se refresca al instante."""
     try:
         from plotspace.core.events import broadcaster
         await broadcaster.broadcast(project_id, {"type": "agentes_update"})
@@ -1991,74 +1547,7 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False) -> 
     return True
 
 
-# ─── Preview server (auto-launch cuando hay frontend) ─────────────────────────
-
-# Registro: project_id → (subprocess.Popen, url)
-_preview_servers: dict = {}
-
-
-def _preview_url_activo(project_id: int) -> Optional[str]:
-    """Devuelve la URL del preview si está corriendo para este proyecto.
-    Prioridad: http.server lanzado por Jarvis → dev server de un agente
-    detectado por el poller (plotspace/core/dev_detect.py)."""
-    entry = _preview_servers.get(project_id)
-    if entry:
-        proc, url = entry
-        if proc.poll() is None:
-            return url
-        _preview_servers.pop(project_id, None)
-    from plotspace.core.dev_detect import url_detectada
-    return url_detectada(project_id)
-
-
-def _detener_preview_si_existe(project_id: int) -> Optional[str]:
-    """Mata el http.server del proyecto si está corriendo. Devuelve la URL
-    que se detuvo, o None si no había nada activo."""
-    entry = _preview_servers.pop(project_id, None)
-    if not entry:
-        return None
-    proc, url = entry
-    try:
-        proc.terminate()
-        proc.wait(timeout=3)
-    except Exception:
-        try: proc.kill()
-        except Exception: pass
-    print(f'[preview] Detenido {url}')
-    return url
-
-
 # ─── Helpers internos ──────────────────────────────────────────────────────────
-
-def _formatear_skills_activas(project_id: int) -> str:
-    """Skills + plugins activos del proyecto, formateados como bullet list.
-    Devuelve string vacío si no hay nada activo."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'SELECT nombre, descripcion FROM project_skills '
-            'WHERE project_id = ? AND activa = 1 ORDER BY created_at ASC',
-            (project_id,)
-        )
-        rows = cursor.fetchall()
-    finally:
-        conn.close()
-    if not rows:
-        return ""
-    lineas = []
-    for r in rows:
-        nombre = r['nombre']
-        # Si nombre contiene '@' es un plugin (ej: superpowers@claude-plugins-official)
-        if '@' in nombre:
-            plugin_id = nombre.split('@')[0]
-            desc = (r['descripcion'] or '').strip()
-            lineas.append(f"  - 🔌 {plugin_id}" + (f" — {desc}" if desc else ""))
-        else:
-            desc = (r['descripcion'] or '').strip()
-            lineas.append(f"  - 📋 {nombre}" + (f" — {desc}" if desc else ""))
-    return "\n".join(lineas)
-
 
 async def _spawn_terminales(project_id: int, name: str, ia_type: str,
                              count: int, count_actual: int) -> list:
@@ -2239,44 +1728,3 @@ async def _cerrar_terminal(terminal_id: int, project_id: int = None):
     # Teardown real: matar el agente tmux, no solo marcar activa=0.
     await teardown_terminal(terminal_id)
     return None
-
-
-async def _actualizar_state_md(project: dict, project_id: int):
-    """Regenera .workspace/STATE.md con estado actual."""
-    ruta = project.get("ruta", "").strip()
-    if not ruta:
-        return
-    workspace_dir = os.path.join(ruta, ".workspace")
-    try:
-        os.makedirs(workspace_dir, exist_ok=True)
-    except OSError:
-        return
-
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'SELECT * FROM terminals WHERE project_id = ? AND activa = 1 ORDER BY fecha_creacion ASC',
-            (project_id,)
-        )
-        terminals = [dict(t) for t in cursor.fetchall()]
-    finally:
-        conn.close()
-
-    ahora  = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    lineas = [f"# Estado del workspace — {ahora}", "", "## Agentes activos"]
-    if terminals:
-        lineas += ["| ID | Nombre | IA | Estado | Desde |", "|----|--------|----|--------|-------|"]
-        for t in terminals:
-            desde = t["fecha_creacion"][11:16] if len(t["fecha_creacion"]) >= 16 else "-"
-            lineas.append(f"| {t['id']} | {t['nombre']} | {t['tipo_ia']} | activo | {desde} |")
-    else:
-        lineas.append("_(sin agentes activos)_")
-    lineas += ["", "## Archivos en uso", "_(sin cambios registrados)_", ""]
-
-    state_path = os.path.join(workspace_dir, "STATE.md")
-    try:
-        with open(state_path, "w", encoding="utf-8") as f:
-            f.write("\n".join(lineas))
-    except OSError:
-        pass

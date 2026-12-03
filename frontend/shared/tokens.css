@@ -1,465 +1,366 @@
 /* ═══════════════════════════════════════════════════════════════
-   JARVIS — Obsidian Glass · Sistema de diseño canónico
-   ÚNICA fuente de verdad de tokens. Se carga ANTES que cualquier
-   otro CSS en index.html y workspace.html.
-   Dirección: docs/redesign/PLAN_REDISENO_UI.md
+   JARVIS — Design tokens (redesign 2026-12, "Codex-family" neutral UI)
+   ONLY source of truth for colors, type, spacing, radii, elevation and
+   motion. Loaded BEFORE any other CSS. Usage guide: shared/DESIGN.md.
+
+   Theme model (shared/themes.js writes these on <html>):
+     html[data-mode="dark"|"light"]       — Mode (System resolves at boot)
+     html[data-accent="blue|sky|teal|green|orange|mono"]
+     html[data-contrast="high"]           — optional higher text/line contrast
+   The defaults below (no attribute) are Dark · Blue · Standard.
+
+   Rules (see DESIGN.md): two neutral surfaces + one hairline; color only
+   means something (status, focus, selection, links); no gradients, glows,
+   gloss or blur on chrome; only floats (menus, popovers, dialogs, toasts,
+   tooltips) carry a shadow.
 ═══════════════════════════════════════════════════════════════ */
 
+/* ── Fonts (vendored, SIL OFL 1.1 — frontend/vendor/fonts/*) ──────────────
+   Inter Variable with the optical-size axis for UI; JetBrains Mono Variable
+   (full upstream file: box-drawing + symbols for the terminal). No CDN. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2-variations"),
+       url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+                 U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/vendor/fonts/inter/inter-latin-ext-opsz-normal.woff2") format("woff2-variations"),
+       url("/static/vendor/fonts/inter/inter-latin-ext-opsz-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+                 U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;   /* terminal.js waits for document.fonts.load() before measuring cells */
+  src: url("/static/vendor/fonts/jetbrains-mono/jetbrains-mono-wght.woff2") format("woff2-variations"),
+       url("/static/vendor/fonts/jetbrains-mono/jetbrains-mono-wght.woff2") format("woff2");
+}
+
+/* DEPRECATED (one release): sections not yet restyled still ask for
+   `italic … var(--font-display)` (the removed serif). This family maps BOTH
+   styles to the upright Inter files, so those titles render as plain Inter
+   instead of a synthesized fake italic. New code: var(--font-ui), 600. */
+@font-face {
+  font-family: "Jarvis Display";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Jarvis Display";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2");
+}
+
 :root {
-  /* ── Viewport AJUSTADO por la Escala de la app (shared/escala.js) ──
-     Las unidades vh/vw NO se ajustan por el `zoom` de <html>: con la app
-     al 125%, un 100vh pelado mide 25% MÁS que la pantalla (el shell
-     desborda, los diálogos se cortan abajo, el breadcrumb pisa la marca).
-     escala.js pisa estas dos con calc(100vh / factor). REGLA: en todo el
-     workspace se usan estas variables, nunca vh/vw pelados. */
+  color-scheme: dark;
+
+  /* ── Viewport ADJUSTED by the app scale (shared/escala.js) ──
+     vh/vw do NOT follow the `zoom` on <html>; escala.js overrides these two.
+     RULE: screen sizes always via var(--jw-vh) / var(--jw-vw), never bare vh/vw. */
   --jw-vh: 100vh;
   --jw-vw: 100vw;
 
-  /* ── PLANO 0 — Obsidiana (fondos, de más profundo a más alto) ── */
-  --ob-bg-void:    oklch(11% 0.016 300); /* lienzo (profundo: las capas respiran) */
-  --ob-bg-terminal: oklch(14.5% 0.015 300); /* fondo suave para terminales (obsidiana con tinte violeta) */
-  --ob-bg-0:       oklch(13% 0.018 300); /* fondo app */
-  --ob-bg-1:       oklch(17% 0.020 300); /* panel sólido (sidebar, editor) */
-  --ob-bg-2:       oklch(20% 0.022 300);   /* card / terminal chrome */
-  --ob-bg-3:       oklch(23% 0.024 300);   /* hover / elevación 1 */
-  --ob-bg-4:       oklch(27% 0.026 300);   /* selección / elevación 2 */
+  /* ═══ SURFACES (dark) — neutral greys, faint cool cast (hue 286) ═══ */
+  --ob-bg-void:     #0b0b0d;  /* backdrop behind everything */
+  --ob-bg-0:        #0f0f11;  /* FRAME: sidebar, top bar, gutters */
+  --ob-bg-1:        #141416;  /* SURFACE: dock, editor, chat, settings */
+  --ob-bg-terminal: #141416;  /* terminal canvas + pane body (dark in BOTH modes) */
+  --ob-bg-2:        #1a1a1d;  /* RAISED: menus, popovers, dialog, composer, inputs */
+  --ob-bg-3:        #222226;  /* solid hover on raised surfaces (menu items) */
+  --ob-bg-4:        #2a2a2f;  /* solid selected / pressed */
+  --ob-hover:       rgb(255 255 255 / 0.05);  /* translucent hover overlay (rows, ghost buttons) */
+  --ob-active:      rgb(255 255 255 / 0.08);  /* translucent selected overlay (selected row, active tab) */
 
-  /* ── Vidrio (plano 2, CON backdrop-filter — máx 2 visibles) ── */
-  --ob-glass:      oklch(18% 0.020 300 / 0.62);
-  --ob-glass-hi:   oklch(85% 0.02 300 / 0.10);  /* highlight del canto biselado */
-  --ob-glass-lo:   oklch(0% 0 0 / 0.30);
+  /* ── Lines ── */
+  --ob-line-1:      #1f1f23;  /* dividers inside surfaces, card border */
+  --ob-line-2:      #2a2a2f;  /* control borders */
+  --ob-line-3:      #3a3a41;  /* hover border, focused card */
 
-  /* ── LIQUID GLASS — material único de todas las superficies (shared/liquid-glass.css) ──
-     La receta sale de la píldora de las terminales (.terminal-chrome), que fue
-     la primera pieza Liquid Glass: cuerpo translúcido teñido con el ACENTO del
-     tema + canto refractivo (luz arriba → sombra abajo, en el border-box) +
-     gloss especular + sombra interior inferior. Todo deriva de --ob-* → sigue a
-     los 24 temas y a la Tonalidad sin tocar nada más.
-     Dos niveles de uso:
-       · chrome fijo (barra, franja, dock, cards): SIN backdrop-filter — conviven
-         con xterm y la regla de perf prohíbe filtrar su backdrop.
-       · flotantes (modales, popovers, toasts): CON --lg-blur (son transitorios). */
-  --lg-body-hi:  color-mix(in oklch, color-mix(in oklch, var(--ob-bg-3) 86%, var(--ob-accent) 10%) 66%, transparent);
-  --lg-body-lo:  color-mix(in oklch, color-mix(in oklch, var(--ob-bg-2) 94%, var(--ob-accent) 5%) 74%, transparent);
-  --lg-body:     linear-gradient(180deg, var(--lg-body-hi), var(--lg-body-lo));
-  --lg-body-float: linear-gradient(180deg,
-                   color-mix(in oklch, var(--ob-bg-2) 58%, transparent),
-                   color-mix(in oklch, var(--ob-bg-1) 70%, transparent));
-  --lg-rim:      linear-gradient(180deg, oklch(100% 0 0 / 0.26), oklch(100% 0 0 / 0.05) 40%, oklch(0% 0 0 / 0.20));
-  --lg-rim-accent: linear-gradient(180deg, color-mix(in oklch, white 42%, var(--ob-accent)),
-                   oklch(100% 0 0 / 0.05) 42%, oklch(0% 0 0 / 0.16));
-  --lg-gloss:    linear-gradient(180deg, oklch(100% 0 0 / 0.09), transparent 44%);
-  --lg-spec:     radial-gradient(140% 90% at 18% -34%, oklch(100% 0 0 / 0.10), transparent 56%);
-  --lg-inset:    inset 0 1px 0.5px oklch(100% 0 0 / 0.24), inset 0 -8px 14px -9px oklch(0% 0 0 / 0.34);
-  /* Canto como anillo interior (no border): no cambia el tamaño de nada. */
-  --lg-ring:     inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 11%, transparent);
-  --lg-drop:     0 8px 24px -12px oklch(0% 0 0 / 0.60), 0 2px 6px -3px oklch(0% 0 0 / 0.40);
-  --lg-drop-lg:  0 30px 80px -24px oklch(0% 0 0 / 0.75), 0 10px 26px -12px oklch(0% 0 0 / 0.55);
-  --lg-glow:     0 4px 16px -8px var(--ob-accent-glow);
-  --lg-blur:     blur(26px) saturate(185%);
-  /* CTA de acento: vidrio teñido de acento (no un relleno plano). */
-  --lg-accent-body: linear-gradient(180deg,
-                   color-mix(in oklch, var(--ob-accent) 88%, white 12%),
-                   var(--ob-accent) 55%,
-                   color-mix(in oklch, var(--ob-accent) 82%, black 18%));
+  /* ── Text (contrast vs --ob-bg-1) ── */
+  --ob-fg-0:        #ededf0;  /* titles, active        15.6:1 */
+  --ob-fg-1:        #d1d1d6;  /* body                  12:1   */
+  --ob-fg-2:        #a1a1aa;  /* secondary             7.2:1  */
+  --ob-fg-3:        #8a8a93;  /* muted — FLOOR for text 5.4:1 */
+  --ob-fg-4:        #5d5d65;  /* placeholder / disabled ONLY */
 
-  /* ── Líneas ── */
-  --ob-line-1:     oklch(28% 0.022 300);   /* divisor sutil */
-  --ob-line-2:     oklch(34% 0.024 300);   /* borde de card */
-  --ob-line-3:     oklch(42% 0.026 300);   /* énfasis / focus base */
+  /* ═══ ACCENT — functional signal, never decoration ═══
+     Only for: switch on, checkbox/radio, progress, range thumb, text-input
+     focus border, selection, links (--ob-accent-fg), unseen dot, drop target.
+     NEVER for primary buttons (those are ink), panel tints, idle borders,
+     glows, nav icons or active nav rows (those use --ob-active). */
+  --ob-accent:      #336fe6;  /* blue (default) — fill */
+  --ob-accent-fg:   #8ab4ff;  /* accent as TEXT (links) */
+  --ob-on-accent:   #ffffff;  /* text/icon ON an accent fill */
+  --ob-accent-dim:  color-mix(in oklch, var(--ob-accent) 85%, black);       /* pressed */
+  --ob-accent-08:   color-mix(in oklch, var(--ob-accent) 8%,  transparent);
+  --ob-accent-14:   color-mix(in oklch, var(--ob-accent) 14%, transparent);
+  --ob-accent-24:   color-mix(in oklch, var(--ob-accent) 24%, transparent);
+  --ob-accent-40:   color-mix(in oklch, var(--ob-accent) 40%, transparent);
 
-  /* ── Texto (5 niveles, AA sobre bg-0/1) ── */
-  --ob-fg-0:       oklch(97% 0.006 300);   /* títulos        ~16:1 */
-  --ob-fg-1:       oklch(86% 0.010 300);   /* cuerpo         ~10:1 */
-  --ob-fg-2:       oklch(70% 0.014 300);   /* secundario     ~5.4:1 — piso para texto normal */
-  --ob-fg-3:       oklch(64% 0.016 300);   /* muted — AA 4.5:1 hasta bg-2 (5.1:1 sobre bg-1) */
-  --ob-fg-4:       oklch(44% 0.016 300);   /* SOLO disabled / placeholder */
+  /* ═══ STATUS — state only, never decoration ═══ */
+  --ob-run:         #3ecf8e;  /* success, done, diff added, live dev server */
+  --ob-work:        #f2b544;  /* NEEDS YOU: question, approval, waiting; diff modified; warning */
+  --ob-err:         #f0645a;  /* error, crashed CLI, no quota, diff removed */
+  --ob-info:        #5cb8e6;  /* info, voice listening */
+  --ob-run-08:      color-mix(in oklch, var(--ob-run)  12%, transparent);
+  --ob-work-08:     color-mix(in oklch, var(--ob-work) 12%, transparent);
+  --ob-err-08:      color-mix(in oklch, var(--ob-err)  12%, transparent);
+  --ob-info-08:     color-mix(in oklch, var(--ob-info) 12%, transparent);
+  --ob-err-solid:   #cc3f37;  /* destructive primary fill (white text 4.8:1) */
+  --ob-on-err:      #ffffff;  /* text on --ob-err-solid */
 
-  /* ── ACENTO único: violeta-índigo (señal de vida) ── */
-  --ob-accent:     oklch(61% 0.22 293);
-  --ob-accent-fg:  oklch(80% 0.14 293);
-  --ob-accent-dim: oklch(52% 0.18 293);
-  --ob-accent-08:  color-mix(in oklch, var(--ob-accent) 8%,  transparent);
-  --ob-accent-14:  color-mix(in oklch, var(--ob-accent) 14%, transparent);
-  --ob-accent-24:  color-mix(in oklch, var(--ob-accent) 24%, transparent);
-  --ob-accent-glow:color-mix(in oklch, var(--ob-accent) 40%, transparent);
-  --ob-on-accent:  #fff;                                            /* texto/ícono SOBRE relleno de --ob-accent (violeta/azul/rosa/rojo = acentos oscuros → blanco) */
-  --ob-bevel-accent: color-mix(in oklch, var(--ob-accent) 35%, white);  /* highlight superior de los CTA — deriva del acento, sigue al tema */
+  /* ═══ TERMINAL PALETTE (read by sections/terminals/terminal.js) ═══
+     Fixed: it does NOT follow the accent (ANSI colors keep their meaning)
+     and is the same in light mode (the terminal stays graphite). */
+  --ob-term-fg:        #d6d6db;
+  --ob-term-cursor:    #ededf0;
+  --ob-term-sel:       color-mix(in oklch, var(--ob-accent) 32%, transparent);
+  --ob-term-black:     #26262b;  --ob-term-black-b:   #7c7c87;
+  --ob-term-red:       #f0645a;  --ob-term-red-b:     #ff7b72;
+  --ob-term-green:     #3ecf8e;  --ob-term-green-b:   #56d9a0;
+  --ob-term-yellow:    #e5b454;  --ob-term-yellow-b:  #f2c66d;
+  --ob-term-blue:      #5c9cff;  --ob-term-blue-b:    #79b0ff;
+  --ob-term-magenta:   #c38bf5;  --ob-term-magenta-b: #d4a5ff;
+  --ob-term-cyan:      #4fc4d9;  --ob-term-cyan-b:    #6fd6e8;
+  --ob-term-white:     #c8c8ce;  --ob-term-white-b:   #ededf0;
 
-  /* ── Señales (estado de agentes/git/tareas — JAMÁS decoración) ── */
-  --ob-run:        oklch(78% 0.16 150);    /* corriendo / éxito */
-  --ob-work:       oklch(82% 0.14 80);     /* trabajando / warning */
-  --ob-err:        oklch(68% 0.20 22);     /* error / danger */
-  --ob-info:       oklch(75% 0.13 230);    /* info / voz escuchando (cian) */
-  --ob-run-08:     color-mix(in oklch, var(--ob-run)  10%, transparent);
-  --ob-work-08:    color-mix(in oklch, var(--ob-work) 10%, transparent);
-  --ob-err-08:     color-mix(in oklch, var(--ob-err)  10%, transparent);
+  /* ═══ TOOLTIP (inverted chip, identical in both modes) ═══ */
+  --tip-bg:         #1c1c1f;
+  --tip-fg:         #ededf0;
+  --tip-kbd-bg:     rgb(255 255 255 / 0.1);
+  --tip-kbd-fg:     #a1a1aa;
 
-  /* ── Magenta: aurora de Home (era también el acento del Web Builder,
-     eliminado 2026-07-25) ── */
-  --ob-magenta:    oklch(68% 0.24 350);
+  /* ═══ AGENT IDENTITY (sections/agentes avatars) — 12 colors, chroma −20%
+     vs. the 2026-11 set. Identity, same in light and dark (like CLI logos). ═══ */
+  --ag-violeta:     oklch(62% 0.16 293);
+  --ag-azul:        oklch(62% 0.152 258);
+  --ag-turquesa:    oklch(70% 0.104 183);
+  --ag-verde:       oklch(70% 0.136 152);
+  --ag-amarillo:    oklch(86% 0.136 92);
+  --ag-ambar:       oklch(78% 0.128 72);
+  --ag-naranja:     oklch(68% 0.16 45);
+  --ag-rojo:        oklch(62% 0.176 25);
+  --ag-rosa:        oklch(65% 0.176 355);
+  --ag-marron:      oklch(56% 0.072 55);
+  --ag-grafito:     oklch(38% 0.004 260);
+  --ag-gris:        oklch(68% 0.004 260);
 
-  /* ── Terminal (paleta del lienzo xterm — terminal.js la lee de acá) ──
-     En los temas oscuros trackean los tokens de siempre. Los temas CLAROS
-     los overridean: la terminal queda OSCURA (grafito) dentro del chrome
-     claro — el contenido ANSI de los CLIs está pensado para fondo oscuro
-     y así no hay resplandor donde más se lee. */
-  --ob-term-fg:        var(--ob-fg-1);
-  --ob-term-cursor:    var(--ob-accent);
-  --ob-term-sel:       var(--ob-accent-24);
-  --ob-term-red:       var(--ob-err);
-  --ob-term-green:     var(--ob-run);
-  --ob-term-cyan:      var(--ob-info);
-  --ob-term-blue:      var(--ob-accent-dim);
-  --ob-term-blue-b:    var(--ob-accent-fg);
-  --ob-term-magenta:   var(--ob-accent);
-  --ob-term-magenta-b: var(--ob-accent-fg);
+  /* ═══ TYPOGRAPHY ═══ */
+  --font-ui:   "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
 
-  /* ── Atmósfera (aurora de Home — presente, no tímida) ── */
-  --ob-aurora-1:   color-mix(in oklch, var(--ob-accent) 17%, transparent);
-  --ob-aurora-2:   color-mix(in oklch, var(--ob-info)   10%, transparent);
+  /* Scale: size / line-height. Weights 400 · 500 · 600 only (no 700). */
+  --text-2xs: 10px;  --leading-2xs: 14px;   /* avoid — dense badges only */
+  --text-xs:  11px;  --leading-xs:  16px;   /* kbd, timestamps, meta */
+  --text-sm:  12px;  --leading-sm:  16px;   /* secondary rows, tooltips, section headers */
+  --text-base:13px;  --leading-base:20px;   /* DEFAULT UI: rows, buttons, inputs, menus, tabs */
+  --text-md:  14px;  --leading-md:  22px;   /* chat messages, dialog body */
+  --text-lg:  16px;  --leading-lg:  24px;   /* dialog / panel titles (600, -0.005em) */
+  --text-xl:  20px;  --leading-xl:  28px;   /* page titles (600, -0.01em) */
+  --text-2xl: 24px;  --leading-2xl: 32px;   /* onboarding title (600, -0.015em) */
+  --text-3xl: 32px;  --leading-3xl: 40px;   /* welcome only (600, -0.02em) */
+  --lh-tight: 1.2;  --lh-snug: 1.4;  --lh-base: 1.55;   /* unitless multipliers (legacy users) */
+  --ls-tight: -0.01em;
 
-  /* ── Tipografía ── */
-  --font-ui:       'Inter', system-ui, -apple-system, sans-serif;
-  --font-display:  'Instrument Serif', 'EB Garamond', Georgia, serif; /* SOLO italic ≥20px */
-  --font-mono:     'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace;
+  /* ═══ SPACING (4px grid) ═══ */
+  --sp-0_5: 2px; --sp-1: 4px; --sp-1_5: 6px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
 
-  --text-2xs:10px; --text-xs:11px; --text-sm:12px; --text-base:13px;
-  --text-md:15px;  --text-lg:18px; --text-xl:22px; --text-2xl:28px; --text-3xl:40px;
-  --lh-tight:1.2;  --lh-snug:1.4;  --lh-base:1.6;
-  --ls-tight:-0.01em; --ls-wide:0.04em; --ls-caps:0.12em;
+  /* ═══ CONTROL HEIGHTS ═══ */
+  --h-xs: 20px;   /* inline chips, tags */
+  --h-sm: 24px;   /* pane-header buttons, dense toolbars */
+  --h-md: 28px;   /* DEFAULT: sidebar rows, toolbar buttons, tabs, menu items */
+  --h-lg: 32px;   /* form inputs, dialog buttons */
+  --h-xl: 36px;   /* composer */
 
-  /* ── Espaciado (grid-4) y radios ── */
-  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px; --sp-6:24px; --sp-8:32px;
-  --radius-sm:6px; --radius-btn:7px; --radius:8px; --radius-lg:12px; --radius-xl:16px; --radius-pill:999px;
+  /* ═══ RADII ═══ */
+  --radius-xs:   4px;   /* kbd, badges, tags, checkbox, menu item highlight, inline code */
+  --radius-sm:   6px;   /* buttons, inputs, rows, tabs, tooltip, segmented items */
+  --radius:      8px;   /* terminal cards, menus, popovers, toasts, code blocks */
+  --radius-lg:  10px;   /* settings groups, composer, approval cards */
+  --radius-xl:  12px;   /* dialogs, command palette, user chat bubble */
+  --radius-pill: 999px; /* ONLY switch tracks, avatars, status dots, count badges */
 
-  /* ── Elevación (tinte frío) ── */
-  --shadow-1:0 1px 2px oklch(0% 0 0/.4), 0 2px 6px -2px oklch(0% 0 0/.4);
-  --shadow-2:0 4px 12px -4px oklch(0% 0 0/.5), 0 8px 24px -8px oklch(0% 0 0/.45);
-  --shadow-3:0 12px 32px -8px oklch(0% 0 0/.6), 0 24px 60px -20px oklch(0% 0 0/.55);
-  --shadow-pop:var(--shadow-3), 0 0 0 1px var(--ob-line-2);
+  /* ═══ ELEVATION — fixed chrome has NO shadow; only floats ═══ */
+  --shadow-pop:    0 0 0 1px var(--ob-line-2), 0 8px 24px -6px rgb(0 0 0 / 0.55), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+  --shadow-dialog: 0 0 0 1px var(--ob-line-2), 0 24px 64px -16px rgb(0 0 0 / 0.7);
+  --shadow-seg:    0 1px 2px rgb(0 0 0 / 0.25);   /* selected segmented item */
+  --ob-overlay:    rgb(0 0 0 / 0.5);              /* dialog scrim — NO backdrop blur */
 
-  /* ── Motion ── */
-  --ease-out:   cubic-bezier(0.22, 0.61, 0.36, 1);  /* entradas, lifts */
-  --ease-in-out:cubic-bezier(0.65, 0, 0.35, 1);     /* loops respirando */
-  --ease-snap:  cubic-bezier(0.2, 0.8, 0.3, 1);     /* menús, chips */
-  --dur-1:120ms;    /* hover, color, focus */
-  --dur-2:180ms;    /* menús, lift de card */
-  --dur-3:280ms;    /* modal, panel */
-  --dur-glow:500ms; /* cambio de glow de estado */
-  --transition: var(--dur-1) var(--ease-out);       /* legacy: transition shorthand */
+  /* ═══ FOCUS (keyboard only — html[data-kbd], set by shared/ui.js) ═══ */
+  --focus-ring: 0 0 0 2px color-mix(in oklch, var(--ob-accent) 65%, transparent);
 
-  /* ── Z-index ── */
-  --z-panel:100; --z-dropdown:500; --z-modal:1000; --z-toast:1100; --z-ptt:1200;
+  /* ═══ MOTION — only explains change ═══ */
+  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);   /* entrances */
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-1: 100ms;   /* hover, color */
+  --dur-2: 150ms;   /* tooltip, menu, popover, toast in */
+  --dur-3: 200ms;   /* dialog, palette, dock open */
+  --transition: var(--dur-1) var(--ease-out);   /* shorthand (legacy users) */
 
-  /* ── Layout de terminales ── */
-  --terminal-gap: 4px;   /* gutter (lo lee terminal-layout.js) — 8→4 (pedido 2026-07-03): sin barritas, el agarre vive en el borde de la card y las terminales ganan el espacio */
-}
+  /* ═══ Z-INDEX ═══ */
+  --z-panel: 100; --z-dropdown: 500; --z-modal: 1000; --z-popover: 1050;
+  --z-toast: 1100; --z-ptt: 1200; --z-tooltip: 1300;
 
-/* ════ TEMAS (selector en Configuración → Apariencia; default = violeta, sin atributo).
-   El override va en html[data-theme] (mismo elemento que :root) para que las derivadas
-   color-mix y los aliases legacy, que se computan en este elemento, trackeen el acento. ════ */
-html[data-theme="azul"] {
-  --ob-bg-void: oklch(11% 0.010 250); --ob-bg-terminal: oklch(15% 0.010 250); --ob-bg-0: oklch(13.5% 0.012 250);
-  --ob-bg-1: oklch(17.5% 0.014 250); --ob-bg-2: oklch(20% 0.016 250);
-  --ob-bg-3: oklch(23% 0.018 250);   --ob-bg-4: oklch(27% 0.020 250);
-  --ob-line-1: oklch(28% 0.016 250); --ob-line-2: oklch(34% 0.018 250); --ob-line-3: oklch(42% 0.020 250);
-  --ob-accent: oklch(65% 0.16 255);  --ob-accent-fg: oklch(78% 0.11 255); --ob-accent-dim: oklch(55% 0.13 255);
-}
-html[data-theme="verde"] {
-  --ob-bg-void: oklch(10.5% 0.010 145); --ob-bg-terminal: oklch(14% 0.010 145); --ob-bg-0: oklch(12.5% 0.012 145);
-  --ob-bg-1: oklch(16.5% 0.014 145); --ob-bg-2: oklch(19% 0.016 145);
-  --ob-bg-3: oklch(22% 0.018 145);   --ob-bg-4: oklch(26% 0.020 145);
-  --ob-line-1: oklch(27% 0.016 145); --ob-line-2: oklch(33% 0.018 145); --ob-line-3: oklch(41% 0.020 145);
-  --ob-accent: oklch(78% 0.16 150);  --ob-accent-fg: oklch(86% 0.12 150); --ob-accent-dim: oklch(62% 0.13 150);
-  --ob-on-accent: var(--ob-bg-void); /* acento claro → texto oscuro (contraste AA sobre el relleno) */
-  --ob-run: oklch(82% 0.14 80); /* el "vivo" pasa a ámbar para no chocar con el acento (spec §4) */
-}
-html[data-theme="rosa"] {
-  --ob-bg-void: oklch(11% 0.016 330); --ob-bg-terminal: oklch(15% 0.016 330); --ob-bg-0: oklch(13% 0.018 330);
-  --ob-bg-1: oklch(17% 0.020 330); --ob-bg-2: oklch(20% 0.022 330);
-  --ob-bg-3: oklch(23% 0.024 330); --ob-bg-4: oklch(27% 0.026 330);
-  --ob-line-1: oklch(28% 0.022 330); --ob-line-2: oklch(34% 0.024 330); --ob-line-3: oklch(42% 0.026 330);
-  --ob-accent: oklch(70% 0.19 350); --ob-accent-fg: oklch(82% 0.13 350); --ob-accent-dim: oklch(58% 0.16 350);
-}
-html[data-theme="rojo"] {
-  --ob-bg-void: oklch(11% 0.010 20);  --ob-bg-terminal: oklch(15% 0.010 20); --ob-bg-0: oklch(13% 0.012 20);
-  --ob-bg-1: oklch(17% 0.014 20);  --ob-bg-2: oklch(20% 0.016 20);
-  --ob-bg-3: oklch(23% 0.018 20);  --ob-bg-4: oklch(27% 0.020 20);
-  --ob-line-1: oklch(28% 0.016 20); --ob-line-2: oklch(34% 0.018 20); --ob-line-3: oklch(42% 0.020 20);
-  --ob-accent: oklch(65% 0.19 25);  --ob-accent-fg: oklch(80% 0.13 25); --ob-accent-dim: oklch(54% 0.16 25);
+  /* ── Terminal layout ── */
+  --terminal-gap: 4px;   /* gutter (read by terminal-layout.js) */
 }
 
-/* ── Colección 2026-07. Regla de contraste: acento con L ≥ 65% →
-   --ob-on-accent oscuro (texto/ícono legible sobre el relleno). ── */
-html[data-theme="oceano"] {
-  --ob-bg-void: oklch(11% 0.012 210); --ob-bg-terminal: oklch(15% 0.012 210); --ob-bg-0: oklch(13% 0.014 210);
-  --ob-bg-1: oklch(17% 0.016 210); --ob-bg-2: oklch(20% 0.018 210);
-  --ob-bg-3: oklch(23% 0.020 210); --ob-bg-4: oklch(27% 0.022 210);
-  --ob-line-1: oklch(28% 0.018 210); --ob-line-2: oklch(34% 0.020 210); --ob-line-3: oklch(42% 0.022 210);
-  --ob-accent: oklch(74% 0.13 200); --ob-accent-fg: oklch(84% 0.09 200); --ob-accent-dim: oklch(60% 0.11 200);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="esmeralda"] {
-  --ob-bg-void: oklch(10.5% 0.011 168); --ob-bg-terminal: oklch(14% 0.011 168); --ob-bg-0: oklch(12.5% 0.013 168);
-  --ob-bg-1: oklch(16.5% 0.015 168); --ob-bg-2: oklch(19% 0.017 168);
-  --ob-bg-3: oklch(22% 0.019 168);   --ob-bg-4: oklch(26% 0.021 168);
-  --ob-line-1: oklch(27% 0.017 168); --ob-line-2: oklch(33% 0.019 168); --ob-line-3: oklch(41% 0.021 168);
-  --ob-accent: oklch(72% 0.15 168); --ob-accent-fg: oklch(84% 0.10 168); --ob-accent-dim: oklch(58% 0.12 168);
-  --ob-on-accent: var(--ob-bg-void);
-  --ob-run: oklch(82% 0.14 80); /* acento ≈ verde señal → el "vivo" pasa a ámbar (patrón del tema verde) */
-}
-html[data-theme="lima"] {
-  --ob-bg-void: oklch(11% 0.011 122); --ob-bg-terminal: oklch(15% 0.011 122); --ob-bg-0: oklch(13% 0.013 122);
-  --ob-bg-1: oklch(17% 0.015 122); --ob-bg-2: oklch(20% 0.017 122);
-  --ob-bg-3: oklch(23% 0.019 122); --ob-bg-4: oklch(27% 0.021 122);
-  --ob-line-1: oklch(28% 0.017 122); --ob-line-2: oklch(34% 0.019 122); --ob-line-3: oklch(42% 0.021 122);
-  --ob-accent: oklch(82% 0.19 125); --ob-accent-fg: oklch(88% 0.13 125); --ob-accent-dim: oklch(66% 0.15 125);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="naranja"] {
-  --ob-bg-void: oklch(11% 0.012 50);  --ob-bg-terminal: oklch(15% 0.012 50); --ob-bg-0: oklch(13% 0.014 50);
-  --ob-bg-1: oklch(17% 0.016 50);  --ob-bg-2: oklch(20% 0.018 50);
-  --ob-bg-3: oklch(23% 0.020 50);  --ob-bg-4: oklch(27% 0.022 50);
-  --ob-line-1: oklch(28% 0.018 50); --ob-line-2: oklch(34% 0.020 50); --ob-line-3: oklch(42% 0.022 50);
-  --ob-accent: oklch(72% 0.17 50);  --ob-accent-fg: oklch(84% 0.11 50); --ob-accent-dim: oklch(60% 0.14 50);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="oro"] {
-  --ob-bg-void: oklch(11% 0.009 90);  --ob-bg-terminal: oklch(15% 0.009 90); --ob-bg-0: oklch(13% 0.011 90);
-  --ob-bg-1: oklch(17% 0.013 90);  --ob-bg-2: oklch(20% 0.015 90);
-  --ob-bg-3: oklch(23% 0.017 90);  --ob-bg-4: oklch(27% 0.019 90);
-  --ob-line-1: oklch(28% 0.015 90); --ob-line-2: oklch(34% 0.017 90); --ob-line-3: oklch(42% 0.019 90);
-  --ob-accent: oklch(78% 0.09 90);  --ob-accent-fg: oklch(86% 0.07 90); --ob-accent-dim: oklch(64% 0.08 90);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="orquidea"] {
-  --ob-bg-void: oklch(11% 0.016 320); --ob-bg-terminal: oklch(15% 0.016 320); --ob-bg-0: oklch(13% 0.018 320);
-  --ob-bg-1: oklch(17% 0.020 320); --ob-bg-2: oklch(20% 0.022 320);
-  --ob-bg-3: oklch(23% 0.024 320); --ob-bg-4: oklch(27% 0.026 320);
-  --ob-line-1: oklch(28% 0.022 320); --ob-line-2: oklch(34% 0.024 320); --ob-line-3: oklch(42% 0.026 320);
-  --ob-accent: oklch(66% 0.21 320); --ob-accent-fg: oklch(80% 0.14 320); --ob-accent-dim: oklch(56% 0.17 320);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="grafito"] {
-  --ob-bg-void: oklch(11% 0 0);  --ob-bg-terminal: oklch(14.5% 0 0); --ob-bg-0: oklch(13% 0 0);
-  --ob-bg-1: oklch(17% 0 0);  --ob-bg-2: oklch(20% 0 0);
-  --ob-bg-3: oklch(23% 0 0);  --ob-bg-4: oklch(27% 0 0);
-  --ob-line-1: oklch(28% 0 0); --ob-line-2: oklch(34% 0 0); --ob-line-3: oklch(42% 0 0);
-  --ob-fg-0: oklch(97% 0 0); --ob-fg-1: oklch(86% 0 0); --ob-fg-2: oklch(70% 0 0);
-  --ob-fg-3: oklch(64% 0 0); --ob-fg-4: oklch(44% 0 0);
-  --ob-accent: oklch(83% 0 0);  --ob-accent-fg: oklch(90% 0 0); --ob-accent-dim: oklch(68% 0 0);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="hielo"] {
-  --ob-bg-void: oklch(11% 0.007 240); --ob-bg-terminal: oklch(15% 0.007 240); --ob-bg-0: oklch(13% 0.008 240);
-  --ob-bg-1: oklch(17% 0.009 240); --ob-bg-2: oklch(20% 0.010 240);
-  --ob-bg-3: oklch(23% 0.011 240); --ob-bg-4: oklch(27% 0.012 240);
-  --ob-line-1: oklch(28% 0.010 240); --ob-line-2: oklch(34% 0.011 240); --ob-line-3: oklch(42% 0.012 240);
-  --ob-accent: oklch(85% 0.06 240); --ob-accent-fg: oklch(90% 0.04 240); --ob-accent-dim: oklch(70% 0.05 240);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="medianoche"] {
-  --ob-bg-void: oklch(8% 0.014 290);  --ob-bg-terminal: oklch(11.5% 0.014 290); --ob-bg-0: oklch(10% 0.016 290);
-  --ob-bg-1: oklch(13.5% 0.018 290); --ob-bg-2: oklch(16.5% 0.020 290);
-  --ob-bg-3: oklch(19.5% 0.022 290); --ob-bg-4: oklch(23% 0.024 290);
-  --ob-line-1: oklch(24% 0.020 290); --ob-line-2: oklch(30% 0.022 290); --ob-line-3: oklch(38% 0.024 290);
-  --ob-accent: oklch(58% 0.21 288); --ob-accent-fg: oklch(78% 0.14 288); --ob-accent-dim: oklch(50% 0.17 288);
+/* ═══ LIGHT MODE — frame slightly darker grey, content near-white.
+   The terminal stays graphite: CLI ANSI output is designed for dark. ═══ */
+:root[data-mode="light"] {
+  color-scheme: light;
+  --ob-bg-void:     #ffffff;  /* inputs */
+  --ob-bg-0:        #f4f4f5;  /* frame */
+  --ob-bg-1:        #fcfcfd;  /* surface */
+  --ob-bg-terminal: #18181b;  /* graphite */
+  --ob-bg-2:        #ffffff;  /* raised (+ shadow when floating) */
+  --ob-bg-3:        #efeff1;
+  --ob-bg-4:        #e6e6e9;
+  --ob-hover:       rgb(0 0 0 / 0.04);
+  --ob-active:      rgb(0 0 0 / 0.06);
+  --ob-line-1:      #ececef;
+  --ob-line-2:      #e0e0e4;
+  --ob-line-3:      #c9c9cf;
+  --ob-fg-0:        #18181b;  /* 17:1 */
+  --ob-fg-1:        #2e2e33;
+  --ob-fg-2:        #55555d;  /* 6.7:1 on bg-0 */
+  --ob-fg-3:        #6b6b74;  /* 4.8:1 on bg-0 */
+  --ob-fg-4:        #a1a1a9;
+
+  --ob-accent:      #2563eb;
+  --ob-accent-fg:   #1d4ed8;
+  --ob-on-accent:   #ffffff;
+
+  --ob-run:         #15803d;
+  --ob-work:        #b45309;
+  --ob-err:         #dc2626;
+  --ob-info:        #0369a1;
+  --ob-err-solid:   #dc2626;
+  --ob-run-08:      color-mix(in oklch, var(--ob-run)  10%, transparent);
+  --ob-work-08:     color-mix(in oklch, var(--ob-work) 10%, transparent);
+  --ob-err-08:      color-mix(in oklch, var(--ob-err)  10%, transparent);
+  --ob-info-08:     color-mix(in oklch, var(--ob-info) 10%, transparent);
+
+  --shadow-pop:    0 0 0 1px rgb(0 0 0 / 0.06), 0 8px 24px -8px rgb(0 0 0 / 0.14), 0 2px 6px -2px rgb(0 0 0 / 0.08);
+  --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.06), 0 24px 64px -20px rgb(0 0 0 / 0.22);
+  --shadow-seg:    0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.06);
+  --ob-overlay:    rgb(0 0 0 / 0.2);
 }
 
-/* ── Colección 2026-07-10 (6 nuevos): reemplazan a indigo/cian/ambar/bordo
-   (casi duplicados de vecinos) y abren ejes que la rueda no tenía:
-   pasteles (sakura, salvia), OLED profundo (neon), pareja bg/acento de
-   tonos distintos (crepusculo, aurora) y editorial neutro cálido (tinta). ── */
-html[data-theme="sakura"] {
-  --ob-bg-void: oklch(11% 0.014 345); --ob-bg-terminal: oklch(15% 0.014 345); --ob-bg-0: oklch(12.5% 0.016 345);
-  --ob-bg-1: oklch(16.5% 0.018 345); --ob-bg-2: oklch(19.5% 0.020 345);
-  --ob-bg-3: oklch(22.5% 0.022 345); --ob-bg-4: oklch(26.5% 0.024 345);
-  --ob-line-1: oklch(27.5% 0.020 345); --ob-line-2: oklch(33% 0.022 345); --ob-line-3: oklch(41% 0.024 345);
-  --ob-accent: oklch(83% 0.09 350); --ob-accent-fg: oklch(88% 0.06 350); --ob-accent-dim: oklch(68% 0.08 350);
-  --ob-on-accent: var(--ob-bg-void);
+/* ═══ HIGH CONTRAST (raises secondary text and control lines) ═══ */
+:root[data-contrast="high"] {
+  --ob-fg-2: #b9b9c1; --ob-fg-3: #a1a1aa; --ob-line-2: #36363c; --ob-line-3: #4a4a52;
 }
-html[data-theme="salvia"] {
-  --ob-bg-void: oklch(11% 0.007 155); --ob-bg-terminal: oklch(15% 0.007 155); --ob-bg-0: oklch(13% 0.008 155);
-  --ob-bg-1: oklch(17% 0.010 155); --ob-bg-2: oklch(20% 0.011 155);
-  --ob-bg-3: oklch(23% 0.012 155); --ob-bg-4: oklch(27% 0.014 155);
-  --ob-line-1: oklch(28% 0.011 155); --ob-line-2: oklch(34% 0.013 155); --ob-line-3: oklch(42% 0.015 155);
-  --ob-accent: oklch(84% 0.07 160); --ob-accent-fg: oklch(89% 0.05 160); --ob-accent-dim: oklch(68% 0.06 160);
-  --ob-on-accent: var(--ob-bg-void);
-  --ob-run: oklch(82% 0.14 80); /* acento ≈ verde señal → el "vivo" pasa a ámbar (patrón del tema verde) */
-}
-html[data-theme="neon"] {
-  --ob-bg-void: oklch(7% 0.004 230);  --ob-bg-terminal: oklch(10.5% 0.005 230); --ob-bg-0: oklch(9% 0.006 230);
-  --ob-bg-1: oklch(12.5% 0.008 230); --ob-bg-2: oklch(15.5% 0.010 230);
-  --ob-bg-3: oklch(18.5% 0.012 230); --ob-bg-4: oklch(22% 0.014 230);
-  --ob-line-1: oklch(23% 0.012 230); --ob-line-2: oklch(30% 0.014 230); --ob-line-3: oklch(38% 0.016 230);
-  --ob-accent: oklch(80% 0.15 215); --ob-accent-fg: oklch(87% 0.10 215); --ob-accent-dim: oklch(64% 0.12 215);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="crepusculo"] {
-  --ob-bg-void: oklch(10.5% 0.016 285); --ob-bg-terminal: oklch(14.5% 0.016 285); --ob-bg-0: oklch(12.5% 0.018 285);
-  --ob-bg-1: oklch(16.5% 0.020 285); --ob-bg-2: oklch(19.5% 0.022 285);
-  --ob-bg-3: oklch(22.5% 0.024 285); --ob-bg-4: oklch(26.5% 0.026 285);
-  --ob-line-1: oklch(27.5% 0.022 285); --ob-line-2: oklch(33% 0.024 285); --ob-line-3: oklch(41% 0.026 285);
-  --ob-accent: oklch(74% 0.14 55); --ob-accent-fg: oklch(84% 0.10 55); --ob-accent-dim: oklch(60% 0.12 55);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="aurora"] {
-  --ob-bg-void: oklch(10.5% 0.010 250); --ob-bg-terminal: oklch(14.5% 0.010 250); --ob-bg-0: oklch(12.5% 0.012 250);
-  --ob-bg-1: oklch(16.5% 0.014 250); --ob-bg-2: oklch(19.5% 0.016 250);
-  --ob-bg-3: oklch(22.5% 0.018 250); --ob-bg-4: oklch(26.5% 0.020 250);
-  --ob-line-1: oklch(27.5% 0.016 250); --ob-line-2: oklch(33% 0.018 250); --ob-line-3: oklch(41% 0.020 250);
-  --ob-accent: oklch(80% 0.13 165); --ob-accent-fg: oklch(87% 0.09 165); --ob-accent-dim: oklch(64% 0.11 165);
-  --ob-on-accent: var(--ob-bg-void);
-  --ob-run: oklch(82% 0.14 80); /* acento ≈ verde señal → el "vivo" pasa a ámbar */
-}
-html[data-theme="tinta"] {
-  --ob-bg-void: oklch(9% 0.004 270);  --ob-bg-terminal: oklch(13% 0.005 270); --ob-bg-0: oklch(11% 0.005 270);
-  --ob-bg-1: oklch(15% 0.006 270); --ob-bg-2: oklch(18% 0.007 270);
-  --ob-bg-3: oklch(21% 0.008 270); --ob-bg-4: oklch(25% 0.009 270);
-  --ob-line-1: oklch(26% 0.008 270); --ob-line-2: oklch(32% 0.009 270); --ob-line-3: oklch(40% 0.010 270);
-  --ob-accent: oklch(90% 0.04 85); --ob-accent-fg: oklch(92% 0.03 85); --ob-accent-dim: oklch(72% 0.035 85);
-  --ob-on-accent: var(--ob-bg-void);
+:root[data-mode="light"][data-contrast="high"] {
+  --ob-fg-2: #3f3f46; --ob-fg-3: #55555d; --ob-line-2: #cfcfd5; --ob-line-3: #a8a8b0;
 }
 
-/* ── Colección 2026-07-10b (4 nuevos): dos parejas bg/acento de tonos
-   distintos (bosque, petroleo) y los PRIMEROS temas claros (papel, alba).
-   Los claros invierten la escala completa: fondos altos, texto oscuro
-   (5 niveles --ob-fg-*), vidrio blanco y señales run/work/err/info
-   oscurecidas para conservar AA sobre fondo claro. ── */
-html[data-theme="bosque"] {
-  --ob-bg-void: oklch(10.5% 0.014 160); --ob-bg-terminal: oklch(14% 0.014 160); --ob-bg-0: oklch(12.5% 0.016 160);
-  --ob-bg-1: oklch(16.5% 0.018 160); --ob-bg-2: oklch(19.5% 0.020 160);
-  --ob-bg-3: oklch(22.5% 0.022 160); --ob-bg-4: oklch(26.5% 0.024 160);
-  --ob-line-1: oklch(27.5% 0.020 160); --ob-line-2: oklch(33% 0.022 160); --ob-line-3: oklch(41% 0.024 160);
-  --ob-accent: oklch(78% 0.12 90); --ob-accent-fg: oklch(86% 0.08 90); --ob-accent-dim: oklch(63% 0.10 90);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="petroleo"] {
-  --ob-bg-void: oklch(10.5% 0.014 195); --ob-bg-terminal: oklch(14% 0.014 195); --ob-bg-0: oklch(12.5% 0.016 195);
-  --ob-bg-1: oklch(16.5% 0.018 195); --ob-bg-2: oklch(19.5% 0.020 195);
-  --ob-bg-3: oklch(22.5% 0.022 195); --ob-bg-4: oklch(26.5% 0.024 195);
-  --ob-line-1: oklch(27.5% 0.020 195); --ob-line-2: oklch(33% 0.022 195); --ob-line-3: oklch(41% 0.024 195);
-  --ob-accent: oklch(72% 0.15 35); --ob-accent-fg: oklch(82% 0.10 35); --ob-accent-dim: oklch(58% 0.13 35);
-  --ob-on-accent: var(--ob-bg-void);
-}
-html[data-theme="papel"] {
-  /* Reglas de light-mode (2026-07-10, «era muy claro»): lienzo TONADO
-     (papel crema de verdad, no blanco quemado), superficies elevadas MÁS
-     BLANCAS que el lienzo — en claro la jerarquía se INVIERTE: lo elevado
-     se aclara y el hover/selección OSCURECEN (bg-3/bg-4 < bg-0) — y la
-     profundidad se lee por sombras SUAVES (~10-18% de negro cálido, no
-     el negro denso de los oscuros) + bordes presentes. Inputs (void) más
-     blancos que los paneles. La terminal queda OSCURA (grafito cálido):
-     --ob-bg-terminal pinta lienzo xterm + interior de la card, y los
-     --ob-term-* le dan una paleta vívida propia. */
-  --ob-bg-void: oklch(99% 0.004 95);  --ob-bg-terminal: oklch(19% 0.010 60); --ob-bg-0: oklch(94.5% 0.014 92);
-  --ob-bg-1: oklch(97% 0.008 94);   --ob-bg-2: oklch(98.2% 0.006 95);
-  --ob-bg-3: oklch(92.5% 0.015 90); --ob-bg-4: oklch(89.5% 0.018 88);
-  --ob-line-1: oklch(88% 0.013 90); --ob-line-2: oklch(82% 0.015 90); --ob-line-3: oklch(70% 0.017 85);
-  --ob-fg-0: oklch(18% 0.02 60); --ob-fg-1: oklch(28% 0.02 60); --ob-fg-2: oklch(42% 0.018 60);
-  --ob-fg-3: oklch(48% 0.016 60); --ob-fg-4: oklch(64% 0.014 60);
-  /* accent-fg (texto de acento: título de las cards de terminal, etc.) va
-     BIEN profundo: a 12-13px sobre pill clara, L 40% se veía lavado. */
-  --ob-accent: oklch(46% 0.09 55); --ob-accent-fg: oklch(32% 0.10 55); --ob-accent-dim: oklch(56% 0.08 55);
-  --ob-glass: oklch(98.5% 0.005 95 / 0.85); --ob-glass-hi: oklch(100% 0 0 / 0.9); --ob-glass-lo: oklch(40% 0.02 90 / 0.10);
-  --ob-run: oklch(50% 0.13 150); --ob-work: oklch(55% 0.12 80); --ob-err: oklch(52% 0.19 25); --ob-info: oklch(50% 0.11 230);
-  --shadow-1: 0 1px 2px oklch(35% 0.03 80 / .10), 0 2px 6px -2px oklch(35% 0.03 80 / .08);
-  --shadow-2: 0 4px 12px -4px oklch(35% 0.03 80 / .14), 0 8px 24px -8px oklch(35% 0.03 80 / .10);
-  --shadow-3: 0 12px 32px -8px oklch(35% 0.03 80 / .18), 0 24px 60px -20px oklch(35% 0.03 80 / .14);
-  --ob-term-fg: oklch(86% 0.012 60); --ob-term-cursor: oklch(74% 0.10 55); --ob-term-sel: oklch(74% 0.10 55 / 0.30);
-  --ob-term-red: oklch(68% 0.20 22); --ob-term-green: oklch(78% 0.16 150); --ob-term-cyan: oklch(75% 0.13 230);
-  --ob-term-blue: oklch(70% 0.09 55); --ob-term-blue-b: oklch(80% 0.08 55);
-  --ob-term-magenta: oklch(74% 0.10 55); --ob-term-magenta-b: oklch(82% 0.08 55);
-}
-html[data-theme="alba"] {
-  /* Mismas reglas de light-mode que papel, en frío: lienzo niebla tonado,
-     paneles/cards más blancos, hover oscurece, sombras suaves frías.
-     Terminal grafito (frío) dentro del chrome claro. */
-  --ob-bg-void: oklch(99% 0.002 250); --ob-bg-terminal: oklch(18% 0.012 265); --ob-bg-0: oklch(94.5% 0.010 245);
-  --ob-bg-1: oklch(97% 0.006 248);  --ob-bg-2: oklch(98.2% 0.004 250);
-  --ob-bg-3: oklch(92.5% 0.012 246); --ob-bg-4: oklch(89.5% 0.014 246);
-  --ob-line-1: oklch(88% 0.011 248); --ob-line-2: oklch(82% 0.013 248); --ob-line-3: oklch(70% 0.015 250);
-  --ob-fg-0: oklch(18% 0.015 265); --ob-fg-1: oklch(28% 0.015 265); --ob-fg-2: oklch(42% 0.014 265);
-  --ob-fg-3: oklch(48% 0.013 265); --ob-fg-4: oklch(64% 0.012 265);
-  /* accent-fg profundo (título de terminales legible, mismo criterio que papel) */
-  --ob-accent: oklch(50% 0.19 268); --ob-accent-fg: oklch(34% 0.15 268); --ob-accent-dim: oklch(60% 0.15 268);
-  --ob-glass: oklch(98.5% 0.003 250 / 0.85); --ob-glass-hi: oklch(100% 0 0 / 0.9); --ob-glass-lo: oklch(40% 0.015 250 / 0.10);
-  --ob-run: oklch(50% 0.13 150); --ob-work: oklch(55% 0.12 80); --ob-err: oklch(52% 0.19 25); --ob-info: oklch(50% 0.11 230);
-  --shadow-1: 0 1px 2px oklch(35% 0.025 260 / .10), 0 2px 6px -2px oklch(35% 0.025 260 / .08);
-  --shadow-2: 0 4px 12px -4px oklch(35% 0.025 260 / .14), 0 8px 24px -8px oklch(35% 0.025 260 / .10);
-  --shadow-3: 0 12px 32px -8px oklch(35% 0.025 260 / .18), 0 24px 60px -20px oklch(35% 0.025 260 / .14);
-  --ob-term-fg: oklch(86% 0.012 265); --ob-term-cursor: oklch(70% 0.15 268); --ob-term-sel: oklch(70% 0.15 268 / 0.30);
-  --ob-term-red: oklch(68% 0.20 22); --ob-term-green: oklch(78% 0.16 150); --ob-term-cyan: oklch(75% 0.13 230);
-  --ob-term-blue: oklch(68% 0.14 268); --ob-term-blue-b: oklch(78% 0.11 268);
-  --ob-term-magenta: oklch(70% 0.15 268); --ob-term-magenta-b: oklch(80% 0.11 268);
-}
+/* ═══ ACCENT SWATCHES — override only --ob-accent / -fg / --ob-on-accent.
+   Blue is the default above; derived -dim/-08/-14/-24/-40 follow. The set
+   is deliberately cool + neutral: NO violet / pink / magenta accent
+   (owner decision 2026-12 — that look was retired with the 24 themes). ═══ */
+:root[data-accent="sky"]    { --ob-accent: #1f93d6; --ob-accent-fg: #7cc8f5; --ob-on-accent: #0f0f11; }
+:root[data-accent="teal"]   { --ob-accent: #149484; --ob-accent-fg: #5fd4c4; --ob-on-accent: #0f0f11; }
+:root[data-accent="green"]  { --ob-accent: #1f8f5a; --ob-accent-fg: #5fd49a; --ob-on-accent: #0f0f11; }
+:root[data-accent="orange"] { --ob-accent: #d4561f; --ob-accent-fg: #ffa070; --ob-on-accent: #0f0f11; }
+:root[data-accent="mono"]   { --ob-accent: #ededf0; --ob-accent-fg: #ededf0; --ob-on-accent: #0f0f11; }
+:root[data-mode="light"][data-accent="sky"]    { --ob-accent: #0369a1; --ob-accent-fg: #075985; --ob-on-accent: #ffffff; }
+:root[data-mode="light"][data-accent="teal"]   { --ob-accent: #0f766e; --ob-accent-fg: #115e59; --ob-on-accent: #ffffff; }
+:root[data-mode="light"][data-accent="green"]  { --ob-accent: #15803d; --ob-accent-fg: #166534; --ob-on-accent: #ffffff; }
+:root[data-mode="light"][data-accent="orange"] { --ob-accent: #c2410c; --ob-accent-fg: #9a3412; --ob-on-accent: #ffffff; }
+:root[data-mode="light"][data-accent="mono"]   { --ob-accent: #18181b; --ob-accent-fg: #18181b; --ob-on-accent: #ffffff; }
 
-/* Liquid Glass en los temas CLAROS: el vidrio es BLANCO lechoso (no gris), el
-   canto brilla blanco puro y las sombras son cálidas/frías y suaves — un negro
-   al 60% sobre papel se lee como mancha, no como profundidad. */
-html[data-theme="papel"], html[data-theme="alba"] {
-  --lg-body-hi:  color-mix(in oklch, color-mix(in oklch, var(--ob-bg-2) 92%, var(--ob-accent) 4%) 72%, transparent);
-  --lg-body-lo:  color-mix(in oklch, var(--ob-bg-1) 80%, transparent);
-  --lg-body-float: linear-gradient(180deg, oklch(100% 0 0 / 0.72), color-mix(in oklch, var(--ob-bg-1) 78%, transparent));
-  --lg-rim:      linear-gradient(180deg, oklch(100% 0 0 / 0.95), oklch(100% 0 0 / 0.35) 40%, color-mix(in oklch, var(--ob-fg-0) 14%, transparent));
-  --lg-rim-accent: linear-gradient(180deg, oklch(100% 0 0 / 0.95), color-mix(in oklch, var(--ob-accent) 30%, transparent) 55%, color-mix(in oklch, var(--ob-accent) 45%, transparent));
-  --lg-gloss:    linear-gradient(180deg, oklch(100% 0 0 / 0.55), transparent 46%);
-  --lg-spec:     radial-gradient(140% 90% at 18% -34%, oklch(100% 0 0 / 0.60), transparent 56%);
-  --lg-inset:    inset 0 1px 0 oklch(100% 0 0 / 0.95), inset 0 -6px 12px -9px color-mix(in oklch, var(--ob-fg-0) 18%, transparent);
-  --lg-drop:     var(--shadow-2);
-  --lg-drop-lg:  var(--shadow-3);
+/* ═══ APPEARANCE PICKER (Settings → Apariencia): fixed colors that PREVIEW
+   each mode tile and each accent swatch, whatever mode is active. ═══ */
+:root {
+  --preview-dark-0: #0f0f11;  --preview-dark-1: #1a1a1d;  --preview-dark-line: #2a2a2f;  --preview-dark-fg: #3a3a41;
+  --preview-light-0: #f4f4f5; --preview-light-1: #ffffff; --preview-light-line: #e0e0e4; --preview-light-fg: #d4d4d8;
+  --swatch-blue: #336fe6; --swatch-sky: #1f93d6; --swatch-teal: #149484;
+  --swatch-green: #1f8f5a; --swatch-orange: #d4561f; --swatch-mono: #ededf0;
 }
-
-/* Accesibilidad: con «reducir transparencia» del sistema el vidrio se vuelve
-   sólido (mismo dibujo, sin translucidez ni blur). */
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --lg-body-hi: var(--ob-bg-3); --lg-body-lo: var(--ob-bg-2);
-    --lg-body-float: linear-gradient(180deg, var(--ob-bg-2), var(--ob-bg-1));
-    --lg-blur: none;
-  }
+:root[data-mode="light"] {
+  --swatch-blue: #2563eb; --swatch-sky: #0369a1; --swatch-teal: #0f766e;
+  --swatch-green: #15803d; --swatch-orange: #c2410c; --swatch-mono: #18181b;
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   ALIAS DE COMPATIBILIDAD — los nombres legacy resuelven al
-   sistema nuevo. NO usar en código nuevo: usar --ob-* directo.
-   (Los :root literales viejos de base.css / home.css /
-   orchestrator.css fueron vaciados; esto los reemplaza.)
+   DEPRECATED — one-release shim (spec §4.8). Keeps declarations in
+   sections that are not restyled yet valid, resolving the removed
+   Liquid Glass / aurora / serif / glow tokens to FLAT values.
+   Image-typed tokens → a transparent gradient, shadow-typed → a null
+   shadow (`none` inside a comma list would invalidate the declaration).
+   DO NOT use in new code. Delete after the Phase-2 restyle (grep first).
 ═══════════════════════════════════════════════════════════════ */
 :root {
-  /* set global legacy (base.css) */
+  --ob-glass: var(--ob-bg-2); --ob-glass-hi: transparent; --ob-glass-lo: transparent;
+  --lg-body-hi: var(--ob-bg-2); --lg-body-lo: var(--ob-bg-2);
+  --lg-body: linear-gradient(var(--ob-bg-2), var(--ob-bg-2)); --lg-body-float: var(--lg-body);
+  --lg-rim: linear-gradient(transparent, transparent); --lg-rim-accent: var(--lg-rim);
+  --lg-gloss: var(--lg-rim); --lg-spec: var(--lg-rim);
+  --lg-inset: 0 0 #0000; --lg-ring: inset 0 0 0 1px var(--ob-line-1); --lg-glow: 0 0 #0000;
+  --lg-drop: var(--shadow-pop); --lg-drop-lg: var(--shadow-dialog); --lg-blur: none;
+  --lg-accent-body: var(--ob-fg-0);
+  --ob-aurora-1: transparent; --ob-aurora-2: transparent;
+  --ob-magenta: var(--ob-fg-3);             /* was a hot pink; now a muted content grey (Cline tint) */
+  --ob-accent-glow: transparent;            /* glows are gone */
+  --ob-bevel-accent: transparent;           /* bevels are gone (a color token: `none` would break shadows) */
+  --font-display: "Jarvis Display", var(--font-ui);   /* no serif: upright Inter even when asked italic */
+  --ls-wide: 0; --ls-caps: 0;               /* no letter-spaced caps */
+  --radius-btn: var(--radius-sm);
+  --shadow-1: 0 0 #0000; --shadow-2: var(--shadow-pop); --shadow-3: var(--shadow-dialog);
+  --ease-snap: var(--ease-out);
+  --dur-glow: var(--dur-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LEGACY ALIASES — old names resolve to the system. NOT for new code.
+═══════════════════════════════════════════════════════════════ */
+:root {
+  /* base.css set */
   --bg-app:var(--ob-bg-0); --bg-panel:var(--ob-bg-1); --bg-card:var(--ob-bg-2);
-  --bg-hover:var(--ob-bg-3); --bg-input:var(--ob-bg-void); --border:var(--ob-line-1);
+  --bg-hover:var(--ob-bg-3); --bg-input:var(--ob-bg-2); --border:var(--ob-line-1);
   --border-focus:var(--ob-line-3); --accent:var(--ob-accent); --accent-hover:var(--ob-accent-dim);
   --accent-soft:var(--ob-accent-14); --accent-text:var(--ob-accent-fg);
   --text-primary:var(--ob-fg-1); --text-secondary:var(--ob-fg-2); --text-muted:var(--ob-fg-3);
   --success:var(--ob-run); --warning:var(--ob-work); --danger:var(--ob-err);
 
-  /* set sidebar (base.css segundo :root) */
+  /* sidebar set */
   --sb-bg-0:var(--ob-bg-0); --sb-bg-1:var(--ob-bg-1); --sb-bg-2:var(--ob-bg-2);
-  --sb-bg-3:var(--ob-bg-3);
-  --sb-bg-4:var(--ob-bg-4);             /* FIX: se usaba (base.css:960,1148) y NO existía */
+  --sb-bg-3:var(--ob-bg-3); --sb-bg-4:var(--ob-bg-4);
   --sb-line-1:var(--ob-line-1); --sb-line-2:var(--ob-line-2); --sb-line-3:var(--ob-line-3);
   --sb-fg-0:var(--ob-fg-0); --sb-fg-1:var(--ob-fg-1); --sb-fg-2:var(--ob-fg-2);
   --sb-fg-3:var(--ob-fg-3); --sb-fg-4:var(--ob-fg-4);
-  --sb-violet:var(--ob-accent); --sb-violet-soft:var(--ob-accent-14);
-  --sb-violet-line:var(--ob-accent-24); /* FIX: se usaba (base.css:2826) y NO existía */
+  --sb-violet:var(--ob-accent); --sb-violet-soft:var(--ob-accent-14); --sb-violet-line:var(--ob-accent-24);
   --sb-signal-run:var(--ob-run); --sb-signal-work:var(--ob-work); --sb-signal-err:var(--ob-err);
-  --sb-mono:var(--font-mono); --sb-serif:var(--font-display);
+  --sb-mono:var(--font-mono); --sb-serif:var(--font-ui);
 
-  /* set home (--hc-*, home.css) */
+  /* home set (--hc-*) */
   --hc-bg-0:var(--ob-bg-0); --hc-bg-1:var(--ob-bg-1); --hc-bg-2:var(--ob-bg-2);
   --hc-bg-3:var(--ob-bg-3); --hc-bg-4:var(--ob-bg-4);
   --hc-line-1:var(--ob-line-1); --hc-line-2:var(--ob-line-2); --hc-line-3:var(--ob-line-3);
   --hc-fg-0:var(--ob-fg-0); --hc-fg-1:var(--ob-fg-1); --hc-fg-2:var(--ob-fg-2);
   --hc-fg-3:var(--ob-fg-3); --hc-fg-4:var(--ob-fg-4);
-  --hc-violet:var(--ob-accent); --hc-violet-soft:var(--ob-accent-14);
-  --hc-violet-line:var(--ob-accent-24);
+  --hc-violet:var(--ob-accent); --hc-violet-soft:var(--ob-accent-14); --hc-violet-line:var(--ob-accent-24);
   --hc-green:var(--ob-run); --hc-amber:var(--ob-work); --hc-rose:var(--ob-err);
-  --hc-mono:var(--font-mono); --hc-serif:var(--font-display); --hc-sans:var(--font-ui);
+  --hc-mono:var(--font-mono); --hc-serif:var(--font-ui); --hc-sans:var(--font-ui);
 
-  /* set orquestador (sin prefijo, orchestrator.css) */
+  /* orchestrator set (no prefix) */
   --bg-0:var(--ob-bg-0); --bg-1:var(--ob-bg-1); --bg-2:var(--ob-bg-2);
   --bg-3:var(--ob-bg-3); --bg-4:var(--ob-bg-4);
   --line-1:var(--ob-line-1); --line-2:var(--ob-line-2); --line-3:var(--ob-line-3);
@@ -468,23 +369,33 @@ html[data-theme="papel"], html[data-theme="alba"] {
   --violet:var(--ob-accent); --violet-soft:var(--ob-accent-14); --violet-line:var(--ob-accent-24);
   --cyan:var(--ob-info); --green:var(--ob-run); --amber:var(--ob-work); --rose:var(--ob-err);
 }
+:root[data-mode="light"] { --bg-input: var(--ob-bg-void); }
 
 /* ═══════════════════════════════════════════════════════════════
-   GLOBALES — focus, reduced-motion, scrollbars, selection
+   GLOBALS — base type, focus, reduced motion, scrollbars, selection
 ═══════════════════════════════════════════════════════════════ */
-
-/* Foco: SIN rectángulo (regla [[sin-rectangulo-de-foco]], pedido del usuario).
-   Este era el focus-ring GLOBAL de acento por box-shadow (2px+4px) que se veía
-   como un cuadro alrededor de CUALQUIER elemento enfocado/seleccionado —chat
-   (`[tabindex]`), inputs, botones—: la causa raíz del "rectángulo que sale
-   siempre". Neutralizado (`box-shadow: none`); el `outline` ya lo mata base.css.
-   El foco se indica con el diseño (fondo/borde/caret), nunca con un anillo. */
-:where(button, a, input, select, textarea, [tabindex]):focus-visible {
-  outline: none;
-  box-shadow: none;
+body {
+  background: var(--ob-bg-0);
+  color: var(--ob-fg-1);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-optical-sizing: auto;
+  font-synthesis-weight: none;
 }
 
-/* Guard global: el estado se sigue leyendo por color + glow estático */
+/* Focus: NO rectangle for mouse users (rule [[sin-rectangulo-de-foco]]).
+   Text fields show focus with an accent border (controls.css); everything
+   else gets a subtle ring ONLY while the keyboard is driving
+   (html[data-kbd], set on Tab/arrow keys and cleared on pointerdown by
+   shared/ui.js). :where() keeps this at zero specificity, so a component
+   that draws its own focus state wins. */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: none; box-shadow: none; }
+:root[data-kbd] :where(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"],
+  [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="radio"],
+  [role="checkbox"], input[type="checkbox"], input[type="radio"], input[type="range"]):focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important;
@@ -494,252 +405,134 @@ html[data-theme="papel"], html[data-theme="alba"] {
   }
 }
 
-::-webkit-scrollbar            { width: 6px; height: 6px; }
+::-webkit-scrollbar            { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track      { background: transparent; }
-::-webkit-scrollbar-thumb      { background: var(--ob-line-2); border-radius: var(--radius-pill); }
-::-webkit-scrollbar-thumb:hover{ background: var(--ob-line-3); }
+::-webkit-scrollbar-thumb      { background: var(--ob-line-2); border-radius: var(--radius-pill); border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover{ background-color: var(--ob-line-3); }
 * { scrollbar-width: thin; scrollbar-color: var(--ob-line-2) transparent; }
 
 ::selection { background: var(--ob-accent-24); color: var(--ob-fg-0); }
 
+/* CLI logos that ship white-on-dark (opencode, grok, cursor…): inverted for
+   dark surfaces (base.css), shown in their own color on light surfaces. */
+:root[data-mode="light"] .cli-logo-inv { filter: none; }
+
 /* ═══════════════════════════════════════════════════════════════
-   UTILIDADES FIRMA
+   UTILITIES (kept for existing callers — now flat)
 ═══════════════════════════════════════════════════════════════ */
 
-/* Lámina de vidrio con canto biselado (plano 2). */
+/* Deprecated: was a blurred glass sheet. Now an opaque raised float. */
 .ob-glass {
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  background-image:
-    linear-gradient(var(--ob-glass), var(--ob-glass)),
-    linear-gradient(160deg, var(--ob-glass-hi), transparent 40%, transparent 60%, var(--ob-glass-lo));
-  background-origin: border-box;
-  background-clip: padding-box, border-box;
-  box-shadow:
-    0 1px 0 var(--ob-glass-hi) inset,
-    0 24px 60px -20px oklch(0% 0 0 / 0.7),
-    0 2px 8px -2px oklch(0% 0 0 / 0.5);
+  background: var(--ob-bg-2);
+  border: 0;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-pop);
 }
 
-/* Borde-gradiente SIN blur (plano 1: cards que conviven con xterm). */
+/* Deprecated: was a gradient border. Now a hairline. */
 .ob-edge {
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  background:
-    linear-gradient(var(--ob-bg-2), var(--ob-bg-2)) padding-box,
-    linear-gradient(160deg, var(--ob-line-3), var(--ob-line-1) 50%) border-box;
+  background: var(--ob-bg-2);
+  border: 1px solid var(--ob-line-1);
+  border-radius: var(--radius);
 }
 
-/* Pip de estado que respira. El JS togglea data-state. */
+/* Status pip: a flat 6px dot. JS toggles data-state. No glow, no pulse. */
 .ob-pip {
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--ob-fg-4);
   flex-shrink: 0;
-  transition: background var(--dur-glow) var(--ease-out),
-              box-shadow var(--dur-glow) var(--ease-out);
+  transition: background var(--dur-2) var(--ease-out);
 }
-.ob-pip[data-state="thinking"] {
-  background: var(--ob-accent);
-  box-shadow: 0 0 0 3px var(--ob-accent-14), 0 0 10px var(--ob-accent-glow);
-  animation: ob-pulse 1.8s var(--ease-in-out) infinite;
-}
-.ob-pip[data-state="running"] {
-  background: var(--ob-run);
-  box-shadow: 0 0 0 3px var(--ob-run-08),
-              0 0 12px color-mix(in oklch, var(--ob-run) 45%, transparent);
-}
-.ob-pip[data-state="working"] {
-  background: var(--ob-work);
-  box-shadow: 0 0 0 3px var(--ob-work-08);
-}
-.ob-pip[data-state="error"] {
-  background: var(--ob-err);
-  box-shadow: 0 0 0 3px var(--ob-err-08);
-  animation: ob-pulse 1s var(--ease-in-out) infinite;
-}
+.ob-pip[data-state="thinking"] { background: var(--ob-fg-2); }
+.ob-pip[data-state="running"]  { background: var(--ob-run); }
+.ob-pip[data-state="working"]  { background: var(--ob-work); }
+.ob-pip[data-state="error"]    { background: var(--ob-err); }
 
-/* Skeleton shimmer (reemplaza los "Cargando…" planos). */
+/* Skeleton: a static block with a slow opacity pulse (no shimmer gradient). */
 .skeleton {
-  border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--ob-bg-2) 25%, var(--ob-bg-3) 50%, var(--ob-bg-2) 75%);
-  background-size: 200% 100%;
-  animation: ob-shimmer 1.4s linear infinite;
+  border-radius: var(--radius-xs);
+  background: var(--ob-hover);
+  animation: ob-skeleton 1.2s var(--ease-in-out) infinite alternate;
 }
 
-/* Spinner: anillo cónico de acento. */
+/* Spinner: neutral 1.5px ring with a 90° arc, steps(8) (low raster cost). */
 .ob-spinner {
-  width: 18px; height: 18px; border-radius: 50%;
-  background: conic-gradient(from 0deg, transparent 10%, var(--ob-accent));
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 0);
-          mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 0);
-  animation: ob-spin .8s linear infinite;
+  display: inline-block;
+  width: 16px; height: 16px; border-radius: 50%;
+  border: 1.5px solid color-mix(in oklch, var(--ob-fg-2) 25%, transparent);
+  border-top-color: var(--ob-fg-2);
+  animation: ob-spin .8s steps(8) infinite;
+  flex: none;
 }
-.ob-spinner.lg { width: 28px; height: 28px; }
+.ob-spinner.lg { width: 24px; height: 24px; border-width: 2px; }
 
-/* Etiqueta técnica mono: capitular 10px, espaciada, muted — mismo lenguaje
-   que los labels de sección (.sb-*/.qp-*) para reuso transversal. */
+/* Section label: sentence case, 12/500, muted (no mono caps). */
 .ob-label {
-  font: 600 var(--text-2xs) var(--font-mono);
-  letter-spacing: var(--ls-caps);
-  text-transform: uppercase;
+  font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui);
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--ob-fg-3);
 }
 
-/* Botón de ícono de 30px: ghost en reposo, se asienta al hover. */
+/* Deprecated: use .btn-icon (controls.css). */
 .ob-icon-btn {
-  width: 30px; height: 30px;
+  width: 28px; height: 28px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; border: 0; border-radius: var(--radius-btn);
-  color: var(--ob-fg-3); cursor: pointer; flex: none;
-  transition: background var(--dur-1) var(--ease-out),
-              color var(--dur-1) var(--ease-out);
+  background: transparent; border: 0; border-radius: var(--radius-sm);
+  color: var(--ob-fg-2); cursor: default; flex: none;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
-.ob-icon-btn:hover { background: var(--ob-bg-3); color: var(--ob-fg-0); }
+.ob-icon-btn:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
 .ob-icon-btn svg { flex-shrink: 0; }
 
 /* ═══════════════════════════════════════════════════════════════
-   KEYFRAMES COMPARTIDOS
+   SHARED KEYFRAMES — entrances + spinner only
 ═══════════════════════════════════════════════════════════════ */
-@keyframes ob-pulse   { 0%,100% { opacity:.6; transform:scale(.88) } 50% { opacity:1; transform:scale(1.12) } }
-@keyframes ob-shimmer { to { background-position: -200% 0 } }
-@keyframes ob-spin    { to { transform: rotate(1turn) } }
-@keyframes ob-pop-in  {
-  from { opacity:0; transform: scale(.97) translateY(4px) }
-  to   { opacity:1; transform: scale(1)   translateY(0)   }
-}
-@keyframes ob-modal-in {
-  from { opacity:0; transform: scale(.96) translateY(8px) }
-  to   { opacity:1; transform: scale(1)   translateY(0)   }
-}
-@keyframes ob-fade-in { from { opacity:0 } to { opacity:1 } }
+@keyframes ob-spin     { to { transform: rotate(1turn) } }
+@keyframes ob-skeleton { from { opacity: .55 } to { opacity: 1 } }
+@keyframes ob-fade-in  { from { opacity: 0 } to { opacity: 1 } }
+@keyframes ob-pop-in   { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+@keyframes ob-modal-in { from { opacity: 0; transform: scale(.98) } to { opacity: 1; transform: none } }
+/* Deprecated names kept so old `animation:` declarations stay valid (now static). */
+@keyframes ob-pulse    { from { opacity: 1 } to { opacity: 1 } }
+@keyframes ob-shimmer  { from { opacity: 1 } to { opacity: 1 } }
 
-/* ═══════════════════════════════════════════════════════════════
-   TOASTS (reemplazan alert()) — ver shared/ui.js
-═══════════════════════════════════════════════════════════════ */
-#ob-toasts {
-  position: fixed;
-  right: var(--sp-4); bottom: var(--sp-4);
-  z-index: var(--z-toast);
-  display: flex; flex-direction: column; gap: var(--sp-2);
-  pointer-events: none;
-  max-width: 380px;
+/* ═══ LIGHT TERMINAL (opt-in, shell redesign 2026-12) ═══
+   By default the terminal stays graphite in light mode: Claude Code / Codex
+   dark themes paint truecolor white text that a light canvas would hide.
+   Who runs their CLIs with a light theme can turn this on (the top bar's
+   «Disposición» menu → «Terminal clara»; html[data-terminal="clara"],
+   persisted in localStorage jarvis.terminal.clara). terminal.js re-reads
+   --ob-term-* on 'theme-changed'. Palette ≥ 4.5:1 on white (GitHub light). */
+:root[data-mode="light"][data-terminal="clara"] {
+  --ob-bg-terminal:    #ffffff;
+  --ob-term-fg:        #1f2328;
+  --ob-term-cursor:    #18181b;
+  --ob-term-sel:       color-mix(in oklch, var(--ob-accent) 20%, transparent);
+  --ob-term-black:     #24292f;  --ob-term-black-b:   #57606a;
+  --ob-term-red:       #cf222e;  --ob-term-red-b:     #a40e26;
+  --ob-term-green:     #116329;  --ob-term-green-b:   #1a7f37;
+  --ob-term-yellow:    #7d4e00;  --ob-term-yellow-b:  #633c01;
+  --ob-term-blue:      #0969da;  --ob-term-blue-b:    #0550ae;
+  --ob-term-magenta:   #8250df;  --ob-term-magenta-b: #6639ba;
+  --ob-term-cyan:      #1b7c83;  --ob-term-cyan-b:    #136061;
+  --ob-term-white:     #6e7781;  --ob-term-white-b:   #8c959f;
 }
-.ob-toast {
-  pointer-events: auto;
-  display: flex; align-items: flex-start; gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--radius-lg);
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  background: var(--ob-glass);
-  border: 1px solid var(--ob-line-2);
-  border-left: 2px solid var(--ob-fg-3);
-  box-shadow: 0 1px 0 var(--ob-glass-hi) inset, var(--shadow-2);
-  color: var(--ob-fg-1);
-  font: 400 var(--text-base)/var(--lh-snug) var(--font-ui);
-  position: relative; overflow: hidden;
-  animation: ob-pop-in var(--dur-2) var(--ease-snap);
-}
-.ob-toast.saliendo { opacity: 0; transform: translateY(6px);
-  transition: opacity var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out); }
-.ob-toast svg { flex-shrink: 0; margin-top: 1px; }
-.ob-toast.success { border-left-color: var(--ob-run);  } .ob-toast.success svg { color: var(--ob-run); }
-.ob-toast.error   { border-left-color: var(--ob-err);  } .ob-toast.error   svg { color: var(--ob-err); }
-.ob-toast.warning { border-left-color: var(--ob-work); } .ob-toast.warning svg { color: var(--ob-work); }
-.ob-toast.info    { border-left-color: var(--ob-info); } .ob-toast.info    svg { color: var(--ob-info); }
-.ob-toast::after { /* barra de auto-dismiss */
-  content: ""; position: absolute; left: 0; bottom: 0; height: 2px;
-  background: currentColor; opacity: .25;
-  width: 100%; transform-origin: left;
-  animation: ob-toast-bar var(--ob-toast-dur, 4000ms) linear forwards;
-}
-@keyframes ob-toast-bar { from { transform: scaleX(1) } to { transform: scaleX(0) } }
-/* Botón de acción del toast (p. ej. "Deshacer" tras Descartar en Review). */
-.ob-toast-accion {
-  margin-left: auto; align-self: center; flex-shrink: 0;
-  padding: 3px 10px; border-radius: var(--radius-btn, 7px);
-  border: 1px solid var(--ob-accent-24); background: var(--ob-accent-14);
-  color: var(--ob-fg-0); font: 600 var(--text-sm, 12px) var(--font-ui); cursor: pointer;
-}
-.ob-toast-accion:hover { background: var(--ob-accent-24); }
-.ob-toast-accion:disabled { opacity: .5; cursor: default; }
 
-/* ═══════════════════════════════════════════════════════════════
-   CONFIRM (reemplaza confirm()) — ver shared/ui.js
-═══════════════════════════════════════════════════════════════ */
-.ob-confirm-overlay {
-  position: fixed; inset: 0; z-index: var(--z-modal);
-  display: flex; align-items: center; justify-content: center;
-  background: oklch(0% 0 0 / 0.55);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  animation: ob-fade-in var(--dur-2) var(--ease-out);
+/* ═══ CODE SYNTAX (shell redesign 2026-12) ═══
+   The editor slide's highlighter colors, per mode (were literals in
+   editor-slide.css). Muted hues: the code reads, the chrome stays neutral. */
+:root {
+  --ob-syn-kw:  oklch(78% 0.12 300);
+  --ob-syn-fn:  oklch(80% 0.10 235);
+  --ob-syn-str: oklch(80% 0.11 150);
+  --ob-syn-num: oklch(82% 0.12 65);
+  --ob-syn-dec: oklch(80% 0.10 340);
 }
-.ob-confirm {
-  width: min(400px, calc(var(--jw-vw, 100vw) - 48px));
-  padding: var(--sp-6);
-  border-radius: var(--radius-xl);
-  background-image:
-    linear-gradient(var(--ob-glass), var(--ob-glass)),
-    linear-gradient(160deg, var(--ob-glass-hi), transparent 40%, transparent 60%, var(--ob-glass-lo));
-  background-origin: border-box; background-clip: padding-box, border-box;
-  border: 1px solid transparent;
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  box-shadow: 0 1px 0 var(--ob-glass-hi) inset, var(--shadow-3);
-  animation: ob-modal-in var(--dur-3) var(--ease-out);
-}
-.ob-confirm-title {
-  font: italic 400 var(--text-xl) var(--font-display);
-  color: var(--ob-fg-0);
-  margin: 0 0 var(--sp-2);
-}
-.ob-confirm-msg {
-  font: 400 var(--text-base)/var(--lh-base) var(--font-ui);
-  color: var(--ob-fg-2);
-  margin: 0 0 var(--sp-5);
-}
-.ob-confirm-input {
-  width: 100%;
-  margin: 0 0 var(--sp-5);
-  padding: 8px 11px;
-  background: var(--ob-bg-void);
-  border: 1px solid var(--ob-line-2);
-  border-radius: var(--radius);
-  color: var(--ob-fg-0);
-  font: 400 var(--text-base) var(--font-ui);
-  outline: none;
-  transition: border-color var(--dur-1) var(--ease-out),
-              box-shadow var(--dur-1) var(--ease-out);
-}
-.ob-confirm-input:focus {
-  border-color: var(--ob-accent-24);
-  box-shadow: 0 0 0 3px var(--ob-accent-08);
-}
-.ob-confirm-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
-.ob-confirm-btn {
-  padding: 7px 14px;
-  border-radius: var(--radius);
-  border: 1px solid var(--ob-line-2);
-  background: transparent;
-  color: var(--ob-fg-1);
-  font: 500 var(--text-sm) var(--font-ui);
-  cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out),
-              border-color var(--dur-1) var(--ease-out),
-              transform var(--dur-1) var(--ease-out);
-}
-.ob-confirm-btn:hover { background: var(--ob-bg-3); border-color: var(--ob-line-3); }
-.ob-confirm-btn:active { transform: scale(.98); }
-.ob-confirm-btn.primario {
-  background: var(--ob-accent); border-color: var(--ob-accent); color: var(--ob-on-accent);
-}
-.ob-confirm-btn.primario:hover { background: var(--ob-accent-dim); border-color: var(--ob-accent-dim); }
-.ob-confirm-btn.peligro {
-  background: var(--ob-err); border-color: var(--ob-err); color: #fff;
-}
-.ob-confirm-btn.peligro:hover {
-  background: color-mix(in oklch, var(--ob-err) 80%, black);
+:root[data-mode="light"] {
+  --ob-syn-kw:  oklch(46% 0.17 300);
+  --ob-syn-fn:  oklch(44% 0.14 245);
+  --ob-syn-str: oklch(46% 0.13 150);
+  --ob-syn-num: oklch(52% 0.15 50);
+  --ob-syn-dec: oklch(48% 0.14 340);
 }

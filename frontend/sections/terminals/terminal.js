@@ -117,13 +117,6 @@ const ES_OBSERVADOR = new URLSearchParams(location.search).has('qa');
   }, 2500);
 })();
 
-// Modo medición de latencia: con ?lat=1 en la URL del workspace, cada terminal
-// muestra un badge con el round-trip REAL del eco (tecla → eco en pantalla) en
-// el browser del usuario — el número que ninguna verificación headless puede
-// dar. Es la herramienta que vuelve medible el lag (deja de ser "se siente
-// lento" y pasa a "p50 220ms"). Apagado por default (no molesta en uso normal).
-const ES_LAT = new URLSearchParams(location.search).get('lat') === '1';  // badge OFF por default; ?lat=1 lo muestra (diagnóstico)
-
 // Eco local predictivo: con ?echo=1 la tecla se pinta al instante (0ms, local),
 // sin esperar el round-trip — y se reconcilia con el eco real del server. OFF por
 // default: con el flag apagado el camino del tipeo no cambia en NADA. Se auto-
@@ -191,59 +184,61 @@ function _modoChico(container) {
  * Crea e inicializa una instancia de xterm.js dentro del elemento containerId
  * y conecta el WebSocket al backend.
  */
-// Tema de xterm derivado de los tokens --ob-term-* (shared/tokens.css).
-// Se resuelve UNA vez por carga. La terminal es SIEMPRE de lienzo oscuro:
-// en los temas oscuros los --ob-term-* trackean los tokens del chrome, y
-// en los CLAROS (papel/alba) el tema override --ob-bg-terminal a grafito
-// + una paleta --ob-term-* vívida propia (los tokens del chrome ahí son
-// oscuros-sobre-claro y desaparecerían). Los ANSI restantes quedan fijos:
-// son la paleta del CONTENIDO de la terminal, pensada para fondo oscuro.
+// Tema de xterm: los 16 ANSI + fg/cursor/selección salen de los tokens
+// --ob-term-* (shared/tokens.css). La paleta es FIJA (no sigue al acento: los
+// colores ANSI conservan su significado) y la terminal es SIEMPRE grafito,
+// también en modo claro. Solo el fondo (--ob-bg-terminal) y la selección
+// (acento) cambian con la apariencia → se re-lee en 'theme-changed'.
+// Siempre OPACA: el fondo personalizado y el allowTransparency se fueron con
+// el rediseño 2026-12 (el subpíxel AA vuelve).
 let _xtermTheme = null;
-// ¿La terminal debe dejar pasar el fondo del modo Glass (shared/fondo.js)? Con
-// transparencia xterm pierde el antialiasing de subpíxel (texto en escala de
-// grises), por eso SOLO se enciende mientras hay un fondo activo.
-function _fondoTransparente() {
-  try { return !!window.JarvisFondo?.estaActivo?.(); } catch (_) { return false; }
-}
 function _temaXterm() {
   if (_xtermTheme) return _xtermTheme;
   const css = getComputedStyle(document.documentElement);
   const tok = (n, fb) => (css.getPropertyValue(n) || '').trim() || fb;
   _xtermTheme = {
     background:          tok('--ob-bg-terminal', '#141416'),
-    foreground:          tok('--ob-term-fg',     '#e0e0e0'),
-    cursor:              tok('--ob-term-cursor', '#7c3aed'),
+    foreground:          tok('--ob-term-fg',     '#d6d6db'),
+    cursor:              tok('--ob-term-cursor', '#ededf0'),
     cursorAccent:        tok('--ob-bg-terminal', '#141416'),
-    selectionBackground: tok('--ob-term-sel',    'rgba(124,58,237,0.24)'),
-    black:        '#1a1a1a', brightBlack:   '#555555',
-    red:          tok('--ob-term-red', '#ff5555'),      brightRed:     tok('--ob-term-red', '#ff6e6e'),
-    green:        tok('--ob-term-green', '#50fa7b'),    brightGreen:   tok('--ob-term-green', '#69ff94'),
-    yellow:       '#f1fa8c',                            brightYellow:  '#ffffa5',
-    blue:         tok('--ob-term-blue', '#6272a4'),     brightBlue:    tok('--ob-term-blue-b', '#7b92d9'),
-    magenta:      tok('--ob-term-magenta', '#7c3aed'),  brightMagenta: tok('--ob-term-magenta-b', '#9d4edd'),
-    cyan:         tok('--ob-term-cyan', '#8be9fd'),     brightCyan:    tok('--ob-term-cyan', '#a4ffff'),
-    white:        '#e0e0e0',                            brightWhite:   '#ffffff',
+    selectionBackground: tok('--ob-term-sel',    'rgba(51, 111, 230, 0.32)'),
+    black:   tok('--ob-term-black',   '#26262b'), brightBlack:   tok('--ob-term-black-b',   '#7c7c87'),
+    red:     tok('--ob-term-red',     '#f0645a'), brightRed:     tok('--ob-term-red-b',     '#ff7b72'),
+    green:   tok('--ob-term-green',   '#3ecf8e'), brightGreen:   tok('--ob-term-green-b',   '#56d9a0'),
+    yellow:  tok('--ob-term-yellow',  '#e5b454'), brightYellow:  tok('--ob-term-yellow-b',  '#f2c66d'),
+    blue:    tok('--ob-term-blue',    '#5c9cff'), brightBlue:    tok('--ob-term-blue-b',    '#79b0ff'),
+    magenta: tok('--ob-term-magenta', '#c38bf5'), brightMagenta: tok('--ob-term-magenta-b', '#d4a5ff'),
+    cyan:    tok('--ob-term-cyan',    '#4fc4d9'), brightCyan:    tok('--ob-term-cyan-b',    '#6fd6e8'),
+    white:   tok('--ob-term-white',   '#c8c8ce'), brightWhite:   tok('--ob-term-white-b',   '#ededf0'),
   };
-  // Fondo del modo Glass: lienzo sin color propio (la card pone el tinte con alpha).
-  if (_fondoTransparente()) _xtermTheme.background = 'rgba(0, 0, 0, 0)';
   return _xtermTheme;
 }
 
+// Fuente de la terminal: JetBrains Mono VENDOREADA (frontend/vendor/fonts). El
+// renderer canvas mide la celda con la fuente cargada al open(): si abre con
+// el fallback y la mono llega después, las celdas quedan mal medidas. Por eso
+// se pide la carga apenas carga este script (el <link rel=preload> del HTML ya
+// la trae) y, si una terminal abrió antes, se re-mide y re-fitea al llegar.
+const FUENTE_TERMINAL = '"JetBrains Mono", ui-monospace, monospace';
+const _FUENTE_SONDA = '13px "JetBrains Mono"';
+const _fuenteTerminalLista = (() => {
+  try { return document.fonts.load(_FUENTE_SONDA).catch(() => {}); }
+  catch (_) { return Promise.resolve(); }
+})();
+function _fuenteTerminalCargada() {
+  try { return document.fonts.check(_FUENTE_SONDA); } catch (_) { return true; }
+}
+// Para el shell: esperar la fuente antes de crear las cards, con tope (una
+// fuente que no llega nunca no puede dejar el workspace sin terminales).
+function esperarFuenteTerminal(topeMs = 1500) {
+  return Promise.race([_fuenteTerminalLista, new Promise((r) => setTimeout(r, topeMs))]);
+}
+if (typeof window !== 'undefined') window.esperarFuenteTerminal = esperarFuenteTerminal;
+
 if (typeof window !== 'undefined') {
-  // Prender/apagar/ajustar el fondo del modo Glass: tema (fondo transparente o no)
-  // y transparencia de cada terminal viva.
-  const _reaplicarXterm = () => {
-    _xtermTheme = null;
-    for (const inst of terminales.values()) {
-      try { inst.aplicarTransparencia?.(); } catch (_) {}
-    }
-  };
-  // También al prender/apagar Liquid Glass: cambia la paleta (--ob-bg-terminal) y el fondo.
-  window.addEventListener('fondo-changed', _reaplicarXterm);
-  window.addEventListener('glass-changed', _reaplicarXterm);
   window.addEventListener('theme-changed', () => {
-    // Esperar al siguiente macro-tick (20ms) para que los estilos del nuevo tema
-    // se hayan propagado y computado completamente en el DOM.
+    // Esperar al siguiente macro-tick (20ms) para que los estilos del nuevo
+    // modo/acento se hayan propagado y computado en el DOM.
     setTimeout(() => {
       _xtermTheme = null;
       const nuevo = _temaXterm();
@@ -320,9 +315,8 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   };
   const term = new Terminal({
     theme: _temaXterm(),
-    allowTransparency:  _fondoTransparente(),
     linkHandler: { activate: (_e, uri) => _abrirLink(uri) },
-    fontFamily:         '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace',
+    fontFamily:         FUENTE_TERMINAL,
     fontSize:           13,
     lineHeight:         1.4,
     cursorBlink:        false,   // 9 terminales parpadeando = render idle constante; el bloque estático se ve igual de bien
@@ -369,8 +363,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // a la vez (spinners de Claude Code × 9) el navegador se arrastra.
   // WebGL/Canvas pintan en GPU/bitmap: órdenes de magnitud más rápido.
   // Debe cargarse DESPUÉS de term.open().
-  let _rendererActivo = 'dom';   // 'webgl' | 'canvas' | 'dom' — dato clave del diagnóstico de garble
-  let _canvasAddon = null;       // el CanvasAddon vivo (se recrea al prender/apagar el fondo Glass)
+  let _rendererActivo = 'dom';   // 'webgl' | 'canvas' | 'dom'
   // Renderer: CANVAS (2D) por DEFAULT, NO WebGL. Cada WebGL abre 1 contexto y el
   // browser topea ~16: con varias terminales + un preview/Web-Builder con WebGL
   // (Three.js) se agotan → el browser DROPEA los contextos más viejos = las
@@ -415,36 +408,24 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       } catch (_) { /* GPU/WebGL no disponible */ }
     }
     try {
-      if (window.CanvasAddon?.CanvasAddon) { _canvasAddon = new window.CanvasAddon.CanvasAddon(); term.loadAddon(_canvasAddon); _rendererActivo = 'canvas'; }
+      if (window.CanvasAddon?.CanvasAddon) { term.loadAddon(new window.CanvasAddon.CanvasAddon()); _rendererActivo = 'canvas'; }
     } catch (_) { /* último recurso: DOM renderer */ }
   })();
 
-  // ── Fondo del modo Glass: transparencia EN VIVO ──
-  // `allowTransparency` se lee al CREAR las capas del CanvasAddon (contexto con o
-  // sin alpha), así que prender/apagar el fondo implica recrear el addon — el mismo
-  // swap que hace la recuperación de WebGL de arriba (buffer intacto, sin reset).
-  const _aplicarTransparencia = () => {
-    try {
-      const quiere = _fondoTransparente();
-      if (quiere !== !!term.options.allowTransparency) {
-        term.options.allowTransparency = quiere;
-        if (_rendererActivo === 'canvas' && window.CanvasAddon?.CanvasAddon) {
-          try { _canvasAddon?.dispose(); } catch (_) {}
-          _canvasAddon = new window.CanvasAddon.CanvasAddon();
-          term.loadAddon(_canvasAddon);
-          try { term._core.viewport.scrollBarWidth = 0; } catch (_) {}
-          const inst = terminales.get(terminalId);
-          if (inst) {
-            try { inst.moWipe?.disconnect(); } catch (_) {}
-            inst.moWipe = window.TerminalRender?.blindarWipeCanvas?.(term, container) || null;
-          }
-          window.TerminalRender?.blindarContextoCanvas?.(term, container);
-        }
-      }
-      term.options.theme = _temaXterm();
-      try { window.TerminalRender ? window.TerminalRender.pintarYa(term) : term.refresh(0, term.rows - 1); } catch (_) {}
-    } catch (_) { /* nunca romper la terminal por el fondo */ }
-  };
+  // ── Fuente: si la terminal abrió antes de que llegara JetBrains Mono, al
+  // llegar se re-mide la celda (cambiar fontFamily dispara el measure de
+  // xterm), se tira el atlas de glifos viejo y se re-fitea a la grilla nueva.
+  if (!_fuenteTerminalCargada()) {
+    _fuenteTerminalLista.then(() => {
+      if (!terminales.has(terminalId) || terminales.get(terminalId).term !== term) return;
+      try {
+        term.options.fontFamily = 'ui-monospace, monospace';
+        term.options.fontFamily = FUENTE_TERMINAL;
+        term.clearTextureAtlas?.();
+        refitTerminal(terminalId, true);
+      } catch (_) { /* nunca romper la terminal por la fuente */ }
+    });
+  }
 
   // URLs de texto plano clickeables (además del OSC 8 del linkHandler de arriba).
   try {
@@ -550,11 +531,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // ya. Arranca muy atrás para no tratar el primer output del attach como eco.
   let _ultimoInput = -1e9;
 
-  // Medidor de latencia de eco (round-trip real de lo que tipeás). Vive en el
-  // scope de la terminal: sobrevive a reconexiones del WS y acumula muestras.
-  // marcarInput() en onData, marcarOutput() en el primer dato que vuelve.
-  const _medidor = (window.TerminalLatencia)
-    ? window.TerminalLatencia.crearMedidor({ ventana: 50 }) : null;
   // Eco local a 0ms. DOS técnicas según el tipo de terminal:
   //  - Shell (tipo 'manual'): se escribe el char al buffer de xterm (eco lineal;
   //    coincide con el eco real → se saltea). Anda perfecto.
@@ -613,76 +589,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       else if (_eco.pendientesN() > 0) _armarVencimientoEco();   // quedan teclas jóvenes por confirmar
     }, _eco.esperaMs + 20);
   };
-  let _latBadge = null;
-  function _pintarLatBadge() {
-    if (!ES_LAT || !_medidor) return;
-    const s = _medidor.stats();
-    if (s.n === 0) return;
-    if (!_latBadge) {
-      _latBadge = document.createElement('div');
-      _latBadge.className = 't-lat-badge';
-      _latBadge.style.cssText =
-        'position:absolute;bottom:4px;right:6px;z-index:6;pointer-events:none;' +
-        'font:11px/1.4 ui-monospace,monospace;padding:1px 6px;border-radius:6px;' +
-        'background:rgba(0,0,0,.62);color:#cdeacd;letter-spacing:.2px;' +
-        'box-shadow:0 1px 4px rgba(0,0,0,.4)';
-      const host = container.querySelector('.terminal-body') || container;
-      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-      host.appendChild(_latBadge);
-    }
-    // Color por umbral perceptual: <16ms imperceptible, <50 bien, <120 tolerable, peor = rojo.
-    const c = s.ultima < 16 ? '#9ff7a6' : s.ultima < 50 ? '#cdeacd'
-            : s.ultima < 120 ? '#f2d98c' : '#f4a3a3';
-    _latBadge.style.color = c;
-    _latBadge.textContent = `eco ${s.ultima}ms · p50 ${s.p50} · p90 ${s.p90}`;
-  }
-
-  // Captura de diagnóstico de GARBLE (atajo Ctrl+Shift+G): junta lo que xterm
-  // MUESTRA, lo que tmux DIBUJA y el renderer activo, los compara y descarga un
-  // JSON. Es para cazar el garble con evidencia en la GPU real del usuario —
-  // cuando lo veas, apretá el atajo y mandame el archivo. No lo cura, lo retrata.
-  async function _capturarGarble() {
-    try {
-      const buf = term.buffer.active;
-      const xtermLineas = [];
-      for (let y = 0; y < term.rows; y++) {
-        const ln = buf.getLine(buf.viewportY + y);
-        xtermLineas.push(ln ? ln.translateToString(true) : '');
-      }
-      let tmuxLineas = [];
-      try {
-        const resp = await fetch(`/api/terminals/${terminalId}/snapshot`);
-        if (resp.ok) tmuxLineas = (await resp.json()).lineas || [];
-      } catch (_) {}
-      const cmp = window.TerminalDiagnostico
-        ? window.TerminalDiagnostico.compararGrid(xtermLineas, tmuxLineas)
-        : { iguales: null, diferencias: [] };
-      const reporte = {
-        capturado: new Date().toISOString(),
-        terminalId, renderer: _rendererActivo,
-        cols: term.cols, rows: term.rows, viewportY: buf.viewportY,
-        garble: cmp.iguales === false,
-        filasRotas: cmp.diferencias.length,
-        diferencias: cmp.diferencias,
-        xterm: xtermLineas, tmux: tmuxLineas,
-        userAgent: navigator.userAgent,
-      };
-      const blob = new Blob([JSON.stringify(reporte, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `garble-term${terminalId}-${Date.now()}.json`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (_) {} }, 1000);
-      const msg = cmp.iguales === false
-        ? _termT('Garble capturado: {n} fila(s) rotas · renderer {r}').replace('{n}', cmp.diferencias.length).replace('{r}', _rendererActivo)
-        : _termT('Sin garble ahora (xterm == tmux) · renderer {r}').replace('{r}', _rendererActivo);
-      if (window.toast) window.toast(msg); else console.log('[garble]', msg);
-    } catch (err) {
-      console.error('[garble] captura falló', err);
-      if (window.toast) window.toast('No se pudo capturar el diagnóstico');
-    }
-  }
-
   // ── Gesto Ctrl+A: seleccionar el input tipeado → copiar o borrar ─────────
   // inputSel != null ⇔ la selección visible la armó Ctrl+A (no el mouse).
   // Con eso armado: Ctrl+C copia el texto limpio, Backspace/Supr borra todo,
@@ -816,12 +722,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       }
       if (e.code === 'KeyV' || e.key === 'V' || e.key === 'v') {
         _pasteDesdeClipboard(ws, term);
-        e.preventDefault();
-        return false;
-      }
-      if (e.code === 'KeyG' || e.key === 'G' || e.key === 'g') {
-        // Diagnóstico de garble: retrata xterm vs tmux + renderer y lo descarga.
-        _capturarGarble();
         e.preventDefault();
         return false;
       }
@@ -1441,9 +1341,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     };
     let _resynced = false;
     ws.onmessage = e => {
-      // Señal para el diagnóstico post-update (shell/diag-update.js): bytes que
-      // LLEGAN de las terminales, independiente del pintado. Costo: una suma.
-      if (window._jarvisDiagRx != null) window._jarvisDiagRx += (e.data && e.data.length) || 0;
       _quitarSkeleton();
       // Re-sync de tamaño UNA vez al primer dato: si _fitYAbrir agotó sus reintentos y
       // abrió el WS con el default 80×24 (renderer no midió a tiempo), para cuando llega
@@ -1461,9 +1358,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
         setTimeout(() => { if (terminales.get(terminalId) === instancia && ws.readyState === WebSocket.OPEN) _autoIntento = 0; }, 5000);
         requestAnimationFrame(() => { try { refitTerminal(terminalId, true); } catch (_) {} });
       }
-      // Medición: el PRIMER dato que vuelve tras una tecla es su eco → round-trip.
-      // (marcarOutput ignora el output sin tecla previa: el flood del agente no cuenta.)
-      if (_medidor) { const ms = _medidor.marcarOutput(performance.now()); if (ms != null) _pintarLatBadge(); }
       let datos = e.data;
       if (_eco) {
         // Shell: saltar los bytes ya pintados por el eco local (evita el doble char).
@@ -1599,7 +1493,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       // Marca el instante del tecleo: el eco que vuelve enseguida se vuelca sin
       // esperar el frame de rAF (ver _agendarFlush / decidirDrenado).
       _ultimoInput = performance.now();
-      if (_medidor) _medidor.marcarInput(_ultimoInput);
       // Eco local: el char imprimible aparece YA (0ms) en shells — se escribe al
       // buffer y se saltea cuando vuelve el eco real del server. PERO una tecla NO
       // imprimible (flechas ↑/↓, enter, backspace, ctrl, tab, secuencias/paste)
@@ -1661,8 +1554,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   });
   observer.observe(container);
 
-  const instancia = { term, ws, fitAddon, observer, container, ioRepintar: _ioRepintar, moWipe: _moWipe, ac: _ac,
-                      aplicarTransparencia: _aplicarTransparencia };
+  const instancia = { term, ws, fitAddon, observer, container, ioRepintar: _ioRepintar, moWipe: _moWipe, ac: _ac };
   terminales.set(terminalId, instancia);
   return instancia;
 }

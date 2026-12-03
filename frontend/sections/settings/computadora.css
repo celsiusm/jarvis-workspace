@@ -1,0 +1,43 @@
+/* ⚙ → Computadora (computadora.js): «Esta computadora» y las partes que usan
+   los agentes. Same recipe as the rest of Settings (settings.css): titled
+   .group lists 28 px apart, a 16 px icon in a 24 px slot (no tile), status as
+   a dot + quiet text. Only shared primitives (shared/controls.css) + tokens. */
+.cmp { display: flex; flex-direction: column; }
+.cmp > .spinner { align-self: center; margin: var(--sp-8); }
+.cmp .group-title { margin: 28px 2px 8px; }
+.cmp .group-title:first-child { margin-top: 0; }
+
+.cmp-ic {
+  flex: none; align-self: flex-start;
+  display: grid; place-items: center;
+  width: 24px; height: 20px;
+  color: var(--ob-fg-2);
+}
+.cmp-ic > svg { width: 16px; height: 16px; }
+.cmp-parte { align-items: flex-start; }
+.cmp-parte .group-row__control { align-self: center; }
+.cmp-meta { font-weight: 400; color: var(--ob-fg-3); }
+
+/* State: the dot carries the color, the text stays quiet */
+.cmp-est {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-left: 8px; vertical-align: 1px;
+  font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-3);
+}
+.dot.cmp-off { background: var(--ob-fg-4); }
+.cmp-falta { color: var(--ob-fg-2); }
+
+.cmp-cmd { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-width: 0; }
+.cmp-cmd code {
+  min-width: 0; overflow-x: auto; white-space: nowrap;
+  padding: 2px 6px; border-radius: var(--radius-xs);
+  background: var(--ob-hover); color: var(--ob-fg-1);
+  font: 400 var(--text-sm)/18px var(--font-mono);
+}
+.cmp-uso { display: flex; align-items: center; gap: 8px; margin-top: 6px; font: 400 var(--text-sm)/18px var(--font-ui); color: var(--ob-fg-1); }
+.cmp-nota { margin: 8px 2px 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+
+/* Diagnosis: one compact row per check, the dot on the first line */
+.cmp-check { align-items: flex-start; min-height: 40px; padding-top: 8px; padding-bottom: 8px; }
+.cmp-check > .dot { flex: none; margin: 7px 9px 0; }
+.cmp .mono { font-family: var(--font-mono); font-size: var(--text-sm); }

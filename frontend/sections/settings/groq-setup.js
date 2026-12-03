@@ -62,6 +62,7 @@
       _prevOnCambio = null;
       _hookedOnCambio = false;
     }
+    if (_root?._esc) document.removeEventListener('keydown', _root._esc, true);
     _root?.remove();
     _root = null;
   }
@@ -75,32 +76,38 @@
 
   function _btnX() {
     const ic = global.icon ? global.icon('x', 15) : '×';
-    return `<button type="button" class="gq-x" aria-label="${_esc(_t('Cerrar'))}">${ic}</button>`;
+    return `<button type="button" class="btn-icon btn-icon--sm dialog__close gq-x" aria-label="${_esc(_t('Cerrar'))}" data-tip="${_esc(_t('Cerrar'))}" data-tip-kbd="Esc">${ic}</button>`;
   }
 
   function _pintar(paso) {
     if (!_root) {
       _root = document.createElement('div');
-      _root.className = 'gq-ov';
+      _root.className = 'gq-ov dialog-scrim';
       _root.setAttribute('role', 'dialog');
       _root.setAttribute('aria-modal', 'true');
       document.body.appendChild(_root);
+      // Esc closes it like the ✕ (a capture in progress is cancelled by _cerrar).
+      _root._esc = (e) => { if (e.key === 'Escape' && _root) { e.preventDefault(); e.stopPropagation(); _cerrarIntro(); } };
+      document.addEventListener('keydown', _root._esc, true);
     }
     const tecla = global.JarvisControls?.label?.('mic-ptt') || 'Alt';
     if (paso === 'clave') {
       _root.innerHTML = `
-        <div class="gq-card">
+        <div class="dialog dialog--sm gq-card" role="document">
+          <div class="dialog__header">
+            <h2 class="dialog__title">${_esc(_t('Para hablar hace falta una clave de Groq'))}</h2>
+            <p class="dialog__desc">${_esc(_t('El dictado usa Whisper gratis en Groq. Creá una clave (sin tarjeta) y pegala acá — después podés hablarle a los agentes.'))}</p>
+          </div>
           ${_btnX()}
-          <p class="gq-kicker">${_esc(_t('Dictado'))}</p>
-          <h2>${_esc(_t('Para hablar hace falta una clave de Groq'))}</h2>
-          <p class="gq-msg">${_esc(_t('El dictado usa Whisper gratis en Groq. Creá una clave (sin tarjeta) y pegala acá — después podés hablarle a los agentes.'))}</p>
-          <a class="gq-link" href="${CLAVE_URL}" target="_blank" rel="noopener">${_esc(_t('Sacá una clave gratis de Groq'))} →</a>
-          <label class="gq-lab" for="gq-key">${_esc(_t('Tu clave de Groq'))}</label>
-          <input id="gq-key" class="gq-in" type="password" autocomplete="off" spellcheck="false"
-                 placeholder="gsk_…" />
-          <p class="gq-err" hidden></p>
-          <div class="gq-act">
-            <button type="button" class="gq-btn gq-prim" id="gq-save">${_esc(_t('Guardar y seguir'))}</button>
+          <div class="dialog__body gq-body">
+            <a class="link gq-link" href="${CLAVE_URL}" target="_blank" rel="noopener">${_esc(_t('Sacá una clave gratis de Groq'))} →</a>
+            <label class="field" for="gq-key"><span class="field__label">${_esc(_t('Tu clave de Groq'))}</span>
+              <input id="gq-key" class="input input--mono gq-in" type="password" autocomplete="off" spellcheck="false"
+                     placeholder="gsk_…" />
+              <span class="field__error gq-err" hidden></span></label>
+          </div>
+          <div class="dialog__footer">
+            <button type="button" class="btn btn--lg btn--primary gq-btn" id="gq-save">${_esc(_t('Guardar y seguir'))}</button>
           </div>
         </div>`;
       const inp = _root.querySelector('#gq-key');
@@ -134,23 +141,26 @@
       return;
     }
     _root.innerHTML = `
-      <div class="gq-card">
-        ${_btnX()}
-        <p class="gq-kicker">${_esc(_t('Dictado'))}</p>
-        <h2>${_esc(_t('Elegí la tecla para dictar'))}</h2>
-        <p class="gq-msg">${_esc(_t('Apretá una tecla o un botón del mouse. También podés elegir Mouse 1–4 acá.'))}</p>
-        <button class="gq-keycap settings-keybind set-keybind" data-id="mic-ptt" type="button"
-                aria-label="${_esc(_t('Reasignar la tecla de voz'))}">
-          <span class="settings-kbd">${_esc(_t(tecla))}</span>
-        </button>
-        <div class="gq-mice" role="group" aria-label="${_esc(_t('Botones del mouse'))}">
-          ${MOUSE_BOTONES.map(b => `
-            <button type="button" class="gq-mouse" data-mouse="${b.button}" aria-pressed="false">${_esc(b.label)}</button>
-          `).join('')}
+      <div class="dialog dialog--sm gq-card" role="document">
+        <div class="dialog__header">
+          <h2 class="dialog__title">${_esc(_t('Elegí la tecla para dictar'))}</h2>
+          <p class="dialog__desc">${_esc(_t('Apretá una tecla o un botón del mouse. También podés elegir Mouse 1–4 acá.'))}</p>
         </div>
-        <p class="gq-hint">${_esc(_t('Mouse 1 es el izquierdo, 2 el derecho, 3 el del medio, 4 el de atrás. Por defecto es Alt.'))}</p>
-        <div class="gq-act">
-          <button type="button" class="gq-btn gq-prim" id="gq-done">${_esc(_t('Listo'))}</button>
+        ${_btnX()}
+        <div class="dialog__body gq-body">
+          <button class="btn btn--lg gq-keycap settings-keybind set-keybind" data-id="mic-ptt" type="button"
+                  aria-label="${_esc(_t('Reasignar la tecla de voz'))}">
+            <span class="settings-kbd">${_esc(_t(tecla))}</span>
+          </button>
+          <div class="seg gq-mice" role="group" aria-label="${_esc(_t('Botones del mouse'))}">
+            ${MOUSE_BOTONES.map(b => `
+              <button type="button" class="gq-mouse" data-mouse="${b.button}" aria-pressed="false">${_esc(b.label)}</button>
+            `).join('')}
+          </div>
+          <p class="field__hint gq-hint">${_esc(_t('Mouse 1 es el izquierdo, 2 el derecho, 3 el del medio, 4 el de atrás. Por defecto es Alt.'))}</p>
+        </div>
+        <div class="dialog__footer">
+          <button type="button" class="btn btn--lg btn--primary gq-btn" id="gq-done">${_esc(_t('Listo'))}</button>
         </div>
       </div>`;
     const _marcarMice = () => {

@@ -325,14 +325,6 @@ def _escribir_si_cambio(destino: str, contenido: str, ejecutable: bool = False) 
 # problema medido de CPU). Acá quedan los envoltorios que usa el resto del CLI.
 
 
-def resolver_estado_par(fase, tipo_ia, pane_cmd):
-    """Estado de presencia de un par: 'trabajando' | 'idle' | 'caido'. Puro.
-    Delega en liveness.resolver asumiendo que la sesión existe (este camino solo
-    se llama con panes ya leídos)."""
-    from plotspace.core import liveness
-    return liveness.resolver(fase, tipo_ia, pane_cmd, True)
-
-
 def _estados_pares(terminales, fases, tid_propio):
     """{tid: estado} para el roster, con el liveness compartido y cacheado."""
     from plotspace.core import liveness

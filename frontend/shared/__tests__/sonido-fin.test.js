@@ -57,6 +57,12 @@ assert.strictEqual(S.perfilValido('campana'), 'campana');
 assert.strictEqual(S.perfilValido('inexistente'), S.PERFIL_DEFAULT);
 assert.strictEqual(S.perfilValido(null), S.PERFIL_DEFAULT);
 assert.strictEqual(S.plan('TASK_WHATEVER', { perfil: 'ding', vol: 40 }), null);
+// el aviso de una vigilancia (sections/agentes): su propio tono, igual en todos los perfiles
+const vig = S.plan('VIGILANCIA', { perfil: 'campana', vol: 40 });
+assert.ok(vig && vig.notas.length === 2);
+assert.notDeepStrictEqual(vig.notas, atencion.notas);
+assert.notDeepStrictEqual(vig.notas, def.notas);
+assert.deepStrictEqual(S.plan('VIGILANCIA', { perfil: 'ding', vol: 40 }).notas, vig.notas);
 assert.strictEqual(S.plan('TASK_DONE').tipo, 'sine');   // sin prefs → defaults, no lanza
 
 // ─── preferencias: leer / guardar contra un storage ──────────────────────────────

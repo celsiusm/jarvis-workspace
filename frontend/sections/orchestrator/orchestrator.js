@@ -1,34 +1,37 @@
-// JARVIS — OrchestratorPanel (panel izquierdo premium)
-// Componente vanilla JS: header + esfera + waveform + chat + composer
+// JARVIS — OrchestratorPanel: the «Jarvis» chat in the dock (redesign 2026-12,
+// ade-diseno §8.6). A plain thread: the user's turns as neutral bubbles on the
+// right, Jarvis as plain text, a live row (spinner + what it is doing) while it
+// works, and one composer box (attach · @ file · / command · send/stop).
+// UI only: sending, voice and TTS live in shell/workspace.js, which drives the
+// instance through window.jarvisPanel (addMessage / setMessages /
+// updateMessage / clearMessages / setSphereState / setBusy / setTypingStatus)
+// and receives the user's actions through window._orchOn* callbacks.
 
-/* ── SVG icons (stroke 2px, currentColor) ─────────────────────── */
+/* ── Icons (1.5 stroke, currentColor) ─────────────────────────── */
+const _orchSvg = (d, n = 16, extra = '') =>
+  `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra}>${d}</svg>`;
 const ORCH_SVG = {
-  more: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>`,
-  // Iconos del composer — SET SIMÉTRICO (grid óptico único: viewBox 24, trazo 1.9,
-  // round, sin rellenos que desbalanceen → los 3 leen como un juego coherente).
-  mention: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"/></svg>`,
-  slash:   `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18 15 6"/></svg>`,
-  attach:  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`,
-  // Enviar = flecha ↑ (estándar de los composers de chat modernos).
-  // Minimalista, se lee "enviar" al instante y equilibra el círculo del botón.
-  stop: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`,
-  send: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>`,
-  // Mini-iconos contextuales para quick replies (12px, stroke 1.7px)
-  chip_status:   `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="13" x2="3" y2="9.5"/><line x1="7" y1="13" x2="7" y2="6.5"/><line x1="11" y1="13" x2="11" y2="3.5"/></svg>`,
-  chip_claude:   `<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-opacity="0.5"/><circle cx="8" cy="8" r="2.6" fill="currentColor"/></svg>`,
-  chip_terminal: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5,5 6,8 3.5,11"/><line x1="8" y1="11" x2="12.5" y2="11"/></svg>`,
-  chip_plus:     `<svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="7" y1="2.5" x2="7" y2="11.5"/><line x1="2.5" y1="7" x2="11.5" y2="7"/></svg>`,
-  chip_spark:    `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1l1.4 4.6L14 7l-4.6 1.4L8 13l-1.4-4.6L2 7l4.6-1.4z"/></svg>`,
+  nuevo:   _orchSvg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+  attach:  _orchSvg('<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>'),
+  mention: _orchSvg('<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"/>'),
+  slash:   _orchSvg('<path d="M9 18 15 6"/>'),
+  send:    _orchSvg('<path d="M12 19V5"/><path d="m5 12 7-7 7 7"/>', 16, ' stroke-width="2"'),
+  stop:    '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>',
+  down:    _orchSvg('<path d="m6 9 6 6 6-6"/>', 14),
+  x:       _orchSvg('<path d="M6 6l12 12M18 6L6 18"/>', 14),
+  estado:  _orchSvg('<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>'),
+  claude:  _orchSvg('<path d="M4 17l6-5-6-5M12 19h8"/>'),
+  mas:     _orchSvg('<path d="M12 5v14M5 12h14"/>'),
+  spark:   _orchSvg('<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6z"/>'),
 };
 
-// Mapeo heurístico de label → key del icono. No requiere cambios en el caller.
+// Icon of a suggestion / quick reply from its label (no changes needed in the caller).
 function orchChipIcon(label) {
   const l = (label || '').toLowerCase();
-  if (l.includes('estado') || l.includes('status'))      return ORCH_SVG.chip_status;
-  if (l.includes('claude'))                              return ORCH_SVG.chip_claude;
-  if (l.includes('terminal'))                            return ORCH_SVG.chip_terminal;
-  if (l.startsWith('+') || l.includes('nueva') || l.includes('nuevo')) return ORCH_SVG.chip_plus;
-  return ORCH_SVG.chip_spark;
+  if (l.includes('estado') || l.includes('status')) return ORCH_SVG.estado;
+  if (l.includes('claude') || l.includes('terminal')) return ORCH_SVG.claude;
+  if (l.startsWith('+') || l.includes('nueva') || l.includes('nuevo') || l.includes('new')) return ORCH_SVG.mas;
+  return ORCH_SVG.spark;
 }
 
 /* ── Escape HTML ──────────────────────────────────────────────── */
@@ -36,8 +39,7 @@ function orchEsc(str) {
   return String(str ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-
-/* ── Inline markdown parser (code, em) ───────────────────────── */
+/* ── Inline markdown (code, em) — escapes FIRST ───────────────── */
 function orchParseContent(text) {
   return orchEsc(text)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -45,27 +47,14 @@ function orchParseContent(text) {
     .replace(/\n/g, '<br>');
 }
 
-/* ── Iniciales del avatar (autor → 1-2 letras uppercase) ─────── */
-function orchInitials(author) {
-  const palabras = String(author || '').trim().split(/\s+/).filter(Boolean);
-  if (palabras.length === 0) return 'T';                  // fallback vacío
-  const iniciales = palabras.slice(0, 2).map(p => p[0]).join('').toUpperCase();
-  // 'Tú' → 'T' (una sola palabra acentuada): tomamos solo la primera letra
-  return iniciales || 'T';
-}
+const _orchT = (s) => (window.JarvisI18n?.t ? window.JarvisI18n.t(s) : s);
 
-/* ── Format HH:MM ────────────────────────────────────────────── */
-function orchFmtTime(date) {
-  if (!date) return '';
-  const d = (date instanceof Date) ? date : new Date(date);
-  if (isNaN(d)) return '';
-  return d.toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit', hour12: false });
-}
+// The three suggestions of the empty chat (sent as a message on click).
+const ORCH_SUGERENCIAS = ['Ver estado', 'Lanzar Claude Code', 'Nueva terminal'];
 
 /* ══════════════════════════════════════════════════════════════
    OrchestratorPanel
-   options: { messages, sphereState, model, onSend, onQuickReply,
-              onHeaderAction }
+   options: { messages, sphereState, onSend, onStop, onQuickReply, onHeaderAction }
 ══════════════════════════════════════════════════════════════ */
 class OrchestratorPanel {
   constructor(el, opts = {}) {
@@ -78,12 +67,11 @@ class OrchestratorPanel {
     this.onHeaderAction  = opts.onHeaderAction  || (() => {});
 
     this._userScrolled   = false;
-    this._unreadCount    = 0;        // J2: cuántos mensajes nuevos no leídos
+    this._unreadCount    = 0;        // new messages while scrolled up
 
     this._build();
     this._refs();
     this._bindEvents();
-    this._initConstellation();     // canvas vivo detrás de todo
     this._renderMessages();
     this._updateSphere(this.sphereState);
   }
@@ -92,102 +80,56 @@ class OrchestratorPanel {
   _build() {
     this.el.className = 'orch-panel';
     this.el.setAttribute('role', 'complementary');
-    this.el.setAttribute('aria-label', 'Panel Jarvis');
+    this.el.setAttribute('aria-label', 'Jarvis');
     this.el.dataset.state = this.sphereState;
 
     this.el.innerHTML = `
-      <!-- CONSTELACIÓN (fondo vivo — Jarvis es el nodo central) -->
-      <canvas class="orch-net" id="orch-net" aria-hidden="true"></canvas>
-      <div class="orch-halo" aria-hidden="true"></div>
-      <div class="orch-vignette" aria-hidden="true"></div>
-      <div class="orch-grain" aria-hidden="true"></div>
-
-      <!-- HEADER: la marca Jarvis, prominente y arriba -->
       <header class="orch-header">
-        <div class="orch-brand">
-          <span class="orch-orb" id="orch-orb" aria-hidden="true"></span>
-          <span class="orch-brand-name">Jarvis</span>
-        </div>
-        <div class="orch-more-wrap">
-          <button class="orch-icon-btn" id="orch-btn-more" title="Más opciones" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false">
-            ${ORCH_SVG.more}
-          </button>
-          <div class="orch-more-menu" id="orch-more-menu" role="menu">
-            <button class="orch-more-item" data-action="new-thread" role="menuitem">
-              <span>Nueva conversación</span>
-            </button>
-            <button class="orch-more-item" data-action="history" role="menuitem">
-              <span>Historial de conversaciones</span>
-            </button>
-            <button class="orch-more-item" data-action="export" role="menuitem">
-              <span>Exportar conversación</span>
-            </button>
-            <button class="orch-more-item" data-action="clear-history" role="menuitem">
-              <span>Limpiar historial</span>
-            </button>
-          </div>
-        </div>
+        <span class="orch-title">Jarvis</span>
+        <span class="orch-state" id="orch-state" aria-live="polite"></span>
+        <button class="btn-icon btn-icon--sm orch-nuevo" id="orch-btn-new" type="button"
+                data-tip="Nueva conversación" aria-label="Nueva conversación">${ORCH_SVG.nuevo}</button>
       </header>
 
-      <!-- MESSAGES -->
       <div class="orch-messages-wrap">
-        <main class="orch-messages" id="orch-messages" role="log" aria-label="Conversación" aria-live="polite" tabindex="0">
-        </main>
-        <!-- J2: pill flotante que aparece cuando hay mensajes nuevos y user no
-             está al fondo del scroll. Click → scroll al final. -->
-        <button class="orch-scroll-down" id="orch-scroll-down" type="button" hidden aria-label="Ir al último mensaje">
-          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="3,5 6,8 9,5"/>
-          </svg>
-          <span class="orch-scroll-down-count">0 nuevos</span>
+        <main class="orch-messages" id="orch-messages" role="log" aria-label="Conversación" aria-live="polite" tabindex="0"></main>
+        <!-- New messages while scrolled up: click → jump to the end. -->
+        <button class="btn btn--sm orch-scroll-down" id="orch-scroll-down" type="button" hidden aria-label="Ir al último mensaje">
+          ${ORCH_SVG.down}<span class="orch-scroll-down-count">0 nuevos</span>
         </button>
       </div>
 
-      <!-- COMPOSER -->
       <footer class="orch-composer">
-
-        <!-- Float menus (positioned relative to composer) -->
-        <div class="orch-float-menu" id="orch-mention-menu" role="listbox" aria-label="Archivos del proyecto">
-        </div>
+        <div class="orch-float-menu" id="orch-mention-menu" role="listbox" aria-label="Archivos del proyecto"></div>
         <div class="orch-float-menu" id="orch-slash-menu" role="listbox" aria-label="Comandos disponibles">
           <div class="orch-float-menu-item" role="option" tabindex="0" data-val="clear">
-            <span>Limpiar chat actual</span><strong>/clear</strong>
+            <span>Limpiar el chat</span><strong>/clear</strong>
           </div>
           <div class="orch-float-menu-item" role="option" tabindex="0" data-val="status">
-            <span>Ver estado del workspace</span><strong>/status</strong>
+            <span>Ver el estado del workspace</span><strong>/status</strong>
           </div>
         </div>
 
-        <!-- Image preview (shown when image is attached) -->
-        <div class="orch-image-preview" id="orch-image-preview">
-          <img id="orch-preview-img" alt="Imagen adjunta">
-          <button class="orch-preview-remove" id="orch-preview-remove" aria-label="Quitar imagen"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-        </div>
-
-        <!-- Composer: barra ÚNICA tipo pill (concepto d4): iconos · textarea · enviar -->
         <div class="orch-input-box">
-          <div class="orch-input-left">
-            <button class="orch-input-icon-btn" id="orch-icon-attach" title="Adjuntar imagen" aria-label="Adjuntar imagen">${ORCH_SVG.attach}</button>
-            <input type="file" id="orch-file-input" accept="image/*" hidden aria-hidden="true">
-            <button class="orch-input-icon-btn" id="orch-icon-mention" title="Buscar archivo (@)" aria-label="Buscar archivo">
-              ${ORCH_SVG.mention}
-            </button>
-            <button class="orch-input-icon-btn" id="orch-icon-slash" title="Comandos" aria-label="Comandos de slash">
-              ${ORCH_SVG.slash}
-            </button>
+          <div class="orch-image-preview" id="orch-image-preview">
+            <img id="orch-preview-img" alt="Imagen adjunta">
+            <button class="btn-icon btn-icon--sm orch-preview-remove" id="orch-preview-remove" type="button"
+                    data-tip="Quitar imagen" aria-label="Quitar imagen">${ORCH_SVG.x}</button>
           </div>
-          <textarea
-            id="orch-textarea"
-            class="orch-textarea"
-            placeholder="Escribí o grabá…"
-            rows="1"
-            aria-label="Mensaje para Jarvis"
-            autocomplete="off"
-            spellcheck="true"
-          ></textarea>
-          <button class="orch-send-btn" id="orch-send-btn" disabled aria-label="Enviar mensaje (⌘↵)" title="Enviar (⌘↵)">
-            ${ORCH_SVG.send}
-          </button>
+          <textarea id="orch-textarea" class="orch-textarea" placeholder="Pedile algo a Jarvis" rows="1"
+                    aria-label="Mensaje para Jarvis" autocomplete="off" spellcheck="true"></textarea>
+          <div class="orch-input-bar">
+            <button class="btn-icon btn-icon--sm" id="orch-icon-attach" type="button" data-tip="Adjuntar imagen" data-tip-side="top"
+                    aria-label="Adjuntar imagen">${ORCH_SVG.attach}</button>
+            <input type="file" id="orch-file-input" accept="image/*" hidden aria-hidden="true">
+            <button class="btn-icon btn-icon--sm" id="orch-icon-mention" type="button" data-tip="Mencionar un archivo" data-tip-kbd="@"
+                    data-tip-side="top" aria-label="Mencionar un archivo">${ORCH_SVG.mention}</button>
+            <button class="btn-icon btn-icon--sm" id="orch-icon-slash" type="button" data-tip="Comandos" data-tip-kbd="/"
+                    data-tip-side="top" aria-label="Comandos">${ORCH_SVG.slash}</button>
+            <span class="orch-input-sp"></span>
+            <button class="orch-send-btn" id="orch-send-btn" type="button" disabled
+                    data-tip="Enviar" data-tip-kbd="Enter" data-tip-side="top" aria-label="Enviar">${ORCH_SVG.send}</button>
+          </div>
         </div>
       </footer>
     `;
@@ -196,15 +138,12 @@ class OrchestratorPanel {
   /* ── Cache refs ────────────────────────────────────────────── */
   _refs() {
     const q = id => this.el.querySelector(id);
-    this.$net            = q('#orch-net');            // canvas de la constelación
     this.$messages       = q('#orch-messages');
     this.$textarea       = q('#orch-textarea');
     this.$sendBtn        = q('#orch-send-btn');
     this.$mentionMenu    = q('#orch-mention-menu');
     this.$slashMenu      = q('#orch-slash-menu');
-    this.$btnMore        = q('#orch-btn-more');
-    this.$moreMenu       = q('#orch-more-menu');
-    // Image attach
+    this.$state          = q('#orch-state');
     this.$iconAttach     = q('#orch-icon-attach');
     this.$fileInput      = q('#orch-file-input');
     this.$imgPreview     = q('#orch-image-preview');
@@ -217,87 +156,75 @@ class OrchestratorPanel {
   _bindEvents() {
     const ta = this.$textarea;
 
-    // Textarea: autosize + send-state + menu triggers
     ta.addEventListener('input', () => {
       this._autosize();
       this._updateSendBtn();
       this._checkMenuTriggers();
     });
 
-    // Keyboard shortcuts
     ta.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this._send(); return; }
-      if (e.key === 'Escape')               { this._closeMenus(); return; }
-      if (e.key === 'Tab' && (this.$mentionMenu.classList.contains('open') || this.$slashMenu.classList.contains('open'))) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this._send(); return; }
+      if (e.key === 'Escape') { this._closeMenus(); return; }
+      if ((e.key === 'Tab' || e.key === 'ArrowDown') && (this.$mentionMenu.classList.contains('open') || this.$slashMenu.classList.contains('open'))) {
         e.preventDefault();
-        const firstItem = this.el.querySelector('.orch-float-menu.open .orch-float-menu-item');
-        firstItem?.focus();
+        this.el.querySelector('.orch-float-menu.open .orch-float-menu-item')?.focus();
       }
     });
 
-    // Push-to-talk: el listener global vive en workspace.js (instalarPushToTalk).
-    // workspace.js dispara window._orchOnMicHold / window._orchOnMicRelease
-    // según el binding configurado (default Alt). El panel solo reacciona
-    // a esos callbacks vía start/stopListening (que ya están cableados).
+    // Push-to-talk: the global listener lives in workspace.js (window._orchOnMicHold /
+    // _orchOnMicRelease); the panel only reacts through setSphereState.
 
-    // Send button
     this.$sendBtn.addEventListener('click', () => {
       if (this._busy) this.onStop();
       else this._send();
     });
 
-    // Mic: ya no hay botón en el composer. La voz se activa SIEMPRE desde la
-    // tecla de PTT global (configurable en Controles del sidebar).
-
-    // Scroll detection
     this.$messages.addEventListener('scroll', () => {
       const c = this.$messages;
-      // Si el pane está OCULTO (dock en otra pestaña → display:none) las dims son
-      // 0 y el cálculo daría siempre "al fondo" (false), corrompiendo el flag y
-      // haciendo que al volver el chat salte abajo. Ignoramos esos eventos para
-      // preservar la posición real del usuario. (bug "se va todo para abajo".)
+      // Hidden pane (dock on another tab → display:none): dimensions are 0 and
+      // the math would always say "at the bottom"; ignore to keep the reader's place.
       if (c.clientHeight === 0) return;
       this._userScrolled = (c.scrollTop + c.clientHeight) < (c.scrollHeight - 80);
-      // Si el user vuelve al fondo, resetear contador de no leídos
       if (!this._userScrolled) this._resetUnreadIndicator();
     }, { passive: true });
 
-    // J2: scroll-down button → bajar al final y resetear contador
-    const scrollDownBtn = this.el.querySelector('#orch-scroll-down');
-    scrollDownBtn?.addEventListener('click', () => {
+    this.el.querySelector('#orch-scroll-down')?.addEventListener('click', () => {
       this.$messages.scrollTop = this.$messages.scrollHeight;
       this._resetUnreadIndicator();
     });
 
-    // Mention menu items are populated dynamically in _loadFileMentions()
-
-    // Slash menu items
+    // Float menus: ↑ ↓ between items, Enter/Space picks, Esc back to the textarea.
+    const navMenu = (menu, e) => {
+      const items = [...menu.querySelectorAll('.orch-float-menu-item:not(.orch-mention-skeleton)')];
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+        return true;
+      }
+      if (e.key === 'Escape') { e.preventDefault(); this._closeMenus(); ta.focus(); return true; }
+      return false;
+    };
     this.$slashMenu.querySelectorAll('.orch-float-menu-item').forEach(item => {
       item.addEventListener('click',   () => this._pickSlash(item.dataset.val));
       item.addEventListener('keydown', e => {
+        if (navMenu(this.$slashMenu, e)) return;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._pickSlash(item.dataset.val); }
-        if (e.key === 'Escape') { this._closeMenus(); ta.focus(); }
       });
     });
+    this.$mentionMenu.addEventListener('keydown', e => navMenu(this.$mentionMenu, e));
 
-    // Image attach
+    // Image attach (button, file picker, drag & drop anywhere on the panel)
     this.$iconAttach?.addEventListener('click', () => this.$fileInput?.click());
     this.$fileInput?.addEventListener('change', e => {
       this._handleImageFile(e.target.files[0]);
-      e.target.value = ''; // reset so same file can be re-selected
+      e.target.value = '';   // the same file can be picked again
     });
     this.$previewRm?.addEventListener('click', () => this._clearImage());
-
-    // Drag & drop de imágenes en todo el panel → reusa _handleImageFile
     this.el.addEventListener('dragover', e => {
-      // Solo activar feedback si hay archivos siendo arrastrados (no texto del propio textarea)
-      if (e.dataTransfer.types?.includes('Files')) {
-        e.preventDefault();
-        this.el.classList.add('drag-over');
-      }
+      if (e.dataTransfer.types?.includes('Files')) { e.preventDefault(); this.el.classList.add('drag-over'); }
     });
     this.el.addEventListener('dragleave', e => {
-      // Solo quitar si salimos del panel (no de un hijo interno)
       if (!this.el.contains(e.relatedTarget)) this.el.classList.remove('drag-over');
     });
     this.el.addEventListener('drop', e => {
@@ -307,51 +234,30 @@ class OrchestratorPanel {
       if (file) this._handleImageFile(file);
     });
 
-    // Icon buttons del input bar
     this.el.querySelector('#orch-icon-mention')?.addEventListener('click', () => {
       ta.value += '@'; ta.focus(); this._checkMenuTriggers();
     });
     this.el.querySelector('#orch-icon-slash')?.addEventListener('click', () => {
       if (!ta.value.trim()) { ta.value = '/'; ta.focus(); this._checkMenuTriggers(); }
     });
+    this.el.querySelector('#orch-btn-new')?.addEventListener('click', () => this.onHeaderAction('new-thread'));
 
-    // Header: solo el menú "⋯" (historial/nueva sesión viven adentro, ya no
-    // como botones sueltos del header — pedido del usuario 2026-07-04).
-    this.$btnMore?.addEventListener('click', e => {
-      e.stopPropagation();
-      this._toggleMoreMenu();
-    });
-    this.$moreMenu?.querySelectorAll('.orch-more-item').forEach(item => {
-      item.addEventListener('click', () => {
-        const action = item.dataset.action;
-        this._closeMoreMenu();
-        this.onHeaderAction(action);
-      });
+    // Suggestions / quick replies (delegated: the thread is re-rendered often)
+    this.$messages.addEventListener('click', e => {
+      const b = e.target.closest('[data-q]');
+      if (b && this.$messages.contains(b)) this.onQuickReply(b.dataset.q);
     });
 
-    // Close menus on outside click
     document.addEventListener('click', e => {
-      if (!this.el.contains(e.target)) {
-        this._closeMenus();
-        this._closeMoreMenu();
-      }
+      if (!this.el.contains(e.target)) this._closeMenus();
     }, true);
   }
 
-  _toggleMoreMenu() {
-    const open = this.$moreMenu.classList.toggle('open');
-    this.$btnMore.setAttribute('aria-expanded', open ? 'true' : 'false');
-  }
-  _closeMoreMenu() {
-    this.$moreMenu?.classList.remove('open');
-    this.$btnMore?.setAttribute('aria-expanded', 'false');
-  }
-
-  /* ── Textarea autosize ─────────────────────────────────────── */
+  /* ── Textarea autosize (1–8 lines) ─────────────────────────── */
   _autosize() {
     const ta = this.$textarea;
     ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, 128) + 'px';
+    ta.style.height = Math.min(ta.scrollHeight, 22 * 8 + 4) + 'px';
   }
 
   _updateSendBtn() {
@@ -359,32 +265,27 @@ class OrchestratorPanel {
     this.$sendBtn.disabled = !this.$textarea.value.trim() && !this._pendingImg;
   }
 
-  // Mientras Jarvis procesa, el botón de enviar pasa a DETENER (cancela la
-  // consulta; las acciones que ya empezaron a ejecutarse se completan).
+  // While Jarvis works, send becomes STOP (cancels the query; actions that
+  // already started are completed).
   setBusy(busy) {
     this._busy = !!busy;
     this.$sendBtn.classList.toggle('is-stop', this._busy);
     this.$sendBtn.innerHTML = this._busy ? ORCH_SVG.stop : ORCH_SVG.send;
-    // En español: el motor i18n los traduce (y ahora respeta el cambio).
-    this.$sendBtn.setAttribute('aria-label', this._busy ? 'Detener' : 'Enviar mensaje (⌘↵)');
-    this.$sendBtn.title = this._busy ? 'Detener' : 'Enviar (⌘↵)';
+    // In Spanish: the i18n engine translates them (and follows the change).
+    const t = this._busy ? 'Detener' : 'Enviar';
+    this.$sendBtn.setAttribute('aria-label', t);
+    this.$sendBtn.setAttribute('data-tip', t);
+    if (this._busy) this.$sendBtn.removeAttribute('data-tip-kbd');
+    else this.$sendBtn.setAttribute('data-tip-kbd', 'Enter');
     this._updateSendBtn();
   }
 
-  // Línea de estado dentro de la burbuja de "escribiendo": qué contexto
-  // recibió Jarvis y qué archivo está leyendo, en vez de tres puntitos mudos.
+  // The live row's text: which context Jarvis got and which file it is reading.
   setTypingStatus(texto) {
     if (!this.$messages) return;
     if (!this.$messages.querySelector('.orch-typing')) this._showTyping();
-    const burbuja = this.$messages.querySelector('.orch-typing .orch-typing-bubble');
-    if (!burbuja) return;
-    let linea = burbuja.querySelector('.orch-typing-status');
-    if (!linea) {
-      linea = document.createElement('span');
-      linea.className = 'orch-typing-status';
-      burbuja.appendChild(linea);
-    }
-    linea.textContent = texto || '';
+    const linea = this.$messages.querySelector('.orch-typing .orch-typing-status');
+    if (linea) linea.textContent = texto || 'Pensando…';
   }
 
   /* ── Menu triggers ─────────────────────────────────────────── */
@@ -396,7 +297,7 @@ class OrchestratorPanel {
     const atMatch = /@(\w*)$/.exec(before);
     if (atMatch) {
       this._closeMenu(this.$slashMenu);
-      this._loadFileMentions(atMatch[1]); // async, fire-and-forget
+      this._loadFileMentions(atMatch[1]);
     } else if (/^\/\w*$/.test(before.trimStart())) {
       this._openMenu(this.$slashMenu);
       this._closeMenu(this.$mentionMenu);
@@ -406,20 +307,8 @@ class OrchestratorPanel {
   }
 
   async _loadFileMentions(query) {
-    // Skeleton: 3 filas shimmer mientras esperamos la respuesta de _orchGetFiles.
     this.$mentionMenu.innerHTML = `
-      <div class="orch-float-menu-item orch-mention-skeleton" aria-hidden="true">
-        <div class="skeleton" style="height:12px;width:55%"></div>
-        <div class="skeleton" style="height:10px;width:25%"></div>
-      </div>
-      <div class="orch-float-menu-item orch-mention-skeleton" aria-hidden="true">
-        <div class="skeleton" style="height:12px;width:42%"></div>
-        <div class="skeleton" style="height:10px;width:30%"></div>
-      </div>
-      <div class="orch-float-menu-item orch-mention-skeleton" aria-hidden="true">
-        <div class="skeleton" style="height:12px;width:60%"></div>
-        <div class="skeleton" style="height:10px;width:20%"></div>
-      </div>`;
+      <div class="orch-float-menu-item orch-mention-skeleton" aria-hidden="true"><span class="spinner"></span><span>Buscando archivos…</span></div>`;
     this._openMenu(this.$mentionMenu);
 
     const archivos = await window._orchGetFiles?.(query) ?? [];
@@ -431,13 +320,13 @@ class OrchestratorPanel {
       item.className = 'orch-float-menu-item';
       item.setAttribute('role', 'option');
       item.setAttribute('tabindex', '0');
+      item.setAttribute('data-i18n-skip', '');
       const name = f.path.split('/').pop();
       item.innerHTML = `<span>${orchEsc(name)}</span><strong>${orchEsc(f.path)}</strong>`;
       const pick = () => this._pickFile(f.path);
       item.addEventListener('click', pick);
       item.addEventListener('keydown', e => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
-        if (e.key === 'Escape') { this._closeMenus(); this.$textarea.focus(); }
       });
       this.$mentionMenu.appendChild(item);
     }
@@ -462,7 +351,6 @@ class OrchestratorPanel {
 
   _pickSlash(val) {
     this._closeMenus();
-    // Comandos con efecto inmediato:
     if (val === 'clear') {
       this.$textarea.value = '';
       this._autosize();
@@ -470,7 +358,7 @@ class OrchestratorPanel {
       this.onHeaderAction('new-thread');
       return;
     }
-    // El resto se inserta como texto y se manda al backend
+    // The rest is inserted as text and sent to the backend
     this.$textarea.value = `/${val} `;
     this._autosize();
     this._updateSendBtn();
@@ -501,9 +389,7 @@ class OrchestratorPanel {
       const mediaType = header.match(/data:([^;]+)/)?.[1] || 'image/jpeg';
       this._pendingImg = { base64: data, mediaType };
       if (this.$previewImg) this.$previewImg.src = dataUrl;
-      if (this.$imgPreview) this.$imgPreview.style.display = 'flex';
-      // H2: marcar el composer para que el CSS active el glow extra en send
-      this.el.querySelector('.orch-composer')?.setAttribute('data-has-image', 'true');
+      this.$imgPreview?.classList.add('on');
       this._updateSendBtn();
       this.$textarea.focus();
     };
@@ -513,8 +399,7 @@ class OrchestratorPanel {
   _clearImage() {
     this._pendingImg = null;
     if (this.$previewImg) this.$previewImg.src = '';
-    if (this.$imgPreview) this.$imgPreview.style.display = 'none';
-    this.el.querySelector('.orch-composer')?.removeAttribute('data-has-image');
+    this.$imgPreview?.classList.remove('on');
     this._updateSendBtn();
   }
 
@@ -524,25 +409,13 @@ class OrchestratorPanel {
 
   setSphereState(state) {
     this.sphereState = state;
-    this._updateSphere(state);   // la constelación (rAF) lee this.sphereState
-    // E2: typing indicator visible solo cuando Jarvis está "produciendo" output
-    // Y ya hay conversación. Con el HERO a la vista (primer contacto), NO metemos
-    // la burbuja suelta en la esquina: el hero mismo pasa a "Pensando" (ver
-    // _updateHeroVoice) para no romper el momento editorial de la constelación.
+    this._updateSphere(state);
+    // The live row shows only once there is a conversation; in the empty
+    // state the empty state itself switches to «Pensando…».
     const heroUp = !!this.$messages?.querySelector('.orch-empty');
-    if ((state === 'processing' || state === 'responding') && !heroUp) {
-      this._showTyping();
-    } else {
-      this._hideTyping();
-    }
-    // Estado de voz en el hero: "Te estoy escuchando…" + transcript en vivo
-    // (listening) / "Pensando" (processing) sobre la constelación — el momento
-    // que pedía el concepto d4. Autocontenido: reacciona al estado que ya llega.
+    if ((state === 'processing' || state === 'responding') && !heroUp) this._showTyping();
+    else this._hideTyping();
     this._updateHeroVoice(state);
-    // H3: composer marca data-recording cuando estamos en listening — CSS
-    // muestra un pulso violeta en el border del input box (no movemos la
-    // waveform DOM porque eso requiere reparentar; basta con el feedback
-    // visual en el lugar donde el usuario está mirando).
     const composer = this.el.querySelector('.orch-composer');
     if (composer) {
       if (state === 'listening') composer.setAttribute('data-recording', 'true');
@@ -550,10 +423,9 @@ class OrchestratorPanel {
     }
   }
 
-  // Hero editorial ⇄ estado de voz. Con el hero a la vista, mientras Jarvis
-  // escucha reemplazamos el saludo por "Te estoy escuchando…" + el transcript
-  // en vivo (lo lee del textarea, que es donde workspace.js va volcando el STT
-  // parcial — así no tocamos el pipeline de voz). Al procesar → "Pensando".
+  // Empty state ⇄ voice: while Jarvis listens, the description becomes
+  // «Te estoy escuchando…» + the live transcript (read from the textarea,
+  // where workspace.js writes the partial STT); while processing, «Pensando…».
   _updateHeroVoice(state) {
     const empty = this.$messages?.querySelector('.orch-empty');
     if (!empty) { this._stopTranscriptEcho(); return; }
@@ -565,10 +437,10 @@ class OrchestratorPanel {
       this._startTranscriptEcho(tr);
     } else if (state === 'processing' || state === 'responding') {
       empty.dataset.voice = 'thinking';
-      if (label) label.textContent = 'Pensando';
+      if (label) label.textContent = 'Pensando…';
       this._stopTranscriptEcho();
       if (tr) tr.textContent = (this.$textarea?.value || '').trim();
-    } else {                                  // idle → vuelve el saludo
+    } else {
       delete empty.dataset.voice;
       this._stopTranscriptEcho();
       if (tr) tr.textContent = '';
@@ -579,7 +451,7 @@ class OrchestratorPanel {
     this._stopTranscriptEcho();
     if (!tr) return;
     const tick = () => {
-      if (!tr.isConnected) { this._stopTranscriptEcho(); return; }   // hero reemplazado por el chat
+      if (!tr.isConnected) { this._stopTranscriptEcho(); return; }
       tr.textContent = (this.$textarea?.value || '').trim();
       this._echoRaf = requestAnimationFrame(tick);
     };
@@ -590,29 +462,15 @@ class OrchestratorPanel {
     this._echoRaf = null;
   }
 
-  // E2: insertar/quitar burbuja con 3 dots animados al final del log.
-  // Se llama desde setSphereState. Es idempotente.
+  // Live row at the end of the thread (idempotent).
   _showTyping() {
     if (!this.$messages) return;
-    if (this.$messages.querySelector('.orch-typing')) return; // ya está
-    this.$messages.querySelector('.orch-empty')?.remove();    // salir del hero
-    const el = document.createElement('article');
-    el.className = 'orch-msg orch-typing';
-    el.dataset.role = 'jarvis';
-    el.setAttribute('aria-label', 'Jarvis está escribiendo');
-    el.innerHTML = `
-      <div class="orch-msg-head">
-        <div class="orch-avatar orch-avatar-jarvis" aria-hidden="true">J</div>
-        <div class="orch-msg-meta">
-          <span class="orch-msg-author">Jarvis</span>
-          <span class="orch-msg-badge">orchestrator</span>
-        </div>
-      </div>
-      <div class="orch-typing-bubble" role="status" aria-live="polite">
-        <span class="orch-typing-dot"></span>
-        <span class="orch-typing-dot"></span>
-        <span class="orch-typing-dot"></span>
-      </div>`;
+    if (this.$messages.querySelector('.orch-typing')) return;
+    this.$messages.querySelector('.orch-empty')?.remove();
+    const el = document.createElement('div');
+    el.className = 'orch-typing';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `<span class="spinner"></span><span class="orch-typing-status" data-i18n-skip>${orchEsc(_orchT('Pensando…'))}</span>`;
     this.$messages.appendChild(el);
     this._syncConv();
     if (!this._userScrolled) {
@@ -625,33 +483,30 @@ class OrchestratorPanel {
   }
 
   addMessage(msg) {
-    // Si Jarvis manda un mensaje real, el typing indicator deja de tener sentido
-    if (msg.role === 'jarvis') { this._hideTyping(); }
-    // Transición hero → chat: si estábamos en el hero, reconstruir (el hero se
-    // reemplaza por el day-divider + el primer mensaje).
+    if (msg.role === 'jarvis') this._hideTyping();
     const enHero = !!this.$messages.querySelector('.orch-empty');
     this.messages.push(msg);
     if (enHero) this._renderMessages();
     else this._appendMessage(msg);
+    // The live row always stays last.
+    const typing = this.$messages.querySelector('.orch-typing');
+    if (typing) this.$messages.appendChild(typing);
     this._syncConv();
     if (!this._userScrolled) {
-      requestAnimationFrame(() => {
-        this.$messages.scrollTop = this.$messages.scrollHeight;
-      });
+      requestAnimationFrame(() => { this.$messages.scrollTop = this.$messages.scrollHeight; });
     } else {
-      // J2: el user no está al fondo — incrementar contador de no leídos
       this._unreadCount++;
       this._renderUnreadIndicator();
     }
   }
 
-  // Actualiza el contenido de un mensaje YA renderizado (por id) — lo usa el
-  // streaming del orquestador para revelar la respuesta token a token sin
-  // re-crear la burbuja. Solo re-renderiza el cuerpo (no toca avatar/head).
+  // Updates the content of a message ALREADY rendered (by id) — the
+  // orchestrator's streaming reveals the answer token by token without
+  // re-creating the row.
   updateMessage(id, content) {
     const m = this.messages.find(x => x.id === id);
     if (m) m.content = content;
-    const art = this.$messages?.querySelector(`article[data-id="${id}"]`);
+    const art = this.$messages?.querySelector(`article[data-id="${CSS.escape(String(id))}"]`);
     if (art) {
       const body = art.querySelector('.orch-msg-body');
       if (body) body.innerHTML = orchParseContent(content);
@@ -666,9 +521,8 @@ class OrchestratorPanel {
     if (!btn) return;
     if (this._unreadCount > 0) {
       const lbl = btn.querySelector('.orch-scroll-down-count');
-      // La palabra pasa por i18n (un template "{n} nuevo" calzaría con cualquier «X nuevo»).
-      const _t = (s) => (window.JarvisI18n?.t ? window.JarvisI18n.t(s) : s);
-      if (lbl) lbl.textContent = `${this._unreadCount} ${_t(this._unreadCount === 1 ? 'nuevo' : 'nuevos')}`;
+      // The word goes through i18n (a "{n} nuevo" template would match any «X nuevo»).
+      if (lbl) lbl.textContent = `${this._unreadCount} ${_orchT(this._unreadCount === 1 ? 'nuevo' : 'nuevos')}`;
       btn.hidden = false;
     } else {
       btn.hidden = true;
@@ -684,52 +538,35 @@ class OrchestratorPanel {
     this._renderMessages();
   }
 
-  // Limpia los mensajes. Útil al iniciar un thread nuevo.
   clearMessages() {
     this.messages = [];
     this._renderMessages();
-  }
-
-  // Devuelve copia plana de los mensajes (para guardar/exportar).
-  getMessages() {
-    return this.messages.map(m => ({
-      role:      m.role,
-      author:    m.author,
-      content:   m.content,
-      timestamp: m.timestamp,
-    }));
   }
 
   /* ══════════════════════════════════════════════════════════
      PRIVATE RENDER
   ══════════════════════════════════════════════════════════ */
 
+  // State in the header: nothing when idle, «Escuchando» (info dot) or a
+  // spinner + «Pensando» / «Respondiendo». data-state stays on .orch-panel.
   _updateSphere(state) {
-    // El estado ahora se comunica por la CONSTELACIÓN (color + ondas) + el orbe
-    // de la marca. Sin chip "EN REPOSO" (pedido del usuario 2026-07-04).
-    this.el.dataset.state = state;                       // .orch-panel[data-state]
-    const orb = this.el.querySelector('#orch-orb');
-    if (orb) orb.dataset.state = state;
-    // Al entrar a un estado activo, disparamos una onda que recorre la red.
-    if (state === 'listening' || state === 'processing' || state === 'responding') {
-      this._spawnWave(state === 'processing' ? 0.55 : state === 'responding' ? 0.9 : 0.75);
-    }
+    this.el.dataset.state = state;
+    const st = this.$state || this.el.querySelector('#orch-state');
+    if (!st) return;
+    const txt = { listening: 'Escuchando', processing: 'Pensando', responding: 'Respondiendo' }[state];
+    st.innerHTML = !txt ? ''
+      : `${state === 'listening' ? '<span class="dot dot--info"></span>' : '<span class="spinner"></span>'}<span>${orchEsc(txt)}</span>`;
   }
 
-  // Se llama en cada cambio de mensajes.
-  // data-conv sobre .orch-panel: '1' cuando hay conversación (la red se atenúa
-  // para dar contraste al chat) · '0' en el hero (la red brilla plena).
+  // data-conv on .orch-panel: '1' with a conversation, '0' on the empty state.
   _syncConv() {
-    const activo = !this._isHeroState()
-                 || !!this.$messages?.querySelector('.orch-typing');
+    const activo = !this._isHeroState() || !!this.$messages?.querySelector('.orch-typing');
     this.el.dataset.conv = activo ? '1' : '0';
   }
 
-  // El saludo de bienvenida ("¿Qué hacemos, señor?") lo inyecta workspace.js como
-  // un MENSAJE (setMessages / nuevoThread) — pero en el diseño d4 ese saludo ES el
-  // HERO editorial gigante sobre la constelación, no una burbuja de chat. Detectamos
-  // ese caso para mostrar el hero (y mantener la red brillante) hasta que haya un
-  // turno REAL del usuario. Sin esto el hero no se veía NUNCA en la app real.
+  // workspace.js injects the welcome greeting as a MESSAGE (setMessages /
+  // nuevaConversacion). A chat with only that greeting renders as the EMPTY
+  // STATE until a real user turn arrives.
   _isWelcomeMsg(m) {
     if (!m || m.role !== 'jarvis') return false;
     if (String(m.id || '').startsWith('welcome')) return true;
@@ -741,397 +578,77 @@ class OrchestratorPanel {
     return this.messages.length === 1 && this._isWelcomeMsg(this.messages[0]);
   }
 
-  /* ══════════════════════════════════════════════════════════
-     CONSTELACIÓN — Jarvis es el nodo central de una red viva.
-     Al hablar, ondas recorren la red y encienden los nodos; la
-     red vibra con tu voz real (window._orchVoiceLevel/_orchVoiceBins,
-     publicados por el analyser del PTT en workspace.js).
-     Portado del concepto D4 (preview-orquestador/d4.html).
-  ══════════════════════════════════════════════════════════ */
-  _initConstellation() {
-    const cv = this.$net;
-    if (!cv || !cv.getContext) return;
-    const ctx = cv.getContext('2d');
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    const DPR = Math.min(window.devicePixelRatio || 1, 2);
-    const EMPTY_BINS = new Array(64).fill(0);
-
-    // Colores oklch que ESPEJAN los tokens (el canvas no lee var(--ob-*)).
-    const COL = {
-      accent: a => `oklch(61% 0.22 293 / ${a})`,
-      accFg:  a => `oklch(80% 0.14 293 / ${a})`,
-      info:   a => `oklch(78% 0.15 230 / ${a})`,
-      fg:     a => `oklch(97% 0.006 300 / ${a})`,
-      line:   a => `oklch(44% 0.026 300 / ${a})`,
-    };
-
-    // PRNG determinista → misma red en cada carga
-    const mulberry = seed => () => {
-      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
-      let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-    const rng = mulberry(20260704);
-
-    const RINGS = [
-      { r: 0.17, n: 5 }, { r: 0.30, n: 7 }, { r: 0.44, n: 9 }, { r: 0.58, n: 10 },
-      { r: 0.72, n: 8 }, { r: 0.86, n: 7 }, { r: 1.00, n: 6 },
-    ];
-    const nodes = [];
-    nodes.push({ nx: 0, ny: 0, r: 0, central: true, size: 1, bin: 0, tw: 0, da: 0, dsx: 0.11, dsy: 0.09, dpx: 0, dpy: 0, lit: 0, x: 0, y: 0 });
-    const addNode = (nx, ny, r) => nodes.push({
-      nx, ny, r, central: false,
-      size: 0.32 + (1 - Math.min(r, 1)) * 0.5 + rng() * 0.22,
-      bin: Math.min(63, Math.floor(r * 30) + (nodes.length * 7) % 22),
-      tw: rng() * Math.PI * 2,
-      da: 0.008 + rng() * 0.014, dsx: 0.05 + rng() * 0.12, dsy: 0.05 + rng() * 0.12,
-      dpx: rng() * Math.PI * 2, dpy: rng() * Math.PI * 2, lit: 0, x: 0, y: 0,
-    });
-    RINGS.forEach(ring => {
-      const off = rng() * Math.PI * 2;
-      for (let i = 0; i < ring.n; i++) {
-        const a = off + (i / ring.n) * Math.PI * 2 + (rng() - 0.5) * 0.34;
-        const rr = ring.r + (rng() - 0.5) * 0.055;
-        addNode(Math.cos(a) * rr, Math.sin(a) * rr, rr);
-      }
-    });
-    for (let s = 0; s < 9; s++) {
-      const a2 = rng() * Math.PI * 2, rr2 = 1.12 + rng() * 0.30;
-      addNode(Math.cos(a2) * rr2, Math.sin(a2) * rr2, rr2);
-    }
-    let maxR = 0; nodes.forEach(n => { if (n.r > maxR) maxR = n.r; });
-
-    const edges = [], seen = {};
-    for (let i = 0; i < nodes.length; i++) {
-      const ds = [];
-      for (let j = 0; j < nodes.length; j++) {
-        if (j === i) continue;
-        const dx = nodes[i].nx - nodes[j].nx, dy = nodes[i].ny - nodes[j].ny;
-        ds.push([dx * dx + dy * dy, j]);
-      }
-      ds.sort((a, b) => a[0] - b[0]);
-      const k = nodes[i].central ? 6 : 3;
-      for (let m = 0; m < k && m < ds.length; m++) {
-        const d = Math.sqrt(ds[m][0]), jj = ds[m][1];
-        if (m > 0 && d > 0.44) break;
-        const key = Math.min(i, jj) + '-' + Math.max(i, jj);
-        if (seen[key]) continue; seen[key] = 1;
-        edges.push({ a: i, b: jj, base: Math.max(0.08, 0.2 - d * 0.22) });
-      }
-    }
-
-    this._nodes = nodes; this._edges = edges; this._maxR = maxR;
-    this._waves = [];
-    this._cyanEnv = 0; this._lastWave = -9999;
-    this._netCtx = ctx; this._netReduce = reduce;
-
-    let W = 0, H = 0, cx = 0, cy = 0, scale = 0;
-    const sizeCanvas = () => {
-      const w = this.el.clientWidth || 320, h = this.el.clientHeight || 480;
-      W = cv.width = Math.round(w * DPR); H = cv.height = Math.round(h * DPR);
-      cv.style.width = w + 'px'; cv.style.height = h + 'px';
-      cx = W * 0.5; cy = H * 0.42;
-      scale = Math.min(W, H) * 0.62;
-    };
-    sizeCanvas();
-    if ('ResizeObserver' in window) {
-      this._netRO = new ResizeObserver(() => sizeCanvas());
-      this._netRO.observe(this.el);
-    } else {
-      window.addEventListener('resize', sizeCanvas);
-    }
-
-    const WAVE_TRAVEL = 1500;
-    const draw = () => {
-      this._netRaf = requestAnimationFrame(draw);
-      // Panel oculto (dock en otra pestaña) → no dibujar (ahorra CPU)
-      if (this.el.clientWidth === 0) return;
-      if (cv.width !== Math.round(this.el.clientWidth * DPR)) sizeCanvas();
-
-      const now = performance.now();
-      const state = this.sphereState;
-      const level = Math.max(0, Math.min(1, window._orchVoiceLevel || 0));
-      const bins = window._orchVoiceBins || EMPTY_BINS;
-      ctx.clearRect(0, 0, W, H);
-
-      const listening = state === 'listening';
-      this._cyanEnv += ((listening ? 1 : 0) - this._cyanEnv) * 0.08;
-      const cyanEnv = this._cyanEnv;
-
-      if (!reduce) {
-        const interval = state === 'listening' ? 820 : state === 'responding' ? 1150
-                       : state === 'processing' ? 640 : 0;
-        if (interval && now - this._lastWave > interval) {
-          this._lastWave = now;
-          this._spawnWave(state === 'processing' ? 0.5 : state === 'responding' ? 0.85 : 0.7);
-        }
-      }
-
-      const t = now / 1000;
-      for (let a = 0; a < nodes.length; a++) {
-        const n = nodes[a], wob = reduce ? 0 : n.da;
-        n.x = cx + (n.nx + Math.sin(t * n.dsx + n.dpx) * wob) * scale;
-        n.y = cy + (n.ny + Math.cos(t * n.dsy * 0.9 + n.dpy) * wob) * scale;
-      }
-      const waves = this._waves;
-      for (let w = 0; w < waves.length; w++) {
-        waves[w].wr = ((now - waves[w].t0) / WAVE_TRAVEL) * maxR;
-        if (waves[w].wr > maxR * 1.18) { waves.splice(w, 1); w--; }
-      }
-
-      const sig = 0.055;
-      for (let b2 = 0; b2 < nodes.length; b2++) {
-        const nd = nodes[b2];
-        nd.lit *= 0.92;
-        let ig = 0;
-        for (let wv = 0; wv < waves.length; wv++) {
-          const dr = Math.abs(nd.r - waves[wv].wr);
-          let g = Math.exp(-(dr * dr) / (2 * sig * sig)) * waves[wv].strength;
-          g *= (1 - Math.min((now - waves[wv].t0) / WAVE_TRAVEL, 1) * 0.35);
-          if (g > ig) ig = g;
-        }
-        if (ig > nd.lit) nd.lit = ig;
-      }
-
-      ctx.globalCompositeOperation = 'lighter';
-      const glow = 0.5 + level * 0.9;
-      const strokeSeg = (u, v) => { ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(v.x, v.y); ctx.stroke(); };
-      for (let e = 0; e < edges.length; e++) {
-        const na = nodes[edges[e].a], nb = nodes[edges[e].b];
-        const litL = (na.lit + nb.lit) * 0.5;
-        let alpha = reduce ? edges[e].base * 0.9 + litL * 0.4 : edges[e].base * (0.55 + glow * 0.5) + litL * 0.5;
-        if (alpha < 0.015) continue;
-        if (alpha > 0.9) alpha = 0.9;
-        ctx.lineWidth = (0.8 + litL * 1.6) * DPR;
-        if (cyanEnv < 0.98) { ctx.strokeStyle = COL.line(alpha * (1 - cyanEnv) * 0.8 + litL * 0.3 * (1 - cyanEnv)); strokeSeg(na, nb); }
-        if (litL > 0.04 || cyanEnv > 0.02) {
-          ctx.strokeStyle = cyanEnv > 0.02 ? COL.info(alpha * cyanEnv * 0.7 + litL * 0.3) : COL.accent(litL * 0.45);
-          strokeSeg(na, nb);
-        }
-      }
-
-      for (let r2 = 0; r2 < waves.length; r2++) {
-        const rr3 = waves[r2].wr * scale;
-        if (rr3 <= 2) continue;
-        const wage2 = (now - waves[r2].t0) / WAVE_TRAVEL;
-        const ra = (1 - Math.min(wage2, 1)) * 0.24 * waves[r2].strength;
-        ctx.lineWidth = 1.6 * DPR;
-        ctx.strokeStyle = cyanEnv > 0.4 ? COL.info(ra) : COL.accFg(ra);
-        ctx.beginPath(); ctx.arc(cx, cy, rr3, 0, Math.PI * 2); ctx.stroke();
-      }
-
-      const drawGlow = (gx, gy, gr, bri) => {
-        const aV = Math.min(bri, 1.4);
-        if (cyanEnv < 0.98) {
-          const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-          g.addColorStop(0, COL.accFg(0.5 * aV * (1 - cyanEnv)));
-          g.addColorStop(0.4, COL.accent(0.18 * aV * (1 - cyanEnv)));
-          g.addColorStop(1, COL.accent(0));
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.fill();
-        }
-        if (cyanEnv > 0.02) {
-          const g2 = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
-          g2.addColorStop(0, COL.info(0.5 * aV * cyanEnv));
-          g2.addColorStop(0.4, COL.info(0.18 * aV * cyanEnv));
-          g2.addColorStop(1, COL.info(0));
-          ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.fill();
-        }
-      };
-      for (let p = 0; p < nodes.length; p++) {
-        const no = nodes[p]; if (no.central) continue;
-        const rNorm = Math.min(no.r / maxR, 1);
-        const twk = reduce ? 0.5 : (0.5 + 0.5 * Math.sin(t * 0.6 + no.tw)) * 0.9;
-        const binB = (bins[no.bin] || 0) * Math.pow(1 - rNorm, 1.6) * 0.7;
-        let B = 0.14 + twk * 0.16 + no.lit * 1.0 + binB + level * 0.12;
-        if (B > 1.5) B = 1.5;
-        drawGlow(no.x, no.y, (2.4 + no.size * 5.0 + B * 7.5) * DPR, B);
-      }
-
-      const cn = nodes[0];
-      const beat = 1 + level * 0.55 + Math.sin(t * 2.2) * 0.04 + cn.lit * 0.4;
-      drawGlow(cn.x, cn.y, (10 + level * 10) * DPR * beat * 2.6, 1.4);
-
-      ctx.globalCompositeOperation = 'source-over';
-      const dotColor = (al, lit) => lit > 0.35
-        ? COL.fg(Math.min(0.6 + lit * 0.5, 1))
-        : (cyanEnv > 0.4 ? COL.info(al) : COL.accFg(al));
-      for (let q = 0; q < nodes.length; q++) {
-        const nq = nodes[q]; if (nq.central) continue;
-        const rN2 = Math.min(nq.r / maxR, 1);
-        const twk2 = reduce ? 0.5 : (0.5 + 0.5 * Math.sin(t * 0.6 + nq.tw)) * 0.9;
-        let B2 = 0.16 + twk2 * 0.18 + nq.lit * 1.0 + (bins[nq.bin] || 0) * Math.pow(1 - rN2, 1.6) * 0.6 + level * 0.12;
-        if (B2 > 1) B2 = 1;
-        const dot = (0.7 + nq.size * 1.5 + B2 * 1.4) * DPR;
-        ctx.beginPath(); ctx.arc(nq.x, nq.y, dot, 0, Math.PI * 2);
-        ctx.fillStyle = dotColor(0.35 + B2 * 0.65, nq.lit); ctx.fill();
-      }
-
-      ctx.beginPath(); ctx.arc(cn.x, cn.y, (5 + level * 4) * DPR * beat, 0, Math.PI * 2);
-      const cg = ctx.createRadialGradient(cn.x, cn.y, 0, cn.x, cn.y, (6 + level * 5) * DPR * beat);
-      cg.addColorStop(0, COL.fg(0.98));
-      cg.addColorStop(0.5, cyanEnv > 0.4 ? COL.info(0.85) : COL.accFg(0.9));
-      cg.addColorStop(1, cyanEnv > 0.4 ? COL.info(0) : COL.accent(0));
-      ctx.fillStyle = cg; ctx.fill();
-      ctx.beginPath(); ctx.arc(cn.x, cn.y, (9 + level * 8) * DPR * beat, 0, Math.PI * 2);
-      ctx.lineWidth = 1.4 * DPR;
-      ctx.strokeStyle = cyanEnv > 0.4 ? COL.info(0.4 + level * 0.4) : COL.accFg(0.35 + level * 0.4);
-      ctx.stroke();
-    };
-    this._netRaf = requestAnimationFrame(draw);
-  }
-
-  _spawnWave(strength) {
-    if (this._netReduce || !this._waves) return;
-    this._waves.push({ t0: performance.now(), strength, wr: 0 });
-    if (this._waves.length > 6) this._waves.shift();
-  }
-
   _renderMessages() {
     this.$messages.innerHTML = '';
     this._syncConv();
 
-    // I1: empty state editorial cuando no hay mensajes.
-    // Muestra la mark "J" grande + una frase editorial — coherente con el home/sidebar.
     if (this._isHeroState()) {
-      // Hero de la constelación: el saludo gigante pisa la red (el nodo central
-      // = Jarvis late detrás). Quick actions cablean a onQuickReply.
       const empty = document.createElement('div');
       empty.className = 'orch-empty';
       empty.innerHTML = `
-        <span class="orch-eyebrow">Red de agentes</span>
-        <h1 class="orch-greet">¿Qué hacemos, <span class="k">señor</span>?</h1>
-        <p class="orch-greet-sub">Sostené tu tecla de voz y hablá, o escribí abajo. Coordino agentes y les reparto el trabajo por vos.</p>
-        <!-- Estado de voz: reemplaza al saludo mientras Jarvis escucha/piensa (concepto d4) -->
+        <p class="orch-empty-t">Jarvis</p>
+        <p class="orch-empty-d orch-greet-sub">Pedile algo con la voz o escribiendo: coordina los agentes de este proyecto y les reparte el trabajo.</p>
         <div class="orch-voice" aria-hidden="true">
-          <span class="orch-voice-orbit"><i></i><i></i><i></i></span>
-          <span class="orch-voice-label">Te estoy escuchando…</span>
+          <p class="orch-voice-label">Te estoy escuchando…</p>
           <p class="orch-voice-transcript" data-i18n-skip></p>
         </div>
-        <div class="orch-hero-qa" role="group" aria-label="Acciones rápidas">
-          <button class="orch-hero-chip" type="button" data-q="Ver estado">
-            <span class="orch-chip-icon" aria-hidden="true">${ORCH_SVG.chip_status}</span><span>Ver estado</span>
-          </button>
-          <button class="orch-hero-chip" type="button" data-q="Lanzar Claude Code">
-            <span class="orch-chip-icon" aria-hidden="true">${ORCH_SVG.chip_claude}</span><span>Lanzar Claude Code</span>
-          </button>
-          <button class="orch-hero-chip" type="button" data-q="Nueva terminal">
-            <span class="orch-chip-icon" aria-hidden="true">${ORCH_SVG.chip_terminal}</span><span>Nueva terminal</span>
-          </button>
+        <div class="orch-sugs" role="group" aria-label="Sugerencias">
+          ${ORCH_SUGERENCIAS.map(s => `
+            <button class="row orch-sug" type="button" data-q="${orchEsc(s)}">${orchChipIcon(s)}<span class="row__title">${orchEsc(s)}</span></button>`).join('')}
         </div>`;
-      empty.querySelectorAll('.orch-hero-chip').forEach(chip => {
-        chip.addEventListener('click', () => this.onQuickReply(chip.dataset.q));
-      });
       this.$messages.appendChild(empty);
+      this._updateHeroVoice(this.sphereState);
       return;
     }
 
-    const div = document.createElement('div');
-    div.className = 'orch-day-divider';
-    div.setAttribute('aria-hidden', 'true');
-    const now = new Date();
-    div.textContent = `TODAY · ${now.toLocaleTimeString('es-PY', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
-    this.$messages.appendChild(div);
-
-    this.messages.forEach((m, idx) => this._appendMessage(m, idx));
-
-    requestAnimationFrame(() => {
-      this.$messages.scrollTop = this.$messages.scrollHeight;
-    });
+    this.messages.forEach(m => this._appendMessage(m));
+    requestAnimationFrame(() => { this.$messages.scrollTop = this.$messages.scrollHeight; });
   }
 
-  // idx: índice del mensaje en el render inicial del thread → setea --i para
-  // el stagger de la animación de entrada. Mensajes agregados de a uno (sin
-  // idx) usan --i:0 (sin delay).
-  _appendMessage(msg, idx = 0) {
+  _appendMessage(msg) {
+    // The welcome greeting is the empty state, not a turn: once the
+    // conversation starts it isn't repeated at the top of the thread.
+    if (this._isWelcomeMsg(msg)) return;
     const art = document.createElement('article');
+    const jarvis = msg.role === 'jarvis';
     art.className = 'orch-msg';
     art.dataset.id   = msg.id ?? '';
-    art.dataset.role = msg.role === 'jarvis' ? 'jarvis' : 'user';
-    art.style.setProperty('--i', Math.min(idx, 12));
-    // Autor y contenido traducidos acá: el observer de i18n no puede partir
-    // "Autor: texto" (un solo atributo) y el cuerpo vive en zona sin traducir.
-    const _tA = (s) => (window.JarvisI18n?.t ? window.JarvisI18n.t(s) : s);
-    const _cont = msg.role === 'jarvis' ? _tA(msg.content) : msg.content;
-    art.setAttribute('aria-label', `${orchEsc(_tA(msg.author))}: ${orchEsc(_cont)}`);
-    art.innerHTML  = this._buildMsgHTML(msg);
+    art.dataset.role = jarvis ? 'jarvis' : 'user';
+    // Author + content translated here: the i18n observer can't split
+    // "Author: text" (one attribute) and the body is a no-translate zone.
+    const cont = jarvis ? _orchT(msg.content) : msg.content;
+    art.setAttribute('aria-label', `${_orchT(jarvis ? 'Jarvis' : 'Vos')}: ${cont}`);
+    art.innerHTML = this._buildMsgHTML(msg);
     this.$messages.appendChild(art);
-
-    art.querySelectorAll('.orch-chip').forEach(chip => {
-      // El texto del chip puede llevar icono al inicio — extraer solo el label limpio
-      const label = (chip.dataset.label || chip.textContent).trim();
-      chip.addEventListener('click', () => this.onQuickReply(label));
-    });
   }
 
   _buildMsgHTML(msg) {
-    const time    = orchFmtTime(msg.timestamp);
-    const isJarv  = msg.role === 'jarvis';
-    const avClass = isJarv ? 'orch-avatar-jarvis' : 'orch-avatar-user';
-    const badge   = msg.badge
-      ? `<span class="orch-msg-badge">${orchEsc(msg.badge)}</span>`
-      : '';
-    const body    = orchParseContent(msg.content);
     const replies = (msg.quickReplies?.length)
       ? `<div class="orch-quick-replies" role="group" aria-label="Respuestas rápidas">
            ${msg.quickReplies.map(r => `
-             <button class="orch-chip" type="button" data-label="${orchEsc(r)}">
-               <span class="orch-chip-icon" aria-hidden="true">${orchChipIcon(r)}</span>
-               <span>${orchEsc(r)}</span>
-             </button>`).join('')}
+             <button class="btn btn--sm orch-chip" type="button" data-q="${orchEsc(r)}">${orchChipIcon(r)}<span>${orchEsc(r)}</span></button>`).join('')}
          </div>`
       : '';
-
-    // Avatar:
-    //   - Jarvis → mark "J" Instrument Serif italic (coherente con sidebar/home brand)
-    //   - User   → iniciales derivadas de msg.author (primeras letras de las
-    //     primeras 2 palabras, uppercase). Fallback 'TÚ' → 'T'.
-    const avInner = isJarv ? 'J' : orchInitials(msg.author);
-    return `
-      <div class="orch-msg-head">
-        <div class="orch-avatar ${avClass}" aria-hidden="true">${avInner}</div>
-        <div class="orch-msg-meta">
-          <span class="orch-msg-author">${orchEsc(msg.author)}</span>
-          ${badge}
-          <span class="orch-msg-time">${time}</span>
-        </div>
-      </div>
-      <div class="orch-msg-body" data-i18n-skip>${body}</div>
-      ${replies}
-    `;
+    return `<div class="orch-msg-body" data-i18n-skip>${orchParseContent(msg.content)}</div>${replies}`;
   }
 }
 
 /* ══════════════════════════════════════════════════════════════
-   Integración con workspace.js
-   Reemplaza el panel-left y expone window.jarvisPanel
+   Wiring with workspace.js: mounts on #orch-panel, exposes window.jarvisPanel
 ══════════════════════════════════════════════════════════════ */
 document.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('orch-panel');
   if (!container) return;
 
-  // Arranca en el HERO de la constelación (saludo gigante + quick actions).
-  // El historial real lo carga workspace.js con setMessages() al conectar.
+  // Starts on the empty state; workspace.js loads the real thread with setMessages().
   const panel = new OrchestratorPanel(container, {
     messages:    [],
     sphereState: 'idle',
-
-    onSend(text, imagenBase64, mediaType) {
-      // Bridge → workspace.js
-      window._orchOnSend?.(text, imagenBase64, mediaType);
-    },
-    onQuickReply(text) {
-      window._orchOnSend?.(text);
-    },
-    onStop() {
-      window._orchOnStop?.();
-    },
-    onHeaderAction(action) {
-      // Bridge → workspace.js: 'history' | 'new-thread' | 'export' | 'clear-history'
-      window._orchOnHeaderAction?.(action);
-    },
+    onSend(text, imagenBase64, mediaType) { window._orchOnSend?.(text, imagenBase64, mediaType); },
+    onQuickReply(text) { window._orchOnSend?.(text); },
+    onStop() { window._orchOnStop?.(); },
+    onHeaderAction(action) { window._orchOnHeaderAction?.(action); },   // 'new-thread'
   });
 
-  // Exponer globalmente para workspace.js
   window.jarvisPanel = panel;
 });

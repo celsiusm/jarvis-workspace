@@ -102,6 +102,30 @@ def valores_locales(raiz):
                     vals.append(('cli-account', h))
     except OSError:
         pass
+    # App passwords of the agents' mailboxes (data/conexiones/<id>/secreto,
+    # plotspace/core/correo.py): one value per file.
+    try:
+        base = os.path.join(raiz, 'data', 'conexiones')
+        for cid in os.listdir(base):
+            try:
+                with open(os.path.join(base, cid, 'secreto'), encoding='utf-8') as f:
+                    v = f.read().strip()
+            except OSError:
+                continue
+            if len(v) >= 8:
+                vals.append(('conexion-correo', v))
+    except OSError:
+        pass
+    # API keys of the AI companies connected in ⚙ → Modelos (data/proveedores.json,
+    # plotspace/core/proveedores.py): {"<company>": {"clave": "...", ...}}.
+    try:
+        prov = json.load(open(os.path.join(raiz, 'data', 'proveedores.json'), encoding='utf-8'))
+        for pid, g in (prov.items() if isinstance(prov, dict) else []):
+            v = (g or {}).get('clave') if isinstance(g, dict) else None
+            if isinstance(v, str) and len(v) >= 8:
+                vals.append((f'proveedor-{pid}', v))
+    except (OSError, ValueError):
+        pass
     return vals
 
 
@@ -214,6 +238,15 @@ def encontrar_secretos(texto, valores=()):
     return hallazgos
 
 
+def sin_lineas_quitadas(texto):
+    """Blank out the REMOVED lines of a unified diff ('-', not the '---' file
+    header): deleting a line can't leak anything, and scanning them blocked
+    every commit that removed old code with a token-looking constant. Blanked,
+    not dropped, so the reported line numbers still match the diff."""
+    return '\n'.join('' if (l.startswith('-') and not l.startswith('---')) else l
+                     for l in texto.splitlines())
+
+
 def _mascara(valor):
     return valor[:8] + '…' + f'({len(valor)} chars)'
 
@@ -232,7 +265,7 @@ def main():
     if '--origen' in sys.argv:
         origen = sys.argv[sys.argv.index('--origen') + 1]
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    texto = sys.stdin.read()
+    texto = sin_lineas_quitadas(sys.stdin.read())
     hallazgos = encontrar_secretos(texto, valores=valores_locales(raiz))
     if not hallazgos:
         return 0

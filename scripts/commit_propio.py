@@ -115,18 +115,6 @@ def trailer_atribucion(nombre, mi_tid):
     return f'Jarvis-Agent: {quien} (tid {mi_tid})'
 
 
-def elegir_staged(dirty, mios, extras):
-    """What to stage: dirty ∩ mine (basename-tolerant match) + extras."""
-    out = []
-    for f in dirty:
-        if any(gp._match_archivo(m, f) for m in mios) and f not in out:
-            out.append(f)
-    for e in extras:
-        if e not in out:
-            out.append(e)
-    return out
-
-
 def _dirty(raiz):
     r = subprocess.run(['git', 'status', '--porcelain'], capture_output=True,
                        text=True, cwd=raiz, timeout=15)

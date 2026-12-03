@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from plotspace.core.mailbox import (
-    PROTOCOLO, construir_avisos, leer_lineas_nuevas, resolver_destinos,
+    construir_avisos, leer_lineas_nuevas, resolver_destinos,
     clase_de_mensaje, debe_despertar,
 )
 
@@ -133,26 +133,6 @@ def test_construir_avisos_resumen_acotado():
     assert len(avisos[0]['resumen']) <= 140
 
 
-def test_protocolo_ya_no_instruye_broadcast():
-    assert '@todos' not in PROTOCOLO
-    assert '1 CONCRETE recipient' in PROTOCOLO
-    # La guía nueva: probá/verificá en TU terminal, sin avisar al resto.
-    assert 'your terminal' in PROTOCOLO.lower()
-
-
-def test_protocolo_no_promete_entrega_en_vivo():
-    # La entrega in-terminal está OFF a propósito desde 2026-06-18 (interrumpía
-    # a los agentes). El protocolo NO debe seguir prometiendo que Jarvis tipea
-    # el mensaje en la terminal del destinatario — era mentira y el receptor,
-    # confiado, no leía el archivo (permisos PERMISO/OK quedaban colgados).
-    p = PROTOCOLO.lower()
-    assert 'no hace falta que él mire el archivo' not in PROTOCOLO
-    assert 'entrega el mensaje en vivo' not in p
-    # La guía correcta: el canal es por archivo, el receptor LEE el MAILBOX.
-    assert 'mailbox.md' in p
-    assert ('read your messages' in p)
-
-
 # ─── leer_lineas_nuevas (lectura incremental robusta del MAILBOX) ─────────────
 # Los bugs que esto mata (2026-06-10): el watcher hacía f.seek(offset) en modo
 # texto (UnicodeDecodeError si el offset caía a mitad de un char multibyte → el
@@ -237,7 +217,7 @@ def test_armar_digest_corto_y_accionable():
     d = armar_digest(msgs)
     assert '2 mensajes' in d
     assert 'de Backend: cambié el endpoint' in d
-    assert 'MAILBOX.md' in d
+    assert 'jv msg' in d, 'la respuesta va por jv, no a mano en el archivo'
     assert len(d) < 800, 'el digest no puede ser un choclo'
     assert armar_digest([]) == ''
 
@@ -365,17 +345,6 @@ def test_handoff_va_primero_y_entero():
     assert 'de B' in lineas[1], 'el HANDOFF va primero'
     assert 'contexto contexto' in d and len([l for l in lineas if 'de B' in l][0]) > 320, \
         'el HANDOFF no se trunca a 300 (un handoff cortado es peor que ninguno)'
-
-
-def test_protocolo_manda_a_leer_con_jv_inbox_no_el_archivo_entero():
-    """El bloque viejo decía «LEÉ .jarvis/MAILBOX.md — revisalo seguido (antes
-    de cada commit…)» mientras el bloque jv decía lo contrario. Las dos
-    instrucciones convivían inyectadas en cada agente; el que obedecía la vieja
-    pagaba ~14K tokens por lectura (el archivo llegó a 58 KB)."""
-    p = PROTOCOLO.lower()
-    assert 'jv inbox' in p
-    assert 'whole' in p
-    assert 'antes de cada commit' not in p
 
 
 def test_archivar_mailbox_tambien_por_bytes(tmp_path):

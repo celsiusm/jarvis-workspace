@@ -73,7 +73,7 @@ def test_warnings_de_stderr_no_son_archivos(monkeypatch):
 def test_endpoints_de_review_no_bloquean_el_loop():
     for fn in (review.review_por_agente, review.commit_por_agente,
                review.estado_review, review.git_diff_archivo,
-               review.git_blame_linea, review.review_file):
+               review.review_file):
         assert not inspect.iscoroutinefunction(fn), fn.__name__
 
 

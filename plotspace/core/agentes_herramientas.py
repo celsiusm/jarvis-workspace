@@ -4,16 +4,25 @@
                       decide sola o muestra la tarjeta «Permitir / Denegar» en el chat
   navegador_*         su navegador propio (core/agentes_pc.NavegadorAgente)
   pantalla_*          la computadora de la persona (sólo si está encendida y hay backend)
+  escritorio_*        su escritorio virtual propio (core/agentes_escritorio, Xvfb)
+  proyectos_ver · terminal_tarea · terminal_estado
+                      pasarle tareas a terminales de Jarvis (core/agentes_delegar)
   recordar / olvidar  su memoria (se le inyecta en cada turno)
   pedir_a_agente      le pide algo a otro agente y espera su respuesta
 
-`catalogo(agente)` arma la lista que ve el CLI; `llamar(motor, agente, …)`
-ejecuta y devuelve un resultado MCP ({content: [...], isError}).
+`catalogo(agente)` arma la lista que ve el CLI — sólo con las PARTES de «Esta
+computadora» que están prendidas (core/agentes_computadora); `llamar(motor,
+agente, …)` ejecuta y devuelve un resultado MCP ({content: [...], isError}).
 """
 import json
 import secrets
 
+from plotspace.core import agentes_computadora as C
+from plotspace.core import agentes_delegar as DEL
+from plotspace.core import agentes_escritorio as ESC
 from plotspace.core import agentes_flujo as F
+from plotspace.core import rutinas_herramientas as RH      # rutina_* · correo_* (core/rutinas_herramientas.py)
+from plotspace.core import agentes_pc as PC
 from plotspace.core.agentes_pc import backend_pantalla, computadoras
 
 _MOTIVO = {'type': 'string', 'description': 'Por qué lo hacés, en una línea (se muestra si hay que pedir permiso).'}
@@ -40,6 +49,11 @@ NAVEGADOR = [
     _t('navegador_scroll', 'Scrollea la página.',
        {'direccion': {'type': 'string', 'enum': ['abajo', 'arriba']}, 'cantidad': {'type': 'integer'}}),
     _t('navegador_atras', 'Vuelve a la página anterior.'),
+    _t('navegador_pestanas', 'Lista tus pestañas (la activa marcada). Con `usar` cambiás a otra; con `cerrar` '
+       'cerrás una.', {'usar': {'type': 'integer'}, 'cerrar': {'type': 'integer'}}),
+    _t('navegador_dialogo', 'Responde el diálogo que abrió la página (alert, confirm o prompt).',
+       {'accion': {'type': 'string', 'enum': ['aceptar', 'cancelar']}, 'texto': {'type': 'string'},
+        'motivo': _MOTIVO}, ['accion']),
 ]
 
 PANTALLA = [
@@ -70,10 +84,28 @@ PROPIAS = [
 
 
 def catalogo(agente: dict) -> list:
-    tools = list(PROPIAS) + list(NAVEGADOR)
-    if agente.get('computadora') and backend_pantalla():
+    tools = list(PROPIAS) + RH.catalogo(agente)
+    if C.parte_activa('navegador'):
+        tools += NAVEGADOR
+    if agente.get('computadora') and C.parte_activa('pantalla') and backend_pantalla():
         tools += PANTALLA
+    if C.disponible('escritorio'):
+        tools += ESC.HERRAMIENTAS
+    if C.disponible('terminales'):
+        tools += DEL.HERRAMIENTAS
     return tools
+
+
+def _parte_de(nombre: str):
+    if nombre.startswith('navegador_'):
+        return 'navegador'
+    if nombre.startswith('pantalla_'):
+        return 'pantalla'
+    if nombre in ESC.NOMBRES:
+        return 'escritorio'
+    if nombre in DEL.NOMBRES:
+        return 'terminales'
+    return None
 
 
 def _texto(t: str, error: bool = False) -> dict:
@@ -91,7 +123,7 @@ def _imagen(b64: str, texto: str = '') -> dict:
 
 
 _ACTUAN = {'navegador_click', 'navegador_escribir', 'navegador_tecla', 'navegador_abrir',
-           'navegador_scroll', 'navegador_atras'}
+           'navegador_scroll', 'navegador_atras', 'navegador_dialogo'}
 
 
 async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
@@ -110,38 +142,70 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
             if d.get('behavior') != 'allow':
                 return _texto(d.get('message') or 'La persona no lo permitió.', True)
 
+        if nombre in RH.NOMBRES:
+            return await RH.llamar(motor, agente, nombre, args)
+
+        parte = _parte_de(nombre)
+        if parte and not C.parte_activa(parte):
+            return _texto('La persona apagó esa parte de la computadora (⚙ → Computadora).', True)
+
         if nombre.startswith('navegador_'):
             nav = computadoras.nav(aid)
             if nombre in _ACTUAN and nav.persona_tiene_control():
-                return _texto('La persona tiene el control de tu navegador. No actúes: esperá a que te lo '
-                              'devuelva y después mirá de nuevo con navegador_ver.', True)
+                # Como OpenBot: la acción ESPERA a que la persona devuelva el control.
+                await motor._emit({'type': 'agente_control', 'agente_id': aid, 'quien': 'persona',
+                                   'esperando': True, 'fuente': 'navegador'})
+                r = await nav.esperar_control()
+                await motor._emit({'type': 'agente_control', 'agente_id': aid, 'quien': nav.control,
+                                   'esperando': False, 'fuente': 'navegador'})
+                if r['sigue']:
+                    return _texto(f'La persona tiene el control de tu navegador y no te lo devolvió en '
+                                  f'{int(PC.ESPERA_CONTROL_S)} s. No actúes: probá más tarde o preguntale.', True)
+                if r['cambio']:
+                    return _texto(f'La persona usó tu navegador mientras lo tenía: ahora está en {r["url"]} — '
+                                  f'«{r["titulo"]}». No hice nada: mirá con navegador_ver y seguí desde ahí.')
             if not nav.abierto:
                 await computadoras.reservar(aid)
-            if nombre == 'navegador_abrir':
-                return _texto(await nav.abrir(args.get('url')))
+            if nav.dialogo and nombre not in ('navegador_dialogo', 'navegador_pestanas'):
+                return _texto(nav.texto_dialogo(), True)
             if nombre == 'navegador_ver':
                 img, texto = await nav.ver()
-                return _imagen(img, texto)
-            if nombre == 'navegador_click':
-                return _texto(await nav.click(args.get('ref'), args.get('x'), args.get('y'), bool(args.get('doble'))))
-            if nombre == 'navegador_escribir':
-                return _texto(await nav.escribir(args.get('texto'), args.get('ref'), bool(args.get('enter'))))
-            if nombre == 'navegador_tecla':
-                return _texto(await nav.tecla(args.get('tecla')))
-            if nombre == 'navegador_scroll':
-                return _texto(await nav.scroll(args.get('direccion') or 'abajo', args.get('cantidad') or 1))
-            if nombre == 'navegador_atras':
-                return _texto(await nav.atras())
+                return _imagen(img, texto) if img else _texto(texto)
+            if nombre == 'navegador_pestanas':
+                if args.get('cerrar') is not None:
+                    return _texto(await nav.cerrar_pestana(args['cerrar']))
+                if args.get('usar') is not None:
+                    return _texto(await nav.usar_pestana(args['usar']))
+                await nav.asegurar()
+                return _texto(_texto_pestanas(await nav.pestanas()))
+            if nombre in _ACTUAN:
+                return _texto(await C.con_recibo(aid, nombre, args, 'navegador', nav.captura,
+                                                 lambda: _accion_nav(nav, nombre, args)))
 
         if nombre.startswith('pantalla_'):
             if not agente.get('computadora'):
                 return _texto('Este agente no tiene permiso para usar la computadora de la persona.', True)
             p = computadoras.pantalla
+            if p.parada(aid):
+                return _texto('La persona paró el uso de su pantalla en esta tarea. No la vuelvas a usar: '
+                              'contale qué estabas haciendo y seguí sin ella.', True)
             if nombre == 'pantalla_ver':
                 img, w, h = await p.capturar()
                 return _imagen(img, f'Captura de {w}×{h}. Usá estas coordenadas.')
+            await p.adquirir(aid, agente.get('nombre') or '')     # mouse y teclado: un agente a la vez
+
+            async def despues():
+                img, _, _ = await p.capturar()
+                return img
+            antes = p.ultima
             tipo = nombre.split('_', 1)[1]
-            return _texto(await p.accion(tipo, args))
+            return _texto(await C.con_recibo(aid, nombre, args, 'pantalla',
+                                             _primero_antes(antes, despues), lambda: p.accion(tipo, args)))
+
+        if nombre in ESC.NOMBRES:
+            return await ESC.llamar(agente, nombre, args)
+        if nombre in DEL.NOMBRES:
+            return await DEL.llamar(agente, nombre, args)
 
         if nombre == 'recordar':
             texto = str(args.get('texto') or '').strip()[:500]
@@ -169,3 +233,46 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
 
 def categoria_publica(nombre: str) -> str:
     return F.categoria(nombre)
+
+
+async def _accion_nav(nav, nombre: str, args: dict) -> str:
+    if nombre == 'navegador_abrir':
+        return await nav.abrir(args.get('url'))
+    if nombre == 'navegador_click':
+        return await nav.click(args.get('ref'), args.get('x'), args.get('y'), bool(args.get('doble')))
+    if nombre == 'navegador_escribir':
+        return await nav.escribir(args.get('texto'), args.get('ref'), bool(args.get('enter')))
+    if nombre == 'navegador_tecla':
+        return await nav.tecla(args.get('tecla'))
+    if nombre == 'navegador_scroll':
+        return await nav.scroll(args.get('direccion') or 'abajo', args.get('cantidad') or 1)
+    if nombre == 'navegador_atras':
+        return await nav.atras()
+    if nombre == 'navegador_dialogo':
+        return await nav.responder_dialogo(args.get('accion') or 'cancelar', args.get('texto'))
+    raise ValueError(f'acción desconocida: {nombre}')
+
+
+def _texto_pestanas(pestanas: list) -> str:
+    if not pestanas:
+        return 'No hay pestañas abiertas.'
+    lineas = ['Tus pestañas (usá el número en navegador_pestanas):']
+    for p in pestanas:
+        marca = ' ← activa' if p['activa'] else ''
+        nec = f' [necesita: {p["necesita"]}]' if p.get('necesita') else ''
+        lineas.append(f'[{p["n"]}] {p["titulo"] or "(sin título)"} — {p["url"]}{marca}{nec}')
+    return '\n'.join(lineas)
+
+
+def _primero_antes(antes, despues):
+    """Captura para el recibo de la pantalla de la persona: la PRIMERA vez
+    (antes) reusa la última que miró el agente — capturar su escritorio cuesta
+    ~1 s en WSL —; la segunda (después) captura de verdad."""
+    estado = {'n': 0}
+
+    async def cap():
+        estado['n'] += 1
+        if estado['n'] == 1:
+            return antes
+        return await despues()
+    return cap

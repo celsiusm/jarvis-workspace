@@ -1,9 +1,10 @@
-// JARVIS — «Nuevo agente» (Ctrl+\ · botón de la franja · estado vacío del
-// proyecto). Grilla de tarjetas, una por CLI: tocás una y esa terminal se crea
-// en el proyecto actual — sin cantidades, sin mensaje, sin números. Las flechas
-// recorren la grilla y Enter crea. Los CLIs que faltan instalar se ven en su
-// lugar, atenuados, con «Instalar» (shared/cli-instalar.js).
-// onPick({[tipo]: 1}, null) → workspace.js crea la terminal.
+// JARVIS — «Nuevo agente» (Ctrl+\ · the sidebar's compose icon · the empty
+// project). A palette-style list (spec §8.10): one row per CLI — logo, name,
+// what it is and its active account. Type to filter («cod» → Codex), ↑/↓ +
+// Enter or 1–9 to create that terminal in the current project. CLIs that are
+// not installed follow under «Sin instalar» with an «Instalar» button whose
+// tooltip shows the exact command (shared/cli-instalar.js runs it).
+// onPick({[tipo]: 1}, null) → workspace.js creates the terminal.
 (function (global) {
   'use strict';
 
@@ -18,25 +19,31 @@
     { tipo: 'pi',          label: 'Pi',          desc: 'El agente de Earendil' },
     { tipo: 'manual',      label: 'Shell',       desc: 'Terminal sin agente' },
   ];
-  const COLS = 3;
 
-  /** Nueva posición en la grilla para una flecha (null si la tecla no mueve).
-   *  Horizontal recorre en orden (pasa de fila); vertical se queda en la columna. */
-  function moverEnGrilla(idx, key, cols, total) {
+  const _norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+  /** Options matching the filter (label, id or description); order kept. */
+  function filtrar(opciones, q) {
+    const f = _norm(q).trim();
+    if (!f) return (opciones || []).slice();
+    return (opciones || []).filter((o) => _norm(o.label).includes(f) || _norm(o.tipo).includes(f) || _norm(o.desc).includes(f));
+  }
+
+  /** ↑/↓/Home/End on a list of `total` rows (wraps). null = the key doesn't move. */
+  function moverEnLista(idx, key, total) {
     if (!total) return null;
     const i = Math.min(Math.max(0, idx | 0), total - 1);
-    if (key === 'ArrowRight') return (i + 1) % total;
-    if (key === 'ArrowLeft') return (i - 1 + total) % total;
-    if (key === 'ArrowDown') return i + cols < total ? i + cols : i % cols;
-    if (key === 'ArrowUp') {
-      if (i - cols >= 0) return i - cols;
-      const ultFila = Math.floor((total - 1) / cols) * cols;
-      const j = ultFila + (i % cols);
-      return j < total ? j : j - cols;
-    }
+    if (key === 'ArrowDown') return (i + 1) % total;
+    if (key === 'ArrowUp') return (i - 1 + total) % total;
     if (key === 'Home') return 0;
     if (key === 'End') return total - 1;
     return null;
+  }
+
+  /** Quick-select digit 1–9 → row index (only with an empty filter). */
+  function teclaRapida(key, filtro) {
+    if (String(filtro || '').trim()) return null;
+    return /^[1-9]$/.test(String(key)) ? Number(key) - 1 : null;
   }
 
   // ¿El elemento enfocado debe bloquear el atajo Ctrl+\? (true = no abrir)
@@ -48,139 +55,113 @@
     return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || !!el.isContentEditable;
   }
 
-  /** Línea chica de la tarjeta: la cuenta activa de ese CLI (si hay) o su descripción. */
+  /** The row's secondary line: the CLI's active account (if any), else what it is. */
   function lineaTarjeta(opcion, cuentas) {
     const c = (Array.isArray(cuentas) ? cuentas : []).find((x) => x && x.activa && x.tipo === opcion.tipo);
     return c ? (c.label || c.email || opcion.desc) : opcion.desc;
   }
 
-  const pure = { OPCIONES, COLS, moverEnGrilla, focoBloqueaAtajo, lineaTarjeta };
+  const pure = { OPCIONES, filtrar, moverEnLista, teclaRapida, focoBloqueaAtajo, lineaTarjeta };
   global.QuickPicker = Object.assign(global.QuickPicker || {}, { _pure: pure, ...pure });
 
   if (typeof document !== 'undefined') {
-    let _el = null, _onPick = null, _prevFocus = null, _sel = 0;
-    let _clisEstado = null;                         // GET /api/clis (null = no lo sé todavía)
-    let _orden = OPCIONES.map((o) => o.tipo);       // orden mostrado (usables primero)
+    let _el = null, _onPick = null, _prevFocus = null, _sel = 0, _vis = [];
+    let _clisEstado = null;                          // GET /api/clis (null = unknown yet)
     const _I = () => global.JarvisCliInstalar;
     const _t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const _ICO_BAJAR = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7.2 8 10.4l3.2-3.2M3 13h10"/></svg>';
-    const _ICO_SITIO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5H4A1.5 1.5 0 0 0 2.5 5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V9.5M9.5 2.5h4v4M13.5 2.5 7.5 8.5"/></svg>';
-
-    const _tarjetas = () => [..._el.querySelectorAll('.qp-card')];
+    const $ = (sel) => _el && _el.querySelector(sel);
     const _faltaDe = (tipo) => { const st = (_clisEstado || []).find((c) => c.id === tipo); return !!st && !st.instalado; };
 
     function _build() {
       _el = document.createElement('div');
-      _el.className = 'qp-overlay';
+      _el.className = 'pal-scrim qp-scrim';
       _el.hidden = true;
       _el.innerHTML = `
-        <div class="qp-panel" role="dialog" aria-modal="true" aria-labelledby="qp-tit" tabindex="-1">
-          <div class="qp-head">
-            <div class="qp-head-txt">
-              <h2 class="qp-title" id="qp-tit">Nuevo agente</h2>
-              <p class="qp-sub"><span>Se crea en</span> <b class="qp-proyecto" data-i18n-skip></b></p>
-            </div>
-            <button class="qp-x" type="button" title="Cerrar (Esc)" aria-label="Cerrar"><svg viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m2 2 8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+        <div class="pal qp" role="dialog" aria-modal="true" aria-label="${esc(_t('Nuevo agente'))}">
+          <div class="pal-in">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"/></svg>
+            <input type="text" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" placeholder="${esc(_t('Nuevo agente: elegí qué terminal abrir…'))}">
+            <span class="qp-donde" data-i18n-skip></span>
           </div>
-          <div class="qp-grid" role="listbox" aria-label="Agentes">
-            ${OPCIONES.map((o) => `
-              <div class="qp-card cli-fila" data-tipo="${o.tipo}" role="option" aria-selected="false" tabindex="-1">
-                <span class="qp-logo">${global.cliLogo ? global.cliLogo(o.tipo, 26) : ''}</span>
-                <b class="qp-name" data-i18n-skip>${esc(o.label)}</b>
-                <small class="qp-line"></small>
-                <small class="qp-falta" hidden>Falta instalar</small>
-                ${o.tipo !== 'manual' ? '<span class="cli-inst" role="button" tabindex="0" hidden></span>' : ''}
-              </div>`).join('')}
-          </div>
+          <div class="pal-list qp-list" role="listbox"></div>
+          <div class="pal-foot"><span><span class="kbd">↑↓</span>${esc(_t('navegar'))}</span><span><span class="kbd">↵</span>${esc(_t('crear'))}</span><span><span class="kbd">1–9</span>${esc(_t('elegir rápido'))}</span><span><span class="kbd">Esc</span>${esc(_t('cerrar'))}</span></div>
         </div>`;
       document.body.appendChild(_el);
-      _el.addEventListener('click', (e) => {
-        if (e.target === _el) { cerrar(); return; }
-        if (e.target.closest('.qp-x')) { cerrar(); return; }
-        const card = e.target.closest('.qp-card');
-        if (!card) return;
-        if (e.target.closest('.cli-inst')) { e.stopPropagation(); _instalar(card.dataset.tipo); return; }
-        _crear(card.dataset.tipo);
-      });
-      _el.addEventListener('mousemove', (e) => {
-        const card = e.target.closest('.qp-card');
-        if (card) _seleccionar(_orden.indexOf(card.dataset.tipo), false);
-      });
-      _el.addEventListener('keydown', (e) => {
+      const inp = $('.pal-in input');
+      inp.addEventListener('input', () => { _sel = 0; _pintar(); });
+      inp.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); return; }
-        if (e.key === 'Enter' || e.key === ' ') {
-          if (e.target.closest?.('.cli-inst')) { e.preventDefault(); e.stopPropagation(); _instalar(e.target.closest('.qp-card').dataset.tipo); return; }
-          e.preventDefault(); e.stopPropagation();
-          _crear(_orden[_sel]);
-          return;
-        }
-        const n = moverEnGrilla(_sel, e.key, COLS, _orden.length);
-        if (n != null) { e.preventDefault(); e.stopPropagation(); _seleccionar(n, true); }
+        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); _elegir(_vis[_sel]); return; }
+        const r = teclaRapida(e.key, inp.value);
+        if (r != null) { e.preventDefault(); if (_vis[r]) _elegir(_vis[r]); return; }
+        const n = moverEnLista(_sel, e.key, _vis.length);
+        if (n != null) { e.preventDefault(); _seleccionar(n); }
       });
-      // Cambió el estado de instalación (terminó una, empezó otra): repintar.
+      _el.addEventListener('pointerdown', (e) => { if (e.target === _el) cerrar(); });
+      $('.qp-list').addEventListener('click', (e) => {
+        const row = e.target.closest('.qp-row');
+        if (!row) return;
+        if (e.target.closest('[data-qp-instalar]')) { e.stopPropagation(); _instalar(row.dataset.tipo); return; }
+        _elegir(row.dataset.tipo);
+      });
+      $('.qp-list').addEventListener('mousemove', (e) => {
+        const row = e.target.closest('.qp-row');
+        if (row) { const i = _vis.indexOf(row.dataset.tipo); if (i >= 0 && i !== _sel) _seleccionar(i); }
+      });
+      // Installation state changed (one finished, another started): repaint.
       global.addEventListener('clis-estado', (e) => {
         if (e.detail && Array.isArray(e.detail.clis)) _clisEstado = e.detail.clis;
         if (_el && !_el.hidden) _pintar();
       });
     }
 
-    function _seleccionar(i, foco) {
-      if (i < 0) return;
+    function _seleccionar(i) {
       _sel = i;
-      const tipo = _orden[i];
-      _tarjetas().forEach((c) => {
-        const on = c.dataset.tipo === tipo;
-        c.classList.toggle('sel', on);
-        c.setAttribute('aria-selected', String(on));
-        if (on && foco) c.focus({ preventScroll: false });
-      });
+      _el.querySelectorAll('.qp-row').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.tipo === _vis[i])));
+      _el.querySelector('.qp-row[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
     }
 
-    // Estado de instalación + cuenta de cada tarjeta, y el orden (usables primero).
-    function _pintar() {
+    function _fila(op, i, falta) {
       const I = _I();
+      const cli = (_clisEstado || []).find((c) => c.id === op.tipo) || null;
+      const e = I ? I.estadoFila(cli, { hayProyecto: I.hayProyecto(), enCurso: I.enCurso(op.tipo) })
+                  : { falta, instalando: false, accionable: false };
       const cuentas = global.JarvisSidebar?.cuentas?.() || [];
-      _tarjetas().forEach((card) => {
-        const tipo = card.dataset.tipo;
-        const op = OPCIONES.find((o) => o.tipo === tipo);
-        const cli = (_clisEstado || []).find((c) => c.id === tipo) || null;
-        const e = I ? I.estadoFila(cli, { hayProyecto: I.hayProyecto(), enCurso: I.enCurso(tipo) })
-                    : { falta: !!cli && !cli.instalado, instalando: false, accionable: false };
-        const falta = !!e.falta;
-        card.classList.toggle('off', falta);
-        card.classList.toggle('instalando', !!e.instalando);
-        card.setAttribute('aria-disabled', String(falta));
-        const linea = card.querySelector('.qp-line');
-        linea.textContent = falta ? (e.comando || '') : _t(lineaTarjeta(op, cuentas));
-        linea.title = linea.textContent;
-        const chip = card.querySelector('.qp-falta');
-        chip.hidden = !falta;
-        chip.textContent = e.instalando ? _t('Instalando…') : _t('Falta instalar');
-        const btn = card.querySelector('.cli-inst');
-        if (!btn) return;
-        const ver = falta && (e.accionable || e.instalando);
-        btn.hidden = !ver;
-        if (!ver) return;
-        const sitio = e.plan && e.plan.accion === 'sitio';
-        const txt = e.instalando ? _t('Instalando…') : (sitio ? _t('Cómo instalar') : _t('Instalar'));
-        btn.dataset.estado = e.instalando ? 'instalando' : (sitio ? 'sitio' : 'instalar');
-        btn.innerHTML = (e.instalando ? '<i class="cli-inst-spin" aria-hidden="true"></i>' : (sitio ? _ICO_SITIO : _ICO_BAJAR))
-          + `<span class="cli-inst-t">${esc(txt)}</span>`;
-        btn.setAttribute('aria-label', `${txt} ${op.label}`);
-        btn.title = sitio ? _t('Se instala desde su sitio oficial')
-          : (e.comando ? `${_t('Abre una terminal y corre:')} ${e.comando}` : '');
-      });
-      const grid = _el.querySelector('.qp-grid');
-      const tipoSel = _orden[_sel];
-      _orden = I ? I.ordenarClis(OPCIONES.map((o) => o.tipo), _clisEstado) : OPCIONES.map((o) => o.tipo);
-      if (I && I.reordenar) I.reordenar(grid, _orden, grid.dataset.ord === '1');
-      grid.dataset.ord = '1';
-      const i = _orden.indexOf(tipoSel);
-      _seleccionar(i >= 0 ? i : 0, false);
+      const der = falta
+        ? ((e.accionable || e.instalando)
+          ? `<button class="btn btn--sm qp-inst" type="button" data-qp-instalar ${e.instalando ? 'aria-busy="true" disabled' : ''}
+              data-tip="${esc(e.plan && e.plan.accion === 'sitio' ? _t('Se instala desde su sitio oficial') : (e.comando ? _t('Abre una terminal y corre:') + ' ' + e.comando : ''))}">${esc(e.instalando ? _t('Instalando…') : (e.plan && e.plan.accion === 'sitio' ? _t('Cómo instalar') : _t('Instalar')))}</button>`
+          : '')
+        : `<span class="qp-cuenta" data-i18n-skip>${esc(lineaTarjeta(op, cuentas) === op.desc ? '' : lineaTarjeta(op, cuentas))}</span>${i < 9 ? `<span class="kbd qp-n">${i + 1}</span>` : ''}`;
+      return `<div class="qp-row${falta ? ' off' : ''}" role="option" data-tipo="${op.tipo}" aria-selected="false" aria-disabled="${falta}">
+          <span class="qp-logo">${global.cliLogo ? global.cliLogo(op.tipo, 20) : ''}</span>
+          <span class="qp-tx"><b class="qp-name" data-i18n-skip>${esc(op.label)}</b><small class="qp-line">${esc(_t(op.desc))}</small></span>
+          <span class="qp-der">${der}</span>
+        </div>`;
     }
 
-    function _crear(tipo) {
+    function _pintar() {
+      if (!_el) return;
+      const I = _I();
+      const q = $('.pal-in input').value;
+      const orden = I ? I.ordenarClis(OPCIONES.map((o) => o.tipo), _clisEstado) : OPCIONES.map((o) => o.tipo);
+      const ops = filtrar(orden.map((tp) => OPCIONES.find((o) => o.tipo === tp)), q);
+      const listos = ops.filter((o) => !_faltaDe(o.tipo));
+      const faltan = ops.filter((o) => _faltaDe(o.tipo));
+      _vis = [...listos, ...faltan].map((o) => o.tipo);
+      if (_sel >= _vis.length) _sel = 0;
+      const lista = $('.qp-list');
+      if (!_vis.length) {
+        lista.innerHTML = `<div class="pal-vacio" data-i18n-skip>${esc(_t('Sin resultados para «{x}»').replace('{x}', q.trim()))}</div>`;
+        return;
+      }
+      lista.innerHTML = listos.map((o, i) => _fila(o, i, false)).join('')
+        + (faltan.length ? `<div class="pal-group">${esc(_t('Sin instalar'))}</div>` + faltan.map((o) => _fila(o, 99, true)).join('') : '');
+      _seleccionar(_sel);
+    }
+
+    function _elegir(tipo) {
       if (!tipo) return;
       if (_faltaDe(tipo)) { _instalar(tipo); return; }
       const cb = _onPick;
@@ -188,8 +169,8 @@
       cb?.({ [tipo]: 1 }, null);
     }
 
-    // «Instalar»: abre la terminal con el comando (el selector se cierra para que
-    // se vea) o el sitio oficial (queda abierto).
+    // «Instalar»: opens a terminal with the command (the picker closes so it is
+    // seen) or the official site (it stays open).
     function _instalar(tipo) {
       const I = _I();
       if (!I) return;
@@ -204,21 +185,21 @@
       if (!_el) _build();
       _prevFocus = document.activeElement;
       _onPick = onPick || _onPick;
-      _el.querySelector('.qp-proyecto').textContent = proyecto || '';
-      // Estado desde la cache global (la carga el shell al arrancar) o la última
-      // detección guardada: el aviso «Falta instalar» sale al instante.
+      $('.qp-donde').textContent = proyecto ? _t('en {p}').replace('{p}', proyecto) : '';
+      // Cached state (the shell loads it at boot) or the last detection saved:
+      // «Sin instalar» shows at once.
       _clisEstado = Array.isArray(global.JarvisClisEstado?.clis) ? global.JarvisClisEstado.clis : null;
       if (!_clisEstado) {
         try {
           const prev = JSON.parse(localStorage.getItem('jarvis_clis_estado') || 'null');
           if (prev && Array.isArray(prev.clis)) _clisEstado = prev.clis;
-        } catch { /* localStorage roto: seguimos sin cache */ }
+        } catch { /* broken localStorage: go without cache */ }
       }
       _sel = 0;
-      _el.querySelector('.qp-grid').dataset.ord = '';
+      $('.pal-in input').value = '';
       _el.hidden = false;
       _pintar();
-      _seleccionar(0, true);
+      $('.pal-in input').focus();
       fetch('/api/clis')
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {

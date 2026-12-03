@@ -5,30 +5,56 @@ FastAPI + uvicorn. Organized by section in `routers/`.
 ```
 plotspace/
 ├── main.py          # entrypoint: app, startup, mount /static, HTML routes. Command:
-│                    #   python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000
+│                    #   python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000 --loop asyncio
 ├── core/         # database, events, auth, ssrf, mantenimiento,
 │                 # agent_live, agent_watch, dev_detect, fe_watch, mailbox,
-│                 # puertos, web_search (Radio's YouTube), stt_proc (STT worker in its own
+│                 # puertos, stt_proc (STT worker in its own
 │                 # process — NEVER load ML models in-proc: the GIL freezes the loop)
 │   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…)
+│   ├── protocolo_proyecto.py # the ONE generated block in each project's CLAUDE.md/AGENTS.md
+│   │                # (text: protocolos/jarvis.md — memory, jv, ports, task closure); strips the
+│   │                # six old blocks (SKILLS/MEMORY/MAILBOX/PUERTOS/LIVE/LECCIONES) idempotently
 │   ├── agentes.py   # persistent Agents: identity, chat, FIFO queue, turns (claude or opencode), approvals, team
 │   ├── agentes_motores.py # the engines: claude / opencode argv+env+inline config, model list, LectorOpenCode (pure)
+│   ├── proveedores.py # AI companies the person connects (keys 0600, OpenCode sessions, local, compatible) → env/config per turn
 │   ├── agentes_opencode_plugin.js # OpenCode plugin: tool.execute.before → Jarvis approval cards (ONE export)
 │   ├── agentes_flujo.py / agentes_herramientas.py / agentes_pc.py / agentes_mcp.py
 │   │                # stream-json → chat (pure) · MCP tools · its browser + desktop · stdio MCP bridge (stdlib, run by path)
+│   ├── cron.py      # PURE 5-field cron: parse, next fire in an IANA zone (DST: gap skipped, fold runs once), words ES/EN
+│   ├── rutinas.py   # agent Routines: horario/una_vez/webhook/correo/pagina; poller (15 s) ENQUEUES runs in the agent's
+│   │                # FIFO (rol='rutina'), skips missed runs, coalesces, last 20 runs; Motor.observador closes runs
+│   ├── rutinas_herramientas.py # MCP tools rutina_* (own routines) + correo_buscar/correo_leer (read-only, PEEK)
+│   ├── correo.py    # IMAP mailboxes: providers, app password 0600 in data/conexiones/<id>/secreto (never in DB/API),
+│   │                # EXAMINE + BODY.PEEK only (never marks read), pure FETCH/mail parsing + filters
+│   ├── vigilancias.py # zero-token watcher engine: mail per connection (60 s) + page watches (public-only SSRF, hash diff);
+│   │                # avisar (notice, no model) · agente (debounced wake) · si_importa (NADA swallowed)
+│   ├── agentes_computadora.py # «Esta computadora»: parts switches (data/agentes-computadora.json) that filter
+│   │                # catalogo(), diagnose (what's missing + apt command), «Acción necesaria» cards,
+│   │                # per-turn receipts (data/agentes/<id>/recibos), screen panic stop, broadcaster listener
+│   ├── agentes_escritorio.py  # «Escritorio propio»: Xvfb :<100+id> (+openbox) per agent, escritorio_* tools,
+│   │                # live frames (?fuente=escritorio) + take-control input via xdotool; 15 min idle stop
+│   ├── agentes_delegar.py     # «Delegar a una terminal»: terminal_tarea/terminal_estado/proyectos_ver — spawns
+│   │                # through orchestrator._spawn_terminales + _lanzar_agente_con_tarea, waits the sentinel
 │   ├── orq_cli.py   # claude -p headless transport (prompt via stdin, stream-json parser)
+│   ├── memoria_recall.py / memoria_lint.py / memoria_categorias.py / memoria_global.py / memoria_scan.py
+│   │                # shared memory: zero-API recall (BM25) · health + auto-archive · categories · seed · repo scan
 │   ├── database.py  # SQLite WAL (DB_PATH → data/jarvis.db), get_db(), init_db(), purgar_task_events()
 │   ├── events.py    # EventBroadcaster (WebSocket per project_id), singleton `broadcaster`
-│   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH)
-├── routers/         # one router per section (19): orchestrator, terminals, agentes,
-│   │                # projects, projects_files, plugins, voice, workspace,
-│   │                # mobile_preview, memory, tasks, browser, radio,
-│   │                # review, live, system, cuentas, fs, fondo
+│   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH) + es_ruta_webhook
+│                    #   (POST /hooks/{token} is EXEMPT from token+Host on purpose: the URL token is the credential)
+├── routers/         # one router per area (18): orchestrator, terminals, agentes, rutinas,
+│   │                # agentes_computadora, projects, projects_files, plugins (read-only: installed
+│   │                # plugins + skills/detectadas), voice, workspace, memory, tasks (/api/agentes +
+│   │                # /api/actividad for the sidebar), browser, review, live (/api/swarm/* for jv
+│   │                # and the CLI hooks), system, cuentas, fs
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
+│   ├── rutinas.py        # /api/bots/{id}/rutinas|vigilancias, /api/rutinas/*, /api/correo/*, POST /hooks/{token}
+│   ├── agentes_computadora.py # /api/computadora (parts, diagnose, panic stop) + /api/bots/{id}/escritorio-propio,
+│   │                     # /navegador/dialogo|pestana, /recibos, /delegaciones (never a bare /api/bots/<word>: it
+│   │                     # collides with /api/bots/{aid} — host-level things live under /api/computadora)
 │   ├── terminals.py      # /api/terminals/* + tmux + task closure (_procesar_keyword_evento, called by the sentinel)
 │   ├── projects.py       # /api/projects/*
-│   ├── fondo.py          # /api/fondo: the custom Glass-mode background image (validated by magic bytes, data/fondo/)
 │   ├── projects_files.py # «Archivos» tab + editor backend (tree/read/save/upload/git-status/git-diff, with safe-join)
 │   └── ...
 └── tests/           # pytest (config in pytest.ini) — each test also runs
@@ -41,7 +67,25 @@ plotspace/
 - **Circular import** orchestrator ↔ terminals: resolve with lazy import inside the function.
 - **core imports:** `from plotspace.core.database import get_db`, `from plotspace.core.events import broadcaster`.
 - **Paths:** always `os.path.join`. The `ANTHROPIC_API_KEY` is excluded from the PTY environment.
+- **Agents' computer:** a new group of agent tools belongs to a PART of `agentes_computadora.PARTES`
+  (`catalogo()` filters it AND `llamar()` re-checks at call time). Acting tools wait while the person
+  holds control (`esperar_control`), never refuse; acting browser/desktop/screen tools go through
+  `agentes_computadora.con_recibo` (receipts). Xvfb/xdotool/import/notify-send/powershell are blocking:
+  `subprocess.run` inside `asyncio.to_thread`, Popen only for long-lived processes (Xvfb, openbox, apps).
 
 ## Verification
 `python3 -c "import plotspace.main"` + run the suite: `python -m pytest`
 (or `for t in plotspace/tests/test_*.py; do python3 "$t"; done`).
+
+## Agent routines & watchers (rules)
+- A routine run is ALWAYS enqueued through `agentes.motor.enviar(..., rol='rutina', meta={fuente, ejecucion_id, …})` —
+  never run a turn on the side. The person's messages jump ahead of queued automated entries; nothing interrupts
+  the running turn. Missed runs are `saltada`, never replayed.
+- Third-party text (webhook body, mail, page) reaches the agent wrapped as DATA (`<webhook-payload>`,
+  `<correos-nuevos>`, `<cambio-de-pagina>`, closing tags escaped) and those turns force approval for acting tools
+  (`turno['terceros']`); approvals in unattended turns expire after 30 min (`EXPIRA_DESATENDIDO_S`).
+- Mail: never `select()` without `readonly=True`, never fetch without `BODY.PEEK`, never `STORE`. imaplib/httpx in
+  `asyncio.to_thread`. Page watches only reach PUBLIC IPs (stricter than core/ssrf: no LAN either).
+- Secrets: the app password lives only in `data/conexiones/<id>/secreto` (0600, dir 0700); DTOs expose `clave_pista`.
+  The webhook token is stored as sha256 only; the URL is returned once (create / regenerate).
+- Tests: `test_cron.py`, `test_rutinas.py`, `test_vigilancias.py` (fake IMAP server class), `test_rutinas_api.py`.

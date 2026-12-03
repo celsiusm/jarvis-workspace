@@ -34,6 +34,7 @@ import sys
 import time
 
 from plotspace.core import agentes_flujo as F
+from plotspace.core import proveedores as PV
 
 MOTORES = ('claude', 'opencode')
 NOMBRES = {'claude': 'Claude Code', 'opencode': 'OpenCode'}
@@ -93,30 +94,75 @@ def modelos_de_texto(salida: str) -> list:
 
 
 _cache_modelos: dict = {}
+PV.al_cambiar(_cache_modelos.clear)
+
+
+def env_listado(base=None) -> dict:
+    """El entorno con el que OpenCode lista (y corre): el de Jarvis sin la API paga de
+    Anthropic, más las claves y los proveedores locales que la persona conectó."""
+    env = dict(os.environ if base is None else base)
+    for k in PV._ENV_IGNORADAS:
+        env.pop(k, None)
+    env.update(PV.env_turno())
+    prov = PV.config_turno()
+    if prov:
+        env['OPENCODE_CONFIG_CONTENT'] = json.dumps({'provider': prov}, ensure_ascii=False)
+    env['OPENCODE_DISABLE_AUTOUPDATE'] = '1'
+    return env
 
 
 def modelos(cli: str, refrescar: bool = False) -> dict:
-    """{'modelos': [...], 'error': str|None}. OpenCode consulta su catálogo (puede tardar):
-    se cachea 10 min."""
+    """{'modelos': [...], 'error': str|None}. OpenCode consulta su catálogo con las
+    compañías conectadas (puede tardar): se cachea 10 min o hasta que cambie la conexión."""
     if cli == 'claude':
         return {'modelos': [dict(m, gratis=False) for m in MODELOS_CLAUDE], 'error': None}
+    huella = PV.huella()
     c = _cache_modelos.get(cli)
-    if c and not refrescar and time.time() - c[0] < 600:
+    if c and not refrescar and time.time() - c[0] < 600 and c[2] == huella:
         return c[1]
     if not instalado(cli):
         r = {'modelos': [], 'error': 'no_instalado'}
     else:
         try:
             p = subprocess.run([binario(cli), 'models'], capture_output=True, text=True, timeout=40,
-                               env={**os.environ, 'OPENCODE_DISABLE_AUTOUPDATE': '1'})
+                               env=env_listado())
             lista = modelos_de_texto(p.stdout)
             r = {'modelos': lista, 'error': None if lista else ((p.stderr or p.stdout or '').strip()[:200] or 'sin modelos')}
         except subprocess.TimeoutExpired:
             r = {'modelos': [], 'error': 'timeout'}
         except OSError as e:
             r = {'modelos': [], 'error': str(e)[:200]}
-    _cache_modelos[cli] = (time.time(), r)
+    _cache_modelos[cli] = (time.time(), r, huella)
     return r
+
+
+def _orden_proveedor(pid: str) -> tuple:
+    ids = [p['id'] for p in PV.CATALOGO]
+    return (ids.index(pid) if pid in ids else len(ids), pid)
+
+
+def modelos_agrupados(refrescar: bool = False) -> dict:
+    """Los modelos que la persona PUEDE usar, por compañía: su suscripción de Claude
+    (motor Claude Code) y todo lo que OpenCode ve con lo conectado (los gratis primero).
+    Cada grupo dice con qué motor corre (`cli`)."""
+    grupos = []
+    if instalado('claude'):
+        grupos.append({'id': 'claude', 'nombre': 'Claude', 'via': 'suscripcion', 'cli': 'claude',
+                       'modelos': [dict(m, gratis=False) for m in MODELOS_CLAUDE]})
+    oc = modelos('opencode', refrescar)
+    por = {}
+    for m in oc.get('modelos') or []:
+        por.setdefault(m['proveedor'], []).append(m)
+    nombres = {p['id']: p['nombre'] for p in PV.CATALOGO}
+    guardado = PV.leer()
+    for pid in sorted(por, key=_orden_proveedor):
+        lista = sorted(por[pid], key=lambda m: (not m['gratis'], m['id']))
+        cat = PV.POR_ID.get(pid) or {}
+        # lo que no está en el catálogo ni lo conectó Jarvis lo trae la config/entorno de OpenCode
+        via = 'gratis' if pid == 'opencode' else (cat.get('tipo') or ('compatible' if pid in guardado else 'opencode'))
+        grupos.append({'id': pid, 'nombre': nombres.get(pid) or (guardado.get(pid) or {}).get('nombre') or pid,
+                       'via': via, 'cli': 'opencode', 'modelos': lista})
+    return {'grupos': grupos, 'error': oc.get('error'), 'opencode': instalado('opencode')}
 
 
 # ─── OpenCode: herramientas → los nombres de siempre ──────────────────────────
@@ -159,17 +205,20 @@ def argv_opencode(agente: dict, binario_: str = 'opencode', directorio: str = ''
     return argv
 
 
-def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: str) -> dict:
-    """La config inline del turno: el puente MCP de Jarvis, el plugin de permisos y
-    las instrucciones del agente. OpenCode ya no pregunta nada por su cuenta (el
-    plugin lo hace con las tarjetas de Jarvis)."""
-    return {
+def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: str, proveedores: dict = None) -> dict:
+    """La config inline del turno: el puente MCP de Jarvis, el plugin de permisos,
+    las instrucciones del agente y los proveedores locales/compatibles conectados.
+    OpenCode ya no pregunta nada por su cuenta (el plugin lo hace con las tarjetas de Jarvis)."""
+    cfg = {
         '$schema': 'https://opencode.ai/config.json',
         'mcp': {'jarvis': {'type': 'local', 'command': list(mcp_cmd), 'environment': dict(mcp_env), 'enabled': True}},
         'plugin': [f'file://{plugin}'],
         'instructions': [instrucciones],
         'permission': {'edit': 'allow', 'bash': 'allow', 'webfetch': 'allow'},
     }
+    if proveedores:
+        cfg['provider'] = dict(proveedores)
+    return cfg
 
 
 def env_opencode(base: dict, config: dict, mcp_env: dict, directorio: str = '') -> dict:
@@ -177,6 +226,7 @@ def env_opencode(base: dict, config: dict, mcp_env: dict, directorio: str = '') 
     if directorio:
         env['PWD'] = directorio
     env.update(mcp_env)                       # el plugin lee JARVIS_URL / _AGENTE_ID / _AGENTE_TOKEN
+    env.update(PV.env_turno())                # las claves que la persona conectó (Anthropic, OpenAI…)
     env['OPENCODE_CONFIG_CONTENT'] = json.dumps(config, ensure_ascii=False)
     env['OPENCODE_DISABLE_AUTOUPDATE'] = '1'
     return env

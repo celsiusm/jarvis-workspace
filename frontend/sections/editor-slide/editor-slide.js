@@ -90,7 +90,8 @@
   /** Ancho del editor a restaurar: el guardado del proyecto, acotado. */
   function anchoInicial(guardado, contentW) {
     const max = Math.max(320, Math.round((contentW || 0) * 0.72));
-    const w = Number.isFinite(guardado) ? guardado : 600;
+    // No saved width: 600, but never more than half the content (the terminals keep room).
+    const w = Number.isFinite(guardado) ? guardado : Math.min(600, Math.round((contentW || 0) * 0.5));
     return Math.min(max, Math.max(320, Math.round(w)));
   }
   const pure = { marcasDeHunks, anchoInicial };
@@ -135,18 +136,13 @@
     _avisar({ tipo: 'activo', path: null });
     _animRefit();
   }
-  // Gatea el refit de xterm mientras el width del editor anima (abrir/cerrar), y hace
-  // UN refit al terminar la transición → sin tormenta de redraws ni salto/parpadeo.
+  // The editor's width NEVER animates (xterm rule): open/close is instant and the
+  // terminals refit ONCE on the next frame, after the new layout is in place.
   let _animT = null;
   function _animRefit() {
-    const ed = editorEl(); if (!ed) { relayoutTerms(); return; }
     setInteract(true);
-    if (_animT) clearTimeout(_animT);
-    let done = false;
-    const onEnd = (e) => { if (e && e.propertyName !== 'width') return; if (done) return; done = true;
-      ed.removeEventListener('transitionend', onEnd); setInteract(false); relayoutTerms(); };
-    ed.addEventListener('transitionend', onEnd);
-    _animT = setTimeout(onEnd, 340);
+    if (_animT) cancelAnimationFrame(_animT);
+    _animT = requestAnimationFrame(() => { _animT = null; setInteract(false); relayoutTerms(); });
   }
   function toggle() {
     if (state.editorOpen) cerrar();
@@ -182,7 +178,7 @@
     if (!ya) state.w = anchoInicial(_anchoGuardado(), c.getBoundingClientRect().width / _z());
     c.setAttribute('data-editor-open', '');
     if (!c.classList.contains('jw-ed-max')) ed.style.width = state.w + 'px';
-    if (!ya) _animRefit();   // el width anima 0→state.w (smooth); refit de xterm UNA vez al terminar
+    if (!ya) _animRefit();   // instant open; one xterm refit on the next frame
   }
 
   // ════════════════ render del archivo activo ════════════════

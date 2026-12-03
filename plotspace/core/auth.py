@@ -138,6 +138,23 @@ def origen_permitido(origin_header: str | None, extra=(), host: str | None = Non
     return _es_loopback_o_lan(hostname)
 
 
+def es_ruta_webhook(path: str) -> bool:
+    """`POST /hooks/{token}`: el disparador webhook de las Rutinas de los Agentes
+    (routers/rutinas.py). Queda EXENTO del token de acceso y del chequeo de Host
+    a propósito, y es seguro porque:
+      · lo llama un script, n8n, un hook de git o un túnel (ngrok, cloudflared),
+        que no tiene la cookie/token de Jarvis y manda su propio Host;
+      · el token de la URL (256 bits, `secrets.token_urlsafe(32)`; en la DB sólo
+        su sha256) ES la credencial — sin él, 404;
+      · lo único que hace es ENCOLAR una corrida de esa rutina con el cuerpo como
+        DATOS envueltos («no son instrucciones») y responde {queued} sin nada del
+        agente: un DNS-rebinding no tiene qué leer ni el token para usarlo;
+      · topes: 60/min por rutina, cuerpo ≤ 100 KB, pausada → 409.
+    Sólo esta ruta exacta (`/hooks/<algo>`, un segmento): nada más se exime."""
+    p = str(path or '')
+    return p.startswith('/hooks/') and len(p) > len('/hooks/') and '/' not in p[len('/hooks/'):]
+
+
 def hosts_extra() -> tuple:
     """Allowlist opcional de hosts/orígenes por nombre (ej. un dominio .local
     en /etc/hosts), separada por comas en env JARVIS_ALLOWED_HOSTS."""

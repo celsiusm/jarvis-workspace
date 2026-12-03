@@ -41,7 +41,7 @@ Engine runs in [WSL2](docs/install/windows.md). One reboot if WSL is new. Leaves
 </tr>
 </table>
 
-Full app (terminals, voice, preview, Mobile Studio, …). Link your own CLIs in ⚙ → Accounts. Server, NAS or Unraid: [Docker image](docs/install/docker.md) (`docker compose up -d`, protected by an access token on your network).
+Full app (terminals, voice, preview, …). Link your own CLIs in ⚙ → Accounts. Server, NAS or Unraid: [Docker image](docs/install/docker.md) (`docker compose up -d`, protected by an access token on your network).
 
 ---
 
@@ -55,54 +55,30 @@ The empty workspace. One project, nothing running yet. New terminal, talk to Jar
 
 ### Launch a swarm
 
-Pick agents, how many, and a layout. Up to 12 panes: several Claude Codes, a mix with OpenCode, or one shell. CLIs you haven't installed show up dimmed with the exact install command and an **Install** button — they slide into place once they are ready. Everything lands in a live grid.
-
-<p align="center">
-  <img src="docs/images/launcher-batch.png?v=2" alt="New terminal — pick Claude Code, Codex, OpenCode, Grok Build or a shell; Qwen, Antigravity, Cursor and Pi marked not installed with their install command; layout and launch" width="920">
-</p>
+**New agent** (Ctrl+\\) is a grid of CLIs: click Claude Code, Codex, OpenCode, Grok Build, Qwen, Antigravity, Cursor, Pi or a plain shell and a terminal opens in the project — up to 12 panes. CLIs you haven't installed show up dimmed with the exact install command and an **Install** button. Everything lands in a live grid.
 
 <p align="center">
   <img src="docs/images/swarm-live.png?v=2" alt="Jarvis Workspace — a live grid of seven Claude Code agents on the same project" width="920">
 </p>
 
-### Editor and radio by your side
+### Editor by your side
 
-Edit your project while the agent works in its own pane — file tree, Monaco editor and a live terminal together. Or open the Radio: search YouTube music, your local files or Spotify while the swarm builds.
+Edit your project while the agent works in its own pane — file tree, Monaco editor and a live terminal together.
 
 <p align="center">
   <img src="docs/images/editor.png?v=2" alt="Editor — file tree, the LICENSE file open in the editor, and a Claude Code terminal in the same workspace" width="920">
 </p>
 
-<p align="center">
-  <img src="docs/images/radio.png?v=2" alt="Radio — Claude FM playing, with YouTube, Local and Spotify tabs and related tracks, open over the agent grid" width="920">
-</p>
+### Review and a real browser — in the dock
 
-### Review, tasks and a real browser — in the dock
-
-The right-hand dock keeps the rest of the loop next to the terminals. **Review** lists what every agent changed — grouped by who wrote it, with per-file diffs — and commits only what you tick. **Tasks** is the live monitor of your agents (running, waiting, finished). The **Browser** is a real server-side Chromium with split view, so it loads any site and your `localhost` dev servers.
+The right-hand dock keeps the rest of the loop next to the terminals. **Review** lists what every agent changed — grouped by who wrote it, with per-file diffs — and commits only what you tick. The **Browser** is a real server-side Chromium with split view, so it loads any site and your `localhost` dev servers.
 
 <p align="center">
   <img src="docs/images/review.png?v=2" alt="Review — files changed on main grouped as Unattributed, with a commit message box, next to a Claude Code terminal" width="920">
 </p>
 
 <p align="center">
-  <img src="docs/images/tasks.png?v=2" alt="Tasks — live agent monitor showing one idle Claude Code terminal" width="920">
-</p>
-
-<p align="center">
   <img src="docs/images/browser.png?v=2" alt="Browser — a real browser in the dock with tabs, split-view layouts and an address bar" width="920">
-</p>
-
-### Mobile Studio
-
-Preview your app in a live phone frame — add phone frames, web browsers or project notes to the canvas, zoom to taste. Phones connect to the Expo/Metro the agent started: the empty canvas explains the three steps — start the project, run Metro, the app lands on the frame. Mobile Studio also **detects Expo projects** — when the agent starts Metro, the mobile tab opens on its own (⚙ → Appearance → auto-start).
-
-<p align="center">
-  <img src="docs/images/mobile-studio-signal.png" alt="Mobile Studio — empty canvas waiting for the signal, with the 3-step guide: Expo project, Metro --web, live preview" width="800">
-</p>
-
-<p align="center">
-  <img src="docs/images/mobile-studio-live-frame.png" alt="Mobile Studio — the empty home and the studio side by side: iPhone 15 Pro frame, dock with phone, web, note" width="800">
 </p>
 
 ### Memory, as a graph of constellations
@@ -111,14 +87,6 @@ The shared memory of the swarm. Each memory is a node, grouped into constellatio
 
 <p align="center">
   <img src="docs/images/memory-graph.png?v=2" alt="Memory graph — four memories grouped in an Environment · WSL & Git constellation, with List, Graph, Live and Summary tabs" width="800">
-</p>
-
-### Live on Discord
-
-Windows only: the launcher (`Jarvis.exe`) pushes your fleet to Discord — live activity, agent count and uptime while the swarm works.
-
-<p align="center">
-  <img src="docs/images/discord-presence.png" alt="Discord Rich Presence — playing Jarvis, in Terminals, 1 agent (1 of 12), 2:38:07" width="450">
 </p>
 
 ### Your accounts, not ours
@@ -140,7 +108,7 @@ Windows only: the launcher (`Jarvis.exe`) pushes your fleet to Discord — live 
 **Liquid Glass** gives bars, panels and dialogs a translucent material, and an optional custom background (gradients or your own image) sits behind it, with blur, saturation, veil and opacity controls.
 
 <p align="center">
-  <img src="docs/images/appearance-glass.png?v=2" alt="Settings → Appearance — language, Liquid Glass and mobile preview toggles, and the custom background with Aurora, Dusk, Ocean, Ember and Forest presets" width="920">
+  <img src="docs/images/appearance-glass.png?v=2" alt="Settings → Appearance — language and Liquid Glass toggles, and the custom background with Aurora, Dusk, Ocean, Ember and Forest presets" width="920">
 </p>
 
 ### Extensions
@@ -152,10 +120,6 @@ Windows only: the launcher (`Jarvis.exe`) pushes your fleet to Discord — live 
 </p>
 
 Hold your voice key to dictate (Groq's free Whisper API).
-
-### Radio: local music & Spotify
-
-The Radio searches **local music** (`data/music/` — upload via the UI or drop files into `data/music/audio/`) and **Spotify** (search with your own account, playback in the browser). For Spotify you need a client ID — free at [developer.spotify.com](https://developer.spotify.com/dashboard) → **Create app** → set the **Redirect URI** to `http://localhost:3000/api/radio/spotify/callback` — then put `SPOTIFY_CLIENT_ID` (and optionally `SPOTIFY_CLIENT_SECRET`) in your `.env` (see `.env.example`). Never commit those values.
 
 ## Use
 

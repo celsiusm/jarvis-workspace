@@ -1,40 +1,58 @@
-# sections/agentes/ — persistent Agents (OpenBot / Grok Bot style)
+# sections/agentes/ — persistent Agents (Grok Bot look)
 
-A full-screen view over the workspace (`window.JarvisAgentes`), opened from the
-sidebar's «Agentes» or `?agente=<id>`. Backend: `plotspace/routers/agentes.py`
-(`/api/bots`, `/ws/bots/{id}/pantalla`) and `plotspace/core/agentes*.py`.
+The Agents view (`window.JarvisAgentes`) has NO frame of its own: the shell
+(`shell/workspace.js`, `window.JarvisShell`) owns the sidebar row list, the URL
+(`?agente=<id>`), the breadcrumb and the dock frame, and gives the section two
+hosts. The section paints ONLY inside them (plus floating menus, popovers and
+dialogs): never `#jw-strip`, `#jw-bar`, terminal cards or the dock frame.
+Backend: `plotspace/routers/agentes.py` (`/api/bots`), `routers/rutinas.py`
+(`/api/rutinas`, `/api/correo`), `routers/agentes_computadora.py`
+(`/api/computadora`, receipts, delegations) and `plotspace/core/agentes*.py`.
 
+- **API for the shell:** `montar(hostMain, hostDock)` (once; falls back to
+  `#jw-agente-main`/`#jw-agente-dock` on the first `abrir()`), `abrir(id)`,
+  `cerrar()`, `estaAbierto()`, `actual()` (last opened id), `nuevo()` (the «Nuevo
+  agente» dialog), `evento(d)` + `TIPOS_WS` (workspace.js forwards those WS types),
+  `agentes()` (cached list, decorated with `necesita` / `aviso` / `proxima_rutina`
+  so `P.animo()` sees «Acción necesaria», watcher notices and upcoming routines).
+  It fires `window` event `jw-agentes` `{tipo, agente_id}` when a row's state may
+  have changed (list, read, needs, notice). To open another agent it calls
+  `JarvisShell.abrirAgente(id)` (or `abrir(id)` without a shell); the details
+  toggle uses `JarvisShell.dock(open?)`; settings update `JarvisShell.breadcrumb()`.
 - **Files:**
-  - `agentes-avatar.js` — **pure UMD**: the living avatar as an SVG string
-    (`svg(agente, {size, animo, quieto})`). 12 soft shapes from a radius function
-    r(θ) (32 points → Catmull-Rom → Bézier) + the antenna character; contour «b»
-    for the breathing morph; 12 identity colors (same list as `core/agentes.py`).
-  - `agentes-pure.js` — **pure UMD**: mood (`animo`), list sections, row preview
-    and chip, transcript items (time separators, folded steps, requests, notices),
-    step summary («N pasos en X s»), live label, approval card content, safe
-    markdown (`md`: escapes everything, then code blocks, `code`, **bold**, *italic*, http links),
-    engines/models (`NOMBRE_MOTOR`, `etiquetaModelo`, `esGratis`, `filtrarModelos` — free first)
-    and the team (`equipoDe`, `jefesDe`).
-  - `agentes.js` — the DOM: list, chat, live row (repainted in four parts — a
-    pending approval card is NEVER repainted, it would eat the click), details
-    panel, settings page, «Nuevo agente» modal, live browser view with
-    «Tomar el control», mic dictation, WS events (`evento(d)`, forwarded by
-    `shell/workspace.js` for `TIPOS_WS`).
-  - `agentes.css` — neutral surfaces with `--ob-*` (works in all 24 themes); the
-    only own palette is the 12 identity colors `--ag-<color>`; mood animations;
-    no `backdrop-filter`.
-  - `__tests__/agentes.test.js` — Node tests of the two pure modules.
-- **Engine and model:** ONE chooser (`_htmlModelos(cli, modelo, ctx)`) serves the «Nuevo agente»
-  modal (`ctx 'n'`), the settings page (`'aj'`) and the header menu (`'menu'`): Claude = segmented
-  Opus/Sonnet/Haiku; OpenCode = search + list from `GET /api/bots/modelos?cli=opencode` (selected
-  one on top, «Gratis» chip) + «u otro: proveedor/modelo». The header keeps the name and the
-  model from shrinking (half a pixel already ellipsizes them): only the folder pill gives way.
-- **Team:** «Equipo» in settings/modal (checkbox/chips), «Orquesta a N» chip in the header,
-  «Su equipo» / «Trabaja para» rows in the panel (click = open that agent).
-- **Rules:** user/agent text always under `data-i18n-skip` and through `P.esc`/`P.md`;
-  new texts go to `shared/i18n-dict.js` (block «Sección «Agentes»»). Step titles are
-  born on the server (`core/agentes_flujo.paso_de`) and translated here with `t()`.
-- **Verification:** `node frontend/sections/agentes/__tests__/agentes.test.js` +
-  `python -m pytest plotspace/tests/test_agentes*.py -q` (a fake `claude` CLI, a fake
-  `opencode` and a real Chromium) + `node frontend/sections/agentes/__tests__/opencode-plugin.test.js`. Browser QA with `?qa=1` and `JARVIS_AGENTES_CLAUDE=<fake>` (`JARVIS_AGENTES_OPENCODE=<binary>` +
-  an OpenAI-compatible fake provider in the sandbox HOME's opencode config to drive the real OpenCode offline).
+  - `agentes-avatar.js` — **pure UMD**: the avatar SVG (`svg(agente, {size, animo, quieto})`),
+    12 soft shapes + antenna × 12 identity colors. Like Grok Bot the avatar IS the
+    state but stays still: it only moves while working (`animo 'trabajando'`),
+    a «!» badge when it needs you (`esperando`), a dot when a watcher brought
+    something (`aviso`).
+  - `agentes-pure.js` — **pure UMD**: mood (`animo`, `necesita`), row preview/chip,
+    transcript items (`items()`: bubbles, time separators, folded steps, requests,
+    `rol 'rutina'` markers, `aviso` cards by `meta.tipo` — `TARJETAS`), routine
+    hint (`pistaRutina`), relative time, approval card content (+ `terceros`,
+    `vence()`), mail/page/action-needed/delegation card content, safe markdown.
+  - `agentes-rutinas-pure.js` — **pure UMD**: the «Cuándo corre» editor
+    (`cronDe`/`presetDe`), form ⇄ POST body (`formDe`/`cuerpo`), hits in one line,
+    run duration, «Silenciar 1 h» storage.
+  - `agentes.js` — the chat (main host) and the details (dock host), the settings
+    page, the model chooser, «Nuevo agente», WS events.
+  - `agentes-rutinas.js` (`window.JarvisAgentesRutinas`) — «Rutinas»/«Vigilancias»
+    groups, the routine sheet with live preview (`POST /api/rutinas/vista-previa`),
+    history/hits, the mail-connection wizard and list, «Próximas», the
+    «Creó una rutina» card.
+  - `agentes-compu.js` (`window.JarvisAgentesCompu`) — the «Computadora» group,
+    the live view (a large dialog: tabs, take/hand back control, source switch
+    navegador ⇄ escritorio ⇄ tu pantalla), receipts and delegations.
+  - `agentes.css` — everything above with design-system tokens only
+    (`shared/DESIGN.md`); the only own values are radii (`--agv-r-*`). Your bubbles
+    and the send button use the agent color mixed 70/30 with `--ob-bg-terminal`.
+  - `__tests__/agentes.test.js`, `__tests__/agentes-rutinas.test.js` — Node tests.
+- **Rules:** a pending approval card is never repainted (it would eat the click);
+  user/agent text always under `data-i18n-skip` and through `P.esc`/`P.md`; new
+  texts go to `shared/i18n-dict.js`; step titles are born on the server and
+  translated with `t()`. Ctrl+Enter = allow the oldest card once; «/» focuses the
+  composer; Esc leaves the settings page. Watcher hits play `JarvisSonido.probar
+  ('VIGILANCIA')` (tone in `shared/sonido-fin.js`) when sound is on.
+- **Verification:** the two Node suites + `python -m pytest plotspace/tests/test_agentes*.py
+  plotspace/tests/test_rutinas*.py -q`. Browser QA on a sandbox server with
+  `JARVIS_AGENTES_CLAUDE=<fake claude>`: until the shell mounts the hosts, inject
+  `#jw-agente-main` + `#jw-agente-dock` and call `JarvisAgentes.montar(...)` then `abrir(id)`.

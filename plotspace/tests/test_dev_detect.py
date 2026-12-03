@@ -692,7 +692,6 @@ def test_en_linux_lee_proc_con_el_inode_de_firma(monkeypatch, tmp_path):
     monkeypatch.setattr(dd, '_RUTAS_PROC_TCP', (str(f), str(tmp_path / 'no-tcp6')))
     _psutil_falso(monkeypatch, [_ConnFalsa(1, 1)])
     assert dd._listen_firmas() == {5173: '41001', 8000: '41002'}
-    assert dd._puertos_listen() == {5173, 8000}
 
 
 def test_sin_proc_usa_psutil(monkeypatch, tmp_path):
@@ -711,7 +710,7 @@ def test_sin_proc_y_psutil_roto_no_explota(monkeypatch, tmp_path):
                             CONN_LISTEN='LISTEN',
                             net_connections=lambda kind=None: (_ for _ in ()).throw(
                                 OSError('sin permisos'))))
-    assert dd._puertos_listen() == set()
+    assert dd._listen_firmas() == {}
 
 
 def test_un_puerto_ajeno_rechazado_no_se_reexamina_hasta_que_cambia():
@@ -762,3 +761,41 @@ def test_listeners_dedupean_ipv4_e_ipv6(monkeypatch):
                                 _ConnFalsa(5173, 99)])
     listeners = dd._ss_listeners()
     assert sorted((l['port'], l['pid']) for l in listeners) == [(5173, 10), (5173, 99)]
+
+
+# ─── es_proyecto_expo: decide si :8081 es el Metro del proyecto ──────────────
+# (vivía en el router de Mobile Studio; se mudó acá al eliminarlo)
+
+def _proyecto_expo(tmp_path, config='app.json', deps=None, package=True):
+    import json as _json
+    if config:
+        (tmp_path / config).write_text('{}', encoding='utf-8')
+    if package:
+        (tmp_path / 'package.json').write_text(
+            _json.dumps(deps if deps is not None else {'dependencies': {'expo': '~52.0.0'}}),
+            encoding='utf-8')
+    return str(tmp_path)
+
+
+def test_es_proyecto_expo_config_mas_dependencia(tmp_path):
+    assert dd.es_proyecto_expo(_proyecto_expo(tmp_path)) is True
+
+
+def test_es_proyecto_expo_app_config_js_y_devdependencies(tmp_path):
+    ruta = _proyecto_expo(tmp_path, config='app.config.js',
+                          deps={'devDependencies': {'expo': '~52.0.0'}})
+    assert dd.es_proyecto_expo(ruta) is True
+
+
+def test_no_es_expo_sin_dependencia_sin_config_o_json_roto(tmp_path):
+    a, b, c, d = (tmp_path / x for x in 'abcd')
+    for p in (a, b, c, d):
+        p.mkdir()
+    assert dd.es_proyecto_expo(_proyecto_expo(a, deps={'dependencies': {'react': '1'}})) is False
+    assert dd.es_proyecto_expo(_proyecto_expo(b, config=None)) is False
+    assert dd.es_proyecto_expo(_proyecto_expo(c, package=False)) is False
+    (d / 'app.json').write_text('{}', encoding='utf-8')
+    (d / 'package.json').write_text('{esto no es json', encoding='utf-8')
+    assert dd.es_proyecto_expo(str(d)) is False
+    assert dd.es_proyecto_expo('/ruta/que/no/existe') is False
+    assert dd.es_proyecto_expo('') is False

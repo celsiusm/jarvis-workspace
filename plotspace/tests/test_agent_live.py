@@ -1,116 +1,6 @@
 # plotspace/tests/test_agent_live.py
 """Tests de la lógica pura de Agents Live (plotspace/core/agent_live.py).
 Nada de tmux, red ni DB — espejo de test_dev_detect.py / test_agent_watch.py."""
-from plotspace.core.agent_live import operaciones_nuevas
-
-
-def extraer_operaciones(texto):
-    """Captura aislada (sin historia previa) = todas las ops del texto."""
-    return operaciones_nuevas(texto, {})
-
-
-# ─── extraer_operaciones ───────────────────────────────────────────────────────
-
-def test_update_claude_code():
-    pane = '● Update(frontend/shell/workspace.html)\n'
-    assert extraer_operaciones(pane) == [('write', 'frontend/shell/workspace.html')]
-
-
-def test_write_y_read():
-    pane = ('● Write(plotspace/core/agent_live.py)\n'
-            '● Read(plotspace/main.py)\n')
-    assert extraer_operaciones(pane) == [
-        ('write', 'plotspace/core/agent_live.py'),
-        ('read', 'plotspace/main.py'),
-    ]
-
-
-def test_create_y_edit_son_write():
-    pane = '● Create(a.py)\n● Edit(b.py)\n'
-    assert [op for op, _ in extraer_operaciones(pane)] == ['write', 'write']
-
-
-def test_con_ansi():
-    pane = '\x1b[32m●\x1b[0m Update(\x1b[1mfrontend/shared/ui.js\x1b[0m)\n'
-    assert extraer_operaciones(pane) == [('write', 'frontend/shared/ui.js')]
-
-
-def test_bash_no_es_operacion():
-    # Bash(...) toca archivos pero no sabemos cuáles: no es una op de archivo.
-    pane = '● Bash(node --check frontend/shell/workspace.js && echo OK)\n'
-    assert extraer_operaciones(pane) == []
-
-
-def test_linea_truncada_sin_parentesis_no_matchea():
-    # El pane corta líneas largas: sin ')' no hay match (preferimos perder
-    # una op a registrar un path mutilado).
-    pane = '● Bash(git add CLAUDE.md .jarvis/memory/aura-notificacion\n'
-    assert extraer_operaciones(pane) == []
-
-
-def test_instruccion_en_prosa_no_matchea():
-    # "el agente debe usar Update(archivo)" citado en texto de tarea:
-    # exigimos que la línea ARRANQUE con el bullet de la CLI.
-    pane = 'Cuando edites usá Update(no-existe.py) como herramienta\n'
-    assert extraer_operaciones(pane) == []
-
-
-def test_path_relativo_se_limpia():
-    pane = '● Update(./src/app.js)\n'
-    assert extraer_operaciones(pane) == [('write', 'src/app.js')]
-
-
-def test_vacio():
-    assert extraer_operaciones('') == []
-    assert extraer_operaciones(None) == []
-
-
-# ─── operaciones_nuevas (dedup entre capturas solapadas) ──────────────────────
-
-def test_dedup_misma_linea_dos_capturas():
-    vistos = {}
-    pane = '● Update(a.py)\n'
-    assert operaciones_nuevas(pane, vistos) == [('write', 'a.py')]
-    # misma captura otra vez (ventanas solapadas) → nada nuevo
-    assert operaciones_nuevas(pane, vistos) == []
-
-
-def test_dedup_linea_nueva_si_pasa():
-    vistos = {}
-    operaciones_nuevas('● Update(a.py)\n', vistos)
-    assert operaciones_nuevas('● Update(a.py)\n● Write(b.py)\n', vistos) == [('write', 'b.py')]
-
-
-def test_reedicion_misma_linea_cuenta():
-    # Una re-edición REAL del mismo archivo imprime una línea idéntica:
-    # el dedup por presencia la perdía → la propiedad del dueño expiraba
-    # aunque siguiera editando, y las escrituras repetidas de un intruso
-    # pasaban sin alerta.
-    vistos = {}
-    assert operaciones_nuevas('● Update(a.py)\n', vistos) == [('write', 'a.py')]
-    assert operaciones_nuevas('● Update(a.py)\n● Update(a.py)\n', vistos) == [('write', 'a.py')]
-    # ventana solapada de esas dos mismas líneas → nada nuevo
-    assert operaciones_nuevas('● Update(a.py)\n● Update(a.py)\n', vistos) == []
-
-
-def test_reedicion_tras_scroll_cuenta():
-    # La línea scrolleó fuera del pane y el agente re-edita el archivo
-    # después: la nueva ocurrencia debe contarse.
-    vistos = {}
-    operaciones_nuevas('● Update(a.py)\n', vistos)
-    assert operaciones_nuevas('● Write(b.py)\n', vistos) == [('write', 'b.py')]
-    assert operaciones_nuevas('● Write(b.py)\n● Update(a.py)\n', vistos) == [('write', 'a.py')]
-
-
-def test_vistos_refleja_solo_la_ultima_captura():
-    # El estado de dedup queda acotado por la ventana del pane: no crece
-    # sin límite con la historia (antes: FIFO de 600 hashes sin expirar).
-    vistos = {}
-    for i in range(700):
-        operaciones_nuevas(f'● Update(f{i}.py)\n', vistos)
-    assert len(vistos) == 1
-
-
 from plotspace.core.agent_live import (
     PROPIEDAD_TTL_S,
     ALERTA_THROTTLE_S,
@@ -268,7 +158,6 @@ from plotspace.core.agent_live import (
     armar_snapshot,
     generar_live_md,
     asegurar_live,
-    PROTOCOLO_MARKER_START,
 )
 
 
@@ -377,47 +266,15 @@ def test_un_estado_desconocido_cae_a_idle_no_a_basura():
     assert snap['agentes'][0]['estado'] == 'idle'
 
 
-def test_protocolo_explica_que_msg_no_despierta():
-    """El cambio de comportamiento (solo `ask`/HANDOFF despiertan) TIENE que estar
-    en el protocolo que leen los agentes: si no, mandan un `jv msg` urgente y se
-    extrañan de que el otro no reaccione. Y avisa que `@jarvis` no es destinatario
-    (36 de los 54 mensajes huérfanos medidos iban ahí)."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert 'does NOT wake' in PROTOCOLO
-    assert 'jv ask' in PROTOCOLO and 'HANDOFF' in PROTOCOLO
-    assert '@jarvis' in PROTOCOLO
-
-
-def test_protocolo_dice_que_hacer_con_un_muerto_y_su_herencia():
-    """Sin esto, el agente ve el 💀 y no sabe si esperarlo; y ve la herencia y no
-    sabe que es suya para commitear. La marca sin instrucción no sirve de nada."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert '💀' in PROTOCOLO and 'is not coming back' in PROTOCOLO
-    assert 'Inheritance' in PROTOCOLO
-
-
-def test_protocolo_fija_que_se_commitea_y_que_no():
-    """El pedido explícito del usuario: commitear SIEMPRE el trabajo real antes
-    de cerrar, y NUNCA las pruebas/mockups/artefactos."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert 'Commit before closing' in PROTOCOLO
-    assert 'mockups' in PROTOCOLO and 'gitignore' in PROTOCOLO.lower()
-
-
 # ─── asegurar_live ────────────────────────────────────────────────────────────
 
-def test_asegurar_live_inyecta_protocolo(tmp_path):
+def test_asegurar_live_gitignorea_y_no_toca_claude_md(tmp_path):
     (tmp_path / 'CLAUDE.md').write_text('# Mi proyecto\n', encoding='utf-8')
     asegurar_live(str(tmp_path))
-    contenido = (tmp_path / 'CLAUDE.md').read_text(encoding='utf-8')
-    assert PROTOCOLO_MARKER_START in contenido
-    assert 'LIVE.md' in contenido
-    # idempotente
-    asegurar_live(str(tmp_path))
-    contenido2 = (tmp_path / 'CLAUDE.md').read_text(encoding='utf-8')
-    assert contenido2.count(PROTOCOLO_MARKER_START) == 1
-    # gitignore del proyecto gana la línea
-    assert '.jarvis/LIVE.md' in (tmp_path / '.gitignore').read_text(encoding='utf-8')
+    # Las instrucciones van en el bloque único (core/protocolo_proyecto).
+    assert (tmp_path / 'CLAUDE.md').read_text(encoding='utf-8') == '# Mi proyecto\n'
+    gi = (tmp_path / '.gitignore').read_text(encoding='utf-8')
+    assert '.jarvis/LIVE.md' in gi and '.jarvis/jv' in gi
 
 
 def test_asegurar_live_gitignore_idempotente(tmp_path):
@@ -741,23 +598,3 @@ def test_live_md_renderea_reservas():
     md = generar_live_md(snap, '2026-07-19 03:00:00')
     assert '## Reservas' in md
     assert '🔖 `a.js` — Frontend' in md
-
-
-def test_protocolo_corta_el_ping_pong_de_verificacion():
-    """Medido en este proyecto (2026-08-02): 74 mensajes entre DOS agentes en
-    un feature, la mayoría re-verificaciones del trabajo ajeno y acuses de
-    cortesía — cada uno despierta un turno entero y muchos re-corren la suite
-    completa sobre commits del otro. El protocolo tiene que ponerle tope."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert 'YOUR task' in PROTOCOLO
-    assert 'acks' in PROTOCOLO.lower()
-    assert '2 of your messages' in PROTOCOLO
-
-
-def test_protocolo_prohibe_esperar_el_commit_ajeno():
-    """El interlock real del MAILBOX: «¿Podés COMMITEAR ya? Avisame cuando
-    commiteaste» — con la entrega idle promediando UNA HORA, eso es un agente
-    parado. jv commit (hunks por provenance) lo resuelve sin esperar a nadie."""
-    from plotspace.core.agent_live import PROTOCOLO
-    assert 'never wait for someone' in PROTOCOLO.lower()
-    assert 'jv commit' in PROTOCOLO

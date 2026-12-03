@@ -4,8 +4,8 @@ orq_cli — el orquestador corre con la SUSCRIPCIÓN de Claude, no con la API.
 Transport del chat orquestador vía `claude -p` headless: el subproceso se
 autentica con la cuenta de suscripción ACTIVA (OAuth de ~/.claude — la misma
 que usan los agentes de las terminales), así que cada mensaje del orquestador
-sale de la suscripción y no de tokens de API pagos. La API con key queda solo
-como vía de escape (`ORQUESTADOR_MOTOR=api` en el router).
+sale de la suscripción y no de tokens de API pagos. Es el ÚNICO motor (la vía
+de escape con ANTHROPIC_API_KEY, `ORQUESTADOR_MOTOR=api`, se eliminó en 2026-12).
 
 Receta medida en este box (2026-07-19, CLI 2.1.215): `--safe-mode` (sin
 plugins/MCPs/hooks: 73s→26s de wall) + autoupdater/telemetría off por env

@@ -3,8 +3,8 @@
 El `print()` disperso no se puede consultar, filtrar ni correlacionar. Acá cada evento importante
 (tareas que Jarvis entrega, detección de keyword, errores del orquestador) se escribe como UNA línea
 JSON a `data/jarvis.log` (con rotación por tamaño) Y se ecoa a consola (no se pierde la visibilidad
-actual). Lo consume `GET /api/system/metrics` (eventos recientes) y sirve para diagnosticar qué hizo
-el swarm. Stdlib pura, thread-safe (los pollers ahora corren en threads vía to_thread). El logging
+actual). Lo leen la memoria (eventos `memorias_usadas`) y sirve para diagnosticar qué hizo el
+swarm. Stdlib pura, thread-safe (los pollers ahora corren en threads vía to_thread). El logging
 NUNCA rompe el flujo: cualquier error al escribir se traga.
 """
 import json

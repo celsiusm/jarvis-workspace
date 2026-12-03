@@ -1,43 +1,52 @@
 'use strict';
-// «Nuevo agente»: grilla de tarjetas (una por CLI) — tocás una y se crea.
+// «Nuevo agente»: a palette-style list (one row per CLI) — filter, ↑/↓, 1–9.
 const assert = require('node:assert');
 const Q = require('../quick-picker.js');
 
 assert.strictEqual(Q.OPCIONES.length, 9);
 assert.deepStrictEqual(Q.OPCIONES.map(o => o.tipo),
   ['claude', 'codex', 'opencode', 'qwen', 'antigravity', 'grok', 'cursor', 'pi', 'manual']);
-assert.ok(Q.OPCIONES.every(o => !('tecla' in o)), 'sin números en las tarjetas');
+assert.strictEqual(Q.OPCIONES[Q.OPCIONES.length - 1].tipo, 'manual', 'Shell is the last row');
 
-// moverEnGrilla: 9 tarjetas en 3 columnas
-assert.strictEqual(Q.moverEnGrilla(0, 'ArrowRight', 3, 9), 1);
-assert.strictEqual(Q.moverEnGrilla(2, 'ArrowRight', 3, 9), 3);     // pasa de fila
-assert.strictEqual(Q.moverEnGrilla(8, 'ArrowRight', 3, 9), 0);     // vuelve al principio
-assert.strictEqual(Q.moverEnGrilla(0, 'ArrowLeft', 3, 9), 8);
-assert.strictEqual(Q.moverEnGrilla(1, 'ArrowDown', 3, 9), 4);
-assert.strictEqual(Q.moverEnGrilla(7, 'ArrowDown', 3, 9), 1);      // da la vuelta en su columna
-assert.strictEqual(Q.moverEnGrilla(4, 'ArrowUp', 3, 9), 1);
-assert.strictEqual(Q.moverEnGrilla(1, 'ArrowUp', 3, 9), 7);
-assert.strictEqual(Q.moverEnGrilla(5, 'Home', 3, 9), 0);
-assert.strictEqual(Q.moverEnGrilla(5, 'End', 3, 9), 8);
-assert.strictEqual(Q.moverEnGrilla(5, 'Enter', 3, 9), null);
-// grilla incompleta (8 tarjetas): subir desde la 3.ª columna cae en la fila de arriba
-assert.strictEqual(Q.moverEnGrilla(2, 'ArrowUp', 3, 8), 5);
-assert.strictEqual(Q.moverEnGrilla(0, 'ArrowUp', 3, 8), 6);
-assert.strictEqual(Q.moverEnGrilla(5, 'ArrowDown', 3, 8), 2);
-assert.strictEqual(Q.moverEnGrilla(0, 'ArrowRight', 3, 0), null);
+// filtrar: label, id or description; case/accents ignored; order kept
+assert.deepStrictEqual(Q.filtrar(Q.OPCIONES, 'cod').map(o => o.tipo), ['claude', 'codex', 'opencode', 'qwen'],
+  '«cod» matches Codex, OpenCode, Qwen Code and Claude Code');
+assert.deepStrictEqual(Q.filtrar(Q.OPCIONES, 'CODEX').map(o => o.tipo), ['codex']);
+assert.deepStrictEqual(Q.filtrar(Q.OPCIONES, 'shell').map(o => o.tipo), ['manual']);
+assert.deepStrictEqual(Q.filtrar(Q.OPCIONES, 'google').map(o => o.tipo), ['antigravity'], 'matches the description');
+assert.strictEqual(Q.filtrar(Q.OPCIONES, '').length, 9);
+assert.strictEqual(Q.filtrar(Q.OPCIONES, 'zzz').length, 0);
+assert.deepStrictEqual(Q.filtrar(null, 'x'), []);
 
-// focoBloqueaAtajo: ¿el elemento enfocado debe bloquear el atajo Ctrl+\?
+// moverEnLista: wraps, Home/End, other keys don't move
+assert.strictEqual(Q.moverEnLista(0, 'ArrowDown', 9), 1);
+assert.strictEqual(Q.moverEnLista(8, 'ArrowDown', 9), 0);
+assert.strictEqual(Q.moverEnLista(0, 'ArrowUp', 9), 8);
+assert.strictEqual(Q.moverEnLista(5, 'Home', 9), 0);
+assert.strictEqual(Q.moverEnLista(5, 'End', 9), 8);
+assert.strictEqual(Q.moverEnLista(5, 'Enter', 9), null);
+assert.strictEqual(Q.moverEnLista(0, 'ArrowDown', 0), null);
+assert.strictEqual(Q.moverEnLista(20, 'ArrowUp', 3), 1, 'clamped before moving');
+
+// teclaRapida: 1–9 only with an empty filter
+assert.strictEqual(Q.teclaRapida('1', ''), 0);
+assert.strictEqual(Q.teclaRapida('9', ''), 8);
+assert.strictEqual(Q.teclaRapida('0', ''), null);
+assert.strictEqual(Q.teclaRapida('a', ''), null);
+assert.strictEqual(Q.teclaRapida('2', 'co'), null, 'typing a filter: digits are text');
+
+// focoBloqueaAtajo: does the focused element block Ctrl+\ ?
 const clsList = (...cs) => ({ contains: (c) => cs.includes(c) });
 assert.strictEqual(Q.focoBloqueaAtajo(null), false);
 assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'BODY', classList: clsList() }), false);
 assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'INPUT', classList: clsList() }), true);
 assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'TEXTAREA', classList: clsList() }), true);
-// el textarea oculto de xterm NO bloquea: el atajo debe correr con foco en una terminal
+// xterm's hidden textarea does NOT block: the shortcut must work with focus in a terminal
 assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'TEXTAREA', classList: clsList('xterm-helper-textarea') }), false);
 assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'DIV', classList: clsList(), isContentEditable: true }), true);
 assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'INPUT' }), true);
 
-// lineaTarjeta: la cuenta activa del CLI, si no la descripción
+// lineaTarjeta: the CLI's active account, else its description
 const claude = Q.OPCIONES[0];
 assert.strictEqual(Q.lineaTarjeta(claude, []), 'El agente de Anthropic');
 assert.strictEqual(Q.lineaTarjeta(claude, [{ tipo: 'claude', label: 'Personal', activa: true }]), 'Personal');

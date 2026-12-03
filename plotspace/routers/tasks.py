@@ -1,9 +1,11 @@
-# JARVIS — Monitor en vivo de agentes (pestaña «Tareas» del dock).
+# JARVIS — Estado en vivo de los agentes para la barra lateral global.
 #
-# Reemplaza al kanban manual. GET /api/projects/{id}/agentes devuelve TODAS las
-# terminales activas del proyecto — las que abrió el usuario y las que lanzó
-# Jarvis (modo enjambre) — con UN estado derivado por agente y lo que está
-# haciendo. Todo sale de fuentes que YA existen, en modo solo-lectura:
+# GET /api/agentes devuelve TODAS las terminales activas de TODOS los proyectos
+# — las que abrió el usuario y las que lanzó Jarvis — con UN estado derivado
+# por agente y lo que está haciendo. (La pestaña «Tareas» del dock, que tenía
+# su propio GET /api/projects/{id}/agentes, se eliminó en 2026-12: el estado ya
+# se ve en el halo de la card, «Recientes» y «Bandeja».) Todo sale de fuentes
+# que YA existen, en modo solo-lectura:
 #   · tabla terminals (id, nombre, tipo_ia, fecha_creacion + origen/tarea/
 #     orquestacion/orquestacion_ts cuando existen — se leen defensivamente)
 #   · orq_contexto.infos_terminales → fase/esperando de agent_watch, liveness
@@ -200,42 +202,7 @@ def resumir(agentes: list) -> dict:
     return out
 
 
-def agrupar_orquestaciones(agentes: list) -> list:
-    """Agentes lanzados por Jarvis agrupados por objetivo de la orquestación
-    (el más reciente primero). Los de origen jarvis sin objetivo van juntos."""
-    grupos = {}
-    for a in agentes:
-        if a['origen'] != 'jarvis':
-            continue
-        clave = a['orquestacion'] or ''
-        g = grupos.setdefault(clave, {'objetivo': a['orquestacion'], 'ts': None,
-                                      'agentes': [], 'resumen': {}})
-        g['agentes'].append(a['id'])
-        g['resumen'][a['estado']] = g['resumen'].get(a['estado'], 0) + 1
-        ts = a.get('orquestacion_ts') or a.get('creado')
-        if ts and (g['ts'] is None or str(ts) < str(g['ts'])):
-            g['ts'] = ts
-    return sorted(grupos.values(), key=lambda g: str(g['ts'] or ''), reverse=True)
-
-
 # ─── Fuentes (impuras, cada una degrada a vacío) ─────────────────────────────
-
-def _terminales(project_id: int) -> list:
-    conn = get_db()
-    try:
-        filas = conn.execute(
-            'SELECT * FROM terminals WHERE project_id = ? AND activa = 1 ORDER BY id',
-            (project_id,)).fetchall()
-    finally:
-        conn.close()
-    campos = ('id', 'nombre', 'tipo_ia', 'fecha_creacion', 'origen', 'tarea',
-              'orquestacion', 'orquestacion_ts')
-    out = []
-    for f in filas:
-        keys = set(f.keys())
-        out.append({k: (f[k] if k in keys else None) for k in campos})
-    return out
-
 
 def _infos(project_id: int, terminales: list) -> dict:
     try:
@@ -252,52 +219,6 @@ def _titulos() -> dict:
         return _titulos_vivos_tmux() or {}
     except Exception:
         return {}
-
-
-async def _preguntas(tids: list) -> dict:
-    """{tid: bool} — ¿hay un prompt interactivo en la cola del pane? Usa la
-    captura compartida (cache TTL) de pane_capture: no suma forks de tmux."""
-    if not tids:
-        return {}
-    try:
-        from plotspace.core import pane_capture
-        from plotspace.core.agent_watch import hay_pregunta
-    except Exception:
-        return {}
-
-    async def una(tid):
-        try:
-            texto = await asyncio.wait_for(pane_capture.capturar(tid, ttl=2.0), 2.5)
-            return tid, hay_pregunta(texto)
-        except Exception:
-            return tid, False
-    return dict(await asyncio.gather(*[una(t) for t in tids]))
-
-
-@router.get("/projects/{project_id}/agentes")
-async def agentes_del_proyecto(project_id: int):
-    """Monitor en vivo: {agentes, orquestaciones, resumen}."""
-    terminales = await asyncio.to_thread(_terminales, project_id)
-    if not terminales:
-        return {'agentes': [], 'orquestaciones': [], 'resumen': {}}
-    infos, titulos = await asyncio.gather(
-        asyncio.to_thread(_infos, project_id, terminales),
-        asyncio.to_thread(_titulos),
-    )
-    # Solo vale la pena mirar la pantalla de las CLIs de IA quietas/arrancando.
-    candidatos = [t['id'] for t in terminales
-                  if (t.get('tipo_ia') or '').lower() not in _TIPOS_SHELL
-                  and (infos.get(t['id']) or {}).get('fase') in ('arrancando', 'idle', '')
-                  and not (infos.get(t['id']) or {}).get('esperando')
-                  and t['id'] not in _terminados]
-    preguntas = await _preguntas(candidatos)
-    ahora = time.monotonic()
-    agentes = [armar_agente(t, infos.get(t['id']) or {}, titulos.get(t['id']),
-                            _terminados.get(t['id']), preguntas.get(t['id'], False), ahora)
-               for t in terminales]
-    return {'agentes': agentes,
-            'orquestaciones': agrupar_orquestaciones(agentes),
-            'resumen': resumir(agentes)}
 
 
 # ═══ Barra lateral global: Agentes · Bandeja · Actividad (TODOS los proyectos) ═══
@@ -381,7 +302,7 @@ def _hay_pregunta(texto: str) -> bool:
 @router.get("/agentes")
 async def agentes_todos():
     """Todos los agentes de todos los proyectos: {agentes, resumen}. Cada agente
-    es el de /projects/{id}/agentes + project_id, proyecto, atencion y pregunta."""
+    es el de armar_agente + project_id, proyecto, atencion y pregunta."""
     terminales = await asyncio.to_thread(_terminales_todas)
     if not terminales:
         return {'agentes': [], 'resumen': {}}
@@ -402,7 +323,7 @@ async def agentes_todos():
     # Pantallas a mirar (barato: solo las que pueden necesitarte): las que
     # esperan según agent_watch/atencion — para leer la pregunta — y las CLIs
     # de IA quietas/arrancando, por un prompt que la máquina no marcó (el
-    # «¿confiás en esta carpeta?» del boot), igual que el monitor por proyecto.
+    # «¿confiás en esta carpeta?» del boot).
     heuristica, mirar = set(), set()
     for t in terminales:
         tid = t['id']

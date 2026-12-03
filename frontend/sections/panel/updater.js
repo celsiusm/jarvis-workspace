@@ -257,12 +257,12 @@
     _loopBanner.id = 'jw-loop-banner';
     _loopBanner.type = 'button';
     _loopBanner.hidden = true;
-    _loopBanner.title = 'El motor del server (uvloop) corta el tipeo cada tanto — reiniciá para optimizar';
+    _loopBanner.setAttribute('data-tip', 'El motor del server (uvloop) corta el tipeo cada tanto — reiniciá para optimizar');
+    _loopBanner.setAttribute('data-tip-side', 'right');
+    _loopBanner.setAttribute('aria-label', 'Optimizar tipeo');
     _loopBanner.innerHTML =
-      `<span class="jw-lb-in">` +
-        `<span class="jw-lb-ic" aria-hidden="true">⚡</span>` +
-        `<span class="jw-lb-tx">Optimizar tipeo</span>` +
-      `</span>`;
+      `<span class="jw-up-ic" aria-hidden="true">${typeof global.icon === 'function' ? global.icon('zap', 16) : ''}</span>` +
+      `<span class="jw-up-lbl">Optimizar tipeo</span>`;
     _loopBanner.addEventListener('click', _abrirModalLoop);
     _anclar(_loopBanner);
     return _loopBanner;
@@ -286,16 +286,16 @@
         // Se arma UNA vez: re-escribir el title en cada chequeo pisaría la
         // traducción que el observer del i18n ya le puso.
         b.disabled = false;
-        if (!b.querySelector('.jw-up-dl')) {
-          b.title = CTA;
+        // A calm 28 px row (redesign 2026-12): icon with the unseen dot ·
+        // «Actualización lista» · a small «Ver» chip. Click = the news + restart dialog.
+        if (!b.querySelector('.jw-up-lbl')) {
+          b.setAttribute('data-tip', CTA);
+          b.setAttribute('data-tip-side', 'right');
           b.setAttribute('aria-label', CTA);
           b.innerHTML =
-            `<span class="jw-up-in">` +
-              `<span class="jw-up-face jw-up-dl">` +
-                `<span class="jw-up-mark" aria-hidden="true">${_iconoDescarga()}</span>` +
-                `<b>${_esc(CTA)}</b>` +
-              `</span>` +
-            `</span>`;
+            `<span class="jw-up-ic" aria-hidden="true">${_iconoDescarga()}</span>` +
+            `<span class="jw-up-lbl">Actualización lista</span>` +
+            `<span class="jw-up-cta">Ver</span>`;
         }
         b.hidden = false;
         // Pre-calentar la traducción de las novedades YA (si la UI está en inglés)

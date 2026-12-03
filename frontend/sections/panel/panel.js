@@ -8,7 +8,7 @@
   'use strict';
 
   // ── Constantes ────────────────────────────────────────────────────
-  const DEFAULT_W = 320, MIN_W = 300, MAX_FRAC = 0.70;   // 340→320: +20px para terminales por defecto (la persistencia del usuario manda)
+  const DEFAULT_W = 360, MIN_W = 300, MAX_FRAC = 0.70;   // spec §8.4: 360 por defecto (la persistencia del usuario manda)
   // La pestaña «Archivos» tiene SU ancho (es angosta: un árbol): baja hasta 180 px
   // y por debajo de 240 px pasa a modo compacto (acciones en «⋯», chips de ícono).
   const DEFAULT_FILES_W = 260, MIN_FILES_W = 180, COMPACT_W = 240;
@@ -45,7 +45,7 @@
   // resolveAgentTab: al maximizar una card, ¿qué pestaña muestra el dock? Si hay
   // una pestaña recordada para ESE agente (la última que dejó en su pantalla
   // completa) Y sigue siendo visible ahora → esa. Si nunca cambió de pestaña ahí
-  // (saved vacío) o quedó oculta (ej. 'mobile' en un proyecto que ya no es Expo)
+  // (saved vacío) o quedó oculta
   // → la pestaña base, la "normal" donde están los demás. Mismo criterio que el
   // ancho: sólo se respeta el recuerdo si el usuario realmente lo generó.
   function resolveAgentTab(saved, baseTab, visible) {
@@ -73,36 +73,13 @@
   // ¿La pestaña está realmente "vista" ahora mismo? (dock abierto y activa).
   function _activaVisible(s, tab) { return s.open && s.tab === tab; }
 
-  // restoreTab: decide la pestaña activa al restaurar + si queda una "pendiente".
-  // La pestaña deseada (persistida) puede estar OCULTA en este instante porque
-  // su visibilidad real se resuelve async DESPUÉS del restore (ej. 'mobile' se
-  // habilita recién cuando se detecta que el proyecto es Expo). En vez de
-  // degradarla a DEFAULT y PERDER el deseo del usuario, la marcamos como
-  // `pending`: cuando esa pestaña se vuelva visible la re-activamos (ver el
-  // método setTabVisible del motor DOM). Si nunca lo hace (proyecto no-Expo, u
-  // 'web' que es overlay y jamás recibe setTabVisible(true)), queda en DEFAULT.
+  // restoreTab: decide la pestaña activa al restaurar. Una pestaña persistida
+  // OCULTA (visible[tab] === false: una que ya no existe, como 'web' o 'mobile')
+  // cae a DEFAULT; `pending` informa cuál se pidió.
   function restoreTab(persistedTab, visible) {
     const tab = persistedTab || DEFAULT_TAB;
     if (visible && visible[tab] === false) return { tab: DEFAULT_TAB, pending: tab };
     return { tab, pending: null };
-  }
-
-  // resolveMobileVisible: visibilidad de la pestaña Móvil al RESTAURAR, decidida
-  // SINCRÓNICAMENTE (sin esperar la detección async de Expo). Sin esto el restore
-  // caía a 'preview' y recién la detección la cambiaba a Móvil → el usuario veía
-  // "primero Web preview y después salta a Móvil" (flash). Prioridad:
-  //   1. cache por-proyecto ('1'/'0') = última Expo-ness conocida (escrita por
-  //      _persist cuando la detección corrió la última vez) → restaura DIRECTO.
-  //   2. sin cache (1ra visita post-update): inferir del tab persistido — si
-  //      dejaste 'mobile' como activa, el proyecto ERA Expo (no podés activar una
-  //      pestaña oculta), así que la mostramos directo igual.
-  //   3. sin señal: oculta. NUNCA arrastramos el valor del proyecto ANTERIOR
-  //      (mostraría Móvil en un no-Expo al venir de uno Expo); la detección async
-  //      la prende si corresponde. Si la Expo-ness cambió (raro), también corrige.
-  function resolveMobileVisible(cached, persistedTab) {
-    if (cached === '1') return true;
-    if (cached === '0') return false;
-    return persistedTab === 'mobile';
   }
 
   // nextState: reductor PURO. Devuelve un estado NUEVO (no muta la entrada).
@@ -117,8 +94,8 @@
     switch (action.type) {
       case 'open': {
         s.open = true;
-        // No abrir en una pestaña explícitamente oculta (ej: 'mobile' en un
-        // proyecto no-Expo): se respeta la tab actual/default en su lugar.
+        // No abrir en una pestaña explícitamente oculta: se respeta la
+        // tab actual/default en su lugar.
         if (action.tab && s.visible[action.tab] !== false) s.tab = action.tab;
         // abrir limpia el badge de la pestaña que queda activa
         s.badges[s.tab] = 0;
@@ -130,8 +107,7 @@
       case 'toggle':
         return nextState(s, { type: s.open ? 'close' : 'open' });
       case 'setTab': {
-        // No activar una pestaña explícitamente oculta (ej. 'mobile' persistida
-        // de un proyecto Expo, restaurada en uno que no lo es).
+        // No activar una pestaña explícitamente oculta.
         if (s.visible[action.tab] === false) return s;
         s.open = true;
         s.tab = action.tab;
@@ -169,7 +145,7 @@
     }
   }
 
-  const pure = { nextState, badgeTotal, clampWidth, anchoDe, minDe, esCompacto, resolveAgentWidth, resolveAgentTab, resolveAgentOpen, restoreTab, resolveMobileVisible,
+  const pure = { nextState, badgeTotal, clampWidth, anchoDe, minDe, esCompacto, resolveAgentWidth, resolveAgentTab, resolveAgentOpen, restoreTab,
                  DEFAULT_W, MIN_W, MAX_FRAC, DEFAULT_TAB, MAXIMIZABLE, DEFAULT_FILES_W, MIN_FILES_W, COMPACT_W };
 
   // Superficie pública mínima (el motor DOM la completa en Task 21).
@@ -179,11 +155,6 @@
   if (typeof document !== 'undefined') {
     let _projectId = null;
     let _cb = {};                         // { onTabShown, onResized }
-    // Pestaña deseada al restaurar pero OCULTA en ese instante (su visibilidad
-    // se resuelve async; ej. 'mobile' espera la detección de Expo). La re-activa
-    // setTabVisible(...,true) cuando aparece. La limpia cualquier selección
-    // explícita del usuario (no queremos arrastrarlo de vuelta si ya navegó).
-    let _pendingTab = null;
     // Contexto "agente a pantalla completa": cuando una card de terminal está
     // maximizada, el ancho del dock puede diferir del normal y se recuerda POR
     // AGENTE. _maxAgentId = id de la terminal maximizada (o null si ninguna).
@@ -202,10 +173,24 @@
       // editor: false — el editor Monaco salió del dock; lo reemplaza el editor
       // deslizante (#jw-editor / window.JarvisSlideEditor). Con false, un
       // jarvis.dock.tab persistido en 'editor' degrada a DEFAULT_TAB.
+      // mobile/tasks: false — Mobile Studio y el monitor «Tareas» se eliminaron
+      // (2026-12); mismo criterio.
       badges: {}, visible: { mobile: false, preview: true, jarvis: true,
-        editor: false, tasks: true, review: true, files: true, web: false },
+        editor: false, tasks: false, review: true, files: true, web: false },
     };
     let _wired = false;
+    // Agent mode (JarvisShell.abrirAgente): the dock shows #jw-agente-dock (the
+    // agent's context) instead of the project tabs. Its open state and width are
+    // its own (global, not per project) so each view keeps its shape.
+    let _modo = 'proyecto';
+    const K_AG_OPEN = 'jarvis.dock.agente.open', K_AG_W = 'jarvis.dock.agente.w';
+    let _ag = { open: true, width: 340 };
+    try {
+      if (localStorage.getItem(K_AG_OPEN) === '0') _ag.open = false;
+      const w = parseInt(localStorage.getItem(K_AG_W), 10);
+      if (!Number.isNaN(w)) _ag.width = Math.max(MIN_W, w);
+    } catch (_) {}
+    const _persistAg = () => { try { localStorage.setItem(K_AG_OPEN, _ag.open ? '1' : '0'); localStorage.setItem(K_AG_W, String(_ag.width)); } catch (_) {} };
 
     const $ = (id) => document.getElementById(id);
     const _dock = () => $('jw-dock');
@@ -215,11 +200,6 @@
     // ── localStorage (claves del contrato) ──────────────────────────
     const _kOpen  = () => `jarvis.dock.open.${_projectId}`;
     const _kTab   = () => `jarvis.dock.tab.${_projectId}`;
-    // Cache por-proyecto de la visibilidad de la pestaña Móvil (= Expo-ness). Se
-    // lee en _restore para mostrar Móvil DIRECTO, sin esperar la detección async
-    // (que causaba el flash preview→mobile). La escribe _persist con el último
-    // valor conocido (lo fija setTabVisible desde consultarMobilePreview).
-    const _kMVis  = () => `jarvis.dock.mvis.${_projectId}`;
     const K_WIDTH = 'jarvis.dock.width';   // legado: fallback para proyectos sin ancho propio
     // Ancho POR PROYECTO (pedido 2026-07-07): ensanchar el panel en un proyecto
     // no debe ensancharlo en los demás. El K_WIDTH global queda como default
@@ -250,7 +230,6 @@
             localStorage.setItem(_kOpen(), _state.open ? '1' : '0');
             localStorage.setItem(_kTab(), _state.tab);
           }
-          localStorage.setItem(_kMVis(), _state.visible.mobile === false ? '0' : '1');
         }
         // El ancho (POR PROYECTO) sólo se escribe fuera del contexto de agente
         // maximizado. Dentro de ese contexto el ancho vive por-agente y lo
@@ -302,26 +281,19 @@
         const fw = _projectId != null ? parseInt(localStorage.getItem(_kFWidth()), 10) : NaN;
         if (!Number.isNaN(fw)) filesWidth = Math.max(MIN_FILES_W, fw);
       } catch (_) {}
-      let open = false, persisted = DEFAULT_TAB, mvisCache = null;
+      let open = false, persisted = DEFAULT_TAB;
       // Las claves open/tab son por-proyecto: sin _projectId (init antes de
       // setProject) NO leer 'jarvis.dock.*.null' — el width sí es global y ya cargó.
       if (_projectId != null) try {
         open = localStorage.getItem(_kOpen()) === '1';
         const t = localStorage.getItem(_kTab());
         if (t) persisted = t;
-        mvisCache = localStorage.getItem(_kMVis());
       } catch (_) {}
-      // Resolver la visibilidad de Móvil SINCRÓNICAMENTE (cache por-proyecto +
-      // inferencia del tab persistido) para restaurar DIRECTO a Móvil sin el flash
-      // preview→mobile. La detección async después confirma (o corrige si la
-      // Expo-ness cambió). maximized arranca siempre en false.
-      const visible = Object.assign({}, _state.visible,
-        { mobile: resolveMobileVisible(mvisCache, persisted) });
-      // restoreTab: si aun así la tab deseada quedó oculta (ej. 'web' overlay),
-      // cae a DEFAULT pero la recuerda como PENDIENTE; setTabVisible(...,true) la
-      // re-activa si alguna vez aparece (red de seguridad de la carrera async).
+      // maximized arranca siempre en false.
+      const visible = Object.assign({}, _state.visible);
+      // restoreTab: una pestaña persistida que ya no existe (oculta: 'web',
+      // 'editor', 'mobile') cae a DEFAULT.
       const r = restoreTab(persisted, visible);
-      _pendingTab = r.pending;
       _state = { open, tab: r.tab, width, filesWidth, maximized: false,
         badges: {}, visible };
       // Restaurar (init o cambio de proyecto) sale de cualquier contexto de agente
@@ -334,6 +306,15 @@
 
     // ── Dispatch: aplica una acción pura y re-renderiza ─────────────
     function _dispatch(action) {
+      if (_modo === 'agente') {
+        if (action.type === 'open' || action.type === 'close' || action.type === 'toggle') {
+          _ag.open = action.type === 'toggle' ? !_ag.open : action.type === 'open';
+          _persistAg();
+          _renderAgente();
+          return;
+        }
+        if (action.type !== 'notify') return;   // project tabs don't exist in agent mode
+      }
       const prev = _state;
       _state = nextState(_state, action);
       _render(prev);
@@ -350,9 +331,28 @@
     }
 
     // ── Render: vuelca el estado al DOM del contrato ────────────────
+    function _renderAgente() {
+      const dock = _dock();
+      if (!dock) return;
+      dock.classList.add('jw-dock--agente');
+      dock.classList.remove('jw-dock--max', 'compacto');
+      dock.hidden = !_ag.open;
+      dock.style.width = clampWidth(_ag.width, _contentW() || 2000) + 'px';
+      const splitter = $('jw-dock-splitter');
+      if (splitter) splitter.hidden = !_ag.open;
+      const host = $('jw-agente-dock');
+      if (host) host.hidden = false;
+      const toggle = $('jw-dock-toggle');
+      if (toggle) { toggle.classList.toggle('activo', _ag.open); toggle.setAttribute('aria-pressed', _ag.open ? 'true' : 'false'); }
+      const tbadge = $('jw-dock-badge');
+      if (tbadge) tbadge.hidden = true;
+    }
+
     function _render(prev) {
       const dock = _dock();
       if (!dock) return;
+      if (_modo === 'agente') { _renderAgente(); return; }
+      dock.classList.remove('jw-dock--agente');
 
       // Visibilidad del dock + splitter
       dock.hidden = !_state.open;
@@ -375,11 +375,7 @@
         btn.classList.toggle('activa', _state.open && _state.tab === tab);
         btn.setAttribute('aria-selected', (_state.open && _state.tab === tab) ? 'true' : 'false');
         const b = btn.querySelector('.jw-badge');
-        if (b) {
-          const n = _state.badges[tab] | 0;
-          b.textContent = n > 99 ? '99+' : String(n);
-          b.hidden = n === 0;
-        }
+        if (b) b.hidden = (_state.badges[tab] | 0) === 0;   // unread = a dot, never a number
       });
 
       // Panes: solo el activo visible (display:none vía hidden)
@@ -393,6 +389,10 @@
         max.hidden = !MAXIMIZABLE.has(_state.tab);
         max.classList.toggle('activo', _state.maximized);
         max.setAttribute('aria-pressed', _state.maximized ? 'true' : 'false');
+        const tip = _state.maximized ? 'Restaurar panel' : 'Maximizar panel';
+        max.setAttribute('data-tip', tip);
+        max.setAttribute('aria-label', tip);
+        max.setAttribute('data-tip-kbd', _state.maximized ? 'Esc' : '');
       }
 
       // Toggle ▣ del bar: estado on/off + badge suma
@@ -402,11 +402,7 @@
         toggle.setAttribute('aria-pressed', _state.open ? 'true' : 'false');
       }
       const tbadge = $('jw-dock-badge');
-      if (tbadge) {
-        const total = badgeTotal(_state.badges);
-        tbadge.textContent = total > 99 ? '99+' : String(total);
-        tbadge.hidden = total === 0;
-      }
+      if (tbadge) tbadge.hidden = badgeTotal(_state.badges) === 0;
 
       // Callbacks de relayout/refit: se disparan cuando cambia algo que
       // afecta el espacio del mosaico o el contenido de un pane.
@@ -448,7 +444,7 @@
       // su banner en cada uno y tritura el scrollback. Mismo patrón que los
       // divisores internos del grid (terminal-layout.js _onDividerDown).
       global.TerminalLayout?.setInteracting?.(true);
-      _rz = { startX: e.clientX, baseW: anchoDe(_state), raf: 0 };
+      _rz = { startX: e.clientX, baseW: _modo === 'agente' ? _ag.width : anchoDe(_state), raf: 0 };
       document.getElementById('jw-dock-splitter')?.classList.add('drag');
       document.addEventListener('pointermove', _onSplitterMove);
       document.addEventListener('pointerup', _onSplitterUp, { once: true });
@@ -464,12 +460,13 @@
       // Escala puesta hay que traducirlo o el borde se escapa del cursor (a 125%
       // el dock crecía 125px por cada 100 de arrastre).
       const dx = global.JarvisEscala?.aCss?.(_rz.startX - e.clientX) ?? (_rz.startX - e.clientX);
-      const px = clampWidth(_rz.baseW + dx, _contentW(), minDe(_state.tab));
-      _state = Object.assign({}, _state, _state.tab === 'files' ? { filesWidth: px } : { width: px });
+      const px = clampWidth(_rz.baseW + dx, _contentW(), _modo === 'agente' ? MIN_W : minDe(_state.tab));
+      if (_modo === 'agente') _ag.width = px;
+      else _state = Object.assign({}, _state, _state.tab === 'files' ? { filesWidth: px } : { width: px });
       const dock = _dock();
       if (dock) {
         dock.style.width = px + 'px';   // px directos, sin transición
-        dock.classList.toggle('compacto', _state.tab === 'files' && esCompacto(px));
+        dock.classList.toggle('compacto', _modo !== 'agente' && _state.tab === 'files' && esCompacto(px));
       }
       const sp = document.getElementById('jw-dock-splitter');
       if (sp) sp.dataset.px = `${px} px`;
@@ -491,8 +488,8 @@
       document.body.classList.remove('jw-resizing');
       document.getElementById('jw-dock-splitter')?.classList.remove('drag');
       // Resize real del usuario: persiste el ancho al destino correcto (por-agente
-      // si hay una card maximizada, global si no).
-      _commitWidthPersist();
+      // si hay una card maximizada, global si no; el del modo agente, aparte).
+      if (_modo === 'agente') _persistAg(); else _commitWidthPersist();
       // Liberar la interacción ANTES del relayout: este es el refit ÚNICO
       // del drag (un solo resize a tmux, un solo redraw del TUI).
       global.TerminalLayout?.setInteracting?.(false);
@@ -509,7 +506,6 @@
       // Pestañas
       document.querySelectorAll('.jw-tab').forEach((btn) => {
         btn.addEventListener('click', () => {
-          _pendingTab = null;   // elección explícita: cancela cualquier restore pendiente
           _dispatch({ type: 'setTab', tab: btn.dataset.tab });
         });
       });
@@ -585,32 +581,13 @@
         _restore();
         _render(null);
       },
-      open(tab)  { if (tab) _pendingTab = null; _dispatch({ type: 'open', tab }); },
+      // A project tab asked for from agent mode (Ctrl+J, «Revisar cambios»…)
+      // brings the project view back first (JarvisShell flips the mode synchronously).
+      open(tab)  { if (tab && _modo === 'agente') global.JarvisShell?.abrirProyecto?.(); _dispatch({ type: 'open', tab }); },
       close()    { _dispatch({ type: 'close' }); },
       toggle()   { _dispatch({ type: 'toggle' }); },
-      setTab(t)  { _pendingTab = null; _dispatch({ type: 'setTab', tab: t }); },
+      setTab(t)  { if (_modo === 'agente') global.JarvisShell?.abrirProyecto?.(); _dispatch({ type: 'setTab', tab: t }); },
       notify(t, n = 1) { _dispatch({ type: 'notify', tab: t, n }); },
-      setTabVisible(t, v) {
-        _dispatch({ type: 'setTabVisible', tab: t, value: v });
-        // Resolver el restore pendiente: si esta pestaña RECIÉN se vuelve visible
-        // y era la que el usuario tenía activa al salir (guardada en _pendingTab),
-        // re-activarla. Esto cierra la carrera entre el restore síncrono y la
-        // detección async de visibilidad (la pestaña Móvil aparece al detectar
-        // Expo). Con el dock abierto la mostramos; cerrado, solo fijamos la
-        // pestaña (sin abrir) para que el próximo open caiga ahí.
-        if (v && _state.visible[t] !== false && _pendingTab === t) {
-          _pendingTab = null;
-          if (_state.open) { _dispatch({ type: 'setTab', tab: t }); }
-          else {
-            // Dock cerrado: solo fijamos la pestaña deseada (sin relayout: no cambia
-            // nada visible). Pasamos el prev real para que _render no fuerce un
-            // relayout del mosaico cuando ni open/width/max cambiaron.
-            const prev = _state;
-            _state = Object.assign({}, _state, { tab: t });
-            _render(prev); _persist();
-          }
-        }
-      },
       setMaximized(v) { _dispatch({ type: 'setMax', value: v }); },
       // Pantalla completa de un AGENTE (card de terminal maximizada). No confundir
       // con setMaximized (que maximiza el propio dock). Ver _enterAgentContext.
@@ -631,8 +608,22 @@
         if (id != null && _maxAgentId === String(id)) _exitAgentContext();
         try { if (id != null) { localStorage.removeItem(_kAgentW(id)); localStorage.removeItem(_kAgentTab(id)); localStorage.removeItem(_kAgentOpen(id)); } } catch (_) {}
       },
-      isOpen()   { return _state.open; },
-      activeTab(){ return _state.open ? _state.tab : null; },
+      isOpen()   { return _modo === 'agente' ? _ag.open : _state.open; },
+      /** 'proyecto' | 'agente' (JarvisShell). Agent mode shows #jw-agente-dock. */
+      setModo(m) {
+        const nuevo = m === 'agente' ? 'agente' : 'proyecto';
+        if (nuevo === _modo) return;
+        _modo = nuevo;
+        const host = $('jw-agente-dock');
+        if (host) host.hidden = _modo !== 'agente';
+        if (_modo === 'agente') { _renderAgente(); return; }
+        const dock = _dock();
+        if (dock) dock.classList.remove('jw-dock--agente');
+        _render(null);
+        if (_state.open) _cb.onTabShown?.(_state.tab);
+      },
+      modo() { return _modo; },
+      activeTab(){ return (_modo !== 'agente' && _state.open) ? _state.tab : null; },
       isMaximized() { return _state.maximized; },
       // Al cambiar de proyecto: re-apuntar y restaurar open/tab del nuevo.
       onProjectChanged(projectId) {

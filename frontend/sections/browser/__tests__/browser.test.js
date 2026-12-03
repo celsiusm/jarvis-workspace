@@ -96,3 +96,15 @@ console.log('browser.test.js OK');
   assert.deepStrictEqual(E([], null, 5), [5]);
 }
 console.log('browser layout: OK');
+
+// ── Device sizes (replace Mobile Studio): Desktop / Tablet / Phone ──────────
+{
+  assert.deepStrictEqual(Object.keys(P.DISPOSITIVOS), ['escritorio', 'tablet', 'telefono']);
+  assert.strictEqual(P.DISPOSITIVOS.escritorio, 0, 'desktop = the room there is');
+  assert.strictEqual(P.DISPOSITIVOS.tablet, 768);
+  assert.strictEqual(P.DISPOSITIVOS.telefono, 390);
+  assert.strictEqual(P.dispositivoValido('telefono'), 'telefono');
+  assert.strictEqual(P.dispositivoValido('toString'), 'escritorio', 'only own keys');
+  assert.strictEqual(P.dispositivoValido(null), 'escritorio');
+}
+console.log('browser devices: OK');

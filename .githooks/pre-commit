@@ -73,11 +73,6 @@ if ! "$_JV_PY" "$(git rev-parse --show-toplevel)/scripts/guard_memoria.py"; then
   fail=1
 fi
 
-# ── 6) Aviso de mailbox (mensajes sin leer) — NUNCA bloquea ──────────────────
-# Si otro agente te avisó algo (p.ej. "cambié la interfaz que usás") y no lo
-# leíste, el commit es el momento de enterarte. Solo imprime.
-"$_JV_PY" "$(git rev-parse --show-toplevel)/scripts/guard_mailbox.py" || true
-
 if [ "$fail" -ne 0 ]; then
   echo ""
   echo "Commit abortado (ver el motivo arriba)."

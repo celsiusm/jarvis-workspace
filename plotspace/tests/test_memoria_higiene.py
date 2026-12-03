@@ -190,64 +190,16 @@ def test_archivadas_fuera_del_recall():
         assert relevantes(d, ['plotspace/main.py'], 'tocar main') == []
 
 
-# ─── Protocolo v2: campos nuevos + réplica en AGENTS.md ──────────────────────
-
-def test_protocolo_v3_jerarquia_de_autoridad():
-    """Cuando dos fuentes chocan, el agente tiene un algoritmo, no una duda."""
-    p = mem.PROTOCOLO
-    assert 'AUTHORITY HIERARCHY' in p
-    assert 'current code' in p          # (1) el código manda
-    assert 'lapida' in p or 'lápida' in p
-    assert 'verify against' in p.lower()  # (5) verificar, no adivinar
-    assert 'lied to you' in p           # corregirla es parte de tu tarea
-
-
-def test_protocolo_v2_incluye_campos_y_reglas_nuevas():
-    p = mem.PROTOCOLO
-    assert 'actualizado:' in p
-    assert 'estado: vigente' in p
-    assert 'lapida' in p
-    assert 'leccion' in p
-    assert 'one actionable fact' in p.lower()   # una memoria = un hecho accionable
-    assert 'personal memories' in p     # prohibido linkear memorias personales del CLI
-
-
-def test_asegurar_inyecta_en_claude_md_y_agents_md():
+def test_asegurar_memoria_no_toca_claude_md_ni_agents_md():
+    """La memoria se prepara (carpeta + INDEX); las instrucciones a los agentes
+    van en el bloque único de core/protocolo_proyecto.py."""
     with tempfile.TemporaryDirectory() as d:
         with open(os.path.join(d, 'CLAUDE.md'), 'w') as f:
-            f.write('# Mi proyecto\n\nCosas.\n')
+            f.write('# Mi proyecto\n')
         mem.asegurar_memoria_proyecto(d)
-
-        claude = open(os.path.join(d, 'CLAUDE.md')).read()
-        assert mem.PROTOCOLO_MARKER_START in claude
-        assert '# Mi proyecto' in claude          # el contenido previo queda intacto
-
-        # AGENTS.md se CREA con el protocolo: Codex/qwen/opencode no leen CLAUDE.md
-        agents = open(os.path.join(d, 'AGENTS.md')).read()
-        assert mem.PROTOCOLO_MARKER_START in agents
-
-
-def test_asegurar_refresca_bloque_viejo_en_ambos():
-    with tempfile.TemporaryDirectory() as d:
-        viejo = (f'# Proyecto\n\n{mem.PROTOCOLO_MARKER_START}\nprotocolo viejo\n'
-                 f'{mem.PROTOCOLO_MARKER_END}\n\n## Otra sección\n')
-        for nombre in ('CLAUDE.md', 'AGENTS.md'):
-            with open(os.path.join(d, nombre), 'w') as f:
-                f.write(viejo)
-        mem.asegurar_memoria_proyecto(d)
-        for nombre in ('CLAUDE.md', 'AGENTS.md'):
-            src = open(os.path.join(d, nombre)).read()
-            assert 'protocolo viejo' not in src
-            assert 'actualizado:' in src
-            assert '## Otra sección' in src        # lo demás intacto
-
-
-def test_asegurar_es_idempotente():
-    with tempfile.TemporaryDirectory() as d:
-        mem.asegurar_memoria_proyecto(d)
-        mem.asegurar_memoria_proyecto(d)
-        agents = open(os.path.join(d, 'AGENTS.md')).read()
-        assert agents.count(mem.PROTOCOLO_MARKER_START) == 1
+        assert open(os.path.join(d, 'CLAUDE.md')).read() == '# Mi proyecto\n'
+        assert not os.path.exists(os.path.join(d, 'AGENTS.md'))
+        assert os.path.isfile(os.path.join(d, '.jarvis', 'memory', 'INDEX.md'))
 
 
 if __name__ == '__main__':
@@ -260,13 +212,3 @@ if __name__ == '__main__':
             except Exception:
                 fallos += 1; print(f'FAIL {nombre}'); traceback.print_exc()
     sys.exit(1 if fallos else 0)
-
-
-def test_protocolo_manda_a_grepear_el_index_no_leerlo_entero():
-    """El INDEX pesa ~27 KB (~6.7K tokens) con 172 memorias y el protocolo
-    mandaba leerlo ENTERO antes de cualquier tarea — un peaje por sesión de
-    cada agente. La guía nueva: grep por tema/categoría."""
-    from plotspace.routers import memory as mem
-    p = mem.PROTOCOLO.lower()
-    assert 'grep' in p
-    assert 'whole' in p

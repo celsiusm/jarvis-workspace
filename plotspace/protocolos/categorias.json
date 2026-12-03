@@ -95,7 +95,7 @@
   },
   {
     "id": "preview",
-    "nombre": "Web Preview & Radio",
+    "nombre": "Web Preview",
     "keywords": [
       "browser",
       "dev-server",
@@ -103,11 +103,8 @@
       "localhost",
       "pestanas",
       "preview",
-      "radio",
       "remote-browser",
-      "serp",
-      "snap",
-      "youtube"
+      "snap"
     ]
   },
   {

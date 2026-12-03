@@ -172,9 +172,6 @@ def test_procesar_respuesta_rechaza_ocupada_y_responde_crudo(tmp_path, monkeypat
         return True
     monkeypatch.setattr(orch, 'send_to_agent', falso)
 
-    async def nada(*a, **k):
-        return None
-    monkeypatch.setattr(orch, '_actualizar_state_md', nada)
     raw = _json.dumps({'message': 'ok', 'actions': [
         {'type': 'enviar_prompt', 'terminal_id': 21, 'prompt': 'hacé X'},
         {'type': 'enviar_prompt', 'terminal_id': 22, 'prompt': 'y', 'es_respuesta': True}]})

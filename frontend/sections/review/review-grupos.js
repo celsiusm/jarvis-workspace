@@ -27,7 +27,16 @@
     return { mas: '+' + a, menos: '−' + b };
   }
 
-  const pure = { separarArtefactos, statTexto };
+  // Estado del checkbox de un grupo según cuántos de sus archivos (visibles)
+  // están seleccionados: 'todos' = tildado, 'algunos' = indeterminado, 'ninguno'.
+  function estadoGrupo(paths, seleccion) {
+    const xs = paths || [];
+    const n = xs.filter(p => seleccion && seleccion.has(p)).length;
+    if (!xs.length || !n) return 'ninguno';
+    return n === xs.length ? 'todos' : 'algunos';
+  }
+
+  const pure = { separarArtefactos, statTexto, estadoGrupo };
   global.JarvisReviewGrupos = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
 })(typeof window !== 'undefined' ? window : globalThis);

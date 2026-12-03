@@ -1,6 +1,5 @@
 import asyncio
 import os
-import subprocess
 import sys
 from contextlib import asynccontextmanager
 
@@ -34,13 +33,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from plotspace.core.database import init_db, get_db
+from plotspace.core.database import init_db
 from plotspace.core.events import broadcaster
-from plotspace.routers import agentes, browser, cuentas, fondo, fs, live, memory, mobile_preview, radio, review, orchestrator, plugins, projects, projects_files, system, tasks, terminals, voice, workspace
+from plotspace.routers import agentes, browser, cuentas, fs, live, memory, review, orchestrator, plugins, projects, projects_files, rutinas, system, tasks, terminals, voice, workspace
 
 # Referencias a los background tasks del startup: asyncio solo guarda weakrefs
 # a las tasks, así que sin esto el GC podía recogerlas a mitad de ejecución.
-_state_task = None
 _dev_detect_task = None
 _bg_tasks: list = []
 
@@ -88,142 +86,10 @@ app.add_middleware(
 init_db()
 
 
-# ─── Git helper (para STATE.md y limpieza de worktrees) ───────────────────────
-
-async def _run_git(cwd: str, *args: str) -> tuple:
-    """Ejecuta 'git <args>' en cwd. Devuelve (returncode, salida).
-    Regla del proyecto: git por subprocess.run SÍNCRONO (create_subprocess_exec
-    puede colgarse heredando FDs), en un thread para no frenar el loop y con
-    timeout: un repo trabado no cuelga el loop de STATE.md."""
-    try:
-        r = await asyncio.to_thread(
-            subprocess.run, ['git', '--no-optional-locks', *args], cwd=cwd,   # no pisar index.lock de los agentes
-            capture_output=True, text=True, errors='replace', timeout=10)
-        # stdout solo en éxito: los warnings de stderr no son archivos.
-        salida = r.stdout if r.returncode == 0 else (r.stdout or '') + (r.stderr or '')
-        return r.returncode, salida
-    except subprocess.TimeoutExpired:
-        return -1, 'git timeout'
-    except Exception as e:
-        return -1, str(e)
-
-
-# ─── Background task: STATE.md cada 10 segundos ───────────────────────────────
-
-async def _tarea_state_md():
-    """Genera STATE.md para cada proyecto con terminales activas. Nunca crashea el servidor."""
-    while True:
-        await asyncio.sleep(10)
-        try:
-            await _actualizar_state_md()
-        except Exception as e:
-            print(f'[STATE.md] Error en ciclo: {e}')
-
-
-def _state_md_query():
-    """Query SYNC de SQLite (conexión nueva → thread-safe). Se corre en un thread
-    para NO bloquear el event loop en el ciclo de 10s (audit latencia)."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('''
-            SELECT p.id, p.nombre, p.ruta,
-                   t.id AS tid, t.nombre AS tnombre, t.tipo_ia, t.fecha_creacion
-            FROM projects p
-            JOIN terminals t ON t.project_id = p.id
-            WHERE t.activa = 1
-        ''')
-        return cursor.fetchall()
-    finally:
-        conn.close()
-
-
-async def _actualizar_state_md():
-    rows = await asyncio.to_thread(_state_md_query)
-
-    # Agrupar por proyecto
-    proyectos: dict = {}
-    for row in rows:
-        pid = row['id']
-        if pid not in proyectos:
-            proyectos[pid] = {
-                'nombre': row['nombre'],
-                'ruta':   row['ruta'],
-                'terminales': [],
-            }
-        proyectos[pid]['terminales'].append({
-            'id':             row['tid'],
-            'nombre':         row['tnombre'],
-            'tipo_ia':        row['tipo_ia'],
-            'fecha_creacion': row['fecha_creacion'],
-        })
-
-    for proyecto in proyectos.values():
-        try:
-            await _escribir_state_md(proyecto)
-        except Exception as e:
-            print(f'[STATE.md] Error escribiendo para {proyecto["nombre"]}: {e}')
-
-
-async def _escribir_state_md(proyecto: dict):
-    ruta = proyecto['ruta']
-    if not os.path.isdir(ruta):
-        return
-
-    workspace_dir = os.path.join(ruta, '.workspace')
-    os.makedirs(workspace_dir, exist_ok=True)
-
-    ahora = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-
-    lineas = [
-        f'# Estado del workspace — {ahora}\n\n',
-        f'**Proyecto:** {proyecto["nombre"]}  \n',
-        f'**Ruta:** `{ruta}`\n\n',
-        '## Agentes activos\n\n',
-        '| ID | Nombre | IA | Desde |\n',
-        '|----|--------|----|-------|\n',
-    ]
-
-    for t in proyecto['terminales']:
-        try:
-            dt    = datetime.fromisoformat(t['fecha_creacion'])
-            desde = dt.strftime('%H:%M')
-        except Exception:
-            desde = '—'
-
-        lineas.append(f'| {t["id"]} | {t["nombre"]} | {t["tipo_ia"]} | {desde} |\n')
-
-    lineas.append('\n')
-    lineas.append('## Archivos modificados\n\n')
-
-    # Todos los agentes trabajan en main: un solo git status compartido.
-    rc, out = await _run_git(ruta, 'status', '--porcelain')
-    if rc == 0 and out.strip():
-        archivos = [l.strip() for l in out.strip().splitlines() if l.strip()][:30]
-        for archivo in archivos:
-            lineas.append(f'- `{archivo}`\n')
-        lineas.append('\n')
-    else:
-        lineas.append('_Sin cambios pendientes._\n\n')
-
-    # Write atómico: a un .tmp en el MISMO dir y os.replace al destino. Si el disco
-    # se llena a mitad de la escritura, el STATE.md viejo queda intacto (los agentes
-    # lo leen para coordinarse: nunca debe quedar truncado a medias).
-    state_path = os.path.join(workspace_dir, 'STATE.md')
-
-    def _escribir_atomico():
-        tmp_path = state_path + '.tmp'
-        with open(tmp_path, 'w', encoding='utf-8') as f:
-            f.writelines(lineas)
-        os.replace(tmp_path, state_path)
-
-    await asyncio.to_thread(_escribir_atomico)   # I/O de disco fuera del único event loop
-
-
 # ─── Startup ──────────────────────────────────────────────────────────────────
 
 async def _startup():
-    global _state_task, _dev_detect_task
+    global _dev_detect_task
 
     # 0. Executor default más amplio. El default de Python es min(32, CPUs+4)
     #    — con 4 CPUs son 8 threads, que se agotan rápido entre tareas
@@ -236,12 +102,6 @@ async def _startup():
 
     jarvis_auth.imprimir_banner()
 
-    # 0.6 Avisar temprano si falta la API key: sin esto, el primer chat al
-    #     orquestador fallaba con un 500 confuso desconectado de la causa.
-    if not os.environ.get('ANTHROPIC_API_KEY'):
-        print('[startup] ⚠️  ANTHROPIC_API_KEY no está seteada (plotspace/.env). '
-              'El orquestador fallará hasta configurarla.')
-
     # 0.7 Salud del event loop. Si el server arrancó SIN `--loop asyncio` quedó en
     #     uvloop, que en este entorno (WSL2 + Py3.14) traba el loop ~0.4-1s de
     #     forma periódica bajo el workload subprocess/PTY → corta el eco de TODAS
@@ -251,7 +111,7 @@ async def _startup():
     _loop = system.nombre_event_loop()
     if _loop == 'uvloop':
         print('[startup] ⚠️  EVENT LOOP = uvloop — el tipeo de las terminales se '
-              'cortará ~0.4-1s cada tanto. Reiniciá con `python -m backend` (o '
+              'cortará ~0.4-1s cada tanto. Reiniciá con `python -m plotspace` (o '
               '`--loop asyncio`, o el botón "Actualizar ahora" de la UI).')
     else:
         print(f'[startup] event loop = {_loop} ✓ (sin stall)')
@@ -372,9 +232,6 @@ async def _startup():
     except Exception as e:
         print(f'[startup] purgar_task_events falló: {e}')
 
-    # 4. Arrancar background task STATE.md
-    _state_task = asyncio.create_task(_tarea_state_md())
-
     # 5. Mailbox entre agentes: watcher que entrega mensajes en vivo
     from plotspace.core.mailbox import vigilar_mailboxes
     _bg_tasks.append(asyncio.create_task(vigilar_mailboxes()))
@@ -426,10 +283,10 @@ async def _startup():
     from plotspace.core.codex_watch import poller_codex
     _bg_tasks.append(asyncio.create_task(poller_codex()))
 
-    # 12. Janitor de logs: purga periódica de .workspace/logs (fuga de disco
-    #     medida en 790MB — logs de terminales muertas que nunca se purgaban)
-    from plotspace.core.mantenimiento import poller_purga_logs
-    _bg_tasks.append(asyncio.create_task(poller_purga_logs()))
+    # 12. Janitor (30 min): backup de la DB, foto del WIP, INDEX de memoria,
+    #     clientes tmux huérfanos (y al boot, los logs por-terminal legado)
+    from plotspace.core.mantenimiento import poller_janitor
+    _bg_tasks.append(asyncio.create_task(poller_janitor()))
 
     # 13. Snapshot de shells: guarda el scrollback de las terminales SHELL para
     #     restaurar su historial visual tras un corte de luz (los CLIs reanudan
@@ -437,80 +294,33 @@ async def _startup():
     from plotspace.core.terminal_snapshot import poller_snapshots
     _bg_tasks.append(asyncio.create_task(poller_snapshots()))
 
-    # 14. Diagnóstico de boot (deep work del freeze de scroll post-update,
-    #     2026-07-11): los primeros 40s muestrea cada 200ms el LAG del event
-    #     loop (drift de un sleep corto — si el loop se clava, la rueda de las
-    #     terminales se clava con él) + loadavg + CPU ocupada (/proc/stat), y
-    #     escribe UNA línea JSON a data/diag_boot.jsonl al terminar. Se alinea
-    #     por timestamps con el informe del browser (data/diag_update.jsonl).
-    #     Costo: 40s de sleeps cortos y una escritura; nada en régimen.
-    async def _diag_boot():
-        import json as _json
-        import time
-        from plotspace.core.datadir import ruta_data
-        t0 = time.time()
-        muestras = []
+    # 13b. Rutinas de los Agentes (core/rutinas.py): cada 15 s dispara las de
+    #      horario / una vez vencidas (encoladas en la cola del agente; lo que
+    #      se perdió con Jarvis apagado se saltea). Y las Vigilancias
+    #      (core/vigilancias.py): correo por IMAP y páginas, sin tokens de modelo.
+    from plotspace.core.rutinas import poller_rutinas
+    _bg_tasks.append(asyncio.create_task(poller_rutinas()))
+    from plotspace.core.vigilancias import poller_vigilancias
+    _bg_tasks.append(asyncio.create_task(poller_vigilancias()))
 
-        def _cpu():
-            try:
-                with open('/proc/stat') as f:
-                    p = f.readline().split()[1:8]
-                v = [int(x) for x in p]
-                return sum(v), v[3]   # total, idle
-            except Exception:
-                return None, None
-
-        tot0, idle0 = _cpu()
-        try:
-            while time.time() - t0 < 40:
-                ini = time.perf_counter()
-                await asyncio.sleep(0.2)
-                lag = (time.perf_counter() - ini - 0.2) * 1000
-                tot1, idle1 = _cpu()
-                busy = None
-                if tot0 is not None and tot1 is not None and tot1 > tot0:
-                    busy = round(100 * (1 - (idle1 - idle0) / (tot1 - tot0)))
-                tot0, idle0 = tot1, idle1
-                try:
-                    with open('/proc/loadavg') as f:
-                        load = float(f.read().split()[0])
-                except Exception:
-                    load = None
-                muestras.append({'t': round((time.time() - t0) * 1000),
-                                 'lag': round(lag), 'cpu': busy, 'load': load})
-            linea = _json.dumps({'boot_ts': t0, 'muestras': muestras})
-
-            def _append():
-                path = ruta_data('diag_boot.jsonl')
-                try:
-                    if os.path.getsize(path) > 5 * 1024 * 1024:
-                        os.replace(path, path + '.1')
-                except OSError:
-                    pass
-                with open(path, 'a', encoding='utf-8') as f:
-                    f.write(linea + '\n')
-            await asyncio.to_thread(_append)
-        except Exception as e:
-            print(f'[diag-boot] sampler cayó: {e}')
-    _bg_tasks.append(asyncio.create_task(_diag_boot()))
-
-    # 15. Cazador de STALLS del event loop (deep work 2026-07-11, 2ª vuelta):
+    # 14. Cazador de STALLS del event loop (deep work 2026-07-11, 2ª vuelta):
     #     la telemetría del update real probó un bloqueo SÍNCRONO de ~4.0s del
     #     loop (lag=3980ms, CPU 28% → algo ESPERÓ un lock/IO en el thread del
     #     loop, alineado 1:1 con la ventana muda del scroll del usuario). Este
     #     latido re-arma un timer de faulthandler cada 0.5s; si el loop no late
     #     por ≥2s, el timer vence y vuelca el STACK de TODOS los threads a
     #     data/diag_stall.log — el stack del MainThread firma al culpable con
-    #     archivo:línea. Siempre activo: costo = re-armar un timer C 2×/s.
+    #     archivo:línea. OPT-IN (JARVIS_DIAG_STALL=on) desde 2026-12: es una
+    #     herramienta de diagnóstico, no algo para correr siempre.
     async def _cazador_stalls():
         import faulthandler
         import time
         from plotspace.core.datadir import ruta_data
-        # JARVIS_DIAG_STALL=off lo apaga. La suite de tests lo apaga: el watchdog
-        # de faulthandler vuelca los stacks de TODOS los threads SIN el GIL, y con
-        # un test lento (loop quieto ≥2s) se pisa con threads que mutan frames →
-        # segfault nativo intermitente (exit 139) a mitad del pytest, en el CI.
-        if os.environ.get('JARVIS_DIAG_STALL', 'on').lower() == 'off':
+        # Apagado salvo JARVIS_DIAG_STALL=on. (La suite de tests lo fuerza off: el
+        # watchdog de faulthandler vuelca los stacks de TODOS los threads SIN el
+        # GIL, y con un test lento se pisa con threads que mutan frames →
+        # segfault nativo intermitente.)
+        if os.environ.get('JARVIS_DIAG_STALL', 'off').lower() != 'on':
             return
         try:
             f = open(ruta_data('diag_stall.log'), 'a')
@@ -564,16 +374,16 @@ app.include_router(terminals.router)
 app.include_router(workspace.router)
 app.include_router(orchestrator.router)
 app.include_router(voice.router)
-app.include_router(mobile_preview.router)
 app.include_router(tasks.router)
 app.include_router(memory.router)
 app.include_router(review.router)
 app.include_router(system.router)   # /api/system: versión + reinicio in-app (re-exec in place)
 app.include_router(cuentas.router)  # /api/cuentas: vincular/switchear cuentas de CLIs
-app.include_router(radio.router)    # /api/radio: fuentes de la Radio (música local + Spotify)
-app.include_router(fondo.router)    # /api/fondo: imagen de fondo del modo Glass
 app.include_router(browser.router)  # /ws/browser: Browser server-side (Chromium + screencast)
 app.include_router(agentes.router)  # /api/bots + /ws/bots: Agentes persistentes (chat, computadora, MCP)
+app.include_router(rutinas.router)  # /api/bots/{id}/rutinas, /api/rutinas, /api/correo, POST /hooks/{token}
+from plotspace.routers import agentes_computadora  # noqa: E402
+app.include_router(agentes_computadora.router)  # /api/computadora + escritorio virtual, recibos, delegaciones
 
 # ─── Host / Origin (anti DNS-rebinding y CSRF). No hay token de acceso. ──────
 
@@ -610,7 +420,7 @@ SECURITY_HEADERS = {
 # cambió). Así un F5 SIEMPRE trae el HTML actual y, con él, los scripts actuales.
 # Solo el DOCUMENTO lleva no-cache: los .js/.css versionados con ?v= siguen
 # cacheándose fuerte (la URL cambia cuando cambia el contenido).
-_HTML_PAGES = {'/', '/workspace'}
+_HTML_PAGES = {'/workspace'}
 
 
 # Tope de tamaño de request (256 MB). Cubre uploads/zip; el editor y la API real
@@ -675,7 +485,8 @@ async def _handler_body_grande(request: Request, exc: _BodyDemasiadoGrande):
 # (el código del front es público y la página de login usa sus tokens de color).
 def _exenta_de_token(path: str) -> bool:
     return (path in ('/api/health', '/favicon.ico', '/manifest.webmanifest')
-            or path.startswith('/static/'))
+            or path.startswith('/static/')
+            or jarvis_auth.es_ruta_webhook(path))   # el token de la URL es la credencial (core/auth)
 
 
 @app.middleware("http")
@@ -695,7 +506,8 @@ async def _middleware_http(request: Request, call_next):
     # Anti DNS-rebinding: rechazar Host que no sea localhost/IP (un dominio del
     # atacante resolviendo a 127.0.0.1 quedaría afuera). El acceso legítimo
     # —localhost o la IP de LAN— pasa.
-    elif not con_token and not jarvis_auth.host_permitido(request.headers.get('host'), jarvis_auth.hosts_extra()):
+    elif (not con_token and not jarvis_auth.es_ruta_webhook(path)
+          and not jarvis_auth.host_permitido(request.headers.get('host'), jarvis_auth.hosts_extra())):
         resp = JSONResponse(status_code=400, content={'detail': 'Host no permitido'})
     elif _body_demasiado_grande(request.headers.get('content-length')):
         # Tope de body ANTES de leerlo: un POST multipart de varios GB (upload /
@@ -754,9 +566,46 @@ async def auth_login_url():
 FRONTEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'frontend')
 
 
+def destino_inicio(proyectos, evitar=None) -> str:
+    """A dónde lleva `/`: el workspace del último proyecto abierto (no
+    archivado), o el arranque «Nuevo proyecto» si no hay ninguno. Pura:
+    `proyectos` = [{id, seccion, ultimo_acceso}]. `evitar` = un id que no se
+    pudo cargar (el workspace vuelve con `/?evitar=<id>`): sin esto, un
+    proyecto roto que es el último abierto sería un bucle de redirects.
+    (La home con la grilla de proyectos se eliminó en 2026-12: la barra lateral
+    ya los lista.)"""
+    vivos = [p for p in (proyectos or [])
+             if (p.get('seccion') or 'active') != 'archived'
+             and str(p.get('id')) != str(evitar)]
+    if not vivos:
+        return '/workspace?launcher=nuevo'
+    ultimo = max(vivos, key=lambda p: (p.get('ultimo_acceso') or '', p.get('id') or 0))
+    return f"/workspace?id={ultimo['id']}"
+
+
+def _proyectos_para_inicio() -> list:
+    from plotspace.core.database import get_db
+    conn = get_db()
+    try:
+        return [dict(r) for r in conn.execute(
+            'SELECT id, seccion, ultimo_acceso FROM projects').fetchall()]
+    finally:
+        conn.close()
+
+
 @app.get("/")
-async def pagina_home():
-    return FileResponse(os.path.join(FRONTEND, 'index.html'))
+async def pagina_home(request: Request, evitar: str = ''):
+    try:
+        proyectos = await asyncio.to_thread(_proyectos_para_inicio)
+    except Exception as e:
+        print(f'[inicio] no pude leer los proyectos: {e}')
+        proyectos = []
+    destino = destino_inicio(proyectos, evitar or None)
+    # El modo observador de QA (`?qa=1`: no roba ni redimensiona el attach del
+    # usuario) tiene que sobrevivir al redirect.
+    if 'qa' in request.query_params:
+        destino += '&qa=1'
+    return RedirectResponse(destino, status_code=307)
 
 
 @app.get("/workspace")

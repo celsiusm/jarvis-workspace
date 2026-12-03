@@ -1,14 +1,11 @@
 """
 JARVIS — Mantenimiento del estado local.
 
-Antes no había NINGUNA herramienta para limpiar estado viejo, así que se
-acumulaba: task_events sin techo y sesiones tmux huérfanas (sin terminal en
-DB). Esto junta esas limpiezas en una pasada segura, disparable a mano desde
-la UI (POST /api/workspace/mantenimiento).
-
-`sesiones_huerfanas` es pura y testeable; `ejecutar_mantenimiento` la usa.
+El janitor de cada 30 min (poller_janitor): backup de la DB, fotos del WIP
+sucio, INDEX de memoria y clientes tmux huérfanos. (La pasada manual
+`ejecutar_mantenimiento` + POST /api/workspace/mantenimiento no tenía botón
+que la llamara y se eliminó en 2026-12.)
 """
-import json
 import asyncio
 import os
 import re
@@ -21,155 +18,60 @@ from datetime import datetime
 from plotspace.core.database import get_db
 from plotspace.core.terminal_backend import backend
 
-# Solo sesiones de card (jarvis_<id>). El mobile preview u otras sesiones con
-# otro nombre NO matchean y por lo tanto nunca se las considera huérfanas.
-_SESION_RE = re.compile(r'^jarvis_(\d+)$')
-
-# Logs por-terminal (.workspace/logs/terminal_<id>_<nombre>.log[.1]): crecían sin
-# techo (790MB medidos) porque la rotación de 5MB acota cada log VIVO pero los de
-# terminales muertas nunca se purgaban. Janitor: borra logs de terminales no
-# activas o sin tocar hace más de _LOG_MAX_EDAD_DIAS.
-_LOG_RE = re.compile(r'terminal_(\d+)_')
-_LOG_MAX_EDAD_DIAS = 7
+# Logs por-terminal LEGADO (.workspace/logs/terminal_<id>_<nombre>.log[.1]):
+# Jarvis escribía cada byte de cada terminal ahí y nada los leía salvo el
+# janitor que los purgaba. Se dejaron de escribir en 2026-12; esto borra los
+# que quedaron (una vez por arranque — después no hay nada que borrar).
+_LOG_LEGADO_RE = re.compile(r'^terminal_\d+_.*\.log(\.1)?$')
 
 
-def sesiones_huerfanas(sesiones_tmux: list, ids_db) -> list:
-    """Nombres de sesión `jarvis_<n>` que NO corresponden a ninguna terminal
-    conocida en DB (ids_db). Pura: el caller le pasa el estado ya leído."""
-    ids = set(ids_db)
-    huerfanas = []
-    for s in sesiones_tmux:
-        m = _SESION_RE.match((s or '').strip())
-        if m and int(m.group(1)) not in ids:
-            huerfanas.append(s.strip())
-    return huerfanas
-
-
-def huerfanas_a_matar(sesiones_tmux: list, ids_db, db_ok: bool, existe_en_db=None) -> list:
-    """Lista FINAL de sesiones a matar, con el guard anti kill-all.
-
-    Si el paso DB falló o no devolvió NINGÚN id (`db_ok`/`ids_db`), la lista de
-    terminales está incompleta y TODA sesión jarvis_* parecería huérfana → no se
-    mata NADA (un `database is locked` mataba el enjambre entero). `existe_en_db`
-    re-chequea cada candidata justo antes del kill (cierra la race con una
-    terminal creada entre el snapshot de ids y el list-sessions); si el chequeo
-    falla, ante la duda NO se mata. Pura salvo el callback: testeable."""
-    if not db_ok or not ids_db:
-        return []
-    matar = []
-    for s in sesiones_huerfanas(sesiones_tmux, ids_db):
-        if existe_en_db is not None:
-            tid = int(_SESION_RE.match(s).group(1))
+def borrar_logs_legado(rutas=None) -> int:
+    """Borra los logs por-terminal que quedaron en `.workspace/logs/` de cada
+    proyecto (y la carpeta si queda vacía). Solo toca archivos con el nombre
+    exacto que generaba Jarvis. Devuelve cuántos borró. Nunca tira."""
+    if rutas is None:
+        try:
+            conn = get_db()
             try:
-                if existe_en_db(tid):
-                    continue
-            except Exception:
-                continue
-        matar.append(s)
-    return matar
-
-
-def _existe_terminal(terminal_id: int) -> bool:
-    """Re-chequeo puntual pre-kill. Ante error de DB devuelve True: en la duda,
-    la sesión NO se mata (el mantenimiento se puede repetir; un agente muerto no)."""
-    try:
-        conn = get_db()
-        try:
-            return conn.execute('SELECT 1 FROM terminals WHERE id = ?',
-                                (terminal_id,)).fetchone() is not None
-        finally:
-            conn.close()
-    except Exception:
-        return True
-
-
-def _tid_de_log(nombre: str):
-    """id de terminal del nombre de archivo de log (terminal_<id>_...), o None
-    si no matchea (archivo ajeno: solo se borra por edad, nunca por inactividad)."""
-    m = _LOG_RE.match(nombre or '')
-    return int(m.group(1)) if m else None
-
-
-def logs_a_purgar(archivos: list, ids_activos, ahora: float, max_edad_s: float) -> list:
-    """Paths a borrar. archivos: [{'path','mtime','tid'}]. Se borra un log si su
-    terminal ya no está activa (tid no en ids_activos) o si no se tocó hace más
-    de max_edad_s. Un log de terminal activa y reciente NO se toca (la rotación
-    de 5MB ya lo acota). Pura: el caller le pasa el estado ya leído del disco."""
-    activos = set(ids_activos)
-    borrar = []
-    for f in archivos:
-        tid = f.get('tid')
-        inactiva = tid is not None and tid not in activos
-        vieja = (ahora - f['mtime']) > max_edad_s
-        if inactiva or vieja:
-            borrar.append(f['path'])
-    return borrar
-
-
-def _logs_dir_de(ruta_proyecto: str) -> str:
-    return os.path.join(ruta_proyecto or '', '.workspace', 'logs')
-
-
-def purgar_logs_viejos(max_edad_dias: int = _LOG_MAX_EDAD_DIAS) -> dict:
-    """Borra los logs por-terminal viejos / de terminales inactivas en el
-    .workspace/logs/ de cada proyecto. Defensiva: un fallo de IO no aborta el
-    resto. Devuelve {'logs_borrados', 'bytes_liberados'}."""
-    resumen = {'logs_borrados': 0, 'bytes_liberados': 0}
-    try:
-        conn = get_db()
-        try:
-            cur = conn.cursor()
-            ids_activos = {r['id'] for r in
-                           cur.execute('SELECT id FROM terminals WHERE activa = 1').fetchall()}
-            rutas = [r['ruta'] for r in cur.execute('SELECT ruta FROM projects').fetchall()]
-        finally:
-            conn.close()
-    except Exception as e:
-        print(f'[mantenimiento] purga de logs: no pude leer DB: {e}')
-        return resumen
-
-    ahora = time.time()
-    max_edad_s = max_edad_dias * 86400
+                rutas = [r['ruta'] for r in conn.execute('SELECT ruta FROM projects').fetchall()]
+            finally:
+                conn.close()
+        except Exception as e:
+            print(f'[mantenimiento] logs legado: no pude leer proyectos: {e}')
+            return 0
+    borrados = 0
     for ruta in rutas:
-        logs_dir = _logs_dir_de(ruta)
-        if not os.path.isdir(logs_dir):
-            continue
-        archivos, sizes = [], {}
+        d = os.path.join(ruta or '', '.workspace', 'logs')
         try:
-            nombres = os.listdir(logs_dir)
+            nombres = os.listdir(d)
         except OSError:
             continue
         for nombre in nombres:
-            path = os.path.join(logs_dir, nombre)
-            try:
-                st = os.stat(path)
-            except OSError:
-                continue
-            if not os.path.isfile(path):
-                continue
-            archivos.append({'path': path, 'mtime': st.st_mtime, 'tid': _tid_de_log(nombre)})
-            sizes[path] = st.st_size
-        for path in logs_a_purgar(archivos, ids_activos, ahora, max_edad_s):
-            try:
-                os.remove(path)
-                resumen['logs_borrados'] += 1
-                resumen['bytes_liberados'] += sizes.get(path, 0)
-            except OSError as e:
-                print(f'[mantenimiento] no pude borrar {path}: {e}')
-    return resumen
+            p = os.path.join(d, nombre)
+            if _LOG_LEGADO_RE.match(nombre) and os.path.isfile(p):
+                try:
+                    os.remove(p)
+                    borrados += 1
+                except OSError:
+                    pass
+        try:
+            os.rmdir(d)          # solo si quedó vacía
+        except OSError:
+            pass
+    return borrados
 
 
 # ── Backup de la DB (post-incidente rmtree 2026-07-03) ───────────────────────
 # El borrado accidental del repo se llevó data/jarvis.db y fue lo ÚNICO
 # irrecuperable: su única copia vivía DENTRO del árbol borrado. Snapshot
 # consistente (sqlite backup API, seguro con WAL y escrituras en vuelo) a un
-# directorio FUERA del repo + espejo best-effort en /mnt/d (sobrevive incluso
-# a la pérdida del vhdx de WSL). Rotación por cantidad, corre en el poller.
+# directorio FUERA del repo + un espejo opcional en otro disco (en WSL, p. ej.
+# /mnt/d/jarvis-backups: sobrevive a la pérdida del vhdx). Rotación por
+# cantidad, corre en el poller.
 _BACKUP_DIR = os.path.join(os.path.expanduser('~'), '.jarvis-backups')
-# Espejo configurable: el default histórico es el disco D: montado en WSL;
-# vacío = espejo desactivado a propósito (una app instalada en otra PC no
-# tiene /mnt/d).
-_BACKUP_ESPEJO = os.environ.get('JARVIS_BACKUP_ESPEJO', '/mnt/d/jarvis-backups')
+# Espejo: JARVIS_BACKUP_ESPEJO=<dir>. Sin la variable no hay espejo (el disco
+# de otra máquina no es un default que sirva para todos).
+_BACKUP_ESPEJO = os.environ.get('JARVIS_BACKUP_ESPEJO', '')
 _BACKUP_MAX = 48          # ~1 día de historia a 1 backup/30 min (la DB pesa KB)
 _BACKUP_RE = re.compile(r'^jarvis-\d{8}-\d{6}\.db$')
 
@@ -358,83 +260,6 @@ def ronda_huerfanos() -> dict:
     return resumen
 
 
-def ejecutar_mantenimiento(keep_eventos: int = 5000) -> dict:
-    """Síncrona (el caller la corre en un thread). Devuelve un resumen de lo
-    limpiado. Cada paso es defensivo: un fallo no aborta los demás."""
-    resumen = {
-        'task_events_purgados':   0,
-        'tmux_huerfanas_matadas': 0,
-        'logs_borrados':          0,
-        'bytes_liberados':        0,
-        'vacuum':                 False,
-    }
-
-    # ── DB: purga de task_events ─────────────────────────────────────────────
-    ids_db: set = set()
-    db_ok = False
-    try:
-        conn = get_db()
-        try:
-            cur = conn.cursor()
-            antes = cur.execute('SELECT COUNT(*) FROM task_events').fetchone()[0]
-            cur.execute(
-                'DELETE FROM task_events WHERE id NOT IN '
-                '(SELECT id FROM task_events ORDER BY id DESC LIMIT ?)',
-                (keep_eventos,)
-            )
-            despues = cur.execute('SELECT COUNT(*) FROM task_events').fetchone()[0]
-            resumen['task_events_purgados'] = max(0, antes - despues)
-
-            ids_db = {row['id'] for row in cur.execute('SELECT id FROM terminals').fetchall()}
-            conn.commit()
-            db_ok = True
-        finally:
-            conn.close()
-    except Exception as e:
-        print(f'[mantenimiento] paso DB falló: {e}')
-
-    # ── tmux: matar sesiones huérfanas (sin terminal en DB) ───────────────────
-    # GUARD anti kill-all: con el paso DB fallido (o sin ids) la lista está
-    # incompleta y TODAS las jarvis_* parecerían huérfanas → se saltea entero.
-    if not db_ok or not ids_db:
-        resumen['tmux_salteado'] = 'db_fallo' if not db_ok else 'db_sin_ids'
-        print(f"[mantenimiento] paso tmux SALTEADO ({resumen['tmux_salteado']}): "
-              "no se mata nada con la lista de terminales incompleta")
-    else:
-        try:
-            sesiones = sorted(backend().listar_sesiones())
-            for s in huerfanas_a_matar(sesiones, ids_db, db_ok, _existe_terminal):
-                backend().matar_sesion_por_nombre(s)
-                resumen['tmux_huerfanas_matadas'] += 1
-        except Exception as e:
-            print(f'[mantenimiento] paso tmux falló: {e}')
-
-    # ── logs por-terminal: purga de viejos / de terminales inactivas ──────────
-    try:
-        resumen.update(purgar_logs_viejos())
-    except Exception as e:
-        print(f'[mantenimiento] purga de logs falló: {e}')
-
-    # ── janitor de huérfanos: clientes attach muertos + detección de pesados ──
-    try:
-        resumen.update(ronda_huerfanos())
-    except Exception as e:
-        print(f'[mantenimiento] janitor de huérfanos falló: {e}')
-
-    # ── VACUUM: reclamar espacio tras las purgas ──────────────────────────────
-    try:
-        conn = get_db()
-        try:
-            conn.execute('VACUUM')
-            resumen['vacuum'] = True
-        finally:
-            conn.close()
-    except Exception as e:
-        print(f'[mantenimiento] VACUUM falló: {e}')
-
-    return resumen
-
-
 _huerfanos_avisados: set = set()   # pids ya avisados por WS (no re-tostear lo mismo cada 30 min)
 
 
@@ -455,7 +280,6 @@ def mantener_memorias() -> dict:
         return resumen
     # Lazy import (router → se evita el ciclo en el boot de core)
     from plotspace.routers.memory import _regenerar_index
-    from plotspace.core.memoria_lecciones import inyectar_lecciones
     for ruta in rutas:
         if not os.path.isdir(os.path.join(ruta or '', '.jarvis', 'memory')):
             continue
@@ -476,13 +300,6 @@ def mantener_memorias() -> dict:
             resumen['proyectos'] += 1
         except Exception as e:
             print(f'[mantenimiento] memoria: INDEX de {ruta} falló: {e}')
-        # Bloque siempre-cargado de lecciones: se recompila acá (determinista
-        # desde las memorias [leccion] + destilado si existe) para que refleje
-        # lo que el enjambre escribió. Compare-before-write.
-        try:
-            inyectar_lecciones(ruta)
-        except Exception as e:
-            print(f'[mantenimiento] memoria: lecciones de {ruta} fallaron: {e}')
         # MAILBOX largo → archivo histórico (solo si está QUIETO >1h: no pisar
         # un append en vuelo; el watcher re-baselinea al ver el archivo achicarse).
         try:
@@ -517,13 +334,18 @@ async def _pasada_wip():
         print(f'[mantenimiento] snapshots de WIP fallaron: {e}')
 
 
-async def poller_purga_logs():
-    """Background task: cada 30 min purga los logs viejos/inactivos (la fuga de
-    disco de .workspace/logs) + corre el janitor de huérfanos (clientes attach
-    muertos se matan solos; huérfanos pesados de proyectos se AVISAN por WS —
-    matarlos es decisión del usuario) + respalda la DB fuera del repo (uno al
-    boot y uno por ronda). Los pasos de DB/tmux del mantenimiento siguen siendo
-    manuales a propósito. Nunca crashea."""
+async def poller_janitor():
+    """Background task: cada 30 min respalda la DB fuera del repo (uno al boot
+    y uno por ronda), saca la foto del WIP, mantiene el INDEX de memoria y
+    corre el janitor de huérfanos (clientes attach muertos se matan solos;
+    huérfanos pesados de proyectos se AVISAN por WS — matarlos es decisión del
+    usuario). Al boot borra los logs por-terminal legado. Nunca crashea."""
+    try:
+        n = await asyncio.to_thread(borrar_logs_legado)
+        if n:
+            print(f'[mantenimiento] {n} logs por-terminal legado borrados')
+    except Exception as e:
+        print(f'[mantenimiento] borrado de logs legado falló: {e}')
     try:
         r0 = await asyncio.to_thread(respaldar_db)
         if r0['backup']:
@@ -543,26 +365,9 @@ async def poller_purga_logs():
         except Exception as e:
             print(f'[mantenimiento] backup periódico de DB falló: {e}')
         try:
-            r = await asyncio.to_thread(purgar_logs_viejos)
-            if r['logs_borrados']:
-                print(f"[mantenimiento] purga de logs: {r['logs_borrados']} archivos, "
-                      f"{r['bytes_liberados'] // (1024 * 1024)}MB liberados")
-        except Exception as e:
-            print(f'[mantenimiento] poller de purga de logs falló: {e}')
-        try:
             await asyncio.to_thread(mantener_memorias)
         except Exception as e:
             print(f'[mantenimiento] janitor de memoria falló: {e}')
-        try:
-            from plotspace.core.memoria_lecciones import tal_vez_destilar_todos
-            await asyncio.to_thread(tal_vez_destilar_todos)
-        except Exception as e:
-            print(f'[mantenimiento] destilador de lecciones falló: {e}')
-        try:
-            from plotspace.core.memoria_endurecimiento import pasada_janitor
-            await asyncio.to_thread(pasada_janitor)
-        except Exception as e:
-            print(f'[mantenimiento] escalera de endurecimiento falló: {e}')
         await _pasada_wip()
         try:
             r2 = await asyncio.to_thread(ronda_huerfanos)

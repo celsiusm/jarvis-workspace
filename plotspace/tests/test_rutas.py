@@ -116,21 +116,6 @@ def test_basura_no_explota():
     assert rutas.canonica('x.js', '') == 'x.js'
 
 
-# ── propiedad: mayúsculas donde el sistema no distingue ──────────────────
-
-def test_la_clave_de_propiedad_respeta_el_sistema_de_archivos(monkeypatch):
-    """En Windows `Src\\Index.js` y `src/index.js` son EL MISMO archivo: si
-    generan claves distintas, el mismo archivo termina con dos dueños. En
-    Linux son archivos distintos y unificarlos sería el bug opuesto."""
-    raiz = '/home/user/app'
-
-    monkeypatch.setattr(rutas.os, 'name', 'nt')
-    assert rutas.clave_propiedad('Src/Index.js', raiz) == rutas.clave_propiedad('src/index.js', raiz)
-
-    monkeypatch.setattr(rutas.os, 'name', 'posix')
-    assert rutas.clave_propiedad('Src/Index.js', raiz) != rutas.clave_propiedad('src/index.js', raiz)
-
-
 if __name__ == '__main__':
     import pytest
     raise SystemExit(pytest.main([__file__, '-q']))

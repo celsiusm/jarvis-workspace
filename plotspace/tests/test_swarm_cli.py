@@ -14,7 +14,7 @@ import pytest
 
 from plotspace.core.swarm_cli import (
     sugerir_destinos, resolver_destino_unico, formatear_inbox, linea_mailbox,
-    armar_pares, resolver_estado_par,
+    armar_pares,
 )
 
 TERMINALES = [
@@ -193,33 +193,7 @@ def test_estado_suma_el_roster_de_pares(monkeypatch):
 # ─── Liveness: un CLI que murió y cayó al shell no es un par "presente" ───────
 # tmux muestra 'node'/'python' mientras la CLI corre (aun idle, esperando input)
 # y cae a 'bash'/'zsh' cuando la CLI sale/crashea. Esa es la señal de "caído".
-
-def test_estado_par_trabajando_gana_a_todo():
-    """Si el pane cambia (trabajando), el CLI está vivo aunque momentáneamente
-    su comando de foreground sea un shell (la CLI corriendo un `bash -c`)."""
-    assert resolver_estado_par('trabajando', 'claude', 'bash') == 'trabajando'
-
-
-def test_estado_par_cli_ia_en_shell_idle_es_caido():
-    assert resolver_estado_par('idle', 'claude', 'bash') == 'caido'
-    assert resolver_estado_par('idle', 'codex', '-zsh') == 'caido'   # login shell
-
-
-def test_estado_par_cli_ia_vivo_es_idle():
-    """claude idle sigue siendo el proceso node en foreground: no está caído."""
-    assert resolver_estado_par('idle', 'claude', 'node') == 'idle'
-
-
-def test_estado_par_shell_manual_no_es_caido():
-    """Una terminal manual/shell ES un shell a propósito — nunca 'caído'."""
-    assert resolver_estado_par('idle', 'manual', 'bash') == 'idle'
-    assert resolver_estado_par('idle', 'shell', 'bash') == 'idle'
-
-
-def test_estado_par_sin_pane_cmd_no_marca_caido():
-    """Falla abierto: sin dato de tmux no se penaliza (no inventamos un caído)."""
-    assert resolver_estado_par('idle', 'claude', '') == 'idle'
-
+# (Los casos puros de la regla viven en test_liveness.py.)
 
 def test_estado_marca_caido_al_cli_que_murio(monkeypatch):
     """Integración: un par cuyo CLI de IA cayó al shell figura 'caido', no idle."""

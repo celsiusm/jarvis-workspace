@@ -124,9 +124,9 @@ console.log('OK maximize');
   assert.strictEqual(s.width, 700, 'setWidth clampea al 70%');
   s = nextState(s, { type: 'setWidth', px: 120, contentW: 1000 });
   assert.strictEqual(s.width, 300, 'setWidth clampea al min');
-  // resetWidth vuelve a DEFAULT_W (320)
+  // resetWidth vuelve a DEFAULT_W (360)
   s = nextState(s, { type: 'resetWidth' });
-  assert.strictEqual(s.width, 320, 'resetWidth → 320');
+  assert.strictEqual(s.width, 360, 'resetWidth → 360');
 }
 console.log('OK setWidth/resetWidth');
 
@@ -224,25 +224,6 @@ console.log('OK setTabVisible');
     { tab: 'preview', pending: 'web' }, 'web persistida → preview (pendiente inerte)');
 }
 console.log('OK restoreTab');
-
-// ── resolveMobileVisible: visibilidad de Móvil resuelta SINCRÓNICAMENTE ────
-// Elimina el flash "primero Web preview y después salta a Móvil": el restore ya
-// sabe que Móvil va visible (cache por-proyecto + inferencia del tab persistido)
-// sin esperar la detección async de Expo.
-{
-  const { resolveMobileVisible } = D;
-  assert.strictEqual(resolveMobileVisible('1', 'preview'), true,
-    "cache '1' (Expo conocido) → visible directo");
-  assert.strictEqual(resolveMobileVisible('0', 'mobile'), false,
-    "cache '0' (no-Expo conocido) gana sobre la inferencia");
-  assert.strictEqual(resolveMobileVisible(null, 'mobile'), true,
-    'sin cache: tab persistida=mobile infiere Expo → visible (1ra visita post-update, sin flash)');
-  assert.strictEqual(resolveMobileVisible(null, 'preview'), false,
-    'sin cache + tab no-mobile → oculta (NO arrastra el proyecto anterior)');
-  assert.strictEqual(resolveMobileVisible(undefined, 'editor'), false,
-    'undefined cuenta como sin cache');
-}
-console.log('OK resolveMobileVisible');
 
 // ── inmutabilidad: nextState no muta el estado de entrada ─────────
 {

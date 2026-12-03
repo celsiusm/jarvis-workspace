@@ -17,9 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from plotspace.routers.orchestrator import (
     ChatRequest,
-    SYSTEM_PROMPT,
     _mensajes_con_historial,
-    _system_con_cache,
 )
 
 
@@ -137,16 +135,7 @@ def test_historial_que_termina_en_user_con_bloques_actuales():
     assert msgs[0]["content"][1]["type"] == "image"
 
 
-# ─── Prompt caching + ChatRequest ────────────────────────────────────────────
-
-def test_system_con_cache_control():
-    sys_blocks = _system_con_cache()
-    assert isinstance(sys_blocks, list) and len(sys_blocks) == 1
-    b = sys_blocks[0]
-    assert b["type"] == "text"
-    assert b["text"] == SYSTEM_PROMPT
-    assert b["cache_control"] == {"type": "ephemeral"}
-
+# ─── ChatRequest ────────────────────────────────────────────
 
 def test_chat_request_acepta_historial():
     req = ChatRequest(project_id=1, message="hola",

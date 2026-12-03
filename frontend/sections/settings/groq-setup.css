@@ -1,142 +1,17 @@
-.gq-ov {
-  position: fixed; inset: 0; z-index: var(--z-modal);
-  display: flex; align-items: center; justify-content: center;
-  background: oklch(0% 0 0 / 0.55);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-.gq-card {
-  position: relative;
-  width: min(420px, calc(var(--jw-vw, 100vw) - 40px));
-  padding: var(--sp-6);
-  border-radius: var(--radius-xl);
-  background-image:
-    linear-gradient(var(--ob-glass), var(--ob-glass)),
-    linear-gradient(160deg, var(--ob-glass-hi), transparent 40%, transparent 60%, var(--ob-glass-lo));
-  background-origin: border-box; background-clip: padding-box, border-box;
-  border: 1px solid transparent;
-  box-shadow: 0 1px 0 var(--ob-glass-hi) inset, var(--shadow-3);
-}
-.gq-x {
-  position: absolute; top: var(--sp-3); right: var(--sp-3);
-  display: grid; place-items: center;
-  width: 28px; height: 28px; padding: 0;
-  border: 1px solid transparent; border-radius: var(--radius);
-  background: transparent; color: var(--ob-fg-3);
-  cursor: pointer;
-}
-.gq-x:hover { color: var(--ob-fg-0); border-color: var(--ob-line-2); }
-.gq-kicker {
-  margin: 0 0 var(--sp-2);
-  font: 500 var(--text-xs) var(--font-mono);
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--ob-accent);
-}
-.gq-card h2 {
-  margin: 0 0 var(--sp-3);
-  font: 500 var(--text-xl) var(--font-ui);
-  color: var(--ob-fg-0);
-}
-.gq-msg, .gq-hint {
-  margin: 0 0 var(--sp-4);
-  font: 400 var(--text-sm)/var(--lh-base) var(--font-ui);
-  color: var(--ob-fg-2);
-}
-.gq-hint { margin-top: var(--sp-3); color: var(--ob-fg-3); }
-.gq-link {
-  display: inline-block;
-  margin: 0 0 var(--sp-5);
-  font: 500 var(--text-sm) var(--font-ui);
-  color: var(--ob-accent);
-  text-decoration: none;
-}
-.gq-link:hover { text-decoration: underline; }
-.gq-lab {
-  display: block;
-  margin: 0 0 var(--sp-2);
-  font: 500 var(--text-xs) var(--font-ui);
-  color: var(--ob-fg-2);
-}
-.gq-in {
-  width: 100%;
-  margin: 0 0 var(--sp-3);
-  padding: 9px 12px;
-  background: var(--ob-bg-void);
-  border: 1px solid var(--ob-line-2);
-  border-radius: var(--radius);
-  color: var(--ob-fg-0);
-  font: 400 var(--text-base) var(--font-mono);
-  outline: none;
-}
-.gq-in:focus {
-  border-color: var(--ob-accent-24);
-  box-shadow: 0 0 0 3px var(--ob-accent-08);
-}
-.gq-err {
-  margin: 0 0 var(--sp-3);
-  font: 400 var(--text-sm) var(--font-ui);
-  color: var(--ob-err);
-}
-.gq-act { display: flex; justify-content: flex-end; gap: var(--sp-2); }
-.gq-btn {
-  padding: 8px 16px;
-  border-radius: var(--radius);
-  border: 1px solid var(--ob-line-2);
-  background: transparent;
-  color: var(--ob-fg-1);
-  font: 500 var(--text-sm) var(--font-ui);
-  cursor: pointer;
-}
-.gq-btn.gq-prim {
-  background: var(--ob-accent);
-  border-color: var(--ob-accent);
-  color: var(--ob-bg-0);
-}
-.gq-keycap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 56px;
-  width: 100%;
-  border-radius: var(--radius);
-  border: 1px solid var(--ob-line-2);
-  background: var(--ob-bg-2);
-  color: var(--ob-fg-0);
-  font: 500 var(--text-lg) var(--font-ui);
-  cursor: pointer;
-}
-.gq-keycap:hover { border-color: var(--ob-line-3); }
-.gq-mice {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--sp-2);
-  margin-top: var(--sp-4);
-}
-.gq-mouse {
-  padding: 8px 0;
-  border-radius: var(--radius);
-  border: 1px solid var(--ob-line-2);
-  background: var(--ob-bg-2);
-  color: var(--ob-fg-1);
-  font: 500 var(--text-xs) var(--font-mono);
-  cursor: pointer;
-}
-.gq-mouse:hover { border-color: var(--ob-line-3); color: var(--ob-fg-0); }
-.gq-mouse.on {
-  border-color: var(--ob-accent);
-  color: var(--ob-fg-0);
-  box-shadow: inset 0 0 0 1px var(--ob-accent);
-}
-.gq-keycap.capturando {
-  border-color: var(--ob-accent);
-  color: var(--ob-accent);
-}
-.gq-keycap .settings-keybind-listening {
-  font: 500 var(--text-sm) var(--font-ui);
-  color: var(--ob-accent);
-}
-.gq-keycap .settings-keybind-hint {
-  font: 500 var(--text-xs) var(--font-mono);
-  color: var(--ob-fg-3);
-}
+/* JARVIS — Voice setup dialog (groq-setup.js): built on the shared
+   .dialog-scrim / .dialog primitives (shared/controls.css). Only the key
+   picker is local. `.gq-btn` / `.gq-mouse` stay as class names: the capture
+   engine in workspace.js lets left clicks through on them. */
+.gq-ov { z-index: var(--z-modal); }
+.gq-body { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.gq-link { font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); }
+.gq-body .field { align-self: stretch; }
+.gq-err[hidden] { display: none; }
+
+/* The key: a large button holding the binding as a kbd-like label. */
+.gq-keycap { min-width: 120px; height: 44px; }
+.gq-keycap .settings-kbd { font: 600 var(--text-md)/1 var(--font-ui); color: var(--ob-fg-0); }
+.gq-keycap.capturando { border-color: var(--ob-accent); }
+.gq-keycap .settings-keybind-listening { font: 500 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-0); }
+.gq-keycap .settings-keybind-hint { margin-left: 8px; font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-3); }
+.gq-hint { margin: 0; }

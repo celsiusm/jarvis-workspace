@@ -93,9 +93,8 @@ def test_respaldar_db_espejo_best_effort():
 
 
 def test_espejo_configurable_por_env():
-    """JARVIS_BACKUP_ESPEJO redirige el espejo (modo app / otras máquinas).
-    Vacío = espejo DESACTIVADO a propósito (una app instalada en otra PC no
-    tiene /mnt/d). Sin la env var, el default histórico no cambia."""
+    """JARVIS_BACKUP_ESPEJO elige el espejo. Vacío o sin la variable = sin
+    espejo (no hay un disco de otra máquina como default)."""
     import importlib
 
     import plotspace.core.mantenimiento as mant
@@ -106,7 +105,7 @@ def test_espejo_configurable_por_env():
         os.environ['JARVIS_BACKUP_ESPEJO'] = ''
         assert importlib.reload(mant)._BACKUP_ESPEJO == ''
         os.environ.pop('JARVIS_BACKUP_ESPEJO', None)
-        assert importlib.reload(mant)._BACKUP_ESPEJO == '/mnt/d/jarvis-backups'
+        assert importlib.reload(mant)._BACKUP_ESPEJO == ''
     finally:
         if previo is None:
             os.environ.pop('JARVIS_BACKUP_ESPEJO', None)

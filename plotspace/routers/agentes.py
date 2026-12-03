@@ -17,6 +17,8 @@ from plotspace.core import agentes as A
 from plotspace.core import agentes_herramientas as H
 from plotspace.core import agentes_motores as M
 from plotspace.core import auth as jarvis_auth
+from plotspace.core import proveedores as PV
+from plotspace.core.agentes_escritorio import escritorios
 from plotspace.core.agentes_pc import backend_pantalla, computadoras
 from plotspace.core.events import broadcaster
 
@@ -40,6 +42,9 @@ def _vivo(a: dict) -> dict:
     a['pendientes'] = len(motor.pendientes(aid))
     nav = computadoras.navs.get(aid)
     a['navegador'] = {'abierto': bool(nav and nav.abierto), 'control': nav.control if nav else 'agente'}
+    esc = escritorios.items.get(aid)
+    a['escritorio'] = {'activo': bool(esc and esc.activo), 'control': esc.control if esc else 'agente'}
+    a['pantalla_en_uso'] = (computadoras.pantalla.en_uso_por() or {}).get('id') == aid
     return a
 
 
@@ -59,6 +64,55 @@ async def modelos(cli: str = 'claude', refrescar: bool = False):
     if cli not in M.MOTORES:
         raise HTTPException(400, 'Motor desconocido.')
     return await asyncio.to_thread(M.modelos, cli, refrescar)
+
+
+@router.get('/api/bots/modelos/todos')
+async def modelos_todos(refrescar: bool = False):
+    """Lo que la persona puede elegir, agrupado por compañía (suscripción de Claude +
+    todo lo que OpenCode ve con lo conectado), cada grupo con su motor."""
+    return await asyncio.to_thread(M.modelos_agrupados, refrescar)
+
+
+# ─── Compañías de modelos (⚙ → Modelos) ───────────────────────────────────────
+
+@router.get('/api/bots/proveedores')
+async def proveedores(detectar: bool = False):
+    out = {'proveedores': await asyncio.to_thread(PV.estado),
+           'opencode': M.instalado('opencode'), 'claude': M.instalado('claude')}
+    if detectar:
+        out['locales'] = await asyncio.to_thread(PV.detectar_locales)
+    return out
+
+
+@router.post('/api/bots/proveedores', status_code=201)
+async def proveedor_propio(datos: dict = Body(...)):
+    """Un servicio compatible con OpenAI que no está en la lista."""
+    pid = PV.slug_propio(datos.get('nombre'))
+    try:
+        return await asyncio.to_thread(PV.guardar, pid, datos)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.put('/api/bots/proveedores/{pid}')
+async def proveedor_guardar(pid: str, datos: dict = Body(...)):
+    try:
+        return await asyncio.to_thread(PV.guardar, pid, datos)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@router.delete('/api/bots/proveedores/{pid}')
+async def proveedor_borrar(pid: str):
+    if not await asyncio.to_thread(PV.borrar, pid):
+        raise HTTPException(404, 'Esa compañía no estaba conectada desde Jarvis.')
+    return {'ok': True}
+
+
+@router.post('/api/bots/proveedores/{pid}/probar')
+async def proveedor_probar(pid: str, datos: dict = Body(default={})):
+    datos = datos or {}
+    return await asyncio.to_thread(PV.probar, pid, datos.get('clave'), datos.get('base_url'))
 
 
 @router.get('/api/bots')
@@ -116,6 +170,7 @@ async def borrar(aid: int):
     _agente(aid)
     await motor.parar(aid)
     await computadoras.olvidar(aid)
+    await escritorios.olvidar(aid)
     A.borrar(aid)
     await broadcaster.broadcast_global({'type': 'agentes_lista'})
     return {'ok': True}
@@ -205,29 +260,25 @@ async def memoria_borrar(aid: int, mid: str):
 
 @router.get('/api/bots/{aid}/computadora')
 async def computadora(aid: int):
-    a = _agente(aid)
-    nav = computadoras.navs.get(aid)
-    info = {'abierto': False, 'url': '', 'titulo': '', 'control': 'agente'}
-    if nav and nav.abierto:
-        try:
-            info.update(abierto=True, url=nav.page.url, titulo=await nav.page.title(), control=nav.control)
-        except Exception:
-            pass
-    return {'navegador': info,
-            'pantalla': {'backend': backend_pantalla(), 'activa': a['computadora']},
-            'directorio': a['directorio']}
+    """Navegador (con pestañas, diálogo y «necesita»), pantalla, escritorio
+    virtual y partes (core/agentes_computadora.info_agente)."""
+    from plotspace.core.agentes_computadora import info_agente
+    return await info_agente(_agente(aid))
 
 
 @router.post('/api/bots/{aid}/control')
 async def control(aid: int, datos: dict = Body(...)):
+    """Tomar/devolver el control. `fuente`: navegador (defecto) | escritorio."""
     _agente(aid)
-    nav = computadoras.nav(aid)
+    fuente = 'escritorio' if datos.get('fuente') == 'escritorio' else 'navegador'
+    obj = escritorios.de(aid) if fuente == 'escritorio' else computadoras.nav(aid)
     if datos.get('accion') == 'tomar':
-        nav.tomar()
+        obj.tomar()
     else:
-        nav.devolver()
-    await broadcaster.broadcast_global({'type': 'agente_control', 'agente_id': aid, 'quien': nav.control})
-    return {'quien': nav.control}
+        obj.devolver()
+    await broadcaster.broadcast_global({'type': 'agente_control', 'agente_id': aid, 'quien': obj.control,
+                                        'fuente': fuente})
+    return {'quien': obj.control, 'fuente': fuente}
 
 
 @router.get('/api/bots/{aid}/escritorio')
@@ -248,13 +299,21 @@ async def escritorio(aid: int):
 @router.websocket('/ws/bots/{aid}/pantalla')
 async def ws_pantalla(websocket: WebSocket, aid: int):
     """Vista en vivo del navegador del agente: frames + url + quién tiene el
-    control. Con el control tomado, el mouse/teclado de la persona va a la página."""
+    control. Con el control tomado, el mouse/teclado de la persona va a la página.
+    `?fuente=escritorio` = su escritorio virtual (con control); `?fuente=pantalla`
+    = la pantalla de la persona (sólo mirar). Cada frame lleva `fuente`."""
     ok, codigo = jarvis_auth.ws_permitido(websocket)
     if not ok:
         await websocket.close(code=codigo)
         return
-    if not A.obtener(aid):
+    agente = A.obtener(aid)
+    if not agente:
         await websocket.close(code=4404)
+        return
+    fuente = websocket.query_params.get('fuente') or 'navegador'
+    if fuente != 'navegador':          # escritorio virtual propio / pantalla de la persona
+        from plotspace.core.agentes_escritorio import servir_ws
+        await servir_ws(websocket, aid, fuente, agente)
         return
     await websocket.accept()
     nav = computadoras.nav(aid)
@@ -322,3 +381,4 @@ async def mcp_llamar(aid: int, request: Request, datos: dict = Body(...)):
 async def cerrar_todo():
     await motor.cerrar_todo()
     await computadoras.cerrar_todo()
+    await escritorios.cerrar_todo()

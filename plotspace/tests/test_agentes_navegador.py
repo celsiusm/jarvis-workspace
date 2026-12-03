@@ -80,9 +80,14 @@ def test_navegador_del_agente_de_punta_a_punta(servidor):
             cola = asyncio.Queue(maxsize=8)
             await nav.mirar(cola)
             vistos = set()
-            for _ in range(3):
-                vistos.add((await asyncio.wait_for(cola.get(), 5))['t'])
-            assert {'control', 'nav', 'frame'} <= vistos
+            for _ in range(4):
+                item = await asyncio.wait_for(cola.get(), 5)
+                vistos.add(item['t'])
+                if item['t'] == 'frame':
+                    assert item['fuente'] == 'navegador'
+                if item['t'] == 'pestanas':
+                    assert item['pestanas'][0]['activa'] and item['pestanas'][0]['titulo'] == 'Prueba'
+            assert {'control', 'nav', 'frame', 'pestanas'} <= vistos
             await nav.dejar_de_mirar(cola)
         finally:
             await nav.cerrar()
@@ -112,15 +117,19 @@ def test_perfil_tomado_por_un_chromium_huerfano(servidor):
     asyncio.run(correr())
 
 
-def test_con_el_control_de_la_persona_el_agente_no_actua(servidor, monkeypatch):
+def test_con_el_control_de_la_persona_el_agente_espera(servidor, monkeypatch):
+    """Como OpenBot: con el navegador tomado, la acción del agente ESPERA (no
+    se rechaza); si no se lo devuelven a tiempo, recién ahí falla."""
     nav = PC.NavegadorAgente(8)
     monkeypatch.setitem(PC.computadoras.navs, 8, nav)
+    monkeypatch.setattr(PC, 'ESPERA_CONTROL_S', 0.4)
     nav.tomar()
     ag = {'id': 8, 'computadora': False}
 
     async def correr():
         r = await H.llamar(A.motor, ag, 'navegador_click', {'ref': 1})
         assert r['isError'] and 'tiene el control' in r['content'][0]['text']
+        assert not nav.esperando_control
         nav.devolver()
         assert not nav.persona_tiene_control()
     asyncio.run(correr())
@@ -128,6 +137,98 @@ def test_con_el_control_de_la_persona_el_agente_no_actua(servidor, monkeypatch):
     nav.tomar()
     nav.control_ts -= PC.CONTROL_VUELVE_S + 1
     assert not nav.persona_tiene_control()                # vuelve sola tras 5 min quieta
+
+
+def test_la_accion_espera_y_sigue_o_cuenta_lo_que_cambio(servidor, monkeypatch):
+    """Devuelto sin tocar nada → la acción se hace; si la persona navegó
+    mientras lo tenía → el agente se entera de dónde quedó y no actúa a ciegas."""
+    monkeypatch.setattr(PC, 'ESPERA_CONTROL_S', 10)
+
+    async def correr():
+        nav = PC.NavegadorAgente(11)
+        monkeypatch.setitem(PC.computadoras.navs, 11, nav)
+        try:
+            try:
+                await nav.asegurar()
+            except Exception as e:
+                pytest.skip(f'Chromium no disponible: {e}')
+            ag = {'id': 11, 'computadora': False}
+            await nav.abrir(servidor)
+            await nav.ver()                                   # numera los elementos
+            nav.tomar()
+            t = asyncio.create_task(H.llamar(A.motor, ag, 'navegador_escribir', {'ref': 1, 'texto': 'Leo'}))
+            await asyncio.sleep(0.6)
+            assert not t.done() and nav.esperando_control     # esperando, no rechazado
+            nav.devolver()
+            r = await asyncio.wait_for(t, 10)
+            assert not r.get('isError') and 'Escribí 3' in r['content'][0]['text']
+
+            nav.tomar()
+            t = asyncio.create_task(H.llamar(A.motor, ag, 'navegador_click', {'ref': 2}))
+            await asyncio.sleep(0.4)
+            await nav.input_persona({'t': 'nav', 'url': servidor + 'otra'})
+            nav.devolver()
+            r = await asyncio.wait_for(t, 10)
+            texto = r['content'][0]['text']
+            assert 'usó tu navegador' in texto and '/otra' in texto and not r.get('isError')
+            assert await nav.page.text_content('#r') == 'sin saludo'    # no hizo el clic
+        finally:
+            await nav.cerrar()
+    asyncio.run(correr())
+
+
+PAGINA_DIALOGO = b"""<!doctype html><html><head><title>Confirmar</title></head><body>
+<button onclick="document.getElementById('r').textContent = confirm('Borrar todo?') ? 'si' : 'no'">Borrar</button>
+<p id="r">nada</p></body></html>"""
+
+
+def test_dialogo_de_la_pagina_avisa_y_se_responde(servidor, monkeypatch):
+    """Un confirm() frena la página: la acción vuelve enseguida contando del
+    diálogo, sale la tarjeta «Acción necesaria» y navegador_dialogo lo responde."""
+    avisos = []
+
+    async def on_aviso(aid, fuente, grupo, nec):
+        avisos.append((aid, fuente, grupo, nec))
+    monkeypatch.setattr(PC.computadoras, 'on_aviso', on_aviso)
+    monkeypatch.setattr(_H, 'do_GET', _servir(PAGINA_DIALOGO))
+
+    async def correr():
+        nav = PC.NavegadorAgente(12)
+        monkeypatch.setitem(PC.computadoras.navs, 12, nav)
+        try:
+            try:
+                await nav.asegurar()
+            except Exception as e:
+                pytest.skip(f'Chromium no disponible: {e}')
+            ag = {'id': 12, 'computadora': False}
+            await nav.abrir(servidor)
+            await nav.ver()
+            r = await asyncio.wait_for(H.llamar(A.motor, ag, 'navegador_click', {'ref': 1}), 10)
+            assert 'diálogo' in r['content'][0]['text'] and 'Borrar todo?' in r['content'][0]['text']
+            assert nav.dialogo_publico() == {'tipo': 'confirm', 'mensaje': 'Borrar todo?', 'defecto': ''}
+            await asyncio.sleep(0.05)
+            assert any(g == 'dialogo' and n and n['tipo'] == 'dialogo' for _, _, g, n in avisos)
+            r = await H.llamar(A.motor, ag, 'navegador_ver', {})          # con diálogo: sólo texto
+            assert r['content'][0]['type'] == 'text' and 'navegador_dialogo' in r['content'][0]['text']
+            r = await H.llamar(A.motor, ag, 'navegador_dialogo', {'accion': 'aceptar'})
+            assert 'aceptado' in r['content'][0]['text']
+            await asyncio.sleep(0.3)
+            assert await nav.page.text_content('#r') == 'si'
+            assert avisos[-1][2] == 'dialogo' and avisos[-1][3] is None     # resuelto
+            pest = await H.llamar(A.motor, ag, 'navegador_pestanas', {})
+            assert '[0] Confirmar' in pest['content'][0]['text'] and '← activa' in pest['content'][0]['text']
+        finally:
+            await nav.cerrar()
+    asyncio.run(correr())
+
+
+def _servir(cuerpo):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.end_headers()
+        self.wfile.write(cuerpo)
+    return do_GET
 
 
 if __name__ == '__main__':

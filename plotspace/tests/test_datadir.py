@@ -4,7 +4,7 @@
 # estado local (DB, token, logs, snapshots de cuentas, perfil de browser,
 # páginas del Web Builder) vive ahí. Sin la env var, el comportamiento es el
 # histórico: <repo>/data. Regla que fijan estos tests: ningún módulo construye
-# rutas a data/ a mano — siempre backend.core.datadir.ruta_data(...).
+# rutas a data/ a mano — siempre plotspace.core.datadir.ruta_data(...).
 
 import importlib
 import os

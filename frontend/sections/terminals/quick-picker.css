@@ -1,68 +1,27 @@
-/* «Nuevo agente» (Ctrl+\ · botón de la franja · estado vacío): grilla de
-   tarjetas, una por CLI, sin números. Tocás una → se crea. Superficie sólida
-   (debajo hay xterm vivo: sin backdrop-filter). Solo tokens --ob-*: sigue a los
-   24 temas (claros incluidos); shared/liquid-glass.css pisa el cuerpo del panel
-   y las tarjetas cuando Glass está ON. */
-.qp-overlay {
-  position: fixed; inset: 0; z-index: var(--z-modal);
-  display: grid; place-items: center; padding: 24px;
-  background: color-mix(in oklch, var(--ob-bg-void) 58%, transparent);
-  animation: qp-ovin var(--dur-2) var(--ease-out);
-}
-.qp-overlay[hidden] { display: none; }
-@keyframes qp-ovin { from { opacity: 0; } }
-
-.qp-panel {
-  width: min(600px, calc(var(--jw-vw, 100vw) * .94)); max-height: calc(var(--jw-vh, 100vh) * .9);
-  display: flex; flex-direction: column; overflow: hidden; outline: none;
-  border-radius: 16px; font: 13px/1.4 var(--font-ui); color: var(--ob-fg-1);
-  background: var(--ob-bg-1);
-  box-shadow: 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 10%, transparent),
-              0 40px 90px -30px color-mix(in oklch, var(--ob-bg-void) 85%, transparent);
-  animation: qp-in 200ms var(--ease-out);
-}
-@keyframes qp-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
-@media (prefers-reduced-motion: reduce) { .qp-overlay, .qp-panel, .qp-card { animation: none; transition: none; } }
-
-.qp-head { display: flex; align-items: flex-start; gap: 12px; padding: 20px 22px 6px; }
-.qp-head-txt { flex: 1; min-width: 0; }
-.qp-title { margin: 0; font-size: 16px; font-weight: 650; color: var(--ob-fg-0); }
-.qp-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qp-sub b { font-weight: 600; color: var(--ob-fg-1); }
-.qp-x { flex: none; width: 28px; height: 28px; border: 0; border-radius: 8px; display: grid; place-items: center;
-  background: none; color: var(--ob-fg-3); cursor: pointer; }
-.qp-x:hover { color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent); }
-.qp-x svg { width: 11px; height: 11px; }
-
-/* Grilla de tarjetas */
-.qp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
-  padding: 14px 22px 22px; overflow-y: auto; }
-@container (max-width: 420px) { .qp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.qp-card {
-  position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
-  min-width: 0; padding: 14px 14px 12px; border-radius: 12px; cursor: pointer; outline: none;
-  background: color-mix(in oklch, var(--ob-fg-0) 4%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 9%, transparent);
-  transition: background 120ms var(--ease-out), box-shadow 120ms var(--ease-out), transform 120ms var(--ease-out);
-}
-.qp-card.sel { background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent);
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--ob-accent) 55%, transparent); }
-.qp-card:active { transform: scale(.98); }
-.qp-card:focus-visible { box-shadow: inset 0 0 0 2px var(--ob-accent); }
-.qp-logo { display: grid; place-items: center; width: 30px; height: 30px; margin-bottom: 7px; }
-.qp-logo .cli-logo, .qp-logo svg, .qp-logo img { width: 26px; height: 26px; }
-.qp-name { max-width: 100%; font-size: 13.5px; font-weight: 600; color: var(--ob-fg-0);
+/* «Nuevo agente» (Ctrl+\): a palette-style list (spec §8.10). It reuses the
+   command palette's scrim/box/input/footer (.pal-* in shell/shell.css) and
+   only adds its 40 px rows. Solid surface: live xterm underneath, no blur. */
+.qp-scrim[hidden] { display: none; }
+.qp { width: min(520px, calc(var(--jw-vw, 100vw) - 32px)); }
+.qp-donde { flex: none; max-width: 40%; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qp-line { max-width: 100%; font-size: 12px; color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* Falta instalar: atenuada y punteada; al pasar el mouse muestra el comando + «Instalar» */
-.qp-card.off { cursor: default; background: none;
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 12%, transparent); outline: 1px dashed color-mix(in oklch, var(--ob-fg-0) 16%, transparent); outline-offset: -1px; }
-.qp-card.off .qp-logo { opacity: .5; filter: grayscale(1); }
-.qp-card.off .qp-name { color: var(--ob-fg-2); }
-.qp-card.off .qp-line { font-family: var(--font-mono); font-size: 11px; opacity: 0; transition: opacity 120ms var(--ease-out); }
-.qp-card.off:hover .qp-line, .qp-card.off.sel .qp-line { opacity: 1; }
-.qp-falta { font-size: 11.5px; color: var(--ob-work); }
-.qp-falta[hidden] { display: none; }
-.qp-card.off:hover .qp-falta, .qp-card.off.sel .qp-falta { display: none; }
-.qp-card .cli-inst { position: absolute; top: 10px; right: 10px; }
+.qp-row {
+  display: flex; align-items: center; gap: var(--sp-3);
+  height: 40px; padding: 0 var(--sp-2);
+  border-radius: var(--radius-sm); cursor: default;
+}
+.qp-row[aria-selected="true"] { background: var(--ob-bg-3); }
+.qp-logo { flex: none; width: 20px; height: 20px; display: grid; place-items: center; }
+.qp-logo img, .qp-logo svg, .qp-logo .cli-logo { width: 20px; height: 20px; }
+.qp-tx { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }
+.qp-name { flex: none; font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); }
+.qp-line { min-width: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-der { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); }
+.qp-cuenta { max-width: 140px; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qp-n { opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
+.qp-row:hover .qp-n, .qp-row[aria-selected="true"] .qp-n { opacity: 1; }
+/* Not installed: greyscale logo, muted text, «Instalar» on the right. */
+.qp-row.off .qp-logo { filter: grayscale(1); opacity: .55; }
+.qp-row.off .qp-name { color: var(--ob-fg-2); }
