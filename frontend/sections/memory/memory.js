@@ -245,7 +245,7 @@
       }
       const est = _estadoLabel(m);
       const leccion = M().esLeccion(m);
-      const mk = marcas[m.slug] || [];
+      const mk = (marcas[m.slug] || []).filter(M().esProblema);   // orphan = info, no dot
       const meta = [M().fechaRelativa(m.actualizado || m.creado), est, leccion ? _t('lección') : ''].filter(Boolean).join(' · ');
       html += `
         <button type="button" class="row row--2l mem-row${est ? ' apagada' : ''}" role="option" data-slug="${esc(m.slug)}"
@@ -363,7 +363,7 @@
           ${(est || Mt.esLeccion(mem) || marcas.length || (mem.tags || []).length) ? `<div class="mem-doc-tags">
             ${est ? `<span class="tag">${esc(est)}</span>` : ''}
             ${Mt.esLeccion(mem) ? `<span class="tag">${esc(_t('lección'))}</span>` : ''}
-            ${marcas.map(k => `<span class="mem-mark"><span class="dot dot--work"></span>${esc(_t(SALUD[k] ? SALUD[k][1] : k))}</span>`).join('')}
+            ${marcas.map(k => `<span class="mem-mark">${Mt.esProblema(k) ? '<span class="dot dot--work"></span>' : ''}${esc(_t(SALUD[k] ? SALUD[k][1] : k))}</span>`).join('')}
             ${(mem.tags || []).filter(t => String(t).toLowerCase() !== 'leccion').map(t => `<span class="tag" data-i18n-skip>#${esc(t)}</span>`).join('')}
           </div>` : ''}
           <div class="mem-prosa" data-i18n-skip>${_md(mem.contenido) || '<p class="mem-vacio">—</p>'}</div>
