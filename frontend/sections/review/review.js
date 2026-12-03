@@ -133,11 +133,16 @@
   // ── Render: topbar ──────────────────────────────────────────────────
   function _renderTop() {
     const b = $('.rv-branch');
-    if (b) b.innerHTML = `${_L('en', 'on')} <b>${esc(_data?.branch || '?')}</b> · ${esc(_data?.ultimo || '')}`;
+    if (b) {
+      b.innerHTML = `${icon('git-branch', 14)}<span class="rv-branch-n">${esc(_data?.branch || '?')}</span>` +
+        (_data?.ultimo ? `<span class="rv-ultimo">${esc(_data.ultimo)}</span>` : '');
+      b.setAttribute('data-tip', `${_L('Rama', 'Branch')} ${_data?.branch || '?'}` + (_data?.ultimo ? ` · ${_data.ultimo}` : ''));
+    }
     const s = $('.rv-sum');
     if (s) {
       const t = _total();
-      s.textContent = `${t.n} ${_L('archivos', 'files')} · +${t.mas} −${t.menos}`;
+      s.innerHTML = `${t.n} ${t.n === 1 ? _L('archivo', 'file') : _L('archivos', 'files')}` +
+        ` <span class="mas">+${t.mas}</span> <span class="menos">−${t.menos}</span>`;
     }
     _renderAgo();
     _renderPrBtn();
@@ -149,17 +154,18 @@
     if (!btn) return;
     const rama = _data?.branch || '';
     btn.hidden = !rama || !_data?.base || rama === _data.base;
-    btn.title = _L(`Subir ${rama} y abrir un PR contra ${_data?.base || ''}`,
-                   `Push ${rama} and open a PR against ${_data?.base || ''}`);
+    btn.setAttribute('data-tip', _L(`Subir ${rama} y abrir un PR contra ${_data?.base || ''}`,
+                                    `Push ${rama} and open a PR against ${_data?.base || ''}`));
   }
 
+  // «Actualizado hace N s» lives in the refresh button's tooltip (no ticking text).
   function _renderAgo() {
-    const el = $('.rv-ago');
+    const el = $('.rv-refresh');
     if (!el || !_cargadoEn) return;
     const s = Math.max(0, Math.round((Date.now() - _cargadoEn) / 1000));
-    el.textContent = s < 60
-      ? _L(`actualizado hace ${s}s`, `updated ${s}s ago`)
-      : _L(`actualizado hace ${Math.floor(s / 60)}m`, `updated ${Math.floor(s / 60)}m ago`);
+    el.setAttribute('data-tip', _L('Refrescar', 'Refresh') + ' · ' + (s < 60
+      ? _L(`actualizado hace ${s} s`, `updated ${s}s ago`)
+      : _L(`actualizado hace ${Math.floor(s / 60)} min`, `updated ${Math.floor(s / 60)} min ago`)));
   }
 
   // ── Render: lista agrupada ──────────────────────────────────────────
@@ -167,21 +173,22 @@
     const cont = $('.rv-lista');
     if (!cont) return;
     const html = [];
+    const RG = _RG();
     for (const g of _grupos()) {
       const files = g.archivos.filter(f => _coincide(f.path));
       if (!files.length) continue;
-      const todos = files.every(f => _selected.has(f.path));
+      const est = RG ? RG.estadoGrupo(files.map(f => f.path), _selected) : 'ninguno';
       const plegado = g.artefacto && !_genAbierto && !_busqueda;
       html.push(
-        `<div class="rv-grupo${g.artefacto ? ' gen' : ''}${plegado ? ' plegado' : ''}">` +
+        `<div class="rv-grupo${g.artefacto ? ' gen' : ''}${plegado ? ' plegado' : ''}" role="group" aria-label="${escAttr(g.nombre)}">` +
         `<div class="rv-ghead">` +
-        `<button type="button" class="rv-gsel${todos ? ' on' : ''}" data-sel="${escAttr(g.id)}" ` +
-        `aria-pressed="${todos}" title="${_L('Marcar/desmarcar grupo', 'Toggle group')}">${todos ? '✓' : ''}</button>` +
+        `<input type="checkbox" class="check rv-gsel" data-sel="${escAttr(g.id)}"${est === 'todos' ? ' checked' : ''}` +
+        `${est === 'algunos' ? ' data-parcial="1"' : ''}${plegado ? ' hidden' : ''} aria-label="${escAttr(_L('Marcar el grupo', 'Select group'))}">` +
         `<span class="rv-gname">${esc(g.nombre)}</span>` +
         `<span class="rv-gcount">${files.length}</span>` +
         (g.artefacto
-          ? `<button type="button" class="rv-gtoggle" aria-expanded="${!plegado}" ` +
-            `title="${_L('Salida de herramientas (builds, logs): normalmente no se commitea', 'Tool output (builds, logs): usually not committed')}">` +
+          ? `<button type="button" class="btn btn--ghost btn--sm rv-gtoggle" aria-expanded="${!plegado}" ` +
+            `data-tip="${escAttr(_L('Salida de herramientas (builds, logs): normalmente no se commitea', 'Tool output (builds, logs): usually not committed'))}">` +
             `${plegado ? _L('Mostrar', 'Show') : _L('Ocultar', 'Hide')}</button>`
           : '') +
         `</div>`
@@ -189,29 +196,29 @@
       if (plegado) { html.push('</div>'); continue; }
       for (const f of files) {
         const st = _statDe(f.path);
-        const activo = f.path === _activo ? ' activo' : '';
+        const activo = f.path === _activo;
         const marcado = _selected.has(f.path) ? ' checked' : '';
+        const s = RG?.statTexto(st.mas, st.menos);
         html.push(
-          `<div class="rv-fila${activo}" data-path="${escAttr(f.path)}" title="${escAttr(f.path)}">` +
-          `<input type="checkbox" class="rv-check" data-path="${escAttr(f.path)}"${marcado} aria-label="${_L('Seleccionar', 'Select')}">` +
-          `<span class="rv-estado ${esc(st.estado)}">${esc(st.estado)}</span>` +
+          `<div class="rv-fila${activo ? ' activo' : ''}" data-path="${escAttr(f.path)}" role="button" tabindex="0" ` +
+          `aria-current="${activo}" data-tip="${escAttr(f.path)}" data-tip-side="left">` +
+          `<input type="checkbox" class="check rv-check" data-path="${escAttr(f.path)}"${marcado} aria-label="${escAttr(_L('Seleccionar', 'Select') + ' ' + f.path)}">` +
+          `<span class="rv-estado ${esc(st.estado)}" aria-hidden="true">${esc(st.estado)}</span>` +
           `<span class="rv-path">&lrm;${esc(f.path)}</span>` +
           ((f.tambien || []).length
-            ? `<span class="rv-tambien" title="${escAttr(_L('Otro agente también tiene cambios sin commitear acá. El commit del grupo sube solo los de este agente.', 'Another agent also has uncommitted changes here. The group commit only takes this agent\'s.') + ' (' + f.tambien.join(', ') + ')')}">+ ${esc(f.tambien.join(', '))}</span>`
+            ? `<span class="rv-tambien" data-tip="${escAttr(_L('Otro agente también tiene cambios sin commitear acá. El commit del grupo sube solo los de este agente.', 'Another agent also has uncommitted changes here. The group commit only takes this agent\'s.') + ' (' + f.tambien.join(', ') + ')')}">+ ${esc(f.tambien.join(', '))}</span>`
             : '') +
-          (() => {
-            const s = _RG()?.statTexto(st.mas, st.menos);
-            return s
-              ? `<span class="rv-stat"><span class="mas">${esc(s.mas)}</span> <span class="menos">${esc(s.menos)}</span></span>`
-              : `<span class="rv-stat rv-stat-nuevo">${st.estado === 'A' ? _L('nuevo', 'new') : ''}</span>`;
-          })() +
-          `<button type="button" class="rv-open" data-open="${escAttr(f.path)}" title="${_L('Abrir en el editor', 'Open in editor')}" aria-label="${_L('Abrir en el editor', 'Open in editor')}">${icon('file', 12)}</button>` +
+          (s
+            ? `<span class="rv-stat"><span class="mas">${esc(s.mas)}</span> <span class="menos">${esc(s.menos)}</span></span>`
+            : `<span class="rv-stat rv-stat-nuevo">${st.estado === 'A' ? _L('nuevo', 'new') : ''}</span>`) +
+          `<button type="button" class="btn-icon btn-icon--sm rv-open" data-open="${escAttr(f.path)}" data-tip="${escAttr(_L('Abrir en el editor', 'Open in editor'))}" aria-label="${escAttr(_L('Abrir en el editor', 'Open in editor'))}">${icon('file', 14)}</button>` +
           `</div>`
         );
       }
       html.push('</div>');
     }
-    cont.innerHTML = html.join('') || `<div class="rv-vacio">${_L('Sin resultados', 'No results')}</div>`;
+    cont.innerHTML = html.join('') || `<p class="rv-vacio">${_L('Sin resultados', 'No results')}</p>`;
+    cont.querySelectorAll('.rv-gsel[data-parcial]').forEach(ch => { ch.indeterminate = true; });
     _wireLista();
     _renderCommitBtn();
   }
@@ -222,15 +229,29 @@
     cont.querySelectorAll('.rv-check').forEach(ch =>
       ch.addEventListener('change', () => {
         if (ch.checked) _selected.add(ch.dataset.path); else _selected.delete(ch.dataset.path);
-        const row = ch.closest('.rv-fila');
-        if (row) row.classList.toggle('sel', ch.checked);
-        _renderCommitBtn();
+        _renderLista();
+        cont.querySelector(`.rv-check[data-path="${CSS.escape(ch.dataset.path)}"]`)?.focus();
       }));
-    cont.querySelectorAll('.rv-fila').forEach(row =>
+    cont.querySelectorAll('.rv-fila').forEach(row => {
       row.addEventListener('click', (e) => {
         if (e.target.closest('.rv-check, .rv-open')) return;
         _seleccionar(row.dataset.path);
-      }));
+      });
+      row.addEventListener('keydown', (e) => {
+        if (e.target !== row) return;
+        if (e.key === 'Enter') { e.preventDefault(); _seleccionar(row.dataset.path); }
+        else if (e.key === ' ') {
+          e.preventDefault();
+          const ch = row.querySelector('.rv-check');
+          if (ch) { ch.checked = !ch.checked; ch.dispatchEvent(new Event('change')); }
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const filas = [...cont.querySelectorAll('.rv-fila')];
+          const i = filas.indexOf(row);
+          filas[Math.max(0, Math.min(filas.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus();
+        }
+      });
+    });
     cont.querySelectorAll('.rv-open').forEach(btn =>
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -238,9 +259,9 @@
       }));
     cont.querySelectorAll('.rv-gtoggle').forEach(btn =>
       btn.addEventListener('click', () => { _genAbierto = !_genAbierto; _renderLista(); }));
-    cont.querySelectorAll('.rv-gsel').forEach(btn =>
-      btn.addEventListener('click', () => {
-        const g = _grupos().find(x => x.id === btn.dataset.sel);
+    cont.querySelectorAll('.rv-gsel').forEach(ch =>
+      ch.addEventListener('change', () => {
+        const g = _grupos().find(x => x.id === ch.dataset.sel);
         if (!g) return;
         const files = g.archivos.filter(f => _coincide(f.path));
         const todos = files.every(f => _selected.has(f.path));
@@ -253,12 +274,17 @@
     const btn = $('#rv-commit');
     if (!btn) return;
     btn.disabled = _selected.size === 0;
-    btn.textContent = `${_L('Commit', 'Commit')} (${_selected.size})`;
+    btn.textContent = _selected.size ? `${_L('Commit', 'Commit')} (${_selected.size})` : _L('Commit', 'Commit');
+    btn.setAttribute('data-tip', _selected.size
+      ? _L(`Commitear ${_selected.size} archivo(s)`, `Commit ${_selected.size} file(s)`)
+      : _L('Marcá los archivos a commitear', 'Select the files to commit'));
     const rev = $('#rv-revert');
     if (rev) {
       rev.disabled = _selected.size === 0;
-      const t = _L(`Descartar los cambios de ${_selected.size} archivo(s)`, `Discard changes in ${_selected.size} file(s)`);
-      rev.title = t; rev.setAttribute('aria-label', t);
+      const t = _selected.size
+        ? _L(`Descartar los cambios de ${_selected.size} archivo(s)`, `Discard changes in ${_selected.size} file(s)`)
+        : _L('Descartar cambios', 'Discard changes');
+      rev.setAttribute('data-tip', t); rev.setAttribute('aria-label', t);
     }
   }
 
@@ -321,7 +347,7 @@
 
   async function _mostrarDiff(path) {
     const bar = $('.rv-filebar');
-    if (bar) bar.innerHTML = `<span class="rv-fpath">${esc(path)}</span>`;
+    if (bar) bar.innerHTML = `<span class="rv-fpath">&lrm;${esc(path)}</span>`;
     const host = $('#rv-diff-host');
     const text = $('.rv-textdiff');
     if (text) { text.hidden = true; text.innerHTML = ''; }
@@ -330,7 +356,7 @@
     // el panel quedaría en blanco en la 2ª selección).
     if (host && !_diffEditor) {
       host.hidden = false;
-      host.innerHTML = `<div class="rv-vacio">${_L('Cargando diff…', 'Loading diff…')}</div>`;
+      host.innerHTML = `<p class="rv-vacio"><span class="spinner"></span>${_L('Cargando diff…', 'Loading diff…')}</p>`;
     }
 
     let pair = null;
@@ -350,7 +376,7 @@
         text.hidden = false;
         const d = _diffTextoDe(path);
         text.innerHTML = d ? _renderDiffTexto(d)
-          : `<div class="rv-vacio">${_L('Sin diff para este archivo', 'No diff for this file')}</div>`;
+          : `<p class="rv-vacio">${_L('Sin diff para este archivo', 'No diff for this file')}</p>`;
       }
       return;
     }
@@ -414,7 +440,7 @@
       toast(_L('Commiteado', 'Committed') + (d.commit ? ' ' + d.commit : '') +
         ((d.por_hunk || []).length
           ? _L(` · de ${d.por_hunk.join(', ')} solo los cambios de este agente`, ` · only this agent's changes from ${d.por_hunk.join(', ')}`)
-          : ''), 'ok', 6000);
+          : ''), 'success', 6000);
       if ((d.omitidos || []).length) {
         toast(_L('Quedaron afuera: ', 'Left out: ') + d.omitidos.map(o => `${o.path} (${o.motivo})`).join('; '), 'warning', 9000);
       }
@@ -439,7 +465,7 @@
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) throw new Error(_errMsg(d.error ? d : Object.assign({ message: `HTTP ${r.status}` }, d)));
-      toast(_L(`Recuperados ${(d.restaurados || []).length} archivo(s)`, `Restored ${(d.restaurados || []).length} file(s)`), 'ok');
+      toast(_L(`Recuperados ${(d.restaurados || []).length} archivo(s)`, `Restored ${(d.restaurados || []).length} file(s)`), 'success');
       if (await _cargar()) _render();
     } catch (e) {
       toast(_errMsg(e), 'error');
@@ -470,7 +496,7 @@
       if (!r.ok || d.ok === false) throw new Error(_errMsg(d.error ? d : Object.assign({ message: `HTTP ${r.status}` }, d)));
       const respaldo = d.respaldo;
       const tocados = [...(d.revertidos || []), ...(d.borrados || [])];
-      toast(_L(`Descartados ${paths.length} archivo(s)`, `Discarded ${paths.length} file(s)`), 'ok', 12000,
+      toast(_L(`Descartados ${paths.length} archivo(s)`, `Discarded ${paths.length} file(s)`), 'success', 12000,
         respaldo && tocados.length ? { accion: { texto: _L('Deshacer', 'Undo'), alHacer: () => _deshacer(respaldo, tocados) } } : {});
       _selected.clear();
       if (paths.includes(_activo)) _activo = null;
@@ -506,7 +532,7 @@
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) throw new Error(_errMsg(d.error ? d : Object.assign({ message: `HTTP ${r.status}` }, d)));
       toast((d.existente ? _L('Ya había un PR', 'PR already open') : _L('PR abierto', 'PR opened')) +
-            (d.url ? ' ' + d.url : ''), 'ok');
+            (d.url ? ' ' + d.url : ''), 'success');
       if (d.url && /^https:\/\//.test(d.url)) window.open(d.url, '_blank', 'noopener');
     } catch (e) {
       toast(_errMsg(e), 'error');
@@ -539,61 +565,73 @@
     const pane = _pane();
     if (!pane || !pane.querySelector('.rv-modal')) return;
     const s = $('#rv-search');
-    if (s) s.placeholder = _L('Filtrar archivos…', 'Filter files…');
+    if (s) { s.placeholder = _L('Filtrar archivos', 'Filter files'); s.setAttribute('aria-label', s.placeholder); }
     const m = $('#rv-msg');
-    if (m) m.placeholder = _L('Mensaje de commit…', 'Commit message…');
+    if (m) { m.placeholder = _L('Mensaje de commit', 'Commit message'); m.setAttribute('aria-label', m.placeholder); }
     const r = pane.querySelector('.rv-refresh');
-    if (r) { const t = _L('Refrescar', 'Refresh'); r.title = t; r.setAttribute('aria-label', t); }
+    if (r) r.setAttribute('aria-label', _L('Refrescar', 'Refresh'));
     const pr = pane.querySelector('#rv-pr');
     if (pr) pr.textContent = _L('Abrir PR', 'Open PR');
+    const tit = pane.querySelector('.rv-titulo');
+    if (tit) tit.textContent = _L('Cambios', 'Changes');
     _renderCommitBtn();
-    const emp = pane.querySelector('.rv-emptystate div');
-    if (emp) emp.innerHTML = _L('Working tree limpio.<br>No hay nada para revisar — todo está commiteado.',
-                                'Working tree clean.<br>Nothing to review — everything is committed.');
+    const et = pane.querySelector('.rv-emptystate .empty-state__title');
+    if (et) et.textContent = _L('Todo commiteado', 'Everything committed');
+    const ed = pane.querySelector('.rv-emptystate .empty-state__desc');
+    if (ed) ed.textContent = _L('No hay cambios sin commitear en este proyecto.', 'There are no uncommitted changes in this project.');
     if (!_activo) {
       const fb = pane.querySelector('.rv-fpath');
-      if (fb) fb.textContent = _L('Elegí un archivo', 'Pick a file');
+      if (fb) fb.textContent = _L('Elegí un archivo para ver su diff', 'Pick a file to see its diff');
     }
     if (_data) { _renderTop(); _renderLista(); if (_activo) _mostrarDiff(_activo); }
   }
 
   function _montar() {
     const pane = _pane();
-    if (!pane || pane.querySelector('.rv-modal')) return;    pane.innerHTML = `
-      <div class="rv-modal" role="region" aria-label="Review Room">
+    if (!pane || pane.querySelector('.rv-modal')) return;
+    pane.innerHTML = `
+      <div class="rv-modal" role="region" aria-label="${_L('Revisar cambios', 'Review changes')}">
         <div class="rv-top">
-          <span class="rv-titulo">Review.</span>
-          <span class="rv-branch"></span>
+          <span class="rv-titulo">${_L('Cambios', 'Changes')}</span>
           <span class="rv-sum"></span>
           <span class="rv-spacer"></span>
-          <span class="rv-ago"></span>
-          <button class="rv-prbtn" id="rv-pr" type="button" hidden>${_L('Abrir PR', 'Open PR')}</button>
-          <button class="rv-refresh" type="button" title="${_L('Refrescar', 'Refresh')}" aria-label="${_L('Refrescar', 'Refresh')}">${icon('refresh', 13)}</button>
+          <button class="btn btn--sm" id="rv-pr" type="button" hidden>${_L('Abrir PR', 'Open PR')}</button>
+          <button class="btn-icon btn-icon--sm rv-refresh" type="button" data-tip="${_L('Refrescar', 'Refresh')}"
+                  aria-label="${_L('Refrescar', 'Refresh')}">${icon('refresh', 14)}</button>
         </div>
+        <div class="rv-branch"></div>
         <div class="rv-body">
           <div class="rv-side">
-            <input type="text" class="rv-search" id="rv-search" placeholder="${_L('Filtrar archivos…', 'Filter files…')}" autocomplete="off" spellcheck="false">
+            <span class="input-wrap rv-find">
+              ${icon('search', 14)}
+              <input type="text" class="input input--sm rv-search" id="rv-search" placeholder="${_L('Filtrar archivos', 'Filter files')}"
+                     aria-label="${_L('Filtrar archivos', 'Filter files')}" autocomplete="off" spellcheck="false">
+            </span>
             <div class="rv-lista"></div>
             <div class="rv-commit">
-              <input type="text" class="rv-msg" id="rv-msg" placeholder="${_L('Mensaje de commit…', 'Commit message…')}" autocomplete="off">
-              <button type="button" class="rv-revertbtn" id="rv-revert" disabled>${icon('undo', 13)}</button>
-              <button type="button" class="rv-commitbtn" id="rv-commit" disabled>Commit (0)</button>
+              <input type="text" class="input input--sm rv-msg" id="rv-msg" placeholder="${_L('Mensaje de commit', 'Commit message')}"
+                     aria-label="${_L('Mensaje de commit', 'Commit message')}" autocomplete="off">
+              <button type="button" class="btn-icon btn-icon--sm rv-revertbtn" id="rv-revert" disabled>${icon('undo', 14)}</button>
+              <button type="button" class="btn btn--sm btn--primary rv-commitbtn" id="rv-commit" disabled>Commit</button>
             </div>
           </div>
           <div class="rv-main">
-            <div class="rv-filebar"><span class="rv-fpath">${_L('Elegí un archivo', 'Pick a file')}</span></div>
+            <div class="rv-filebar"><span class="rv-fpath">${_L('Elegí un archivo para ver su diff', 'Pick a file to see its diff')}</span></div>
             <div class="rv-diffhost" id="rv-diff-host"></div>
             <div class="rv-textdiff" hidden></div>
           </div>
         </div>
-        <div class="rv-emptystate" hidden>
-          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>
-          <div>${_L('Working tree limpio.<br>No hay nada para revisar — todo está commiteado.',
-                    'Working tree clean.<br>Nothing to review — everything is committed.')}</div>
+        <div class="rv-emptystate empty-state" hidden>
+          ${icon('check', 20)}
+          <p class="empty-state__title">${_L('Todo commiteado', 'Everything committed')}</p>
+          <p class="empty-state__desc">${_L('No hay cambios sin commitear en este proyecto.', 'There are no uncommitted changes in this project.')}</p>
         </div>
       </div>`;
-    pane.querySelector('.rv-refresh').addEventListener('click', async () => {
-      try { if (await _cargar()) _render(); } catch (e) { toast(_errMsg(e), 'error'); }
+    pane.querySelector('.rv-refresh').addEventListener('click', async (e) => {
+      const b = e.currentTarget;
+      b.setAttribute('aria-busy', 'true');
+      try { if (await _cargar()) _render(); } catch (err) { toast(_errMsg(err), 'error'); }
+      b.removeAttribute('aria-busy');
     });
     pane.querySelector('#rv-search').addEventListener('input', (e) => {
       _busqueda = e.target.value.trim().toLowerCase();
@@ -626,13 +664,13 @@
     if (!pane) return;
     _arrancarTimers();
     const lista = $('.rv-lista');
-    if (lista) lista.innerHTML = `<div class="rv-vacio">${_L('Cargando…', 'Loading…')}</div>`;
+    if (lista && !_data) lista.innerHTML = `<p class="rv-vacio"><span class="spinner"></span>${_L('Cargando…', 'Loading…')}</p>`;
     const pid = _pid();
     try {
       if (!(await _cargar())) return;   // cambió de proyecto mientras cargaba
       _render();
     } catch (e) {
-      if (lista) lista.innerHTML = `<div class="rv-vacio">${_L('No se pudo cargar el review', 'Could not load review')}:<br>${esc(_errMsg(e))}</div>`;
+      if (lista) lista.innerHTML = `<p class="rv-vacio rv-err"><span class="dot dot--err"></span>${_L('No se pudieron cargar los cambios', 'Could not load the changes')}: ${esc(_errMsg(e))}</p>`;
     }
   }
 
