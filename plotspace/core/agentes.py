@@ -668,10 +668,13 @@ class Motor:
         await self._emit_estado(aid)
         return msg
 
-    async def parar(self, aid, devolver: bool = False) -> bool:
+    async def parar(self, aid, devolver: bool = False, esperar: bool = False) -> bool:
         """Corta el turno en curso y descarta lo que esperaba en la cola. Lo
         descartado nunca corrió: sale del chat (`quitados`) y, con `devolver`
-        (el botón Parar), la UI le devuelve al compositor lo que escribió la persona."""
+        (el botón Parar), la UI le devuelve al compositor lo que escribió la persona.
+        `esperar`: vuelve recién cuando el turno cortado terminó de guardarse (su
+        mensaje «parado» y su sesión). «Borrar el chat» y «Eliminar» lo necesitan:
+        si no, el turno guardaba DESPUÉS del borrado y la sesión vieja seguía viva."""
         aid = int(aid)
         descartados = self._colas.get(aid, [])
         for m in descartados:
@@ -692,6 +695,7 @@ class Motor:
             if not a['futuro'].done():
                 a['futuro'].set_result({'decision': 'denegar', 'motivo': 'La persona paró al agente.'})
         p = self._procs.get(aid)
+        cortado = False
         if p and p.returncode is None:
             t = self._turnos.get(aid)
             if t:
@@ -700,8 +704,11 @@ class Motor:
                 p.kill()
             except ProcessLookupError:
                 pass
-            return True
-        return False
+            cortado = True
+        tarea = self._tareas.get(aid)
+        if esperar and tarea and not tarea.done() and tarea is not asyncio.current_task():
+            await asyncio.wait({tarea}, timeout=15)
+        return cortado
 
     async def cerrar_todo(self):
         for aid in list(self._procs):

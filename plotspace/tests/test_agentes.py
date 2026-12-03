@@ -206,6 +206,27 @@ def test_cola_quitar_y_parar(entorno):
     assert ev and ev[-1]['quitados'] == [m2['id']] and ev[-1]['devolver'] is True
 
 
+def test_borrar_el_chat_en_medio_de_un_turno_lo_deja_vacio(entorno):
+    """«Borrar el chat» con un turno corriendo: el turno cortado guardaba su «Parado.»
+    y su sesión DESPUÉS del borrado (el chat no quedaba vacío y el CLI retomaba la
+    conversación borrada). `parar(esperar=True)` lo evita."""
+    from plotspace.routers import agentes as R
+
+    async def correr():
+        m = A.motor
+        R.motor = m
+        a = A.crear({'nombre': 'Ops'})
+        await m.enviar(a['id'], 'lento uno')
+        await _esperar(lambda: m.trabajando(a['id']))
+        await asyncio.sleep(0.5)                  # el CLI ya anunció su sesión
+        await R.borrar_chat(a['id'])
+        await asyncio.sleep(0.3)
+        return a
+    a = asyncio.run(correr())
+    assert A.mensajes(a['id']) == []
+    assert A.obtener(a['id'])['sesion'] == ''
+
+
 def test_lo_encolado_se_muestra_donde_empezo(entorno):
     """«dos» se encola mientras corre «uno»: al arrancar su turno queda marcado
     `tras` = la respuesta a «uno» (la UI lo pinta debajo de esa respuesta)."""

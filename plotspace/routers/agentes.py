@@ -169,7 +169,7 @@ async def editar(aid: int, datos: dict = Body(...)):
 @router.delete('/api/bots/{aid}')
 async def borrar(aid: int):
     _agente(aid)
-    await motor.parar(aid)
+    await motor.parar(aid, esperar=True)
     await computadoras.olvidar(aid)
     await escritorios.olvidar(aid)
     A.borrar(aid)
@@ -182,7 +182,7 @@ async def borrar_chat(aid: int):
     """«Borrar el chat»: la conversación y la sesión del CLI empiezan de cero
     (la memoria y la identidad quedan)."""
     _agente(aid)
-    await motor.parar(aid)
+    await motor.parar(aid, esperar=True)      # el turno cortado guarda ANTES de borrar
     conn = A.get_db()
     try:
         conn.execute('DELETE FROM agente_mensajes WHERE agente_id=?', (aid,))
