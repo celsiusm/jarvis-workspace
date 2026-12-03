@@ -294,6 +294,36 @@ def test_router_login_iniciar(monkeypatch):
     assert client.post("/api/cuentas/login/iniciar", json={"tipo": "nope"}).status_code == 400
 
 
+def test_router_login_iniciar_cli_no_instalado_lo_dice(monkeypatch):
+    """E2E 2026-12: «Conectar otra cuenta → Codex» with Codex not installed said
+    «No se pudo obtener la página de login del CLI» — the real reason is that
+    the CLI isn't there."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    import plotspace.routers.cuentas as r
+    import plotspace.core.cli_login as cl
+    from plotspace.core import clis
+
+    _setup(monkeypatch)
+
+    async def _sin_url(tipo, timeout_s=25):
+        return None, False, None
+    monkeypatch.setattr(cl, "iniciar", _sin_url)
+    monkeypatch.setattr(clis, "detectar", lambda existe_local=None: [
+        {'id': 'codex', 'nombre': 'Codex CLI', 'instalado': False},
+        {'id': 'claude', 'nombre': 'Claude Code', 'instalado': True}])
+    app = FastAPI()
+    app.include_router(r.router)
+    client = TestClient(app)
+    resp = client.post("/api/cuentas/login/iniciar", json={"tipo": "codex"})
+    assert resp.status_code == 409, resp.text
+    det = resp.json()["detail"]
+    assert "Codex CLI" in det and ("no está instalado" in det or "isn't installed" in det), det
+    # installed but no URL → still the generic 502
+    resp = client.post("/api/cuentas/login/iniciar", json={"tipo": "claude"})
+    assert resp.status_code == 502, resp.text
+
+
 if __name__ == "__main__":
     import traceback
 

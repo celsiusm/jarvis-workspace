@@ -28,8 +28,15 @@ sending, recording and TTS lives in the shell (`workspace.js`) via callbacks
   processing «Pensando…».
 - **The welcome greeting is NOT a turn**: `workspace.js` injects «¿Qué hacemos, señor?»
   as a message (`setMessages` / `nuevaConversacion`). `_isWelcomeMsg()` (id `welcome-*`
-  or that exact text, ES/EN) makes a chat with only it render as the empty state, and
+  or that exact text in Spanish or its CURRENT dictionary English — never a hardcoded
+  English copy, it goes stale) makes a chat with only it render as the empty state, and
   it is never drawn inside a real thread.
+- **Follow-up of its own agents**: `task_event` carries `origen`; for `'jarvis'` (launched
+  or re-tasked from this chat) `workspace.js` adds one Jarvis line per closure —
+  «{n} terminó su tarea.» / «{n} se trabó: {m}» / «{n} tuvo un error: {m}» — and badges
+  the tab. Terminals the person opened stay out of the chat (Inbox/Activity cover them).
+- **`/` menu**: `/clear` = new thread; `/status` is SENT on pick (no second Enter). The
+  path sniffer in `workspace.js` (`_detectarRutasEnTexto`) ignores bare `/command`s.
 - **Composer**: one box (`--ob-bg-2`, 1 px `--ob-line-2`, radius 12; focus-within
   `--ob-line-3`; recording → `--ob-info` border). Textarea 14/22, 1–8 lines; toolbar
   row: attach · @ file · / command (`.btn-icon--sm` with `data-tip`) and a 28 px

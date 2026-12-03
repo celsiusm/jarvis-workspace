@@ -88,6 +88,15 @@ plotspace/
 - A routine run is ALWAYS enqueued through `agentes.motor.enviar(..., rol='rutina', meta={fuente, ejecucion_id, …})` —
   never run a turn on the side. The person's messages jump ahead of queued automated entries; nothing interrupts
   the running turn. Missed runs are `saltada`, never replayed.
+- Queue order in the chat: when the worker pops an entry that waited, `agentes.marcar_envio` stamps
+  `meta.tras` (the last message id at that moment) and emits `agente_mensaje_actualizado`; the UI orders by it
+  and hides ids still in `cola`. Stop (`motor.parar(aid, devolver=True)`) DELETES the entries that never ran and
+  emits `agente_cola` with `quitados` + `devolver` (the UI hands the person's text back to the composer).
+- An acting tool waiting for the person to hand back the browser/desktop goes through `motor.espera_control(aid,
+  fuente, esperando)`: the agent's `estado` is `esperando` and `agente_estado` carries `control` (fila ámbar,
+  Bandeja, «Devolver el control»). A denied tool is noted in `turno['denegados']` → its step is `denegado`.
+- «Silenciar 1 h» is server-side: `POST /api/rutinas/{rid}/silenciar {minutos}` pauses it with
+  `cursor.silencio_hasta`; `vigilancias.tick` → `rutinas.reanudar_silenciadas` resumes it; DTO `silenciada_hasta`.
 - Third-party text (webhook body, mail, page) reaches the agent wrapped as DATA (`<webhook-payload>`,
   `<correos-nuevos>`, `<cambio-de-pagina>`, closing tags escaped) and those turns force approval for acting tools
   (`turno['terceros']`); approvals in unattended turns expire after 30 min (`EXPIRA_DESATENDIDO_S`).

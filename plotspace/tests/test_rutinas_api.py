@@ -139,6 +139,32 @@ def test_webhook_token_una_vez_y_topes(entorno, monkeypatch):
         assert c.post(f'/hooks/{token}').status_code == 404
 
 
+def test_silenciar_una_hora_se_reanuda_sola_en_el_server(entorno):
+    """«Silenciar 1 h» pausa la vigilancia y el poller la reanuda al vencer, aunque
+    no haya ningún navegador abierto (antes lo hacía un setTimeout de la pestaña)."""
+    import asyncio
+    from datetime import timedelta
+    entorno['buzon'].agregar(correo_crudo())
+    aid = A.crear({'nombre': 'Ops'})['id']
+    cid = CO.crear_conexion({'proveedor': 'gmail', 'direccion': 'ana@gmail.com', 'clave': CLAVE})['id']
+    with TestClient(_app()) as c:
+        rid = c.post(f'/api/bots/{aid}/vigilancias', json={'nombre': 'Correo', 'disparador': 'correo',
+                                                         'accion': 'avisar', 'config': {'conexion_id': cid}}).json()['id']
+        assert c.post(f'/api/rutinas/{rid}/silenciar', json={'minutos': 0}).status_code == 400
+        r = c.post(f'/api/rutinas/{rid}/silenciar', json={'minutos': 60}).json()
+        assert r['activa'] is False and r['silenciada_hasta']
+    hasta = R.de_iso(R.obtener(rid)['cursor']['silencio_hasta'])
+    asyncio.run(V.tick(hasta - timedelta(minutes=1)))
+    assert not R.obtener(rid)['activa']                       # todavía no
+    asyncio.run(V.tick(hasta + timedelta(seconds=1)))
+    r = R.obtener(rid)
+    assert r['activa'] and 'silencio_hasta' not in r['cursor'] and R.dto(r)['silenciada_hasta'] is None
+    # reanudarla a mano también termina el silencio
+    R.silenciar(rid, 60)
+    r = R.actualizar(rid, {'activa': True})
+    assert r['activa'] and 'silencio_hasta' not in r['cursor']
+
+
 def test_conexiones_de_correo_sin_secretos(entorno):
     entorno['buzon'].agregar(correo_crudo())
     aid = A.crear({'nombre': 'Ops'})['id']

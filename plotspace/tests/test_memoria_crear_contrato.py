@@ -82,3 +82,22 @@ def test_memoria_sin_tags_pasa_el_guard():
     assert r.status_code == 201, r.text
     slug = r.json()['slug']
     assert gm.validar(slug, _leer(d, slug), True) == []
+
+
+def test_categoria_elegida_en_la_ui_gana_a_la_inferida():
+    """E2E 2026-12: «Cómo correr los tests» (tags tests, pytest) matches no
+    category, so every note created from the UI was born «incomplete contract».
+    The composer now sends the category the person picks."""
+    client, pid, d = _cliente()
+    r = client.post(f"/api/projects/{pid}/memory", json={
+        'titulo': 'Cómo correr los tests del demo', 'contenido': 'pytest -q',
+        'tags': ['tests', 'pytest'], 'categoria': 'entorno'})
+    assert r.status_code == 201, r.text
+    front = _FRONT_RE.match(_leer(d, r.json()['slug'])).group(1)
+    assert 'categoria: entorno' in front
+    # an unknown id falls back to the inference (never writes garbage)
+    r = client.post(f"/api/projects/{pid}/memory", json={
+        'titulo': 'Xterm y el foco al maximizar', 'tags': ['xterm'], 'categoria': 'inventada\nestado: x'})
+    assert r.status_code == 201, r.text
+    front = _FRONT_RE.match(_leer(d, r.json()['slug'])).group(1)
+    assert 'categoria: terminales' in front and 'inventada' not in front

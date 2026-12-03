@@ -36,7 +36,20 @@
     return n === xs.length ? 'todos' : 'algunos';
   }
 
-  const pure = { separarArtefactos, statTexto, estadoGrupo };
+  // Status + «+N −M» of a /review/by-agent entry ({status, diff}) for the files
+  // /review lists only as their new folder («web/»): counted from its diff.
+  function statDeEntrada(f) {
+    if (!f) return null;
+    let mas = 0, menos = 0;
+    for (const l of String(f.diff || '').split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++')) mas++;
+      else if (l.startsWith('-') && !l.startsWith('---')) menos++;
+    }
+    const s = String(f.status || 'M');
+    return { mas, menos, estado: s === '??' ? 'A' : s[0] };
+  }
+
+  const pure = { separarArtefactos, statTexto, estadoGrupo, statDeEntrada };
   global.JarvisReviewGrupos = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -153,11 +153,11 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
             nav = computadoras.nav(aid)
             if nombre in _ACTUAN and nav.persona_tiene_control():
                 # Como OpenBot: la acción ESPERA a que la persona devuelva el control.
-                await motor._emit({'type': 'agente_control', 'agente_id': aid, 'quien': 'persona',
-                                   'esperando': True, 'fuente': 'navegador'})
-                r = await nav.esperar_control()
-                await motor._emit({'type': 'agente_control', 'agente_id': aid, 'quien': nav.control,
-                                   'esperando': False, 'fuente': 'navegador'})
+                await motor.espera_control(aid, 'navegador', True)
+                try:
+                    r = await nav.esperar_control()
+                finally:
+                    await motor.espera_control(aid, 'navegador', False, quien=nav.control)
                 if r['sigue']:
                     return _texto(f'La persona tiene el control de tu navegador y no te lo devolvió en '
                                   f'{int(PC.ESPERA_CONTROL_S)} s. No actúes: probá más tarde o preguntale.', True)

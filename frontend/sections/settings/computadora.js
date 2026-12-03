@@ -24,7 +24,8 @@
   function estadoParte(p, t = ident) {
     if (!p) return { texto: '', nivel: 'off' };
     if (!p.activa) return { texto: t('Apagada'), nivel: 'off' };
-    if (!p.disponible) return { texto: t('Falta instalar'), nivel: 'work' };
+    // Sin comando para instalar no es «falta instalar»: no hay DISPLAY, WSL sin interop, apagada por entorno…
+    if (!p.disponible) return { texto: p.instalar ? t('Falta instalar') : t('No disponible'), nivel: 'work' };
     return { texto: t('Lista para usar'), nivel: 'run' };
   }
 

@@ -10,6 +10,7 @@ import subprocess
 from fastapi import APIRouter, Body, HTTPException, Query
 
 from plotspace.core import politica_commit
+from plotspace.core.idioma_ui import L
 from plotspace.core.database import get_db
 
 router = APIRouter(prefix="/api", tags=["review"])
@@ -129,41 +130,94 @@ def atribuir_cambios(archivos_cambiados: list, duenos: list) -> dict:
     return {'agentes': agentes, 'sin_atribuir': sin_atribuir}
 
 
-def sumar_autoria(vivos: list, autores: dict) -> list:
+def sumar_autoria(vivos: list, autores: dict, activas: dict = None) -> list:
     """Dueños vivos (agent_live) + la autoría DURABLE (core/autoria) de los
     archivos que hoy no tienen dueño vigente. Puro. Los vivos van primero
     (atribuir_cambios: el primer dueño gana); un autor que no está entre los
-    vivos (su propiedad venció, el server se reinició o cerraste la terminal)
-    recupera su grupo con su nombre de cuando escribió."""
+    vivos (su propiedad venció o el server se reinició — el libro de la
+    provenance vive en memoria) recupera su grupo. `activas` = {tid: nombre}:
+    como duenos_con_libro, solo terminales que siguen activas."""
     out = [{'terminal_id': d['terminal_id'], 'nombre': d['nombre'],
             'archivos': list(d.get('archivos') or [])} for d in vivos]
     por_tid = {d['terminal_id']: d for d in out}
     ya = {_norm_path(p) for d in out for p in d['archivos']}
     for path, a in sorted((autores or {}).items(), key=lambda kv: kv[1].get('ts', 0)):
-        if _norm_path(path) in ya:
+        if _norm_path(path) in ya or (activas is not None and a['tid'] not in activas):
             continue
         g = por_tid.get(a['tid'])
         if g is None:
-            g = por_tid[a['tid']] = {'terminal_id': a['tid'], 'nombre': a.get('nombre') or '',
-                                     'archivos': []}
+            nombre = (activas or {}).get(a['tid']) or a.get('nombre') or ''
+            g = por_tid[a['tid']] = {'terminal_id': a['tid'], 'nombre': nombre, 'archivos': []}
             out.append(g)
         g['archivos'].append(path)
         ya.add(_norm_path(path))
     return out
 
 
+def expandir_carpetas_untracked(entradas: list, propios: set, listar) -> list:
+    """PURA (listar inyectado). `git status --porcelain` reports a new folder as
+    ONE row («web/»). A folder holding a file some agent owns is replaced by its
+    files (`listar(carpeta)` → paths), so each one lands in its owner's group;
+    any other folder stays one row. Order is kept."""
+    out = []
+    for e in entradas:
+        if e.endswith('/') and any(p.startswith(e) for p in propios):
+            out.extend(listar(e) or [e])
+        else:
+            out.append(e)
+    return out
+
+
+def _listar_untracked(cwd: str, carpeta: str) -> list:
+    """Untracked files under `carpeta` (respects .gitignore)."""
+    _, salida = _git(cwd, '-c', 'core.quotepath=false', 'ls-files', '--others',
+                     '--exclude-standard', '--', carpeta)
+    return [l.strip() for l in salida.splitlines() if l.strip()]
+
+
+def duenos_con_libro(vivos: list, libro: list, activas: dict) -> list:
+    """PURA. Live owners (agent_live) + the FIRST writer of every other file in
+    the provenance ledger, as long as that terminal is still active.
+
+    Live ownership is the anti-collision lock and expires 10 min after the last
+    touch, so an agent that had FINISHED — the moment you review — lost its
+    group and all its files fell into «sin atribuir». The ledger keeps who
+    wrote what (in memory: it doesn't survive a server restart).
+    `activas` = {terminal_id: nombre}. Order: live owners, then by first edit."""
+    out = [{'terminal_id': d['terminal_id'], 'nombre': d['nombre'],
+            'archivos': list(d.get('archivos') or [])} for d in vivos]
+    tomados = {_norm_path(p) for d in out for p in d['archivos']}
+    por_tid = {d['terminal_id']: d for d in out}
+    for e in sorted(libro, key=lambda r: r.get('ts') or 0):
+        p, tid = _norm_path(e.get('path')), e.get('tid')
+        if not p or p in tomados or tid not in activas:
+            continue
+        tomados.add(p)
+        d = por_tid.get(tid)
+        if d is None:
+            d = por_tid[tid] = {'terminal_id': tid, 'nombre': activas[tid] or e.get('nombre') or '',
+                                'archivos': []}
+            out.append(d)
+        d['archivos'].append(p)
+    return out
+
+
 def _duenos_para(project_id: int) -> list:
-    """Mapeo dueño→archivos del proyecto: el estado VIVO de agent_live + la
-    autoría durable (sobrevive al vencimiento de 10 min y a un reinicio).
+    """Mapeo dueño→archivos del proyecto: el estado VIVO de agent_live, el libro
+    de la provenance para lo que ya venció (duenos_con_libro) y la autoría
+    durable de core/autoria para lo que el libro no sabe (el libro vive en
+    memoria: tras un reinicio, o un corte sin shutdown, queda vacío).
     Aislado en una función para poder mockearlo en los tests (seam)."""
-    from plotspace.core import agent_live, autoria
+    from plotspace.core import agent_live, autoria, provenance
     rows = agent_live._rows_de(project_id)
     snap = agent_live.snapshot(project_id, rows)
+    activas = {r['tid']: r['tnombre'] for r in rows}
+    out = duenos_con_libro(duenos_desde_snapshot(snap), provenance.ediciones(pid=project_id), activas)
     try:
         autores = autoria.autores(project_id)
     except Exception:
         autores = {}
-    return sumar_autoria(duenos_desde_snapshot(snap), autores)
+    return sumar_autoria(out, autores, activas)
 
 
 def _cap_diff(diff: str) -> str:
@@ -201,7 +255,7 @@ def review_por_agente(project_id: int):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
     archivos_cambiados = []
 
@@ -236,6 +290,12 @@ def review_por_agente(project_id: int):
             autoria.podar_proyecto(project_id, cambiados)
         except Exception:
             pass
+    # A NEW folder is one porcelain row («web/»): when an agent wrote inside it,
+    # list its files one by one so each one reaches its owner's group.
+    duenos = _duenos_para(project_id)
+    untracked = expandir_carpetas_untracked(
+        untracked, {_norm_path(p) for d in duenos for p in d.get('archivos', [])},
+        lambda carpeta: _listar_untracked(cwd, carpeta))
     for path in untracked[:MAX_UNTRACKED]:
         _, diff = _git(cwd, 'diff', '--no-color', '--no-index', '/dev/null', path)
         archivos_cambiados.append({'path': path, 'status': '??',
@@ -245,7 +305,6 @@ def review_por_agente(project_id: int):
     # real: el panel los separa para que no se commiteen por reflejo.
     for f in archivos_cambiados:
         f['clase'] = politica_commit.clasificar(f['path'])
-    duenos = _duenos_para(project_id)
     res = atribuir_cambios(archivos_cambiados, duenos)
     # Archivos donde OTRO agente también escribió: la UI lo marca y el commit
     # por agente los sube por hunk (solo lo del dueño del grupo).
@@ -328,10 +387,11 @@ def _stage_hunks(cwd, archivo, mios, ajenos, hp):
     (ok, motivo_si_no)."""
     rc, diff = _git(cwd, 'diff', '-U0', '--no-color', '--', archivo)
     if rc != 0 or not diff.strip():
-        return False, 'sin cambios'
+        return False, L('sin cambios', 'no changes')
     parche = hp.filtrar_parche(diff, mios, ajenos)
     if not parche:
-        return False, 'no hay cambios atribuibles a este agente (o están pegados a los de otro)'
+        return False, L('no hay cambios atribuibles a este agente (o están pegados a los de otro)',
+                     "none of these changes are this agent's (or they touch another agent's lines)")
     import tempfile
     fd, tmp = tempfile.mkstemp(suffix='.patch', dir=_dir_git(cwd))
     try:
@@ -370,11 +430,11 @@ def commit_por_agente(project_id: int, body: dict = Body(default=None)):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
     if not isinstance(archivos, list) or not archivos:
         raise HTTPException(status_code=400, detail="Faltan archivos para commitear")
     if not mensaje:
-        raise HTTPException(status_code=400, detail="Falta el mensaje de commit")
+        raise HTTPException(status_code=400, detail=L("Falta el mensaje de commit", "The commit message is missing"))
 
     # Anti-traversal: cada path debe caer dentro del proyecto.
     rels = []
@@ -439,7 +499,7 @@ def commit_por_agente(project_id: int, body: dict = Body(default=None)):
                     omitidos.append({'path': f, 'motivo': motivo})
             if not staged:
                 return {"ok": False, "omitidos": omitidos,
-                        "error": "Nada de este agente para commitear: "
+                        "error": L("Nada de este agente para commitear: ", "Nothing of this agent's to commit: ")
                                  + '; '.join(f"{o['path']} ({o['motivo']})" for o in omitidos)}
             args = ['commit', '-m', mensaje] + (['-m', trailer] if trailer else [])
             rc, out, err = _git_full(cwd, *args, timeout=GIT_COMMIT_TIMEOUT)
@@ -478,10 +538,16 @@ def _rels_seguros(cwd: str, archivos) -> list:
 
 
 def _untracked(cwd: str) -> set:
-    """Paths untracked tal cual los da `git status --porcelain` (carpetas con '/')."""
+    """Untracked paths at BOTH granularities: the porcelain rows (a new folder as
+    «web», without the '/') and every untracked file inside them («web/index.html»)
+    — Review lists either one, and a file inside a new folder is not in HEAD
+    (restoring it failed with «pathspec did not match»)."""
     _, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
-    return {l[3:].strip().rstrip('/') for l in porcelain.splitlines()
-            if l.startswith('??') and len(l) > 3}
+    filas = {l[3:].strip().rstrip('/') for l in porcelain.splitlines()
+             if l.startswith('??') and len(l) > 3}
+    if any(os.path.isdir(os.path.join(cwd, f)) for f in filas):
+        filas |= set(_listar_untracked(cwd, '.'))
+    return filas
 
 
 @router.post("/projects/{project_id}/review/revert")
@@ -500,14 +566,15 @@ def revertir_archivos(project_id: int, body: dict = Body(default=None)):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
     rels = _rels_seguros(cwd, body.get('archivos'))
 
     from plotspace.core import wip_snapshots
     respaldo = wip_snapshots.snapshot_wip(cwd)
     if not respaldo and wip_snapshots.ultimo_fallo():
         return {"ok": False,
-                "error": "No pude guardar una copia antes de descartar, así que no descarté nada: "
+                "error": L("No pude guardar una copia antes de descartar, así que no descarté nada: ",
+                           "I couldn't save a copy before discarding, so I discarded nothing: ")
                          + wip_snapshots.ultimo_fallo()}
 
     nuevos = _untracked(cwd)
@@ -602,20 +669,21 @@ def abrir_pr(project_id: int, body: dict = Body(default=None)):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
     _, rama = _git(cwd, 'branch', '--show-current')
     rama = rama.strip()
     if not rama:
-        raise HTTPException(status_code=400, detail="HEAD desacoplado: no hay rama para el PR")
+        raise HTTPException(status_code=400, detail=L("HEAD desacoplado: no hay rama para el PR", "Detached HEAD: there's no branch for the PR"))
     base = str(body.get('base') or '').strip() or _rama_base(cwd)
     if not base:
-        raise HTTPException(status_code=400, detail="No se pudo determinar la rama base")
+        raise HTTPException(status_code=400, detail=L("No se pudo determinar la rama base", "Couldn't tell the base branch"))
     if rama == base:
         raise HTTPException(status_code=400,
-                            detail=f"Estás en la rama base ({base}): creá una rama para abrir un PR")
+                            detail=L(f"Estás en la rama base ({base}): creá una rama para abrir un PR",
+                                     f"You're on the base branch ({base}): create a branch to open a PR"))
     rc, _ = _git(cwd, 'remote', 'get-url', 'origin')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no tiene remoto 'origin'")
+        raise HTTPException(status_code=400, detail=L("El proyecto no tiene remoto 'origin'", "The project has no 'origin' remote"))
 
     # El pre-push corre (sin --no-verify): el scanner de secretos sigue activo.
     rc, out, err = _git_full(cwd, 'push', '-u', 'origin', rama, timeout=GIT_COMMIT_TIMEOUT)
@@ -646,7 +714,7 @@ def estado_review(project_id: int):
 
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
     # Lista de archivos con su estado
     _, porcelain = _git(cwd, 'status', '--porcelain')
@@ -804,7 +872,7 @@ def review_file(project_id: int, path: str = Query(...)):
         raise HTTPException(status_code=403, detail="Archivo protegido")
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
-        raise HTTPException(status_code=400, detail="El proyecto no es un repo git")
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
     rc, original = _git(cwd, 'show', f'HEAD:{rel}')
     if rc != 0:

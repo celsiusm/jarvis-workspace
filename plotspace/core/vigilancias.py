@@ -686,6 +686,8 @@ async def probar_rutina(r: dict) -> dict:
 async def tick(momento: datetime = None) -> None:
     global _ultima_poda
     momento = momento or R.ahora()
+    for r in R.reanudar_silenciadas(momento):           # «Silenciar 1 h» vencido
+        await R.emitir_cambio(r['agente_id'])
     activas = [r for r in R.listar(disparadores=R.VIGILANCIAS) if r['activa']]
     if not activas:
         await entregar_pendientes(momento)

@@ -307,6 +307,11 @@ def aplicar(turno: dict, ev: dict, ahora: float) -> dict:
         for p in turno['pasos']:
             if p['id'] == ev['id']:
                 p['estado'] = 'ok' if ev['ok'] else 'error'
+                # La persona lo denegó (Motor.permiso anota la herramienta): no «falló».
+                neg = turno.get('denegados') or []
+                if not ev['ok'] and p.get('herramienta') in neg:
+                    neg.remove(p['herramienta'])
+                    p['estado'] = 'denegado'
                 p['fin'] = ahora
                 p['resumen'] = ev['resumen']
                 break

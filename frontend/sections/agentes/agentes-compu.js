@@ -316,7 +316,7 @@
     escritorio_scroll: 'Bajó en su escritorio', escritorio_abrir_app: 'Abrió un programa en su escritorio',
     pantalla_click: 'Hizo clic en tu pantalla', pantalla_escribir: 'Escribió en tu pantalla', pantalla_tecla: 'Apretó una tecla en tu pantalla',
   };
-  const _fecha = (iso) => { const v = Date.parse(iso); return Number.isNaN(v) ? '' : new Date(v).toLocaleString(lang() === 'en' ? 'en-US' : 'es-AR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+  const _fecha = (iso) => { const v = Date.parse(iso); return Number.isNaN(v) ? '' : new Date(v).toLocaleString(lang() === 'en' ? 'en-US' : 'es-AR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); };
 
   async function recibo(aid, turno) {
     if (!UI().dialogo) return;

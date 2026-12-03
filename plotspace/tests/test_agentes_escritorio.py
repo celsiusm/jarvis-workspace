@@ -107,12 +107,22 @@ def test_con_el_control_de_la_persona_espera(entorno, monkeypatch):
         r = await E.llamar(a, 'escritorio_click', {'x': 1, 'y': 1})
         assert r['isError'] and 'control' in r['content'][0]['text'] and hechas == []
         monkeypatch.setattr(PC, 'ESPERA_CONTROL_S', 5)
+        eventos = []
+
+        async def emitir(d):
+            eventos.append(d)
+        monkeypatch.setattr(A.motor, 'emitir', emitir)
         t = asyncio.create_task(E.llamar(a, 'escritorio_tecla', {'tecla': 'enter'}))
         await asyncio.sleep(0.3)
         assert e.esperando_control and not t.done()
+        # Esperar el control que tomó la persona cuenta como «te espera» (fila ámbar, Bandeja).
+        assert A.motor.estado(a['id']) == 'esperando' and A.motor.control_esperado(a['id']) == 'escritorio'
+        assert any(x['type'] == 'agente_estado' and x['control'] == 'escritorio' for x in eventos)
         e.devolver()
         r = await asyncio.wait_for(t, 3)
         assert r['content'][0]['text'] == 'ok' and hechas == ['tecla']
+        assert A.motor.estado(a['id']) == 'libre' and A.motor.control_esperado(a['id']) is None
+        assert eventos[-1]['type'] == 'agente_estado' and eventos[-1]['control'] is None
         e.tomar()
         t = asyncio.create_task(E.llamar(a, 'escritorio_tecla', {'tecla': 'enter'}))
         await asyncio.sleep(0.3)

@@ -45,6 +45,7 @@ def _vivo(a: dict) -> dict:
     esc = escritorios.items.get(aid)
     a['escritorio'] = {'activo': bool(esc and esc.activo), 'control': esc.control if esc else 'agente'}
     a['pantalla_en_uso'] = (computadoras.pantalla.en_uso_por() or {}).get('id') == aid
+    a['espera_control'] = motor.control_esperado(aid)
     return a
 
 
@@ -168,7 +169,7 @@ async def editar(aid: int, datos: dict = Body(...)):
 @router.delete('/api/bots/{aid}')
 async def borrar(aid: int):
     _agente(aid)
-    await motor.parar(aid)
+    await motor.parar(aid, esperar=True)
     await computadoras.olvidar(aid)
     await escritorios.olvidar(aid)
     A.borrar(aid)
@@ -181,7 +182,7 @@ async def borrar_chat(aid: int):
     """«Borrar el chat»: la conversación y la sesión del CLI empiezan de cero
     (la memoria y la identidad quedan)."""
     _agente(aid)
-    await motor.parar(aid)
+    await motor.parar(aid, esperar=True)      # el turno cortado guarda ANTES de borrar
     conn = A.get_db()
     try:
         conn.execute('DELETE FROM agente_mensajes WHERE agente_id=?', (aid,))
@@ -206,7 +207,7 @@ async def enviar(aid: int, datos: dict = Body(...)):
 @router.post('/api/bots/{aid}/parar')
 async def parar(aid: int):
     _agente(aid)
-    return {'ok': await motor.parar(aid)}
+    return {'ok': await motor.parar(aid, devolver=True)}
 
 
 @router.post('/api/bots/{aid}/leido')

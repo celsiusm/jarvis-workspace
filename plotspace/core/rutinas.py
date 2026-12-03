@@ -385,8 +385,54 @@ def actualizar(rid, datos: dict, desde: datetime = None) -> dict:
         if 'activa' in v and v['activa'] and actual['estado'] in ('bloqueada', 'error', 'sin_conexion'):
             v.setdefault('estado', 'ok')
             v.setdefault('detalle', '')
+        if 'activa' in v and v['activa'] and (actual.get('cursor') or {}).get('silencio_hasta'):
+            # reanudada a mano: el silencio se termina
+            cur = dict(v.get('cursor') or actual.get('cursor') or {})
+            cur.pop('silencio_hasta', None)
+            v['cursor'] = cur
         set_rutina(rid, **v)
     return obtener(rid)
+
+
+# «Silenciar 1 h» de una vigilancia: la pausa y la reanuda SOLA (el poller de
+# vigilancias), aunque ningún navegador tenga Jarvis abierto. Antes lo hacía un
+# setTimeout del navegador: cerrada la pestaña, la vigilancia quedaba pausada para siempre.
+MAX_SILENCIO_MIN = 7 * 24 * 60
+
+
+def silenciar(rid, minutos: int = 60, desde: datetime = None) -> dict:
+    actual = obtener(rid)
+    if not actual:
+        raise LookupError(L('No existe esa rutina.', 'No such routine.'))
+    try:
+        minutos = int(minutos)
+    except (TypeError, ValueError):
+        raise ValueError(L('Minutos inválidos.', 'Invalid minutes.'))
+    if not 1 <= minutos <= MAX_SILENCIO_MIN:
+        raise ValueError(L('Entre 1 minuto y 7 días.', 'Between 1 minute and 7 days.'))
+    hasta = (desde or ahora()) + timedelta(minutes=minutos)
+    cur = dict(actual.get('cursor') or {})
+    cur['silencio_hasta'] = iso(hasta)
+    set_rutina(rid, activa=0, cursor=cur)
+    return obtener(rid)
+
+
+def silenciada_hasta(r: dict):
+    """ISO de cuándo vuelve sola una rutina silenciada (pausada con fecha), o None."""
+    if not r or r.get('activa'):
+        return None
+    return (r.get('cursor') or {}).get('silencio_hasta') or None
+
+
+def reanudar_silenciadas(momento: datetime = None) -> list:
+    """Reactiva las vigilancias cuyo silencio venció. Devuelve las reanudadas."""
+    momento = momento or ahora()
+    out = []
+    for r in listar(disparadores=VIGILANCIAS):
+        hasta = de_iso(silenciada_hasta(r))
+        if hasta is not None and hasta <= momento:
+            out.append(actualizar(r['id'], {'activa': True}, desde=momento))
+    return out
 
 
 def borrar(rid) -> bool:
@@ -451,6 +497,7 @@ def dto(r: dict) -> dict:
                     if r['disparador'] == 'webhook' else None)
     d['conexion'] = V.conexion_de(r) if r['disparador'] == 'correo' else None
     d['vigilancia'] = V.estado_publico(r) if r['disparador'] in VIGILANCIAS else None
+    d['silenciada_hasta'] = silenciada_hasta(r)
     conn = get_db()
     try:
         d['ultima_ejecucion'] = _ultima_ejecucion(conn, r['id'])

@@ -182,6 +182,72 @@ def test_by_agent_agrupa_y_deja_sin_atribuir():
     print('  by-agent agrupa + sin_atribuir OK')
 
 
+def test_duenos_con_libro_cubre_la_propiedad_vencida():
+    """Live ownership expires after 10 min without touching the file (it's the
+    anti-collision lock), so Review lost the grouping of every agent that had
+    FINISHED — exactly when you review. The provenance ledger keeps the first
+    writer; only terminals still active count."""
+    vivos = [{'terminal_id': 1, 'nombre': 'API', 'archivos': ['src/api.py']},
+             {'terminal_id': 2, 'nombre': 'UI', 'archivos': []}]
+    libro = [
+        {'tid': 2, 'nombre': 'UI', 'path': 'web/index.html', 'ts': 10},
+        {'tid': 3, 'nombre': 'Tests', 'path': 'web/index.html', 'ts': 20},   # second writer
+        {'tid': 3, 'nombre': 'Tests', 'path': 'tests/t.py', 'ts': 21},
+        {'tid': 1, 'nombre': 'API', 'path': './src/api.py', 'ts': 5},
+        {'tid': 9, 'nombre': 'Muerta', 'path': 'viejo.py', 'ts': 1},        # closed terminal
+        {'tid': 3, 'nombre': 'Tests', 'path': 'src/api.py', 'ts': 30},      # live owner wins
+    ]
+    out = review.duenos_con_libro(vivos, libro, activas={1: 'API', 2: 'UI', 3: 'Tests'})
+    assert out == [
+        {'terminal_id': 1, 'nombre': 'API', 'archivos': ['src/api.py']},
+        {'terminal_id': 2, 'nombre': 'UI', 'archivos': ['web/index.html']},
+        {'terminal_id': 3, 'nombre': 'Tests', 'archivos': ['tests/t.py']},
+    ], out
+
+
+def test_by_agent_archivo_en_carpeta_nueva_va_a_su_dueno():
+    """E2E 2026-12: an agent that creates web/index.html in a NEW folder — git's
+    porcelain lists only «web/», so the file fell into «sin atribuir» as a
+    folder with no diff. The agent's own files are listed one by one."""
+    client, pid, d = _client_repo()
+    os.makedirs(os.path.join(d, 'web', 'css'))
+    for rel, txt in (('web/index.html', '<h1>hola</h1>\n'), ('web/css/app.css', 'h1{}\n')):
+        with open(os.path.join(d, rel), 'w', encoding='utf-8') as f:
+            f.write(txt)
+    os.makedirs(os.path.join(d, 'otra'))
+    with open(os.path.join(d, 'otra', 'x.txt'), 'w', encoding='utf-8') as f:
+        f.write('x\n')
+    orig = review._duenos_para
+    review._duenos_para = lambda project_id: [
+        {'terminal_id': 5, 'nombre': 'UI', 'archivos': ['web/index.html']},
+    ]
+    try:
+        data = client.get(f"/api/projects/{pid}/review/by-agent").json()
+    finally:
+        review._duenos_para = orig
+    ui = data['agentes'][0]
+    assert ui['nombre'] == 'UI'
+    assert [f['path'] for f in ui['archivos']] == ['web/index.html']
+    assert ui['archivos'][0]['status'] == '??' and '<h1>hola</h1>' in ui['archivos'][0]['diff']
+    sin = sorted(f['path'] for f in data['sin_atribuir'])
+    assert sin == ['otra/', 'web/css/app.css'], sin   # a folder with no owner stays one row
+
+
+def test_revert_y_commit_de_un_archivo_en_carpeta_nueva():
+    client, pid, d = _client_repo()
+    os.makedirs(os.path.join(d, 'web'))
+    for rel in ('web/index.html', 'web/otro.html'):
+        with open(os.path.join(d, rel), 'w', encoding='utf-8') as f:
+            f.write(rel + '\n')
+    r = client.post(f"/api/projects/{pid}/review/revert", json={'archivos': ['web/otro.html']})
+    assert r.json().get('ok') is True, r.text
+    assert not os.path.exists(os.path.join(d, 'web', 'otro.html'))
+    assert os.path.exists(os.path.join(d, 'web', 'index.html'))
+    r = client.post(f"/api/projects/{pid}/review/commit",
+                    json={'archivos': ['web/index.html'], 'mensaje': 'feat: web'})
+    assert r.json().get('ok') is True, r.text
+
+
 def test_by_agent_limpio_devuelve_vacio():
     client, pid, d = _client_repo()
     orig = review._duenos_para

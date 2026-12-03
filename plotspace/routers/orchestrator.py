@@ -1353,7 +1353,14 @@ def _comando_cli_agente(ia_type: str, session_uuid: str = None):
     cmd = _comando_lanzamiento(ia_type, session_uuid, False, False)
     if cmd and ia_type == 'claude':
         cmd += ' --dangerously-skip-permissions'
-    return cmd
+    # `set -m` (job control) → the CLI runs as the pane's FOREGROUND process
+    # group. The pane is `bash -c "<cmd>; exec bash -l"`: without job control
+    # the CLI shares bash's group, tmux's pane_current_command reads «bash»
+    # while it is alive, and liveness declared every idle Jarvis agent
+    # 💀 caído (enviar_prompt refused them, the mailbox skipped them, the
+    # sidebar painted them red). After the CLI exits the pane reads «bash»
+    # again, so a real crash is still detected.
+    return f'set -m; {cmd}' if cmd else cmd
 
 
 async def _lanzar_agente_con_tarea(project_id: int, terminal: dict, tarea: str,
@@ -1427,6 +1434,15 @@ def _nombre_terminal(terminal_id: int) -> str:
         conn.close()
 
 
+def _origen_terminal(terminal_id: int):
+    conn = get_db()
+    try:
+        row = conn.execute('SELECT origen FROM terminals WHERE id = ?', (terminal_id,)).fetchone()
+        return (row['origen'] or None) if row else None
+    finally:
+        conn.close()
+
+
 def _insertar_task_event(terminal_id: int, event: str, project_id: int,
                          motivo: str = '') -> None:
     conn = get_db()
@@ -1455,12 +1471,19 @@ async def procesar_task_event_interno(terminal_id: int, event: str, project_id: 
         term_nombre = await asyncio.to_thread(_nombre_terminal, terminal_id)
     except Exception:
         term_nombre = f'Terminal #{terminal_id}'
+    try:
+        origen = await asyncio.to_thread(_origen_terminal, terminal_id)
+    except Exception:
+        origen = None
     await broadcaster.broadcast(project_id, {
         "type":            "task_event",
         "event":           event,
         "terminal_id":     terminal_id,
         "terminal_nombre": term_nombre,
         "motivo":          (motivo or '')[:300],
+        # 'jarvis' = launched (or re-tasked) from the Jarvis chat: the chat
+        # follows up on its own agents' closures.
+        "origen":          origen,
     })
 
 
@@ -1549,6 +1572,15 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False) -> 
 
 # ─── Helpers internos ──────────────────────────────────────────────────────────
 
+def _nombre_deseado(name: str, count: int, i: int, count_actual: int) -> str:
+    """Name asked for the i-th terminal of a spawn_terminal. PURE.
+    One agent per action (the swarm path: «API», «UI», «Tests») keeps its role
+    name — numbering it by position turned a plan into «API», «UI #2»,
+    «Tests #3». Only a BATCH of N empty terminals is numbered after the live
+    ones. A real collision is settled later by resolver_nombre_unico."""
+    return f"{name} #{count_actual + i + 1}" if count > 1 else name
+
+
 async def _spawn_terminales(project_id: int, name: str, ia_type: str,
                              count: int, count_actual: int) -> list:
     # Lazy import (circular orchestrator ↔ terminals, patrón documentado).
@@ -1575,8 +1607,7 @@ async def _spawn_terminales(project_id: int, name: str, ia_type: str,
         for i in range(count):
             if count_actual + i >= MAX_TERMINALES:
                 break
-            numero = count_actual + i + 1
-            deseado = f"{name} #{numero}" if (count > 1 or count_actual > 0) else name
+            deseado = _nombre_deseado(name, count, i, count_actual)
             nombre = resolver_nombre_unico(nombres, deseado)
             nombres.append(nombre)
             ahora  = datetime.now().isoformat()

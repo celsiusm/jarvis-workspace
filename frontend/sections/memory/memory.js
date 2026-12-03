@@ -181,7 +181,7 @@
           <span class="dot ${punt.conProblemas ? 'dot--work' : 'dot--run'}"></span>${esc(_t('{s} de {n} sin problemas').replace('{s}', punt.sanas).replace('{n}', _memorias.length))}</span>` : ''}
       </div>
       ${probs.length ? `<div class="mem-probs" role="group" aria-label="${esc(_t('Salud de la memoria'))}">
-        ${probs.map(p => `<button type="button" class="mem-prob" data-k="${p.k}" aria-pressed="${_saludK === p.k}">
+        ${probs.map(p => `<button type="button" class="mem-prob${M().esProblema(p.k) ? '' : ' mem-prob--info'}" data-k="${p.k}" aria-pressed="${_saludK === p.k}">
           <b>${p.n}</b>${esc(_t(SALUD[p.k] ? SALUD[p.k][p.n === 1 ? 1 : 0] : p.k))}</button>`).join('')}
       </div>` : ''}`;
   }
@@ -245,7 +245,7 @@
       }
       const est = _estadoLabel(m);
       const leccion = M().esLeccion(m);
-      const mk = marcas[m.slug] || [];
+      const mk = (marcas[m.slug] || []).filter(M().esProblema);   // orphan = info, no dot
       const meta = [M().fechaRelativa(m.actualizado || m.creado), est, leccion ? _t('lección') : ''].filter(Boolean).join(' · ');
       html += `
         <button type="button" class="row row--2l mem-row${est ? ' apagada' : ''}" role="option" data-slug="${esc(m.slug)}"
@@ -363,7 +363,7 @@
           ${(est || Mt.esLeccion(mem) || marcas.length || (mem.tags || []).length) ? `<div class="mem-doc-tags">
             ${est ? `<span class="tag">${esc(est)}</span>` : ''}
             ${Mt.esLeccion(mem) ? `<span class="tag">${esc(_t('lección'))}</span>` : ''}
-            ${marcas.map(k => `<span class="mem-mark"><span class="dot dot--work"></span>${esc(_t(SALUD[k] ? SALUD[k][1] : k))}</span>`).join('')}
+            ${marcas.map(k => `<span class="mem-mark">${Mt.esProblema(k) ? '<span class="dot dot--work"></span>' : ''}${esc(_t(SALUD[k] ? SALUD[k][1] : k))}</span>`).join('')}
             ${(mem.tags || []).filter(t => String(t).toLowerCase() !== 'leccion').map(t => `<span class="tag" data-i18n-skip>#${esc(t)}</span>`).join('')}
           </div>` : ''}
           <div class="mem-prosa" data-i18n-skip>${_md(mem.contenido) || '<p class="mem-vacio">—</p>'}</div>
@@ -477,10 +477,13 @@
           <label class="field"><span class="field__label">${esc(_t('Tags'))}</span>
             <input type="text" class="input" id="mem-n-tags" autocomplete="off"
                    placeholder="${esc(_t('separados por coma — ej. xterm, foco'))}"></label>
+          <div class="field"><span class="field__label" id="mem-n-cat-l">${esc(_t('Categoría'))}</span>
+            <button type="button" class="btn btn--sm mem-n-cat" id="mem-n-cat" aria-haspopup="menu"
+                    aria-labelledby="mem-n-cat-l mem-n-cat"><span>${esc(_t('Automática (por los tags)'))}</span>${CHEV}</button></div>
           <label class="field mem-form-cont"><span class="field__label">${esc(_t('Contenido'))}</span>
             <textarea class="textarea mem-src" id="mem-n-cont" spellcheck="false"
                       placeholder="${esc(_t('Qué hay que saber (markdown; enlazá otras memorias con [[slug]])'))}"></textarea></label>
-          <p class="field__hint">${esc(_t('La categoría sale de los tags · autor: usuario · estado: vigente'))}</p>
+          <p class="field__hint">${esc(_t('autor: usuario · estado: vigente'))}</p>
         </div>
         <div class="mem-prev mem-prosa" id="mem-prev" data-i18n-skip></div>
       </div>`;
@@ -490,6 +493,23 @@
     const prev = v.querySelector('#mem-prev');
     const btn = v.querySelector('#mem-crear');
     const listaTags = () => tags.value.split(/[,\n]/).map(s => s.trim().replace(/^#/, '')).filter(Boolean);
+    // Category: inferred from the tags by default; a note that matches none
+    // was born «contrato incompleto», so the person can pick it here.
+    let categoria = '';
+    const btnCat = v.querySelector('#mem-n-cat');
+    btnCat.addEventListener('click', (e) => {
+      if (!window.ui?.menu) return;
+      window.ui.menu(btnCat, [
+        { label: _t('Automática (por los tags)'), checked: !categoria, onSelect: () => elegirCat('') },
+        '-',
+        ...M().CATEGORIAS.map(c => ({ label: _t(c.nombre), checked: categoria === c.id, onSelect: () => elegirCat(c.id) })),
+      ], { lado: 'bottom', alinear: 'start', teclado: e.detail === 0 });
+    });
+    const elegirCat = (id) => {
+      categoria = id;
+      btnCat.querySelector('span').textContent = id ? _t(M().categoria(id).nombre) : _t('Automática (por los tags)');
+      btnCat.focus();
+    };
     const refrescar = () => {
       btn.disabled = !tit.value.trim();
       prev.innerHTML = `<h2 class="mem-doc-t">${esc(tit.value.trim()) || `<span class="mem-fantasma">${esc(_t('Sin título'))}</span>`}</h2>
@@ -508,7 +528,7 @@
       const r = await fetch(`/api/projects/${_projectId}/memory`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ titulo, contenido: cont.value || '', tags: listaTags() }),
+        body: JSON.stringify({ titulo, contenido: cont.value || '', tags: listaTags(), categoria }),
       }).catch(() => null);
       btn.removeAttribute('aria-busy');
       if (!r || !r.ok) {
