@@ -1671,6 +1671,16 @@ _RESEED_MUDO_S = 0.4
 _SYNC_MODOS_S = 1.0
 
 
+def _avisar_resize(terminal_id: int):
+    """El redibujo que provoca un resize (SIGWINCH) no es trabajo del agente:
+    agent_watch toma la pantalla nueva como línea de base unos segundos."""
+    try:
+        from plotspace.core import agent_watch
+        agent_watch.registrar_resize(terminal_id)
+    except Exception:
+        pass
+
+
 async def _sesion_control(websocket: WebSocket, terminal_id: int,
                           cols: Optional[int] = None, rows: Optional[int] = None,
                           observer: bool = False, fc: bool = False):
@@ -2019,6 +2029,7 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
             # Tamaño ANTES del seed: si el pane estaba en otro tamaño, la app
             # ya recibe su único SIGWINCH y el seed captura el estado final.
             cliente.resize(c_ini, r_ini)
+            _avisar_resize(terminal_id)
             await asyncio.sleep(0.15)   # deja asentar el redraw del SIGWINCH
         if not await _hacer_seed():
             return
@@ -2050,6 +2061,8 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                 cambio = (cc2, rr2) != ult_dims
                 ult_dims = (cc2, rr2)
                 cliente.resize(cc2, rr2)
+                if cambio:
+                    _avisar_resize(terminal_id)
                 # Watchdog S1: si el pane queda MUDO tras un resize que cambió
                 # medidas, re-sembrar (una app idle no redibuja en SIGWINCH y
                 # la card queda con el crop/pad negro del alt-buffer). Ráfagas
