@@ -65,6 +65,11 @@ def test_setup_sin_key_y_guardar(monkeypatch, tmp_path):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     envp = tmp_path / ".env"
     monkeypatch.setattr(stt_groq, "ruta_env_local", lambda: str(envp))
+    # El endpoint escribe TAMBIÉN en <data>/.env: sin esto la suite dejaba
+    # GROQ_API_KEY=<falsa> + STT_MOTOR=groq en el data/ REAL, que el server vivo
+    # carga al arrancar (el dictado pasaba a Groq con una clave falsa).
+    from plotspace.core import datadir
+    monkeypatch.setattr(datadir, "ruta_data", lambda *p: str(tmp_path / "data" / os.path.join(*p)))
     c = _app_client()
     r = c.get("/api/voice/setup")
     assert r.status_code == 200

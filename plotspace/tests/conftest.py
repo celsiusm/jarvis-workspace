@@ -64,6 +64,12 @@ def _autoria_aislada(tmp_path, monkeypatch):
     import plotspace.core.autoria as au
     au.reset()
     monkeypatch.setattr(au, 'ruta_libro', lambda: str(tmp_path / 'review-autoria.json'))
+    # Lo mismo con los snapshots del enjambre: un test que corre el shutdown de
+    # main (TestClient con lifespan) pisaba el swarm-provenance.json del server vivo.
+    import plotspace.core.provenance as prov
+    import plotspace.core.territorio as terr
+    monkeypatch.setattr(prov, 'RUTA_SNAPSHOT', str(tmp_path / 'swarm-provenance.json'))
+    monkeypatch.setattr(terr, 'RUTA_SNAPSHOT', str(tmp_path / 'swarm-territorio.json'))
     yield
     au.reset()
 
