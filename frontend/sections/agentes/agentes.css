@@ -432,11 +432,13 @@ button.agd-fila:hover { background: var(--ob-hover); }
 .ag-mod-it { flex: none; }
 .ag-mod-it .row__title { flex: 1 1 auto; }
 .ag-mod-it > svg:last-child { flex: none; color: var(--ob-fg-1); }
-.ag-mod-msg { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2); font: 400 var(--text-sm)/18px var(--font-ui); color: var(--ob-fg-3); }
+.ag-mod-msg { display: block; margin: 0; padding: var(--sp-2); font: 400 var(--text-sm)/18px var(--font-ui); color: var(--ob-fg-3); }
+.ag-mod-msg .spinner { margin-right: var(--sp-2); vertical-align: -2px; }
+.ag-mod-msg .link { white-space: nowrap; }
 .ag-mod-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .ag-mod-pie .link { font: 500 var(--text-sm)/1 var(--font-ui); }
-.ag-mod-otro { display: flex; gap: var(--sp-1_5); }
-.ag-mod-in { width: 170px; }
+.ag-mod-otro { display: flex; flex: 0 1 240px; min-width: 0; gap: var(--sp-1_5); }
+.ag-mod-in { flex: 1 1 auto; min-width: 0; width: auto; }
 
 /* ═══ Diálogo «Nuevo agente» ════════════════════════════════════ */
 .agn { display: flex; flex-direction: column; gap: var(--sp-3); }
