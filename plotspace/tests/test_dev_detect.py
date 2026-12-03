@@ -692,7 +692,6 @@ def test_en_linux_lee_proc_con_el_inode_de_firma(monkeypatch, tmp_path):
     monkeypatch.setattr(dd, '_RUTAS_PROC_TCP', (str(f), str(tmp_path / 'no-tcp6')))
     _psutil_falso(monkeypatch, [_ConnFalsa(1, 1)])
     assert dd._listen_firmas() == {5173: '41001', 8000: '41002'}
-    assert dd._puertos_listen() == {5173, 8000}
 
 
 def test_sin_proc_usa_psutil(monkeypatch, tmp_path):
@@ -711,7 +710,7 @@ def test_sin_proc_y_psutil_roto_no_explota(monkeypatch, tmp_path):
                             CONN_LISTEN='LISTEN',
                             net_connections=lambda kind=None: (_ for _ in ()).throw(
                                 OSError('sin permisos'))))
-    assert dd._puertos_listen() == set()
+    assert dd._listen_firmas() == {}
 
 
 def test_un_puerto_ajeno_rechazado_no_se_reexamina_hasta_que_cambia():

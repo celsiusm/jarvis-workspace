@@ -634,11 +634,6 @@ def _listen_firmas() -> dict:
         return {}
 
 
-def _puertos_listen() -> set:
-    """Puertos TCP en LISTEN (ver `_listen_firmas`)."""
-    return set(_listen_firmas())
-
-
 # Puertos en LISTEN ya examinados que NO son de ningún proyecto (sshd, una base de
 # datos local, el callback de un login, un listener de otro usuario cuyo dueño no
 # se ve): antes eran "candidatos nuevos" en CADA tick y disparaban el escaneo de

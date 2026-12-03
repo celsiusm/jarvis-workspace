@@ -134,15 +134,3 @@ def canonica(path: str, raiz_proyecto: Optional[str] = None,
                 return rel
     # Fuera del proyecto (o sin raíz conocida): normalizada, sin inventar nada.
     return a_barras(p)
-
-
-def clave_propiedad(path: str, raiz_proyecto: Optional[str] = None) -> str:
-    """La clave para comparar PROPIEDAD entre agentes.
-
-    Igual que `canonica`, pero en minúsculas donde el sistema de archivos no
-    distingue mayúsculas (Windows). Sin esto, un agente que reporta
-    `Src\\Index.js` y otro que reporta `src/index.js` se pisarían sin que el
-    guard viera la colisión — el mismo archivo con dos dueños.
-    """
-    c = canonica(path, raiz_proyecto)
-    return c.lower() if os.name == 'nt' else c

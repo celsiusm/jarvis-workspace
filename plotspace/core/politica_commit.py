@@ -110,8 +110,3 @@ def clasificar(path) -> str:
 def hay_que_commitear(path) -> bool:
     """¿De este archivo hay que hacerse cargo antes de cerrar la tarea?"""
     return clasificar(path) == REAL
-
-
-def solo_real(paths) -> list:
-    """Filtra una lista de rutas dejando el trabajo real, en el mismo orden."""
-    return [p for p in (paths or []) if hay_que_commitear(p)]

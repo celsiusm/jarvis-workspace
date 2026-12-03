@@ -55,11 +55,7 @@ The empty workspace. One project, nothing running yet. New terminal, talk to Jar
 
 ### Launch a swarm
 
-Pick agents, how many, and a layout. Up to 12 panes: several Claude Codes, a mix with OpenCode, or one shell. CLIs you haven't installed show up dimmed with the exact install command and an **Install** button — they slide into place once they are ready. Everything lands in a live grid.
-
-<p align="center">
-  <img src="docs/images/launcher-batch.png?v=2" alt="New terminal — pick Claude Code, Codex, OpenCode, Grok Build or a shell; Qwen, Antigravity, Cursor and Pi marked not installed with their install command; layout and launch" width="920">
-</p>
+**New agent** (Ctrl+\\) is a grid of CLIs: click Claude Code, Codex, OpenCode, Grok Build, Qwen, Antigravity, Cursor, Pi or a plain shell and a terminal opens in the project — up to 12 panes. CLIs you haven't installed show up dimmed with the exact install command and an **Install** button. Everything lands in a live grid.
 
 <p align="center">
   <img src="docs/images/swarm-live.png?v=2" alt="Jarvis Workspace — a live grid of seven Claude Code agents on the same project" width="920">

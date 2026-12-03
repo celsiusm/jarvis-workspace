@@ -977,7 +977,6 @@ class TerminalResponse(BaseModel):
     project_id: int
     nombre: str
     tipo_ia: str
-    puerto: Optional[int]
     activa: int
     fecha_creacion: str
     # uuid de la sesión de claude (`claude --session-id <uuid>`) — el frontend

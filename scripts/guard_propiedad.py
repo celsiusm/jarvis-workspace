@@ -114,9 +114,7 @@ def _clave(p):
     and `src/index.js` are THE SAME file. Comparing them as raw strings,
     the same file ends up with two owners and the lock does not see the collision.
     On Linux they are different files and merging them would be the opposite bug —
-    that is why the rule follows the system, not taste. Twin of
-    `plotspace/core/rutas.clave_propiedad` (not imported here: this script runs
-    as a git hook, without the backend package on the path).
+    that is why the rule follows the system, not taste.
     """
     p = (p or '').replace('\\', '/')
     return p.lower() if os.name == 'nt' else p

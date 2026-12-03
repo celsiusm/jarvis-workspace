@@ -57,7 +57,6 @@ def init_db():
             project_id      INTEGER NOT NULL,
             nombre          TEXT    NOT NULL,
             tipo_ia         TEXT    NOT NULL DEFAULT 'manual',
-            puerto          INTEGER,
             activa          INTEGER NOT NULL DEFAULT 1,
             fecha_creacion  TEXT    NOT NULL,
             FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
@@ -77,7 +76,7 @@ def init_db():
     # mandó un prompt con enviar_prompt). `origen` = 'jarvis' (NULL = la abrió
     # el usuario), `tarea` = el texto que se le entregó, `orquestacion` = el
     # objetivo corto (la orden del chat recortada) y `orquestacion_ts` (ISO).
-    # Los lee el monitor en vivo de Tasks.
+    # Los leen el contexto del orquestador y GET /api/agentes.
     for col in ('origen', 'tarea', 'orquestacion', 'orquestacion_ts'):
         if col not in cols_t:
             cursor.execute(f"ALTER TABLE terminals ADD COLUMN {col} TEXT")
@@ -89,7 +88,6 @@ def init_db():
             project_id  INTEGER NOT NULL,
             event       TEXT    NOT NULL,
             timestamp   TEXT    NOT NULL,
-            workflow_id TEXT,
             motivo      TEXT
         )
     ''')

@@ -122,16 +122,9 @@ def test_hay_que_commitearlo_solo_para_lo_real():
     assert not pol.hay_que_commitear('frontend/preview-x/index.html')
 
 
-def test_filtrar_deja_solo_lo_real():
-    entrada = ['plotspace/x.py', 'desktop/dist/a.exe', 'frontend/preview-y/i.html',
-               '.jarvis/memory/z.md']
-    assert pol.solo_real(entrada) == ['plotspace/x.py', '.jarvis/memory/z.md']
-
-
 def test_entradas_raras_no_explotan():
     for basura in (None, '', 123, [], {}):
         assert pol.clasificar(basura) == 'real'
-    assert pol.solo_real(None) == []
 
 
 def test_las_rutas_se_normalizan():

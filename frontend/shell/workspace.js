@@ -466,10 +466,9 @@ function conectarEventosWs() {
     // FE Watch — UN solo camino de reload autorizado (pedido del usuario 2026-07-03):
     // - 'hola' trae el boot_id del server; si cambió desde que cargó la página,
     //   el server se reinició (camino autorizado: el botón Actualizar) → recargar.
-    // - Las ediciones de frontend SIN commit NO recargan la vista (antes lo hacían
-    //   vía 'frontend_actualizado' y parpadeaban el workspace mientras el enjambre
-    //   iteraba). El único disparador de reload por CÓDIGO es el banner "Actualizar
-    //   ahora", que se basa en COMMITS. Ver 'frontend_actualizado' más abajo.
+    // - Las ediciones de frontend SIN commit NO recargan la vista (parpadeaba el
+    //   workspace mientras el enjambre iteraba). El único disparador de reload por
+    //   CÓDIGO es el banner "Actualizar ahora", que se basa en COMMITS.
     if (data.type === 'hola') {
       if (_bootIdServer && data.boot_id !== _bootIdServer) {
         // El server se reinició. NO recargar de una: esperar a que reconcilie las
@@ -490,15 +489,6 @@ function conectarEventosWs() {
       _bootIdServer = data.boot_id;
       return;
     }
-    // 'frontend_actualizado' = un archivo de frontend cambió en disco SIN commit
-    // (un agente iterando/probando su UI). Deliberadamente NO hacemos NADA: recargar
-    // acá parpadeaba el workspace (reload → re-attach de TODAS las terminales, ~5s)
-    // cada vez que el enjambre editaba y quedaba quieto un instante. Pedido del usuario
-    // (2026-07-03): los cambios sin commit no tocan la vista; el agente prueba en su
-    // propio browser QA (&qa=1), aparte. El reload por código se autoriza SOLO por el
-    // banner "Actualizar ahora" (COMMITS). El backend ya no emite esta señal; el guard
-    // queda como defensa por si un server viejo la manda.
-    if (data.type === 'frontend_actualizado') { return; }
     // 'codigo_commiteado' = fe_watch detectó un commit nuevo. Un commit NO es
     // "tarea terminada": los agentes commitean MUCHAS veces mientras trabajan (uno
     // por archivo/subtarea), así que sonar la campanita acá la disparaba una y otra

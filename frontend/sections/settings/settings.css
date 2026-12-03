@@ -605,7 +605,7 @@
 @keyframes sx-rise { from { opacity: 0; transform: translateY(9px); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .sx-in > *, .sx-veil, .sx-slab { animation: none !important; }
+  .sx-in > *, .jw-settings, .sx-slab { animation: none !important; }
   .sx-thumb { transition: opacity 120ms linear; }
   .sx-slab::before { display: none; }
   * { scroll-behavior: auto !important; }
@@ -622,7 +622,7 @@
 @media (max-width: 720px) {
   .sx-blk-l { gap: 9px; padding: 12px var(--sx-pad) 10px; }
   .sx-blk-l::after { display: none; }   /* sin ancho de sobra, la regla es ruido */
-  .sx-veil { padding: 0; }
+  .jw-settings { padding: 0; }
   .sx-slab { height: 100%; width: 100%; border-radius: 0; }
 }
 
