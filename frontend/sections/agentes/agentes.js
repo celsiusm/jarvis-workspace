@@ -193,8 +193,8 @@
     S.abierto = true;
     if (!S.opciones) _api('/api/bots/opciones').then((o) => { S.opciones = o; }).catch(() => {});
     _zona();
-    if (!S.agentes.length) await refrescarLista();
     const elegir = id != null && id !== '' ? Number(id) : (S.sel || _leer(LS_SEL, null));
+    if (!S.agentes.length || (elegir != null && !_ag(elegir))) await refrescarLista();   // uno recién creado en otra pestaña
     const sec = P.secciones(S.agentes);
     const primero = sec.necesitan[0] || sec.agentes[0];
     await seleccionar(_ag(elegir) ? Number(elegir) : (primero ? primero.id : null));
@@ -253,7 +253,7 @@
     S.det = null;
     S.pasosAbiertos.clear();
     if (id == null) { _pintarMain(); _pintarDock(); return; }
-    _pintarMain();
+    if (S.main && !S.main.querySelector('.agv, .agaj')) _pintarMain();   // vacío: el spinner; si no, queda lo anterior hasta que llegue
     try {
       S.det = _decorar(await _api(`/api/bots/${id}`));
     } catch (e) {
@@ -306,7 +306,14 @@
     if (S.sel == null) { el.innerHTML = S.agentes.length ? '' : _htmlBienvenida(); return; }
     const a = S.det;
     if (!a) { el.innerHTML = `<div class="agv-cargando"><span class="spinner"></span></div>`; return; }
-    if (S.vista === 'ajustes') { el.innerHTML = _htmlAjustes(a); _crumb(); return; }
+    if (S.vista === 'ajustes') {
+      const previo = el.querySelector('.agaj');
+      const scroll = previo ? previo.scrollTop : 0;              // repintar (un permiso, un color) no salta arriba
+      el.innerHTML = _htmlAjustes(a);
+      if (scroll) el.querySelector('.agaj').scrollTop = scroll;
+      _crumb();
+      return;
+    }
     el.innerHTML = `
       <div class="agv" style="${_estiloAgente(a)}" data-tinta="${P.tinta(_color(a))}">
         <div class="agv-tope">

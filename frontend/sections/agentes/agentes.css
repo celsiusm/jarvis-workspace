@@ -111,6 +111,11 @@
   .agv-pill { max-width: 150px; }
   .agv-pill .agv-gratis { display: none; }
 }
+@container (max-width: 640px) {
+  .agv-tr-in, .agv-pie { padding-left: var(--sp-4); padding-right: var(--sp-4); }
+  .agv-card, .agv-ap, .agv-pasos, .agv-pasos-l.vivo, .agv-deleg { max-width: 100%; }
+  .agv-b { max-width: 90%; }
+}
 @container (max-width: 520px) {
   .agv-tope { justify-content: flex-start; }
   .agv-pill { display: none; }
