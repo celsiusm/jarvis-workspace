@@ -46,6 +46,14 @@ Backend: `plotspace/routers/agentes.py` (`/api/bots`), `routers/rutinas.py`
     (`shared/DESIGN.md`); the only own values are radii (`--agv-r-*`). Your bubbles
     and the send button use the agent color mixed 70/30 with `--ob-bg-terminal`.
   - `__tests__/agentes.test.js`, `__tests__/agentes-rutinas.test.js` — Node tests.
+- **Chat order & queue:** `P.items(mensajes, ahora, t, { ocultar: colaIds })` orders by `meta.tras`
+  (where a queued entry STARTED) and hides what is still queued — the queue strip shows it. Stop hands
+  unsent text back to the composer (`agente_cola.devolver`). Only the last 80 messages come with the
+  agent; scrolling near the top pages back with `?antes=` keeping the view (`_masViejos`).
+- **Waiting on you:** approvals, «Acción necesaria» and an acting tool waiting for the control you took
+  (`espera_control`, from `agente_estado.control`: live row «Espera que le devuelvas…» + «Devolver el
+  control»). The model list (`_cargarModelos`) lasts 10 min, is refetched on `jw-modelos` (⚙ → Modelos
+  connected/removed a company) and polls while OpenCode is still listing (`error: 'cargando'`).
 - **Rules:** a pending approval card is never repainted (it would eat the click);
   user/agent text always under `data-i18n-skip` and through `P.esc`/`P.md`; new
   texts go to `shared/i18n-dict.js`; step titles are born on the server and
