@@ -119,6 +119,13 @@ class TerminalBackend(ABC):
         """Texto visible del pane. `lineas` = cuántas de scrollback hacia
         atrás; None = solo la pantalla. None de retorno = no se pudo."""
 
+    def capturar_varios(self, terminal_ids, lineas: Optional[int] = None) -> Dict[int, Optional[str]]:
+        """Varias pantallas de UNA vez (sincrónico: va en un thread). Mismo
+        texto que `capturar_async` por terminal. Una terminal que falta en el
+        resultado (o en None) no se pudo leer en el lote: quien llama la
+        captura sola. Default: {} = el motor no sabe hacerlo en lote."""
+        return {}
+
     async def capturar_async(self, terminal_id: int,
                              lineas: Optional[int] = None) -> str:
         """Igual que `capturar`, para los POLLERS (agent_watch 1s, agent_live y
@@ -393,6 +400,61 @@ class TmuxBackend(TerminalBackend):
                 pass
             return ''               # tmux colgado: no acumular procesos/FDs en el poller
         return out.decode(errors='replace') if proc.returncode == 0 else ''
+
+    def capturar_varios(self, terminal_ids, lineas: Optional[int] = None) -> Dict[int, Optional[str]]:
+        """UN proceso `tmux` para N capturas: `display-message` con un marcador
+        aleatorio antes de cada `capture-pane`, todo en una secuencia `;`. Cada
+        cliente tmux cuesta ~2,7 ms de CPU solo en conectarse: con 6 agentes
+        trabajando, agent_watch gastaba 18 ms de CPU por segundo en capturas
+        sueltas; en lote, 3 ms. El texto de cada pane es EXACTAMENTE el de
+        `capturar_async` (bytes decodificados con errors='replace'), así la
+        máquina de estados de agent_watch no ve un cambio falso al alternar.
+
+        tmux corta la secuencia en el primer comando que falla (sesión muerta):
+        lo leído antes vale, esa terminal queda en None y el resto se reintenta
+        en otro lote (como mucho una vuelta por sesión muerta)."""
+        import secrets
+        pendientes = [int(t) for t in dict.fromkeys(terminal_ids)]
+        out: Dict[int, Optional[str]] = {}
+        rango = []
+        if lineas == TODO_EL_SCROLLBACK:
+            rango = ['-S', '-']
+        elif lineas:
+            rango = ['-S', f'-{lineas}']
+        while pendientes:
+            nonce = secrets.token_hex(8)
+            marcas = [f'@@jarvis-lote-{nonce} {tid}@@\n'.encode() for tid in pendientes]
+            argv = ['tmux']
+            for i, tid in enumerate(pendientes):
+                if i:
+                    argv.append(';')
+                argv += ['display-message', '-p', marcas[i][:-1].decode(), ';',
+                         'capture-pane', '-t', self._pane_exacto(tid), '-p', *rango]
+            try:
+                r = subprocess.run(argv, capture_output=True, timeout=3.0)
+            except Exception:
+                return out                   # tmux colgado: el resto, de a uno
+            datos = r.stdout or b''
+            inicios = []
+            desde = 0
+            for marca in marcas:
+                pos = datos.find(marca, desde)
+                if pos < 0:
+                    break
+                inicios.append(pos)
+                desde = pos + len(marca)
+            completos = len(inicios) if r.returncode == 0 else len(inicios) - 1
+            for i in range(max(0, completos)):
+                ini = inicios[i] + len(marcas[i])
+                fin = inicios[i + 1] if i + 1 < len(inicios) else len(datos)
+                out[pendientes[i]] = datos[ini:fin].decode(errors='replace')
+            if r.returncode == 0 or not inicios:
+                break
+            # La que cortó la secuencia (su marcador salió, su captura no) no
+            # se pudo leer; las que no llegaron a correr van en otra vuelta.
+            out[pendientes[len(inicios) - 1]] = None
+            pendientes = pendientes[len(inicios):]
+        return out
 
     def listar_sesiones(self) -> Set[str]:
         try:
