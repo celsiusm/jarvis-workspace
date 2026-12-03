@@ -2008,6 +2008,10 @@ window.addEventListener('jarvis:lang', () => renderSidebar());
 //  terminal, el modal era redundante.)
 
 
+// A modal dialog (shared/ui.js dialogo/confirmar/pedirTexto, the account and
+// voice setup dialogs) is open: the workspace shortcuts stand down.
+function _hayDialogo() { return !!document.querySelector('.dialog-scrim'); }
+
 // Shortcuts globales: ⌘P panel · ⌘K palette · ⌘. code ⇄ agents · ⌘, settings ·
 // ⌘1-9 = jump al N-ésimo. CAPTURE so ⌘P wins over the native print dialog.
 document.addEventListener('keydown', (e) => {
@@ -2015,7 +2019,10 @@ document.addEventListener('keydown', (e) => {
   if (!mod) return;
   // Rebinding a shortcut (Settings → Teclado): the chord belongs to the capture,
   // which refuses the taken ones — Ctrl+K used to open the palette instead.
+  // A modal dialog is modal for the keyboard too: Ctrl+. used to stack a second
+  // «Nuevo agente» dialog and Ctrl+, opened Settings under it (Esc then did nothing).
   if (_capturando) return;
+  if (_hayDialogo()) { if (e.key === 'p' || e.key === 'P') e.preventDefault(); return; }   // no print dialog either
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
     // From anywhere but Monaco: a text field has no use for ⌘. / ⌘, and the agent
     // chat focuses its composer on open — guarding fields left you stuck in agent mode.
@@ -3573,7 +3580,7 @@ window.JarvisNuevoAgente = _abrirQuickPicker;
 // onPress de CONTROLS sea real y no engañe a futuros mantenedores.
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-  if (_capturando) return;   // the chord is being captured (Settings → Teclado)
+  if (_capturando || _hayDialogo()) return;   // capturing the chord / a modal dialog owns the keys
   const binding = _controlBindings['quick-terminal'];
   if (!binding || binding.type !== 'key' || e.code !== binding.value) return;
   // Guard puro (testeado en Node): bloquea en campos de texto reales pero NO en
@@ -3658,6 +3665,7 @@ window.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
   if (!(e.key === 'b' || e.key === 'B' || e.code === 'KeyB')) return;
+  if (_hayDialogo()) return;
   // TEXTAREA incluye el xterm-helper-textarea: con foco en una terminal el
   // atajo NO togglea (el usuario puede estar en nano/htop usando Ctrl+B).
   const tag = document.activeElement?.tagName;
