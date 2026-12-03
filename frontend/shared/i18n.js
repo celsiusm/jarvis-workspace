@@ -25,7 +25,8 @@
   var DICT = {};
 
   // Atributos de texto a traducir además del contenido.
-  var ATTRS = ['placeholder', 'title', 'aria-label'];
+  // data-tip: the tooltip text of shared/tip.js (it moves button titles there).
+  var ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip'];
 
   function normalizar(s) { return (s == null ? '' : String(s)).replace(/\s+/g, ' ').trim(); }
 
@@ -196,7 +197,7 @@
       // Atributos: el root y sus descendientes elementos.
       if (root.nodeType === 1) {
         _traducirAttrs(root);
-        var els = root.querySelectorAll('[placeholder],[title],[aria-label]');
+        var els = root.querySelectorAll('[placeholder],[title],[aria-label],[data-tip]');
         for (var i = 0; i < els.length; i++) _traducirAttrs(els[i]);
       }
       // Texto: TreeWalker de nodos de texto.

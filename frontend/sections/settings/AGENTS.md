@@ -28,7 +28,7 @@ new blocks.
 |---|---|---|
 | Voice | `voz` | The key as a physical object (keycap) + signal path + dictation & alerts |
 | Keyboard | `atajos` | **Real keyboard map**: lit = occupied, click to reassign |
-| Appearance | `apariencia` | Live test bench + the 24 themes as **spectrum** + tonality + language + **Background** block (custom Glass-mode wallpaper: 5 house gradients or your own image, blur / veil / saturation / terminal & panel opacity — `fondo-ui.js`, engine in `shared/fondo.js`) |
+| Appearance | `apariencia` | **Mode** as three 120×80 preview tiles (System / Light / Dark) · a `.group` with **Accent** (six 20 px swatches painted with `--swatch-<accent>`), **Contrast** and **Language** (`.seg`) and **App scale** (slider, `shared/escala.js`). Engine: `shared/themes.js` (`JarvisThemes.aplicar({modo|acento|contraste})`). The 24-theme spectrum, Tonalidad, Liquid Glass and Background were removed (2026-12). Built from the shared primitives (`shared/DESIGN.md`) — the model for the rest of the restyle |
 | Cuentas y uso | `cuentas` | One CLI per row, its accounts as buttons of a selector; one row per account with a **usage bar per window** (5 h / day / week / month / per-model weekly — `uso-cuentas.js` + `GET /api/cuentas/uso`); the auto-rotation switch (`GET/PUT /api/cuentas/rotacion`). The Jarvis version line lives at the bottom of the rail (`#sx-ver`) |
 | Extensions | `skills` | Extensions studio (`extensions.js` + `extensions.css`): readers map per AI, skills/rules of every AI, Claude plugins + marketplace, side drawer |
 | Memory | `memoria` | **Not a settings page**: the nav item (and `open('memoria')`) closes Settings and opens the Memory panel (`JarvisMemory.abrir()`). The old console — pulse, altimeter, boxes per category, recent, lessons — lives in the panel's **Resumen** tab |
@@ -46,14 +46,12 @@ The server-dependent ones are fetched by `_cargarResumen()` on open.
   `--ob-bg-void`** — on the darkest themes (ink L≈9%, neon) that left a black hole
   and reading tired.
 - **`--ob-fg-4` is only disabled/placeholder**: no text on this screen goes below `--ob-fg-3`.
-- **No hardcoded color** (24 themes + tonality filter).
+- **No hardcoded color** (Mode × Accent × Contrast; light rules as `:root[data-mode="light"] …`).
+- **Never use `data-v` for anything but the rail's live values**: `_pintarValores()` writes
+  `textContent` into every `[data-v]` inside Settings (Apariencia's segments use `data-op`).
 - **No `animation-fill-mode: forwards`/`both` on the band's ancestors**:
   a retained transform (even identity matrix) breaks `position: sticky` inside.
   That's why `.sx-in > *` uses `backwards`.
-- **The theme spectrum doesn't animate layout on hover**: hover = preview on the bench
-  (`--bk-*` inline vars; NOT touching the document's `data-theme`, that would change the
-  theme for real); the grow (`flex-grow`) is the **click** response.
-  `contain: layout paint style` encloses the recalc.
 - **No serif italic display** in product UI.
 
 ## Bridges with the real engine (don't rename)
@@ -83,8 +81,8 @@ Every new string of this screen goes there or English mode gets mixed.
 ## Verification
 
 Smoke at `localhost:3000` with `?qa=1` (observer): open with ⚙, walk all 7 sections,
-search a setting and verify the jump+pulse, change theme and tonality
-(that computed `--ob-accent` changes and persists), reassign a shortcut. **Don't touch
+search a setting and verify the jump+pulse, change mode, accent and contrast
+(that `html[data-mode|data-accent|data-contrast]` and the computed `--ob-accent` change and persist), reassign a shortcut. **Don't touch
 "Usar" of an account in QA: it changes the CLI's active account for real.** Bump the
 `?v=N` of `settings.js`/`.css` (and `i18n-dict.js` if touched) in
 `shell/workspace.html`. Tests: all `frontend/**/__tests__` suites +

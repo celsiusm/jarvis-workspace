@@ -1,9 +1,14 @@
 /* ═══════════════════════════════════════════════════════════════
-   JARVIS — Obsidian Glass · Utilidades de UI compartidas
-   icon()      → SVG stroke 1.5px (mata los emojis-como-ícono)
-   toast()     → notificación glass (reemplaza alert())
-   confirmar() → Promise<bool> con modal glass (reemplaza confirm())
-   Cargado por index.html y workspace.html ANTES de los JS de sección.
+   JARVIS — Shared UI helpers (styles: shared/controls.css · guide: DESIGN.md)
+   icon()        → 1.5px stroke SVG (never emojis as icons)
+   toast()       → bottom-right notification (replaces alert())
+   confirmar()   → Promise<bool> dialog (replaces confirm())
+   pedirTexto()  → Promise<string|null> dialog (replaces prompt())
+   dialogo()     → generic dialog: title, description, body, actions
+   menu()        → dropdown / context menu (keyboard navigable)
+   popover()     → floating panel anchored to an element
+   All exposed as globals and under window.ui. Loaded by workspace.html
+   BEFORE the section scripts (after shared/tip.js).
 ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -81,8 +86,45 @@
            `stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   }
 
+  /* ── Keyboard-driven focus (html[data-kbd]) ─────────────────────
+     The focus ring (tokens.css) only shows while the keyboard is driving:
+     set on Tab, cleared on any pointer press. Mouse users never see it. */
+  if (typeof document !== 'undefined') {
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') document.documentElement.setAttribute('data-kbd', '');
+    }, true);
+    document.addEventListener('pointerdown', () => {
+      document.documentElement.removeAttribute('data-kbd');
+    }, true);
+  }
+
+  const _zoom = () => (window.JarvisEscala && window.JarvisEscala.zoom ? window.JarvisEscala.zoom() : 1);
+  const _FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+  // Place a fixed element next to an anchor (Element, DOMRect or {x, y}).
+  // Uses the pure placement of shared/tip.js (same flip/clamp rules).
+  function _colocar(el, ancla, { lado = 'bottom', alinear = 'start', offset = 4 } = {}) {
+    const z = _zoom();
+    let r;
+    if (ancla && typeof ancla.getBoundingClientRect === 'function') r = ancla.getBoundingClientRect();
+    else if (ancla && 'x' in ancla && !('width' in ancla)) r = { left: ancla.x, top: ancla.y, right: ancla.x, bottom: ancla.y, width: 0, height: 0 };
+    else r = ancla || { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    el.style.left = '0px'; el.style.top = '0px';
+    const caja = el.getBoundingClientRect();
+    const colocar = window.JarvisTip && window.JarvisTip._pure && window.JarvisTip._pure.colocar;
+    const vista = { width: window.innerWidth, height: window.innerHeight };
+    const pos = colocar
+      ? colocar({ ancla: r, caja: { width: caja.width, height: caja.height }, vista, lado, alinear, offset: offset * z, margen: 8 * z })
+      : { x: Math.min(r.left, vista.width - caja.width - 8), y: r.bottom + offset * z, lado: 'bottom' };
+    el.style.left = `${pos.x / z}px`;
+    el.style.top = `${pos.y / z}px`;
+    el.style.setProperty('--float-dy', pos.lado === 'top' ? '2px' : '-2px');
+    return pos;
+  }
+
   /* ── Toasts ──────────────────────────────────────────────────── */
   const TOAST_ICONS = { success: 'check', error: 'alert', warning: 'alert', info: 'info' };
+  const TOAST_MAX = 3;
 
   function _contenedorToasts() {
     let cont = document.getElementById('ob-toasts');
@@ -97,29 +139,34 @@
 
   /**
    * toast('Proyecto creado', 'success')
-   * tipos: 'info' (default) | 'success' | 'error' | 'warning'
+   * tipos: 'info' (default) | 'success' | 'error' | 'warning' (alias 'ok' / 'warn')
+   * opts.accion = { texto, alHacer } → a ghost button (e.g. "Deshacer").
+   * Bottom-right, max 3 stacked, auto-dismiss 4 s (8 s with an action),
+   * paused while hovered. No colored border, no progress bar.
    */
-  // opts.accion = { texto, alHacer } → un botón en el toast (p. ej. "Deshacer").
-  function toast(mensaje, tipo = 'info', duracion = 4000, opts = {}) {
-    // Alias que usan varias secciones ('ok' / 'warn'): sin normalizar caían al
-    // estilo neutro (sin borde de color y con el ícono de info).
+  function toast(mensaje, tipo = 'info', duracion, opts = {}) {
     tipo = ({ ok: 'success', warn: 'warning' })[tipo] || tipo;
+    const conAccion = !!(opts && opts.accion && typeof opts.accion.alHacer === 'function');
+    if (duracion == null) duracion = conAccion ? 8000 : 4000;
     const cont = _contenedorToasts();
     const el = document.createElement('div');
     el.className = `ob-toast ${tipo}`;
-    el.style.setProperty('--ob-toast-dur', `${duracion}ms`);
-    el.innerHTML = `${icon(TOAST_ICONS[tipo] || 'info')}<span></span>`;
-    el.querySelector('span').textContent = mensaje;
-    cont.appendChild(el);
+    el.setAttribute('role', tipo === 'error' ? 'alert' : 'status');
+    el.innerHTML = `${icon(TOAST_ICONS[tipo] || 'info')}<span class="ob-toast-txt"></span>`;
+    el.querySelector('.ob-toast-txt').textContent = mensaje;
 
+    let restante = duracion, desde = Date.now(), timer = 0, cerrado = false;
     const cerrar = () => {
+      if (cerrado) return;
+      cerrado = true;
+      clearTimeout(timer);
       el.classList.add('saliendo');
-      setTimeout(() => el.remove(), 200);
+      setTimeout(() => el.remove(), 120);
     };
-    if (opts && opts.accion && typeof opts.accion.alHacer === 'function') {
+    if (conAccion) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'ob-toast-accion';
+      b.className = 'btn btn--ghost btn--sm ob-toast-accion';
       b.textContent = opts.accion.texto || 'OK';
       b.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -129,12 +176,151 @@
       });
       el.appendChild(b);
     }
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'btn-icon btn-icon--sm ob-toast-x';
+    x.setAttribute('aria-label', 'Cerrar');
+    x.setAttribute('data-tip', 'Cerrar');
+    x.innerHTML = icon('x', 14);
+    x.addEventListener('click', (e) => { e.stopPropagation(); cerrar(); });
+    el.appendChild(x);
+
+    const programar = () => { desde = Date.now(); timer = setTimeout(cerrar, restante); };
+    el.addEventListener('pointerenter', () => { clearTimeout(timer); restante -= Date.now() - desde; });
+    el.addEventListener('pointerleave', () => { if (!cerrado) { restante = Math.max(restante, 1500); programar(); } });
     el.addEventListener('click', cerrar);
-    setTimeout(cerrar, duracion);
+
+    cont.appendChild(el);
+    // Max 3: the oldest goes.
+    const vivos = Array.from(cont.children).filter((n) => !n.classList.contains('saliendo'));
+    for (const viejo of vivos.slice(0, Math.max(0, vivos.length - TOAST_MAX))) {
+      viejo.classList.add('saliendo');
+      setTimeout(() => viejo.remove(), 120);
+    }
+    programar();
     return el;
   }
 
-  /* ── Confirm (Promise) ───────────────────────────────────────── */
+  /* ── Dialog (Promise) ─────────────────────────────────────────── */
+  /**
+   * const v = await dialogo({
+   *   titulo: 'Renombrar', descripcion: 'Opcional', cuerpo: Node|null,
+   *   acciones: [{ texto: 'Cancelar', valor: null }, { texto: 'Guardar', valor: 'ok', primaria: true }],
+   *   ancho: 'sm' | 'md' | 'lg', peligro: false,
+   *   alAceptar(valor) → value to resolve with (lets a form read its inputs),
+   * });
+   * Resolves with the clicked action's `valor` (Enter = the primary one),
+   * or null on Esc / scrim click / close. Focus is trapped inside.
+   */
+  function dialogo(opts = {}) {
+    const {
+      titulo = '', descripcion = '', cuerpo = null, acciones = [], ancho = 'md',
+      peligro = false, cerrable = true, alAceptar = null, clase = '',
+    } = opts;
+    return new Promise((resolve) => {
+      const prevFoco = document.activeElement;
+      const scrim = document.createElement('div');
+      scrim.className = 'ob-confirm-overlay dialog-scrim';
+      const caja = document.createElement('div');
+      caja.className = `ob-confirm dialog${ancho === 'sm' ? ' dialog--sm' : ancho === 'lg' ? ' dialog--lg' : ''}${clase ? ' ' + clase : ''}`;
+      caja.setAttribute('role', peligro ? 'alertdialog' : 'dialog');
+      caja.setAttribute('aria-modal', 'true');
+      caja.tabIndex = -1;
+      const uid = 'dlg-' + Math.random().toString(36).slice(2, 8);
+      const head = document.createElement('div');
+      head.className = 'dialog__header';
+      const h = document.createElement('h2');
+      h.className = 'ob-confirm-title dialog__title';
+      h.id = uid + '-t';
+      h.textContent = titulo;
+      head.appendChild(h);
+      caja.setAttribute('aria-labelledby', h.id);
+      if (descripcion) {
+        const d = document.createElement('p');
+        d.className = 'ob-confirm-msg dialog__desc';
+        d.id = uid + '-d';
+        d.textContent = descripcion;
+        head.appendChild(d);
+        caja.setAttribute('aria-describedby', d.id);
+      }
+      caja.appendChild(head);
+      if (cerrable) {
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.className = 'btn-icon btn-icon--sm dialog__close';
+        x.setAttribute('aria-label', 'Cerrar');
+        x.setAttribute('data-tip', 'Cerrar');
+        x.setAttribute('data-tip-kbd', 'Esc');
+        x.innerHTML = icon('x', 14);
+        x.addEventListener('click', () => terminar(null));
+        caja.appendChild(x);
+      }
+      if (cuerpo) {
+        const b = document.createElement('div');
+        b.className = 'dialog__body';
+        b.appendChild(cuerpo);
+        caja.appendChild(b);
+      }
+      let primaria = null;
+      if (acciones.length) {
+        const pie = document.createElement('div');
+        pie.className = 'ob-confirm-actions dialog__footer';
+        for (const a of acciones) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn--lg'
+            + (a.primaria ? ' btn--primary' : '')
+            + ((a.peligro || (a.primaria && peligro)) ? ' btn--danger' : '');
+          btn.textContent = a.texto;
+          if (a.act) btn.dataset.act = a.act;
+          btn.addEventListener('click', () => aceptar(a));
+          if (a.primaria) primaria = { a, btn };
+          pie.appendChild(btn);
+        }
+        caja.appendChild(pie);
+      }
+      scrim.appendChild(caja);
+
+      function aceptar(a) {
+        let v = a.valor;
+        if (a.primaria && typeof alAceptar === 'function') {
+          try { v = alAceptar(v); } catch (_) {}
+          if (v === undefined) return;   // validation failed: stay open
+        }
+        terminar(v);
+      }
+      function terminar(v) {
+        document.removeEventListener('keydown', onKey, true);
+        scrim.remove();
+        try { if (prevFoco && prevFoco.isConnected) prevFoco.focus({ preventScroll: true }); } catch (_) {}
+        resolve(v === undefined ? null : v);
+      }
+      function onKey(e) {
+        if (!scrim.isConnected) return;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (cerrable) terminar(null); return; }
+        if (e.key === 'Enter' && primaria && !e.shiftKey && !e.isComposing
+            && !(e.target && e.target.tagName === 'TEXTAREA')) {
+          e.preventDefault(); e.stopPropagation(); aceptar(primaria.a); return;
+        }
+        if (e.key === 'Tab') {   // focus trap
+          const fs = Array.from(caja.querySelectorAll(_FOCUSABLE)).filter((n) => n.offsetParent !== null);
+          if (!fs.length) { e.preventDefault(); caja.focus(); return; }
+          const i = fs.indexOf(document.activeElement);
+          if (e.shiftKey && (i <= 0)) { e.preventDefault(); fs[fs.length - 1].focus(); }
+          else if (!e.shiftKey && (i === fs.length - 1 || i === -1)) { e.preventDefault(); fs[0].focus(); }
+        }
+      }
+      scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim && cerrable) scrim._fuera = true; });
+      scrim.addEventListener('click', (e) => { if (e.target === scrim && scrim._fuera) terminar(null); scrim._fuera = false; });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(scrim);
+      const foco = caja.querySelector('[autofocus], .dialog__body input, .dialog__body textarea') || (primaria && primaria.btn) || caja;
+      foco.focus();
+      if (foco.select && foco.tagName === 'INPUT') foco.select();
+    });
+  }
+
+  /* ── Confirm (Promise<bool>) ─────────────────────────────────── */
   /**
    * const ok = await confirmar('¿Eliminar la terminal?', { peligro: true });
    * opts: { titulo = '¿Confirmás?', confirmText = 'Confirmar',
@@ -147,48 +333,18 @@
       cancelText  = 'Cancelar',
       peligro     = false,
     } = opts;
-
-    return new Promise((resolve) => {
-      const overlay = document.createElement('div');
-      overlay.className = 'ob-confirm-overlay';
-      overlay.innerHTML = `
-        <div class="ob-confirm" role="dialog" aria-modal="true">
-          <h3 class="ob-confirm-title"></h3>
-          <p class="ob-confirm-msg"></p>
-          <div class="ob-confirm-actions">
-            <button type="button" class="ob-confirm-btn" data-act="cancel"></button>
-            <button type="button" class="ob-confirm-btn ${peligro ? 'peligro' : 'primario'}" data-act="ok"></button>
-          </div>
-        </div>`;
-      overlay.querySelector('.ob-confirm-title').textContent = titulo;
-      overlay.querySelector('.ob-confirm-msg').textContent = mensaje;
-      overlay.querySelector('[data-act="cancel"]').textContent = cancelText;
-      overlay.querySelector('[data-act="ok"]').textContent = confirmText;
-
-      const terminar = (resultado) => {
-        document.removeEventListener('keydown', onKey);
-        overlay.remove();
-        resolve(resultado);
-      };
-      const onKey = (e) => {
-        if (e.key === 'Escape') terminar(false);
-        if (e.key === 'Enter')  terminar(true);
-      };
-
-      overlay.addEventListener('click', (e) => { if (e.target === overlay) terminar(false); });
-      overlay.querySelector('[data-act="cancel"]').addEventListener('click', () => terminar(false));
-      overlay.querySelector('[data-act="ok"]').addEventListener('click', () => terminar(true));
-      document.addEventListener('keydown', onKey);
-
-      document.body.appendChild(overlay);
-      overlay.querySelector('[data-act="ok"]').focus();
-    });
+    return dialogo({
+      titulo, descripcion: mensaje, ancho: 'sm', peligro,
+      acciones: [
+        { texto: cancelText, valor: false, act: 'cancel' },
+        { texto: confirmText, valor: true, primaria: true, act: 'ok' },
+      ],
+    }).then((v) => v === true);
   }
 
-  /* ── Prompt de texto (Promise) ───────────────────────────────── */
+  /* ── Text prompt (Promise<string|null>) ──────────────────────── */
   /**
    * const nombre = await pedirTexto('Nombre nuevo:', { valor: 'actual' });
-   * Devuelve el string ingresado o null si canceló.
    * opts: { titulo = 'Ingresá un valor', valor = '', placeholder = '',
    *         confirmText = 'Aceptar', cancelText = 'Cancelar' }
    */
@@ -200,47 +356,302 @@
       confirmText = 'Aceptar',
       cancelText  = 'Cancelar',
     } = opts;
-
-    return new Promise((resolve) => {
-      const overlay = document.createElement('div');
-      overlay.className = 'ob-confirm-overlay';
-      overlay.innerHTML = `
-        <div class="ob-confirm" role="dialog" aria-modal="true">
-          <h3 class="ob-confirm-title"></h3>
-          <p class="ob-confirm-msg"></p>
-          <input type="text" class="ob-confirm-input" spellcheck="false" autocomplete="off">
-          <div class="ob-confirm-actions">
-            <button type="button" class="ob-confirm-btn" data-act="cancel"></button>
-            <button type="button" class="ob-confirm-btn primario" data-act="ok"></button>
-          </div>
-        </div>`;
-      overlay.querySelector('.ob-confirm-title').textContent = titulo;
-      overlay.querySelector('.ob-confirm-msg').textContent = mensaje;
-      const input = overlay.querySelector('.ob-confirm-input');
-      input.value = valor;
-      input.placeholder = placeholder;
-      overlay.querySelector('[data-act="cancel"]').textContent = cancelText;
-      overlay.querySelector('[data-act="ok"]').textContent = confirmText;
-
-      const terminar = (resultado) => {
-        document.removeEventListener('keydown', onKey);
-        overlay.remove();
-        resolve(resultado);
-      };
-      const onKey = (e) => {
-        if (e.key === 'Escape') terminar(null);
-        if (e.key === 'Enter')  terminar(input.value.trim() || null);
-      };
-
-      overlay.addEventListener('click', (e) => { if (e.target === overlay) terminar(null); });
-      overlay.querySelector('[data-act="cancel"]').addEventListener('click', () => terminar(null));
-      overlay.querySelector('[data-act="ok"]').addEventListener('click', () => terminar(input.value.trim() || null));
-      document.addEventListener('keydown', onKey);
-
-      document.body.appendChild(overlay);
-      input.focus();
-      input.select();
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'input ob-confirm-input';
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.value = valor;
+    input.placeholder = placeholder;
+    if (mensaje) input.setAttribute('aria-label', mensaje);
+    return dialogo({
+      titulo, descripcion: mensaje, cuerpo: input, ancho: 'sm',
+      acciones: [
+        { texto: cancelText, valor: null, act: 'cancel' },
+        { texto: confirmText, valor: 'ok', primaria: true, act: 'ok' },
+      ],
+      alAceptar: () => input.value.trim() || null,
     });
+  }
+
+  /* ── Menu ────────────────────────────────────────────────────── */
+  /**
+   * const m = menu(anchor, [
+   *   { group: 'Proyecto' },
+   *   { label: 'Renombrar', icon: 'edit', kbd: 'F2', onSelect: () => … },
+   *   { label: 'Fijar', checked: true, onSelect: … },
+   *   '-',                                     // separator
+   *   { label: 'Más', items: [ … ] },          // submenu (hover 120 ms / →)
+   *   { label: 'Eliminar', icon: 'trash', danger: true, onSelect: … },
+   * ], { lado: 'bottom', alinear: 'start', onClose });
+   * anchor: Element | DOMRect | { x, y } (context menu at the pointer).
+   * Opaque, hairline, one shadow. Keyboard: ↑ ↓ Home End, type-ahead,
+   * Enter/Space select, → opens a submenu, ← / Esc close (focus returns).
+   * Click outside closes. Returns { el, close }.
+   */
+  let _menuAbierto = null;
+
+  function _iconoHtml(ic) {
+    if (!ic) return '';
+    if (typeof ic === 'string' && ic.trim().startsWith('<')) return ic;   // trusted markup from the caller
+    return icon(ic, 16);
+  }
+
+  function _armarMenu(items, nivel, cerrarTodo) {
+    const el = document.createElement('div');
+    el.className = 'menu';
+    el.setAttribute('role', 'menu');
+    el.tabIndex = -1;
+    const filas = [];
+    for (const it of items || []) {
+      if (it === '-' || (it && it.separator)) {
+        const s = document.createElement('div');
+        s.className = 'menu__sep';
+        s.setAttribute('role', 'separator');
+        el.appendChild(s);
+        continue;
+      }
+      if (it && it.group) {
+        const g = document.createElement('div');
+        g.className = 'menu__group';
+        g.textContent = it.group;
+        el.appendChild(g);
+        continue;
+      }
+      if (!it) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'menu__item' + (it.danger ? ' menu__item--danger' : '');
+      b.tabIndex = -1;
+      const tieneCheck = it.checked !== undefined;
+      b.setAttribute('role', tieneCheck ? 'menuitemcheckbox' : 'menuitem');
+      if (tieneCheck) b.setAttribute('aria-checked', it.checked ? 'true' : 'false');
+      if (it.disabled) b.setAttribute('aria-disabled', 'true');
+      let html = '';
+      if (tieneCheck) html += `<span class="menu__check">${it.checked ? icon('check', 16) : ''}</span>`;
+      if (it.icon) html += `<span class="menu__icon">${_iconoHtml(it.icon)}</span>`;
+      html += '<span class="menu__label"></span>';
+      if (it.hint) html += '<span class="menu__hint"></span>';
+      if (it.kbd) html += '<span class="menu__kbd"></span>';
+      if (it.items) html += '<svg class="menu__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+      b.innerHTML = html;
+      b.querySelector('.menu__label').textContent = it.label || '';
+      if (it.hint) b.querySelector('.menu__hint').textContent = it.hint;
+      if (it.kbd) b.querySelector('.menu__kbd').textContent = it.kbd;
+      if (it.tip) b.setAttribute('data-tip', it.tip);
+      if (it.items) { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); }
+      filas.push({ it, b });
+      el.appendChild(b);
+    }
+    return { el, filas, nivel };
+  }
+
+  // A press on the anchor of an open menu/popover closes it on pointerdown;
+  // the click that follows must not re-open it (toggle).
+  const _recienCerrado = (anchor) => !!(anchor && anchor.__jwCerradoT && performance.now() - anchor.__jwCerradoT < 400);
+
+  function menu(anchor, items, opts = {}) {
+    if (_recienCerrado(anchor)) { anchor.__jwCerradoT = 0; return { el: null, close() {} }; }
+    if (_menuAbierto) _menuAbierto.close(false);
+    const { lado = 'bottom', alinear = 'start', onClose = null, clase = '' } = opts;
+    const prevFoco = document.activeElement;
+    const pila = [];   // open levels: [{ el, filas, activo, sub, padreFila }]
+    let cerrado = false;
+
+    function close(devolverFoco = true) {
+      if (cerrado) return;
+      cerrado = true;
+      for (const n of pila) n.el.remove();
+      pila.length = 0;
+      document.removeEventListener('pointerdown', onFuera, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('blur', onResize);
+      if (anchor && anchor.setAttribute) anchor.setAttribute('aria-expanded', 'false');
+      if (_menuAbierto === ctl) _menuAbierto = null;
+      if (devolverFoco) {
+        const dest = (anchor && anchor.focus) ? anchor : prevFoco;
+        try { if (dest && dest.isConnected) dest.focus({ preventScroll: true }); } catch (_) {}
+      }
+      if (typeof onClose === 'function') { try { onClose(); } catch (_) {} }
+    }
+
+    function resaltar(nivel, i) {
+      const n = pila[nivel];
+      if (!n) return;
+      n.filas.forEach((f, k) => f.b.classList.toggle('is-active', k === i));
+      n.activo = i;
+      const f = n.filas[i];
+      if (f) { f.b.focus({ preventScroll: true }); f.b.scrollIntoView({ block: 'nearest' }); }
+    }
+    function mover(nivel, delta) {
+      const n = pila[nivel];
+      if (!n || !n.filas.length) return;
+      let i = n.activo == null ? (delta > 0 ? -1 : n.filas.length) : n.activo;
+      for (let k = 0; k < n.filas.length; k++) {
+        i = (i + delta + n.filas.length) % n.filas.length;
+        if (!n.filas[i].it.disabled) break;
+      }
+      resaltar(nivel, i);
+    }
+    function cerrarDesde(nivel) {
+      while (pila.length > nivel) {
+        const n = pila.pop();
+        n.el.remove();
+        if (n.padreFila) n.padreFila.b.setAttribute('aria-expanded', 'false');
+      }
+    }
+    function abrirSub(nivel, i, enfocar) {
+      const padre = pila[nivel];
+      const f = padre && padre.filas[i];
+      if (!f || !f.it.items || f.it.disabled) return;
+      if (pila[nivel + 1] && pila[nivel + 1].padreFila === f) { if (enfocar) mover(nivel + 1, 1); return; }
+      cerrarDesde(nivel + 1);
+      const sub = _armarMenu(f.it.items, nivel + 1);
+      sub.padreFila = f;
+      sub.activo = null;
+      montar(sub, f.b, 'right', 'start', 2);
+      f.b.setAttribute('aria-expanded', 'true');
+      if (enfocar) mover(nivel + 1, 1);
+    }
+    function elegir(nivel, i) {
+      const f = pila[nivel] && pila[nivel].filas[i];
+      if (!f || f.it.disabled) return;
+      if (f.it.items) { abrirSub(nivel, i, true); return; }
+      close();
+      if (typeof f.it.onSelect === 'function') { try { f.it.onSelect(f.it); } catch (e) { console.error(e); } }
+    }
+    function montar(n, ancla, l, a, off) {
+      if (clase) n.el.classList.add(...clase.split(/\s+/).filter(Boolean));
+      document.body.appendChild(n.el);
+      _colocar(n.el, ancla, { lado: l, alinear: a, offset: off });
+      pila.push(n);
+      const nivel = pila.length - 1;
+      let tSub = 0;
+      n.filas.forEach((f, i) => {
+        f.b.addEventListener('pointerenter', () => {
+          clearTimeout(tSub);
+          resaltar(nivel, i);
+          if (f.it.items) tSub = setTimeout(() => abrirSub(nivel, i, false), 120);
+          else tSub = setTimeout(() => cerrarDesde(nivel + 1), 120);
+        });
+        f.b.addEventListener('click', (e) => { e.preventDefault(); elegir(nivel, i); });
+      });
+    }
+
+    let _busca = '', _tBusca = 0;
+    function onKey(e) {
+      const nivel = pila.length - 1;
+      const n = pila[nivel];
+      if (!n) return;
+      const k = e.key;
+      if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); if (nivel > 0) { cerrarDesde(nivel); resaltar(nivel - 1, pila[nivel - 1].activo); } else close(); return; }
+      if (k === 'ArrowDown') { e.preventDefault(); mover(nivel, 1); return; }
+      if (k === 'ArrowUp') { e.preventDefault(); mover(nivel, -1); return; }
+      if (k === 'Home') { e.preventDefault(); n.activo = null; mover(nivel, 1); return; }
+      if (k === 'End') { e.preventDefault(); n.activo = null; mover(nivel, -1); return; }
+      if (k === 'ArrowRight') { e.preventDefault(); if (n.activo != null) abrirSub(nivel, n.activo, true); return; }
+      if (k === 'ArrowLeft') { e.preventDefault(); if (nivel > 0) { cerrarDesde(nivel); resaltar(nivel - 1, pila[nivel - 1].activo); } return; }
+      if (k === 'Enter' || k === ' ') { e.preventDefault(); if (n.activo != null) elegir(nivel, n.activo); return; }
+      if (k === 'Tab') { e.preventDefault(); close(); return; }
+      if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {   // type-ahead
+        clearTimeout(_tBusca);
+        _busca += k.toLowerCase();
+        _tBusca = setTimeout(() => { _busca = ''; }, 600);
+        const i = n.filas.findIndex((f) => !f.it.disabled && String(f.it.label || '').toLowerCase().startsWith(_busca));
+        if (i >= 0) resaltar(nivel, i);
+        e.preventDefault();
+      }
+    }
+    function onFuera(e) {
+      if (pila.some((n) => n.el.contains(e.target))) return;
+      if (anchor && anchor.contains && anchor.contains(e.target)) { anchor.__jwCerradoT = performance.now(); close(); return; }
+      close(false);
+    }
+    function onResize() { close(false); }
+
+    const raiz = _armarMenu(items, 0);
+    raiz.activo = null;
+    montar(raiz, anchor, lado, alinear, 4);
+    raiz.el.focus({ preventScroll: true });
+    if (anchor && anchor.setAttribute) { anchor.setAttribute('aria-expanded', 'true'); anchor.setAttribute('aria-haspopup', 'menu'); }
+    if (opts.teclado) mover(0, 1);   // opened from the keyboard: highlight the first item
+    setTimeout(() => {
+      if (cerrado) return;
+      document.addEventListener('pointerdown', onFuera, true);
+      window.addEventListener('resize', onResize);
+      window.addEventListener('blur', onResize);
+    }, 0);
+    document.addEventListener('keydown', onKey, true);
+    const ctl = { get el() { return raiz.el; }, close };
+    _menuAbierto = ctl;
+    return ctl;
+  }
+
+  /* ── Popover ─────────────────────────────────────────────────── */
+  /**
+   * const p = popover(anchor, contentNode, { lado: 'bottom', alinear: 'start',
+   *                                          pad: true, clase: '', onClose, foco: true });
+   * A floating panel next to anchor: opaque bg-2, hairline + one shadow,
+   * no blur. Esc / click outside close it and focus returns to the anchor.
+   * Opening a popover from the same anchor again closes it (toggle).
+   * Returns { el, close, reubicar }.
+   */
+  const _popoversVivos = new Map();   // anchor → controller
+  function popover(anchor, contenido, opts = {}) {
+    const previo = anchor && _popoversVivos.get(anchor);
+    if (previo) { previo.close(); return previo; }
+    if (_recienCerrado(anchor)) { anchor.__jwCerradoT = 0; return { el: null, close() {}, reubicar() {} }; }
+    if (_menuAbierto) _menuAbierto.close(false);
+    const { lado = 'bottom', alinear = 'start', pad = false, clase = '', onClose = null, foco = true, offset = 4 } = opts;
+    const prevFoco = document.activeElement;
+    const el = document.createElement('div');
+    el.className = 'popover' + (pad ? ' popover--pad' : '') + (clase ? ' ' + clase : '');
+    el.setAttribute('role', opts.role || 'dialog');
+    el.tabIndex = -1;
+    if (contenido) el.appendChild(contenido);
+    document.body.appendChild(el);
+    const reubicar = () => _colocar(el, anchor, { lado, alinear, offset });
+    reubicar();
+    let cerrado = false;
+    function close(devolverFoco = true) {
+      if (cerrado) return;
+      cerrado = true;
+      el.remove();
+      document.removeEventListener('pointerdown', onFuera, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', reubicar);
+      if (anchor && anchor.setAttribute) anchor.setAttribute('aria-expanded', 'false');
+      if (anchor) _popoversVivos.delete(anchor);
+      if (devolverFoco) {
+        const dest = (anchor && anchor.focus) ? anchor : prevFoco;
+        try { if (dest && dest.isConnected && el.contains(document.activeElement) === false) dest.focus({ preventScroll: true }); } catch (_) {}
+      }
+      if (typeof onClose === 'function') { try { onClose(); } catch (_) {} }
+    }
+    function onKey(e) {
+      if (e.key === 'Escape' && !document.querySelector('.menu')) { e.preventDefault(); e.stopPropagation(); close(); }
+    }
+    function onFuera(e) {
+      if (el.contains(e.target)) return;
+      if (e.target && e.target.closest && e.target.closest('.menu, .dialog-scrim')) return;   // a menu/dialog it opened
+      if (anchor && anchor.contains && anchor.contains(e.target)) { anchor.__jwCerradoT = performance.now(); close(); return; }
+      close(false);
+    }
+    setTimeout(() => {
+      if (cerrado) return;
+      document.addEventListener('pointerdown', onFuera, true);
+      window.addEventListener('resize', reubicar);
+    }, 0);
+    document.addEventListener('keydown', onKey, true);
+    if (anchor && anchor.setAttribute) anchor.setAttribute('aria-expanded', 'true');
+    if (foco) {
+      const f = el.querySelector('[autofocus]') || el.querySelector(_FOCUSABLE) || el;
+      try { f.focus({ preventScroll: true }); } catch (_) {}
+    }
+    const ctl = { el, close, reubicar };
+    if (anchor) _popoversVivos.set(anchor, ctl);
+    return ctl;
   }
 
   function apiFetch(url, opts) {
@@ -264,4 +675,6 @@
   window.pedirTexto = pedirTexto;
   window.apiFetch = apiFetch;
   window.cliLogo = cliLogo;
+  // The primitives namespace (shared/DESIGN.md): ui.menu / ui.popover / ui.dialogo…
+  window.ui = Object.assign(window.ui || {}, { icon, toast, confirmar, pedirTexto, dialogo, menu, popover, cliLogo });
 })();

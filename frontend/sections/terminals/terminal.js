@@ -191,59 +191,61 @@ function _modoChico(container) {
  * Crea e inicializa una instancia de xterm.js dentro del elemento containerId
  * y conecta el WebSocket al backend.
  */
-// Tema de xterm derivado de los tokens --ob-term-* (shared/tokens.css).
-// Se resuelve UNA vez por carga. La terminal es SIEMPRE de lienzo oscuro:
-// en los temas oscuros los --ob-term-* trackean los tokens del chrome, y
-// en los CLAROS (papel/alba) el tema override --ob-bg-terminal a grafito
-// + una paleta --ob-term-* vívida propia (los tokens del chrome ahí son
-// oscuros-sobre-claro y desaparecerían). Los ANSI restantes quedan fijos:
-// son la paleta del CONTENIDO de la terminal, pensada para fondo oscuro.
+// Tema de xterm: los 16 ANSI + fg/cursor/selección salen de los tokens
+// --ob-term-* (shared/tokens.css). La paleta es FIJA (no sigue al acento: los
+// colores ANSI conservan su significado) y la terminal es SIEMPRE grafito,
+// también en modo claro. Solo el fondo (--ob-bg-terminal) y la selección
+// (acento) cambian con la apariencia → se re-lee en 'theme-changed'.
+// Siempre OPACA: el fondo personalizado y el allowTransparency se fueron con
+// el rediseño 2026-12 (el subpíxel AA vuelve).
 let _xtermTheme = null;
-// ¿La terminal debe dejar pasar el fondo del modo Glass (shared/fondo.js)? Con
-// transparencia xterm pierde el antialiasing de subpíxel (texto en escala de
-// grises), por eso SOLO se enciende mientras hay un fondo activo.
-function _fondoTransparente() {
-  try { return !!window.JarvisFondo?.estaActivo?.(); } catch (_) { return false; }
-}
 function _temaXterm() {
   if (_xtermTheme) return _xtermTheme;
   const css = getComputedStyle(document.documentElement);
   const tok = (n, fb) => (css.getPropertyValue(n) || '').trim() || fb;
   _xtermTheme = {
     background:          tok('--ob-bg-terminal', '#141416'),
-    foreground:          tok('--ob-term-fg',     '#e0e0e0'),
-    cursor:              tok('--ob-term-cursor', '#7c3aed'),
+    foreground:          tok('--ob-term-fg',     '#d6d6db'),
+    cursor:              tok('--ob-term-cursor', '#ededf0'),
     cursorAccent:        tok('--ob-bg-terminal', '#141416'),
-    selectionBackground: tok('--ob-term-sel',    'rgba(124,58,237,0.24)'),
-    black:        '#1a1a1a', brightBlack:   '#555555',
-    red:          tok('--ob-term-red', '#ff5555'),      brightRed:     tok('--ob-term-red', '#ff6e6e'),
-    green:        tok('--ob-term-green', '#50fa7b'),    brightGreen:   tok('--ob-term-green', '#69ff94'),
-    yellow:       '#f1fa8c',                            brightYellow:  '#ffffa5',
-    blue:         tok('--ob-term-blue', '#6272a4'),     brightBlue:    tok('--ob-term-blue-b', '#7b92d9'),
-    magenta:      tok('--ob-term-magenta', '#7c3aed'),  brightMagenta: tok('--ob-term-magenta-b', '#9d4edd'),
-    cyan:         tok('--ob-term-cyan', '#8be9fd'),     brightCyan:    tok('--ob-term-cyan', '#a4ffff'),
-    white:        '#e0e0e0',                            brightWhite:   '#ffffff',
+    selectionBackground: tok('--ob-term-sel',    'rgba(51, 111, 230, 0.32)'),
+    black:   tok('--ob-term-black',   '#26262b'), brightBlack:   tok('--ob-term-black-b',   '#7c7c87'),
+    red:     tok('--ob-term-red',     '#f0645a'), brightRed:     tok('--ob-term-red-b',     '#ff7b72'),
+    green:   tok('--ob-term-green',   '#3ecf8e'), brightGreen:   tok('--ob-term-green-b',   '#56d9a0'),
+    yellow:  tok('--ob-term-yellow',  '#e5b454'), brightYellow:  tok('--ob-term-yellow-b',  '#f2c66d'),
+    blue:    tok('--ob-term-blue',    '#5c9cff'), brightBlue:    tok('--ob-term-blue-b',    '#79b0ff'),
+    magenta: tok('--ob-term-magenta', '#c38bf5'), brightMagenta: tok('--ob-term-magenta-b', '#d4a5ff'),
+    cyan:    tok('--ob-term-cyan',    '#4fc4d9'), brightCyan:    tok('--ob-term-cyan-b',    '#6fd6e8'),
+    white:   tok('--ob-term-white',   '#c8c8ce'), brightWhite:   tok('--ob-term-white-b',   '#ededf0'),
   };
-  // Fondo del modo Glass: lienzo sin color propio (la card pone el tinte con alpha).
-  if (_fondoTransparente()) _xtermTheme.background = 'rgba(0, 0, 0, 0)';
   return _xtermTheme;
 }
 
+// Fuente de la terminal: JetBrains Mono VENDOREADA (frontend/vendor/fonts). El
+// renderer canvas mide la celda con la fuente cargada al open(): si abre con
+// el fallback y la mono llega después, las celdas quedan mal medidas. Por eso
+// se pide la carga apenas carga este script (el <link rel=preload> del HTML ya
+// la trae) y, si una terminal abrió antes, se re-mide y re-fitea al llegar.
+const FUENTE_TERMINAL = '"JetBrains Mono", ui-monospace, monospace';
+const _FUENTE_SONDA = '13px "JetBrains Mono"';
+const _fuenteTerminalLista = (() => {
+  try { return document.fonts.load(_FUENTE_SONDA).catch(() => {}); }
+  catch (_) { return Promise.resolve(); }
+})();
+function _fuenteTerminalCargada() {
+  try { return document.fonts.check(_FUENTE_SONDA); } catch (_) { return true; }
+}
+// Para el shell: esperar la fuente antes de crear las cards, con tope (una
+// fuente que no llega nunca no puede dejar el workspace sin terminales).
+function esperarFuenteTerminal(topeMs = 1500) {
+  return Promise.race([_fuenteTerminalLista, new Promise((r) => setTimeout(r, topeMs))]);
+}
+if (typeof window !== 'undefined') window.esperarFuenteTerminal = esperarFuenteTerminal;
+
 if (typeof window !== 'undefined') {
-  // Prender/apagar/ajustar el fondo del modo Glass: tema (fondo transparente o no)
-  // y transparencia de cada terminal viva.
-  const _reaplicarXterm = () => {
-    _xtermTheme = null;
-    for (const inst of terminales.values()) {
-      try { inst.aplicarTransparencia?.(); } catch (_) {}
-    }
-  };
-  // También al prender/apagar Liquid Glass: cambia la paleta (--ob-bg-terminal) y el fondo.
-  window.addEventListener('fondo-changed', _reaplicarXterm);
-  window.addEventListener('glass-changed', _reaplicarXterm);
   window.addEventListener('theme-changed', () => {
-    // Esperar al siguiente macro-tick (20ms) para que los estilos del nuevo tema
-    // se hayan propagado y computado completamente en el DOM.
+    // Esperar al siguiente macro-tick (20ms) para que los estilos del nuevo
+    // modo/acento se hayan propagado y computado en el DOM.
     setTimeout(() => {
       _xtermTheme = null;
       const nuevo = _temaXterm();
@@ -320,9 +322,8 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   };
   const term = new Terminal({
     theme: _temaXterm(),
-    allowTransparency:  _fondoTransparente(),
     linkHandler: { activate: (_e, uri) => _abrirLink(uri) },
-    fontFamily:         '"Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace',
+    fontFamily:         FUENTE_TERMINAL,
     fontSize:           13,
     lineHeight:         1.4,
     cursorBlink:        false,   // 9 terminales parpadeando = render idle constante; el bloque estático se ve igual de bien
@@ -370,7 +371,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // WebGL/Canvas pintan en GPU/bitmap: órdenes de magnitud más rápido.
   // Debe cargarse DESPUÉS de term.open().
   let _rendererActivo = 'dom';   // 'webgl' | 'canvas' | 'dom' — dato clave del diagnóstico de garble
-  let _canvasAddon = null;       // el CanvasAddon vivo (se recrea al prender/apagar el fondo Glass)
   // Renderer: CANVAS (2D) por DEFAULT, NO WebGL. Cada WebGL abre 1 contexto y el
   // browser topea ~16: con varias terminales + un preview/Web-Builder con WebGL
   // (Three.js) se agotan → el browser DROPEA los contextos más viejos = las
@@ -415,36 +415,24 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       } catch (_) { /* GPU/WebGL no disponible */ }
     }
     try {
-      if (window.CanvasAddon?.CanvasAddon) { _canvasAddon = new window.CanvasAddon.CanvasAddon(); term.loadAddon(_canvasAddon); _rendererActivo = 'canvas'; }
+      if (window.CanvasAddon?.CanvasAddon) { term.loadAddon(new window.CanvasAddon.CanvasAddon()); _rendererActivo = 'canvas'; }
     } catch (_) { /* último recurso: DOM renderer */ }
   })();
 
-  // ── Fondo del modo Glass: transparencia EN VIVO ──
-  // `allowTransparency` se lee al CREAR las capas del CanvasAddon (contexto con o
-  // sin alpha), así que prender/apagar el fondo implica recrear el addon — el mismo
-  // swap que hace la recuperación de WebGL de arriba (buffer intacto, sin reset).
-  const _aplicarTransparencia = () => {
-    try {
-      const quiere = _fondoTransparente();
-      if (quiere !== !!term.options.allowTransparency) {
-        term.options.allowTransparency = quiere;
-        if (_rendererActivo === 'canvas' && window.CanvasAddon?.CanvasAddon) {
-          try { _canvasAddon?.dispose(); } catch (_) {}
-          _canvasAddon = new window.CanvasAddon.CanvasAddon();
-          term.loadAddon(_canvasAddon);
-          try { term._core.viewport.scrollBarWidth = 0; } catch (_) {}
-          const inst = terminales.get(terminalId);
-          if (inst) {
-            try { inst.moWipe?.disconnect(); } catch (_) {}
-            inst.moWipe = window.TerminalRender?.blindarWipeCanvas?.(term, container) || null;
-          }
-          window.TerminalRender?.blindarContextoCanvas?.(term, container);
-        }
-      }
-      term.options.theme = _temaXterm();
-      try { window.TerminalRender ? window.TerminalRender.pintarYa(term) : term.refresh(0, term.rows - 1); } catch (_) {}
-    } catch (_) { /* nunca romper la terminal por el fondo */ }
-  };
+  // ── Fuente: si la terminal abrió antes de que llegara JetBrains Mono, al
+  // llegar se re-mide la celda (cambiar fontFamily dispara el measure de
+  // xterm), se tira el atlas de glifos viejo y se re-fitea a la grilla nueva.
+  if (!_fuenteTerminalCargada()) {
+    _fuenteTerminalLista.then(() => {
+      if (!terminales.has(terminalId) || terminales.get(terminalId).term !== term) return;
+      try {
+        term.options.fontFamily = 'ui-monospace, monospace';
+        term.options.fontFamily = FUENTE_TERMINAL;
+        term.clearTextureAtlas?.();
+        refitTerminal(terminalId, true);
+      } catch (_) { /* nunca romper la terminal por la fuente */ }
+    });
+  }
 
   // URLs de texto plano clickeables (además del OSC 8 del linkHandler de arriba).
   try {
@@ -1661,8 +1649,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   });
   observer.observe(container);
 
-  const instancia = { term, ws, fitAddon, observer, container, ioRepintar: _ioRepintar, moWipe: _moWipe, ac: _ac,
-                      aplicarTransparencia: _aplicarTransparencia };
+  const instancia = { term, ws, fitAddon, observer, container, ioRepintar: _ioRepintar, moWipe: _moWipe, ac: _ac };
   terminales.set(terminalId, instancia);
   return instancia;
 }

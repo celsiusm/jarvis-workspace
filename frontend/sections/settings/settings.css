@@ -704,141 +704,70 @@
 .kb-chip { display: inline-block; min-width: 110px; margin-right: 10px; font: 500 12px var(--font-mono); color: var(--ob-fg-1); }
 
 /* ─────────────────────────────────────────────────────────────
-   3 · APARIENCIA — banco de pruebas + espectro
+   3 · APARIENCIA — Mode tiles · accent swatches · contrast · language ·
+   scale (redesign 2026-12). Rows use the shared .group / .seg primitives
+   (shared/controls.css); only the two pickers are local.
    ───────────────────────────────────────────────────────────── */
-/* El banco pinta con SUS PROPIAS variables, que por defecto son los tokens
-   reales del tema activo. Al apuntar una muestra del espectro, el JS las pisa
-   inline con los colores de ESE tema: se ve cómo quedaría el workspace sin
-   aplicar nada. El tema recién cambia al hacer click. */
-.ap-banco {
-  --bk-bg: var(--ob-bg-void);
-  --bk-pn: var(--ob-bg-1);
-  --bk-ln: var(--ob-line-2);
-  --bk-ac: var(--ob-accent);
-  --bk-el: color-mix(in oklch, var(--bk-pn) 80%, var(--bk-ln));
-  --bk-el2: color-mix(in oklch, var(--bk-pn) 55%, var(--bk-ln));
+.ap { display: flex; flex-direction: column; gap: 24px; max-width: 680px; }
+.ap-sec { scroll-margin-top: 52px; }
 
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) 54px;
-  gap: 5px;
-  height: 168px;
-  padding: 5px;
-  border-radius: 12px;
-  background: var(--bk-bg);
-  box-shadow: inset 0 0 0 1px var(--bk-ln);
-  overflow: hidden;
-  transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+/* Mode: three 120×80 preview tiles (System = half light / half dark). */
+.ap-modos { display: flex; flex-wrap: wrap; gap: 12px; }
+.ap-modo {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 0; border: 0; background: none; color: var(--ob-fg-2);
+  font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui);
+  cursor: default;
 }
-.ap-banco.previa { box-shadow: inset 0 0 0 1px var(--bk-ac), 0 0 0 1px color-mix(in oklch, var(--ob-accent) 30%, transparent); }
-.ap-strip { display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 8px; background: var(--bk-pn); }
-.ap-strip i { display: block; height: 20px; border-radius: 5px; background: var(--bk-el); }
-.ap-strip i.on { background: var(--bk-el2); box-shadow: inset 0 0 0 1px var(--bk-ac); }
-.ap-main { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.ap-bar { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 7px; background: var(--bk-pn); }
-.ap-bar em { display: block; height: 5px; width: 46px; border-radius: 99px; background: var(--bk-ac); }
-.ap-bar em.w { width: 78px; background: var(--bk-ln); }
-.ap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; flex: 1; min-height: 0; }
-.ap-term {
-  display: flex; flex-direction: column; gap: 6px;
-  padding: 8px; border-radius: 8px;
-  background: var(--bk-bg);
-  box-shadow: inset 0 0 0 1px var(--bk-ln);
+.ap-modo[aria-checked="true"] { color: var(--ob-fg-0); }
+.ap-prev {
+  position: relative; display: block; width: 120px; height: 80px;
+  border-radius: var(--radius-lg); overflow: hidden;
+  box-shadow: 0 0 0 1px var(--ob-line-2);
+  transition: box-shadow var(--dur-1) var(--ease-out);
 }
-.ap-term.on { box-shadow: inset 0 0 0 1px var(--bk-ac); }
-.ap-term b { display: block; height: 6px; width: 40%; border-radius: 99px; background: var(--ob-run); }
-.ap-term s { display: block; height: 4px; width: 88%; border-radius: 99px; background: var(--bk-ln); }
-.ap-term s.w { width: 62%; }
-.ap-dock { display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 8px; background: var(--bk-pn); }
-.ap-dock i { display: block; height: 12px; border-radius: 4px; background: var(--bk-el); }
-.ap-banco *, .ap-banco { transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
+.ap-modo:hover .ap-prev { box-shadow: 0 0 0 1px var(--ob-line-3); }
+.ap-modo[aria-checked="true"] .ap-prev { box-shadow: 0 0 0 1.5px var(--ob-fg-0); }
+.ap-prev-win {
+  --p0: var(--preview-dark-0); --p1: var(--preview-dark-1); --pl: var(--preview-dark-line); --pf: var(--preview-dark-fg);
+  position: absolute; inset: 0; display: flex; gap: 6px; padding: 10px 0 0 10px;
+  background: var(--p0);
+}
+.ap-prev--light .ap-prev-win, .ap-prev--system .ap-prev-win:not(.ap-prev-alt) {
+  --p0: var(--preview-light-0); --p1: var(--preview-light-1); --pl: var(--preview-light-line); --pf: var(--preview-light-fg);
+}
+.ap-prev-alt { clip-path: inset(0 0 0 50%); }   /* System: right half dark */
+.ap-prev-side { position: relative; display: block; width: 18px; flex: none; }
+.ap-prev-side::before, .ap-prev-side::after {
+  content: ""; position: absolute; left: 3px; height: 3px; border-radius: 2px; background: var(--pf);
+}
+.ap-prev-side::before { top: 4px; width: 11px; }
+.ap-prev-side::after { top: 11px; width: 8px; }
+.ap-prev-main {
+  display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0;
+  padding: 10px; border-radius: 6px 0 0 0;
+  background: var(--p1); box-shadow: 0 0 0 1px var(--pl);
+}
+.ap-prev-main b { display: block; height: 4px; width: 80%; border-radius: 2px; background: var(--pf); }
+.ap-prev-main b.w { width: 55%; }
 
-/* Espectro: 24 muestras ordenadas por rueda de color.
-   HOVER = previsualizar (el banco de arriba se pinta con ese tema).
-   CLICK = elegir, y ahí sí la muestra se DESPLIEGA con su nombre.
-   El despliegue mueve layout (flex-grow), pero ahora ocurre una vez por
-   elección y no mientras barrés: `contain` igual encierra el recálculo. */
-.ap-spec {
-  display: flex;
-  align-items: stretch;
-  gap: 3px;
-  height: 112px;
-  padding: 4px 0;
-  contain: layout paint style;
+/* Accent: six 20px swatches; the selected one gets a 2px ink ring with a 2px gap. */
+.ap-acentos { display: flex; align-items: center; gap: 10px; }
+.ap-sw {
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--sw);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12);
+  cursor: default;
+  transition: box-shadow var(--dur-1) var(--ease-out);
 }
-.ap-t {
-  position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  border: 0;
-  padding: 0;
-  border-radius: 8px;
-  overflow: hidden;
-  cursor: pointer;
-  /* La losa ES la muestra: fondo del tema arriba, panel al medio y una banda
-     ancha de acento abajo. Las 24 en fila leen como un espectro real. */
-  background: linear-gradient(180deg,
-    var(--t-bg)  0%, var(--t-bg)  46%,
-    var(--t-pn) 46%, var(--t-pn) 57%,
-    var(--t-ac) 57%, var(--t-ac) 100%);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, white 8%, transparent);
-  transition:
-    flex-grow 280ms var(--ease-snap),
-    box-shadow 150ms var(--ease-out);
-}
-/* El HOVER no despliega: solo marca qué estás apuntando (el banco de arriba se
-   encarga de mostrar cómo se vería). El despliegue es la reacción a ELEGIR. */
-.ap-t:hover, .ap-t:focus-visible {
-  outline: none;
-  z-index: 2;
-  box-shadow:
-    inset 0 0 0 2px color-mix(in oklch, white 55%, transparent),
-    0 0 0 1px oklch(0% 0 0 / .5);
-}
-.ap-t.on {
-  z-index: 1;
-  flex-grow: 4.2;
-  box-shadow: inset 0 0 0 2px var(--t-ac), 0 0 18px -6px var(--t-ac);
-}
-.ap-t-p { position: absolute; left: 0; right: 0; top: 46%; height: 11%; box-shadow: inset 0 1px 0 var(--t-ln), inset 0 -1px 0 var(--t-ln); }
+.ap-sw[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ob-bg-1), 0 0 0 4px var(--ob-fg-0); }
+:root[data-mode="light"] .ap-sw[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ob-bg-void), 0 0 0 4px var(--ob-fg-0); }
+.ap-sw:hover:not([aria-checked="true"]) { box-shadow: 0 0 0 2px var(--ob-bg-1), 0 0 0 4px var(--ob-line-3); }
 
-/* El nombre solo en la elegida: es la única que tiene ancho para mostrarlo */
-.ap-t-n {
-  position: absolute;
-  left: 9px; right: 9px; top: 9px;
-  font: 500 11px var(--font-ui);
-  color: color-mix(in oklch, white 90%, transparent);
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  opacity: 0;
-  transform: translateY(-3px);
-  transition: opacity 160ms var(--ease-out) 120ms, transform 160ms var(--ease-out) 120ms;
-}
-.ap-t.claro .ap-t-n { color: color-mix(in oklch, black 82%, transparent); }
-.ap-t.on .ap-t-n { opacity: 1; transform: none; }
-.ap-t.claro::after {
-  content: '';
-  position: absolute; right: 6px; top: 6px;
-  width: 5px; height: 5px; border-radius: 99px;
-  background: color-mix(in oklch, black 55%, transparent);
-}
-/* desplegada, el nombre ocupa ese lugar */
-.ap-t.on.claro::after { display: none; }
-.ap-spec-cap { margin: 10px 0 0; font: 400 12px var(--font-ui); color: var(--ob-fg-3); }
-.ap-spec-cap b { color: var(--ob-fg-0); font-weight: 600; font-size: 12.5px; }
-.ap-previa {
-  margin-left: 8px;
-  padding: 2px 8px;
-  border-radius: 99px;
-  font: 500 10.5px var(--font-mono);
-  color: var(--ob-accent-fg);
-  background: var(--ob-accent-14);
-}
-
-.ap-ton { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.ap-ton-r { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 14px; width: 100%; max-width: 380px; }
-.ap-ton-l { font: 500 12.5px var(--font-ui); color: var(--ob-fg-3); letter-spacing: .02em; }
+/* Scale row: the slider needs room — stack under the text when narrow. */
+.ap-esc-row { flex-wrap: wrap; }
+.ap-esc-row .group-row__control { flex-direction: row; align-items: center; width: min(320px, 100%); }
+.ap-esc-row .sx-slider { flex: 1; }
 
 /* Escala de la app — la misma regla de la tonalidad, pero graduada: los
    extremos y el 100% rotulados bajo la pista. --esc-det (inline, lo calcula
@@ -1041,8 +970,8 @@
 
 /* Logos monocromos (grok, cursor, opencode…) vienen invertidos para fondo oscuro:
    en los temas claros se ven en su color original (como en Extensiones). */
-html[data-theme="papel"] .jw-settings .cli-logo-inv, html[data-theme="alba"] .jw-settings .cli-logo-inv,
-html[data-theme="papel"] .cta-alta .cli-logo-inv, html[data-theme="alba"] .cta-alta .cli-logo-inv { filter: none; }
+:root[data-mode="light"] .jw-settings .cli-logo-inv,
+:root[data-mode="light"] .cta-alta .cli-logo-inv { filter: none; }
 
 /* Angosto (por el ancho real de la lista): las barras bajan debajo del nombre */
 @container (max-width: 720px) {
@@ -1054,15 +983,10 @@ html[data-theme="papel"] .cta-alta .cli-logo-inv, html[data-theme="alba"] .cta-a
   .cu-v-r { grid-column: 1 / -1; margin-top: -4px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ap-t { transition: box-shadow var(--dur-1) var(--ease-out); }
-}
-
 /* ── Angosto: el teclado y el espectro se adaptan ── */
 @media (max-width: 900px) {
   .vz { grid-template-columns: minmax(0, 1fr); }
   .kb-k { height: 32px; font-size: 10px; }
-  .ap-spec { height: 84px; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

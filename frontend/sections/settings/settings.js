@@ -43,7 +43,7 @@
   const SEC_META = {
     voz:        { t: 'Voz',         sub: 'Tu tecla para hablar, el dictado y los avisos.' },
     atajos:     { t: 'Teclado',     sub: 'Todo el workspace en un teclado. Tocá una tecla para reasignarla.' },
-    apariencia: { t: 'Apariencia',  sub: '24 temas, tonalidad fina e idioma. Se aplica al instante.' },
+    apariencia: { t: 'Apariencia',  sub: 'Modo, color de acento, contraste, idioma y escala. Se aplica al instante.' },
     cuentas:    { t: 'Cuentas y uso', sub: 'Cuánto le queda a cada cuenta y cuál usa cada CLI. Cambiás sin re-loguearte.' },
     modelos:    { t: 'Modelos',     sub: 'Conectá las compañías de IA que usás: sus modelos aparecen al elegir el modelo de un agente.' },
     skills:     { t: 'Extensiones', sub: 'Plugins de Claude Code y las skills y reglas que lee cada IA.' },
@@ -162,11 +162,11 @@
 
   // Valores vivos del rail: la config se ve sin entrar a cada sección.
   function _pintarValores() {
-    const tema = window.JarvisThemes?.actual?.() || 'violeta';
+    const modo = window.JarvisThemes?.actual?.()?.modo || 'system';
     const v = {
       voz: '',
       atajos: String(Object.keys(_atajosVivos()).length),
-      apariencia: (TEMA_META[tema] || [tema])[0],
+      apariencia: _t(_nombreAp('modo', modo)),
       cuentas: _res.cuentas == null ? '' : String(_res.cuentas),
       skills: _res.activos == null ? '' : String(_res.activos),
       memoria: _res.memorias == null ? '' : String(_res.memorias),
@@ -286,14 +286,11 @@
     push('voz', 'Notificaciones del navegador', 'sistema permiso avisos push notifications alerts');
     push('voz', 'Sonido al terminar tareas', 'acorde agente espera aviso sound chime');
     push('atajos', 'Atajos del workspace', 'teclado ctrl esc mapa teclas keyboard shortcuts keys');
-    push('apariencia', 'Tema de color', 'paleta oscuro claro acento espectro theme palette dark light accent');
-    Object.entries(TEMA_META).forEach(([id, [n]]) => push('apariencia', n, `tema ${id}`, 'Tema de color'));
-    push('apariencia', 'Tonalidad', 'matiz saturación profundidad tinte hue saturation depth tint');
+    push('apariencia', 'Modo', 'tema sistema claro oscuro theme system light dark mode');
+    push('apariencia', 'Color de acento', 'acento color azul cielo turquesa verde naranja mono accent blue sky teal green orange');
+    push('apariencia', 'Contraste', 'contraste alto estándar accesibilidad contrast high accessibility');
     push('apariencia', 'Escala de la app', 'zoom tamaño agrandar achicar interfaz letra grande size scale font');
     push('apariencia', 'Idioma de la interfaz', 'español english lang');
-    push('apariencia', 'Liquid Glass', 'vidrio translúcido transparencia material glass blur translucent');
-    push('apariencia', 'Fondo personalizado', 'fondo wallpaper imagen background blur desenfoque opacidad transparencia glass vidrio velo saturación', 'Fondo');
-    push('apariencia', 'Auto-iniciar el preview móvil', 'expo metro mobile');
     push('cuentas', 'Uso de la suscripción', 'cuota límite plan barras sesión semana mes usage quota limit bars week month');
     push('cuentas', 'Rotación automática', 'cuota límite cambiar sola siguiente cuenta auto rotate quota limit switch');
     push('cuentas', 'Conectar cuenta nueva', 'login oauth vincular cli account link');
@@ -696,218 +693,131 @@
   }
 
   /* ═══════════════════════════════════════════════════════════
-     3 · APARIENCIA — banco de pruebas vivo + espectro de 24 temas
+     3 · APARIENCIA — Mode × Accent × Contrast (redesign 2026-12)
+     + language + app scale. Built from the shared primitives
+     (shared/controls.css: .group, .seg; shared/DESIGN.md). The 24-theme
+     grid, Tonalidad, Liquid Glass and the custom background are gone.
      ═══════════════════════════════════════════════════════════ */
-  // [nombre visible, bg-0, bg-1, line-2, accent] — espeja los bloques
-  // html[data-theme] de tokens.css, ORDENADO por rueda de color.
-  const TEMA_META = {
-    violeta:    ['Violeta',       'oklch(13% 0.018 300)',   'oklch(17% 0.02 300)',   'oklch(34% 0.024 300)', 'oklch(61% 0.22 293)'],
-    medianoche: ['Medianoche',    'oklch(10% 0.016 290)',   'oklch(13.5% 0.018 290)','oklch(30% 0.022 290)', 'oklch(58% 0.21 288)'],
-    crepusculo: ['Crepúsculo',    'oklch(12.5% 0.018 285)', 'oklch(16.5% 0.020 285)','oklch(33% 0.024 285)', 'oklch(74% 0.14 55)'],
-    orquidea:   ['Orquídea',      'oklch(13% 0.018 320)',   'oklch(17% 0.020 320)',  'oklch(34% 0.024 320)', 'oklch(66% 0.21 320)'],
-    sakura:     ['Sakura',        'oklch(12.5% 0.016 345)', 'oklch(16.5% 0.018 345)','oklch(33% 0.022 345)', 'oklch(83% 0.09 350)'],
-    rosa:       ['Rosa neón',     'oklch(13% 0.018 330)',   'oklch(17% 0.020 330)',  'oklch(34% 0.024 330)', 'oklch(70% 0.19 350)'],
-    rojo:       ['Rojo carmesí',  'oklch(13% 0.012 20)',    'oklch(17% 0.014 20)',   'oklch(34% 0.018 20)',  'oklch(65% 0.19 25)'],
-    naranja:    ['Naranja',       'oklch(13% 0.014 50)',    'oklch(17% 0.016 50)',   'oklch(34% 0.020 50)',  'oklch(72% 0.17 50)'],
-    oro:        ['Oro pálido',    'oklch(13% 0.011 90)',    'oklch(17% 0.013 90)',   'oklch(34% 0.017 90)',  'oklch(78% 0.09 90)'],
-    lima:       ['Lima',          'oklch(13% 0.013 122)',   'oklch(17% 0.015 122)',  'oklch(34% 0.019 122)', 'oklch(82% 0.19 125)'],
-    verde:      ['Verde carbón',  'oklch(12.5% 0.012 145)', 'oklch(16.5% 0.014 145)','oklch(33% 0.018 145)', 'oklch(78% 0.16 150)'],
-    salvia:     ['Salvia',        'oklch(13% 0.008 155)',   'oklch(17% 0.010 155)',  'oklch(34% 0.013 155)', 'oklch(84% 0.07 160)'],
-    bosque:     ['Bosque',        'oklch(12.5% 0.016 160)', 'oklch(16.5% 0.018 160)','oklch(33% 0.022 160)', 'oklch(78% 0.12 90)'],
-    esmeralda:  ['Esmeralda',     'oklch(12.5% 0.013 168)', 'oklch(16.5% 0.015 168)','oklch(33% 0.019 168)', 'oklch(72% 0.15 168)'],
-    aurora:     ['Aurora',        'oklch(12.5% 0.012 250)', 'oklch(16.5% 0.014 250)','oklch(33% 0.018 250)', 'oklch(80% 0.13 165)'],
-    petroleo:   ['Petróleo',      'oklch(12.5% 0.016 195)', 'oklch(16.5% 0.018 195)','oklch(33% 0.022 195)', 'oklch(72% 0.15 35)'],
-    oceano:     ['Océano',        'oklch(13% 0.014 210)',   'oklch(17% 0.016 210)',  'oklch(34% 0.020 210)', 'oklch(74% 0.13 200)'],
-    neon:       ['Neón',          'oklch(9% 0.006 230)',    'oklch(12.5% 0.008 230)','oklch(30% 0.014 230)', 'oklch(80% 0.15 215)'],
-    hielo:      ['Hielo',         'oklch(13% 0.008 240)',   'oklch(17% 0.009 240)',  'oklch(34% 0.011 240)', 'oklch(85% 0.06 240)'],
-    azul:       ['Azul lineal',   'oklch(13.5% 0.012 250)', 'oklch(17.5% 0.014 250)','oklch(34% 0.018 250)', 'oklch(65% 0.16 255)'],
-    tinta:      ['Tinta',         'oklch(11% 0.005 270)',   'oklch(15% 0.006 270)',  'oklch(32% 0.009 270)', 'oklch(90% 0.04 85)'],
-    grafito:    ['Grafito',       'oklch(13% 0 0)',         'oklch(17% 0 0)',        'oklch(34% 0 0)',       'oklch(83% 0 0)'],
-    papel:      ['Papel',         'oklch(94.5% 0.014 92)',  'oklch(97% 0.008 94)',   'oklch(82% 0.015 90)',  'oklch(46% 0.09 55)'],
-    alba:       ['Alba',          'oklch(94.5% 0.010 245)', 'oklch(97% 0.006 248)',  'oklch(82% 0.013 248)', 'oklch(50% 0.19 268)'],
-  };
-  const ORDEN_TEMAS = Object.keys(TEMA_META);
-  const _esClaro = (t) => !!window.JarvisThemes?.esTemaClaro?.(t);
-  const _temaActual = () => window.JarvisThemes?.actual?.() || 'violeta';
+  const _TH = () => window.JarvisThemes || {};
+  const _nombreAp = (tipo, v) => _TH().NOMBRES?.[tipo]?.[v] || v;
 
-  // Banco de pruebas: mini-workspace pintado con SUS variables --bk-*, que por
-  // defecto son los tokens reales. La vista previa las pisa inline.
-  const _BANCO = `
-    <div class="ap-banco" aria-hidden="true">
-      <span class="ap-strip"><i class="on"></i><i></i><i></i><i></i></span>
-      <span class="ap-main">
-        <span class="ap-bar"><em></em><em class="w"></em></span>
-        <span class="ap-grid">
-          <span class="ap-term on"><b></b><s></s><s class="w"></s><s></s></span>
-          <span class="ap-term"><b></b><s></s><s class="w"></s></span>
-        </span>
-      </span>
-      <span class="ap-dock"><i></i><i></i><i></i></span>
-    </div>`;
+  // Mini window drawn with the colors of the mode it previews (System = half/half).
+  const _previaModo = (modo) => `
+    <span class="ap-prev ap-prev--${modo}" aria-hidden="true">
+      <span class="ap-prev-win"><i class="ap-prev-side"></i><i class="ap-prev-main"><b></b><b class="w"></b><b></b></i></span>
+      ${modo === 'system' ? '<span class="ap-prev-win ap-prev-alt"><i class="ap-prev-side"></i><i class="ap-prev-main"><b></b><b class="w"></b><b></b></i></span>' : ''}
+    </span>`;
 
   function _renderApariencia(b) {
-    const act = _temaActual();
-    const temas = ORDEN_TEMAS.filter(t => (window.JarvisThemes?.TEMAS || ORDEN_TEMAS).includes(t));
-    const tinte = window.JarvisThemes?.tinte?.() || { matiz: 0, saturacion: 100, profundidad: 0 };
+    const T = _TH();
+    const ap = T.actual?.() || { modo: 'system', acento: 'blue', contraste: 'std' };
+    const MODOS = T.MODOS || ['system', 'light', 'dark'];
+    const ACENTOS = T.ACENTOS || ['blue'];
     const idioma = window.JarvisI18n?.lang?.() || 'es';
 
-    const espectro = `
-      <div class="ap-spec" id="ap-spec" role="radiogroup" aria-label="${esc(_t('Tema de color'))}">
-        ${temas.map(t => {
-          const [n, bg0, bg1, ln, ac] = TEMA_META[t];
-          return `<button class="ap-t${t === act ? ' on' : ''}${_esClaro(t) ? ' claro' : ''}" type="button"
-                    role="radio" aria-checked="${t === act}" data-tema="${t}" title="${esc(n)}"
-                    style="--t-bg:${bg0};--t-pn:${bg1};--t-ln:${ln};--t-ac:${ac}">
-                    <span class="ap-t-p" aria-hidden="true"></span>
-                    <span class="ap-t-n">${esc(n)}</span>
-                  </button>`;
-        }).join('')}
-      </div>
-      <p class="ap-spec-cap" id="ap-cap"></p>`;
-
-    const sliders = `
-      <div class="ap-ton" data-key="Tonalidad">
-        ${[['h', 'matiz', -40, 40, 1, tinte.matiz, '°'],
-           ['s', 'saturación', 50, 150, 5, tinte.saturacion, '%'],
-           ['p', 'profundidad', -3, 3, 1, tinte.profundidad, '']].map(([k, l, mn, mx, st, v, u]) => `
-          <label class="ap-ton-r">
-            <span class="ap-ton-l">${esc(_t(l))}</span>
-            <span class="sx-slider">
-              <input type="range" id="ap-${k}" min="${mn}" max="${mx}" step="${st}" value="${v}" aria-label="${esc(_t(l))}">
-              <output id="ap-${k}-o"></output>
-            </span>
-          </label>`).join('')}
-        <button class="sx-btn gho sm" id="ap-reset" type="button" hidden>${esc(_t('Restablecer'))}</button>
-      </div>`;
-
-    // Escala de la app: un solo número (%) que agranda o achica TODA la
-    // interfaz. El motor vive en shared/escala.js (zoom en <html>); acá está
-    // la regla graduada con el detente en 100%.
+    // App scale: one % that grows or shrinks the WHOLE UI (shared/escala.js
+    // puts `zoom` on <html>); graduated slider with a detent at 100%.
     const escAct = window.JarvisEscala?.actual?.() ?? 100;
     const escMin = window.JarvisEscala?.MIN ?? 70;
     const escMax = window.JarvisEscala?.MAX ?? 150;
     const escDef = window.JarvisEscala?.DEF ?? 100;
-    // Detente del 100% sobre la pista: el centro del pulgar (15px) recorre de
-    // 7.5px a W−7.5px, así que la marca va en fracción·W + (7.5 − fracción·15).
+    // The thumb (15px) center runs from 7.5px to W−7.5px: the 100% mark sits at
+    // fraction·W + (7.5 − fraction·15).
     const fDef = (escDef - escMin) / (escMax - escMin);
     const detente = `calc(${(fDef * 100).toFixed(2)}% + ${(7.5 - fDef * 15).toFixed(2)}px)`;
-    const zoom = `
-      <div class="ap-esc" data-key="Escala de la app">
-        <label class="ap-ton-r ap-esc-r">
-          <span class="ap-ton-l">${esc(_t('tamaño'))}</span>
-          <span class="sx-slider">
-            <span class="ap-esc-track" style="--esc-det:${detente}">
-              <input type="range" id="ap-esc" min="${escMin}" max="${escMax}"
-                     step="${window.JarvisEscala?.PASO ?? 5}" value="${escAct}"
-                     aria-label="${esc(_t('Escala de la app'))}">
-              <span class="ap-esc-ends" aria-hidden="true"><i>${escMin}%</i><i>${escDef}%</i><i>${escMax}%</i></span>
-            </span>
-            <output id="ap-esc-o"></output>
-          </span>
-        </label>
-        <button class="sx-btn gho sm" id="ap-esc-reset" type="button" hidden>${esc(_t('Restablecer'))}</button>
-        <p class="ap-esc-cap">${esc(_t('Agranda o achica el workspace entero: franja, barra, cards, panel y el texto de las terminales. Es aparte del zoom del navegador y queda guardado.'))}</p>
+
+    const fila = (key, label, desc, control) => `
+      <div class="group-row" data-key="${esc(key)}">
+        <div class="group-row__text">
+          <span class="group-row__label">${esc(_t(label))}</span>
+          ${desc ? `<span class="group-row__desc">${esc(_t(desc))}</span>` : ''}
+        </div>
+        <div class="group-row__control">${control}</div>
+      </div>`;
+    const seg = (id, aria, opciones, actual, nativo) => `
+      <div class="seg" id="${id}" role="radiogroup" aria-label="${esc(_t(aria))}"${nativo ? ' data-i18n-skip' : ''}>
+        ${opciones.map(([v, l]) => `<button type="button" role="radio" data-op="${esc(v)}" aria-checked="${v === actual}">${esc(_t(l))}</button>`).join('')}
       </div>`;
 
-    b.innerHTML =
-      blk('banco', 'el workspace, en vivo', _BANCO, { wide: true }) +
-      blk('temas', `${temas.length} ${_t('· ordenados por rueda de color')}`, espectro, { wide: true, key: 'Tema de color' }) +
-      blk('tonalidad', 'ajuste fino del tema', sliders, { key: 'Tonalidad' }) +
-      blk('escala', 'qué tan grande se ve todo', zoom, { key: 'Escala de la app' }) +
-      blk('interfaz', 'idioma y modo',
-        setRow('Idioma', 'Toda la interfaz, al instante.',
-          `<div class="sx-seg" id="ap-lang" role="radiogroup" aria-label="${esc(_t('Idioma'))}">
-             <button type="button" data-l="es" class="${idioma === 'es' ? 'on' : ''}">Español</button>
-             <button type="button" data-l="en" class="${idioma === 'en' ? 'on' : ''}">English</button>
-           </div>`, 'Idioma de la interfaz') +
-        setRow('Liquid Glass',
-          'Material de vidrio translúcido en barras, paneles, modales y botones. Apagado: superficies sólidas.',
-          sw('ap-glass', (window.JarvisGlass?.actual?.() ?? 'on') === 'on', 'Liquid Glass'),
-          'Liquid Glass') +
-        setRow('Auto-iniciar el preview móvil',
-          'En proyectos Expo, abre la pestaña móvil cuando detecta el Metro que levantó el agente.',
-          sw('ap-mob', localStorage.getItem('jarvis.autoMobilePreview') !== '0', _t('Auto-iniciar el preview móvil')),
-          'Auto-iniciar el preview móvil'),
-        { key: 'Interfaz' }) +
-      // Fondo del modo Glass: bloque propio (fondo-ui.js), justo debajo del interruptor de Liquid Glass.
-      blk('fondo', 'imagen detrás del vidrio', '<div id="ap-fondo"></div>', { wide: true, key: 'Fondo' });
-    window.JarvisFondoUI?.montar(b.querySelector('#ap-fondo'), { icon });
+    b.innerHTML = `
+      <div class="ap">
+        <section class="ap-sec" data-key="Modo">
+          <h3 class="group-title">${esc(_t('Modo'))}</h3>
+          <div class="ap-modos" id="ap-modos" role="radiogroup" aria-label="${esc(_t('Modo'))}">
+            ${MODOS.map((m) => `
+              <button type="button" class="ap-modo" role="radio" data-modo="${m}" aria-checked="${m === ap.modo}">
+                ${_previaModo(m)}
+                <span class="ap-modo-n">${esc(_t(_nombreAp('modo', m)))}</span>
+              </button>`).join('')}
+          </div>
+        </section>
+        <section class="ap-sec">
+          <div class="group">
+            ${fila('Color de acento', 'Color de acento', 'Interruptores, foco, selección y links. Nada más.', `
+              <div class="ap-acentos" id="ap-acentos" role="radiogroup" aria-label="${esc(_t('Color de acento'))}">
+                ${ACENTOS.map((a) => `<button type="button" class="ap-sw" role="radio" data-acento="${a}"
+                    aria-checked="${a === ap.acento}" aria-label="${esc(_t(_nombreAp('acento', a)))}"
+                    data-tip="${esc(_t(_nombreAp('acento', a)))}" style="--sw: var(--swatch-${a})"></button>`).join('')}
+              </div>`)}
+            ${fila('Contraste', 'Contraste', 'Más contraste en el texto secundario y los bordes.',
+              seg('ap-contraste', 'Contraste', (T.CONTRASTES || ['std', 'high']).map((c) => [c, _nombreAp('contraste', c)]), ap.contraste))}
+            ${fila('Idioma de la interfaz', 'Idioma', 'Toda la interfaz, al instante.',
+              seg('ap-lang', 'Idioma', [['es', 'Español'], ['en', 'English']], idioma, true))}
+            <div class="group-row ap-esc-row" data-key="Escala de la app">
+              <div class="group-row__text">
+                <span class="group-row__label">${esc(_t('Escala de la app'))}</span>
+                <span class="group-row__desc">${esc(_t('Agranda o achica el workspace entero: franja, barra, cards, panel y el texto de las terminales. Es aparte del zoom del navegador y queda guardado.'))}</span>
+              </div>
+              <div class="group-row__control ap-esc">
+                <span class="sx-slider">
+                  <span class="ap-esc-track" style="--esc-det:${detente}">
+                    <input type="range" id="ap-esc" min="${escMin}" max="${escMax}"
+                           step="${window.JarvisEscala?.PASO ?? 5}" value="${escAct}"
+                           aria-label="${esc(_t('Escala de la app'))}">
+                    <span class="ap-esc-ends" aria-hidden="true"><i>${escMin}%</i><i>${escDef}%</i><i>${escMax}%</i></span>
+                  </span>
+                  <output id="ap-esc-o"></output>
+                </span>
+                <button class="btn btn--ghost btn--sm" id="ap-esc-reset" type="button" hidden>${esc(_t('Restablecer'))}</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>`;
 
-    // ── Espectro: hover = previsualizar en el banco, click = elegir (y ahí se
-    //    despliega). Previsualizar NO toca el data-theme del documento: pisa las
-    //    variables --bk-* del banco, así el tema real no cambia hasta el click.
-    const cap = b.querySelector('#ap-cap');
-    const banco = b.querySelector('.ap-banco');
-    let tPrevia = 0;
-    const pintarCap = (t, previa) => {
-      const [n] = TEMA_META[t] || [t];
-      cap.innerHTML = `<b>${esc(n)}</b> <span class="sx-dim">${_esClaro(t) ? _t('claro') : _t('oscuro')} · ${esc(t)}</span>`
-        + (previa ? ` <span class="ap-previa">${esc(_t('vista previa — click para aplicarlo'))}</span>` : '');
-    };
-    const verPrevia = (t) => {
-      const m = TEMA_META[t]; if (!m || !banco) return;
-      banco.style.setProperty('--bk-bg', m[1]);
-      banco.style.setProperty('--bk-pn', m[2]);
-      banco.style.setProperty('--bk-ln', m[3]);
-      banco.style.setProperty('--bk-ac', m[4]);
-      banco.classList.toggle('previa', t !== _temaActual());
-      pintarCap(t, t !== _temaActual());
-    };
-    const soltarPrevia = () => {
-      clearTimeout(tPrevia);
-      ['--bk-bg', '--bk-pn', '--bk-ln', '--bk-ac'].forEach(p => banco?.style.removeProperty(p));
-      banco?.classList.remove('previa');
-      pintarCap(_temaActual(), false);
-    };
-    pintarCap(act, false);
-    b.querySelectorAll('.ap-t').forEach(x => {
-      x.addEventListener('pointerenter', () => {
-        clearTimeout(tPrevia);
-        tPrevia = setTimeout(() => verPrevia(x.dataset.tema), 70);
+    // ── radiogroups: click + arrow keys (roving) ──
+    const radios = (sel, attr, alElegir) => {
+      const cont = b.querySelector(sel);
+      const btns = Array.from(cont.querySelectorAll('[role="radio"]'));
+      const marcar = (x) => btns.forEach((y) => {
+        y.setAttribute('aria-checked', String(y === x));
+        y.tabIndex = y === x ? 0 : -1;
       });
-      x.addEventListener('focus', () => verPrevia(x.dataset.tema));
-      x.addEventListener('click', () => {
-        clearTimeout(tPrevia);
-        window.JarvisThemes?.aplicar?.(x.dataset.tema);
-        b.querySelectorAll('.ap-t').forEach(y => {
-          const on = y === x;
-          y.classList.toggle('on', on);
-          y.setAttribute('aria-checked', on);
-        });
-        soltarPrevia();
-        _pintarValores();
+      marcar(btns.find((x) => x.getAttribute('aria-checked') === 'true') || btns[0]);
+      cont.addEventListener('click', (e) => {
+        const x = e.target.closest('[role="radio"]'); if (!x) return;
+        marcar(x); alElegir(x.dataset[attr]);
       });
-    });
-    b.querySelector('#ap-spec').addEventListener('pointerleave', soltarPrevia);
-
-    // ── Tonalidad ──
-    const h = b.querySelector('#ap-h'), s = b.querySelector('#ap-s'), p = b.querySelector('#ap-p');
-    const reset = b.querySelector('#ap-reset');
-    const leer = () => ({ matiz: +h.value, saturacion: +s.value, profundidad: +p.value });
-    const pintarTon = () => {
-      const t = leer();
-      b.querySelector('#ap-h-o').textContent = `${t.matiz > 0 ? '+' : ''}${t.matiz}°`;
-      b.querySelector('#ap-s-o').textContent = `${t.saturacion}%`;
-      b.querySelector('#ap-p-o').textContent = `${t.profundidad > 0 ? '+' : ''}${t.profundidad}`;
-      reset.hidden = t.matiz === 0 && t.saturacion === 100 && t.profundidad === 0;
+      cont.addEventListener('keydown', (e) => {
+        const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        const i = btns.findIndex((x) => x.getAttribute('aria-checked') === 'true');
+        const x = btns[(i + d + btns.length) % btns.length];
+        marcar(x); x.focus(); alElegir(x.dataset[attr]);
+      });
     };
-    [h, s, p].forEach(el => {
-      // input = aplicación viva silenciosa · change = commit + theme-changed
-      el.addEventListener('input', () => { pintarTon(); window.JarvisThemes?.setTinte?.(leer(), { silencioso: true }); });
-      el.addEventListener('change', () => window.JarvisThemes?.setTinte?.(leer()));
-    });
-    reset.addEventListener('click', () => {
-      h.value = 0; s.value = 100; p.value = 0;
-      pintarTon(); window.JarvisThemes?.setTinte?.(leer());
-    });
-    pintarTon();
+    radios('#ap-modos', 'modo', (modo) => { T.aplicar?.({ modo }); _pintarValores(); });
+    radios('#ap-acentos', 'acento', (acento) => T.aplicar?.({ acento }));
+    // (data-op, not data-v: _pintarValores() writes into every [data-v] of the rail)
+    radios('#ap-contraste', 'op', (contraste) => T.aplicar?.({ contraste }));
+    radios('#ap-lang', 'op', (l) => window.JarvisI18n?.setLang?.(l));
 
-    // ── Escala de la app ──
-    // El slider se aplica al SOLTAR (change), no en cada input: el zoom cambia
-    // el tamaño físico del propio slider bajo el dedo, y aplicarlo por frame
-    // hace que el control se escape del cursor (arrastre pegajoso, valores que
-    // rebotan). Con las flechas del teclado, change dispara en cada tecla, así
-    // que ahí el ajuste igual se ve en vivo.
+    // ── App scale ──
+    // Applied on RELEASE (change), not on every input: the zoom changes the
+    // slider's own physical size under the pointer and per-frame application
+    // makes the control run away from the cursor. With the arrow keys, change
+    // fires on each key, so the adjustment is still live there.
     const esl = b.querySelector('#ap-esc'), eslOut = b.querySelector('#ap-esc-o');
     const eslReset = b.querySelector('#ap-esc-reset');
     const pintarEsc = () => {
@@ -921,16 +831,6 @@
       pintarEsc(); window.JarvisEscala?.aplicar?.(esl.value);
     });
     pintarEsc();
-
-    b.querySelector('#ap-lang').addEventListener('click', (e) => {
-      const btn = e.target.closest('button'); if (!btn) return;
-      b.querySelectorAll('#ap-lang button').forEach(x => x.classList.toggle('on', x === btn));
-      window.JarvisI18n?.setLang?.(btn.dataset.l);
-    });
-    b.querySelector('#ap-glass')?.addEventListener('change', (e) =>
-      window.JarvisGlass?.aplicar(e.target.checked ? 'on' : 'off'));
-    b.querySelector('#ap-mob').addEventListener('change', (e) =>
-      localStorage.setItem('jarvis.autoMobilePreview', e.target.checked ? '1' : '0'));
   }
 
   /* ═══════════════════════════════════════════════════════════

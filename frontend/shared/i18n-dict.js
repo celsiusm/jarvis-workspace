@@ -2808,4 +2808,22 @@
     "Modelos que corren en esta máquina.": "Models running on this machine.",
     "Servicio compatible con OpenAI.": "OpenAI-compatible service.",
   });
+
+  // Design system 2026-12: Apariencia (Modo × Acento × Contraste) + primitives
+  window.JarvisI18n.agregar({
+    "Sistema": "System",
+    "Claro": "Light",
+    "Oscuro": "Dark",
+    "Color de acento": "Accent color",
+    "Interruptores, foco, selección y links. Nada más.": "Switches, focus, selection and links. Nothing else.",
+    "Contraste": "Contrast",
+    "Estándar": "Standard",
+    "Alto": "High",
+    "Más contraste en el texto secundario y los bordes.": "More contrast on secondary text and borders.",
+    "Azul": "Blue",
+    "Cielo": "Sky",
+    "Turquesa": "Teal",
+    "Mono": "Mono",
+    "Modo, color de acento, contraste, idioma y escala. Se aplica al instante.": "Mode, accent color, contrast, language and scale. Applied instantly.",
+  });
 })();

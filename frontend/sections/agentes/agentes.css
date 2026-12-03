@@ -3,22 +3,11 @@
    Neutro y suave: los AGENTES traen el color y el movimiento. Superficies
    con tokens --ob-* (sirve en los 24 temas, claros incluidos); sin
    backdrop-filter (pantalla completa sobre xterm vivo — regla de perf).
-   Los 12 colores de identidad (--ag-<color>) son la única paleta propia:
-   identidad del agente, igual en claro y oscuro (como los logos de CLI).
+   Los 12 colores de identidad (--ag-<color>) viven en shared/tokens.css
+   (rediseño 2026-12: croma −20%): identidad del agente, igual en claro y
+   oscuro (como los logos de CLI).
 ═══════════════════════════════════════════════════════════════ */
 :root {
-  --ag-violeta: oklch(62% 0.2 293);
-  --ag-azul: oklch(62% 0.19 258);
-  --ag-turquesa: oklch(70% 0.13 183);
-  --ag-verde: oklch(70% 0.17 152);
-  --ag-amarillo: oklch(86% 0.17 92);
-  --ag-ambar: oklch(78% 0.16 72);
-  --ag-naranja: oklch(68% 0.2 45);
-  --ag-rojo: oklch(62% 0.22 25);
-  --ag-rosa: oklch(65% 0.22 355);
-  --ag-marron: oklch(56% 0.09 55);
-  --ag-grafito: oklch(38% 0.005 260);
-  --ag-gris: oklch(68% 0.005 260);
   --ag-ojo: oklch(99% 0 0);
   --ag-ease: cubic-bezier(.2, .8, .2, 1);
 }

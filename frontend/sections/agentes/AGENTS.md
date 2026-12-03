@@ -20,9 +20,9 @@ sidebar's «Agentes» or `?agente=<id>`. Backend: `plotspace/routers/agentes.py`
     panel, settings page, «Nuevo agente» modal, live browser view with
     «Tomar el control», mic dictation, WS events (`evento(d)`, forwarded by
     `shell/workspace.js` for `TIPOS_WS`).
-  - `agentes.css` — neutral surfaces with `--ob-*` (works in all 24 themes); the
-    only own palette is the 12 identity colors `--ag-<color>`; mood animations;
-    no `backdrop-filter`.
+  - `agentes.css` — neutral surfaces with `--ob-*` (light and dark modes); the
+    only own palette is the 12 identity colors `--ag-<color>`, which now live in
+    `shared/tokens.css` (20% less chroma, 2026-12); mood animations; no `backdrop-filter`.
   - `__tests__/agentes.test.js` — Node tests of the two pure modules.
 - **Model:** ONE chooser (`_htmlModelos(cli, modelo, ctx)`) serves the «Nuevo agente»
   modal (`ctx 'n'`), the settings page (`'aj'`) and the header menu (`'menu'`): search + the

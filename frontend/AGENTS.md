@@ -10,12 +10,18 @@ frontend/
 │   ├── workspace.html  # served on GET /workspace
 │   └── workspace.js    # "glue": boots everything, WebSockets, navigation, TTS
 ├── shared/
-│   ├── tokens.css      # ★ CANONICAL DESIGN SYSTEM (--ob-*) + utilities — see below
-│   ├── ui.js           # ★ global icon() / toast() / confirmar() / pedirTexto() / cliLogo()
-│   ├── themes.js       # ★ theme system (html[data-theme], localStorage jarvis.theme)
+│   ├── DESIGN.md       # ★ THE design-system guide: tokens, type, primitives, do/don't — read it first
+│   ├── tokens.css      # ★ tokens (--ob-*, type, space, radii, elevation, motion) + @font-face
+│   ├── controls.css    # ★ primitives: .btn .btn-icon .input .seg .switch .tab .row .group .badge .kbd .dot .menu .tip, toast, dialog
+│   ├── tip.js          # ★ the one tooltip engine (data-tip; auto-upgrades button titles)
+│   ├── ui.js           # ★ icon() / toast() / confirmar() / pedirTexto() / dialogo() / menu() / popover() / cliLogo() (also window.ui)
+│   ├── themes.js       # ★ Mode × Accent × Contrast (html[data-mode|data-accent|data-contrast], localStorage jarvis.apariencia)
 │   ├── icons/          # vendored CLI logos (lobehub 1.91.0): claude, codex, gemini…
 │   ├── base.css        # reset, base layout + shell/terminal styles
-│   └── __tests__/themes.test.js  # Node suite for pure theme logic
+│   └── __tests__/      # Node suites (themes, tip, i18n, …)
+├── vendor/
+│   ├── fonts/          # Inter Variable (opsz) + JetBrains Mono Variable, SIL OFL (license files inside)
+│   └── xterm/
 └── sections/
     ├── home/           # landing (home.js + home.css)
     ├── sidebar/        # left sidebar: nav, Bandeja/Actividad flyouts, Recientes, account footer (sidebar.js + sidebar-pure.js)
@@ -35,58 +41,62 @@ All of `frontend/` is mounted at `/static`. A section is served under
 `/static/sections/<name>/<file>`. When you change JS or CSS, **bump the `?v=N`**
 of its `<link>`/`<script>` in `shell/workspace.html` (or `index.html` for home).
 
-## Custom background (Glass mode)
+## Design system (MANDATORY) — `shared/DESIGN.md`
 
-`shared/fondo.js` (engine, loaded in the body start like `glass.js`) + `shared/fondo.css` (loaded after `liquid-glass.css`).
-- Everything hangs off `:root[data-glass="on"][data-fondo="on"]`; the engine sets `data-fondo` and the `--gw-*` vars (`--gw-blur/-dim/-sat/-term/-panel/-img`) synchronously on boot.
-- **The blur lives on the static `#jw-fondo` layer, not in `backdrop-filter` on panels** (a live xterm canvas next to a backdrop-filter repaints every frame). Surfaces are a veil whose opacity (`--gw-p`/`--gw-t`) also blends neutral → theme color (weight = opacity²: glass = neutral, 100% = the theme's solid colors; light themes use a milky veil, terminals stay graphite): use `--gw-s-void/-0/-1/-term` for a NEW structural surface, and add its selector to `fondo.css`. Small controls and floats keep their fill (they must read on any image).
-- xterm: `allowTransparency` only while a background is active (`terminal.js` `_aplicarTransparencia` recreates the CanvasAddon on `fondo-changed`). Monaco and the remote-browser pages stay opaque on purpose.
-- The settings block is `sections/settings/fondo-ui.js` (pure `html()` + `montar()`); tests in `shared/__tests__/fondo.test.js` and `sections/settings/__tests__/fondo-ui.test.js`.
+Neutral "Codex-family" UI (redesign 2026-12). `shared/tokens.css` is the only source of
+tokens; `shared/controls.css` the only primitives. Read `shared/DESIGN.md` before styling.
+Hard rules:
 
-## "Obsidian Glass" design system (MANDATORY)
-
-`shared/tokens.css` is the ONLY source of truth for tokens. Hard rules:
-
-- **Colors**: ALWAYS `var(--ob-*)` (oklch). Never hex/oklch literals in chrome.
-  Legacy names (`--bg-app`, `--sb-*`, `--hc-*`, `--violet`…) are compatibility aliases —
-  don't use them in new code.
-- **Color is SIGNAL, not decoration**: violet = life/accent (agent thinking,
-  focus, CTA); green/amber/red = ONLY states; cyan = info/voice; **magenta =
-  the Home aurora**. Glow comes from a 1px border or text, never from filled blocks.
-- **Text**: floor `--ob-fg-2` for normal text (AA). `--ob-fg-3` only icons and
-  big labels; `--ob-fg-4` only disabled/placeholder.
-- **Typography**: `--font-ui` (Inter) UI · `--font-display` (Instrument Serif,
-  ONLY italic ≥20px) editorial moments · `--font-mono` (JetBrains Mono) data;
-  technical labels in mono UPPERCASE + `--ls-caps`. Sizes ONLY from the `--text-*` scale.
-- **Performance (live xterm.js)**: `backdrop-filter` ONLY on plane-2
-  (modals, floating menus, header), max 2 visible; FORBIDDEN in terminal containers.
-  Infinite animations ONLY transform/opacity/box-shadow. Never animate panel width/height.
-- **Forbidden**: emojis as icons (use `icon()` from shared/ui.js), native `alert()`/
-  `confirm()`/`prompt()` (use `toast()`/`confirmar()`/`pedirTexto()`),
+- **Colors**: ALWAYS tokens (`var(--ob-*)`). Never hex/rgb/oklch outside `tokens.css`.
+  Per-mode rules use `:root[data-mode="light"] …` (the old `data-theme` names are gone).
+  Legacy aliases (`--bg-app`, `--sb-*`, `--hc-*`, `--violet`…) and the deprecated shim
+  (`--lg-*`, `--ob-glass*`, glow/aurora/serif tokens) exist one more release: don't use them.
+- **Color is information**: chrome is neutral. The accent only marks switches, checks,
+  focus borders of text inputs, selection, links, the unseen dot and drop targets —
+  **primary buttons are ink** (`.btn--primary`), never accent. Status colors only for
+  state (`--ob-run` done · `--ob-work` needs you · `--ob-err` error · `--ob-info` info);
+  "working" is the neutral `.spinner`. No violet/pink/magenta look anywhere.
+- **Banned in chrome**: gradients (linear/radial/conic as decoration), glows, gloss, inner
+  bevels, `backdrop-filter`, decorative or infinite `@keyframes` (the spinner is the only
+  infinite animation; entrances are 100–200 ms fades). Only floats get a shadow
+  (`--shadow-pop` / `--shadow-dialog`); fixed chrome is a 1 px line + a lightness step.
+- **Type**: Inter (UI) + JetBrains Mono (code/terminal), vendored in `vendor/fonts/` — no
+  CDN fonts. Sizes from `--text-*` with `--leading-*`; weights 400/500/600; sentence case;
+  no uppercase mono labels, no letter-spaced caps, no serif display.
+- **Text floor** `--ob-fg-3`; `--ob-fg-4` only placeholder/disabled.
+- **Focus**: no ring for mouse users; text inputs = accent border; keyboard users get
+  `--focus-ring` only under `html[data-kbd]` (set on Tab by `ui.js`).
+- **Tooltips**: `data-tip` (+ `data-tip-kbd`) via `shared/tip.js`; every icon-only button
+  has one. Native `title` on buttons is upgraded automatically (`data-tip-skip` opts out).
+- **Menus/popovers/dialogs/toasts**: `ui.menu()`, `ui.popover()`, `ui.dialogo()` /
+  `confirmar()` / `pedirTexto()`, `toast()` — never a local dropdown/modal/alert.
+- **Performance (live xterm.js)**: nothing blurred or animated next to a terminal; never
+  animate panel width/height. Full-screen overlays: plain scrim (`--ob-overlay`), no blur.
+- **Forbidden**: emojis as icons (use `icon()`), native `alert()`/`confirm()`/`prompt()`,
   sci-fi fonts, scanlines, clip-path on scrolling containers.
-- **Utilities**: `.ob-glass` (plane-2 glass), `.ob-edge` (plane-1 gradient border),
-  `.ob-pip[data-state]` (breathing state), `.skeleton`, `.ob-spinner`, `.ob-label`;
-  motion via `--dur-1/2/3` + `--ease-out/snap`.
+- Legacy utilities still in `tokens.css` (`.ob-glass`, `.ob-edge`, `.ob-pip`, `.ob-label`,
+  `.ob-icon-btn`, `.skeleton`, `.ob-spinner`) are flattened; prefer the primitives.
 
-## Themes and logos
+## Appearance and logos
 
-- **`shared/themes.js`** exposes `window.JarvisThemes` with `aplicar(nombre)`, `actual()`,
-  `init()`, `TEMAS` (array), `normalizarTema`. `DEFAULT_TEMA = 'violeta'`. The theme is
-  written to `html[data-theme=<name>]`; the violet default sets no attribute. Tested in
-  `shared/__tests__/themes.test.js`.
-- **`shared/icons/`** — CLI SVGs (lobehub 1.91.0): `claude-color.svg`, `codex-color.svg`,
-  `gemini-color.svg`, `opencode.svg`, `qwen-color.svg`, etc. Add new CLIs here.
-- **`window.cliLogo(tipo, size)`** in `shared/ui.js` — helper returning `<img>` of the logo
-  (or text fallback if missing). Use anywhere a CLI type is shown (cards, «Nuevo agente», sidebar).
-- **Accent/backgrounds**: ONLY via `var(--ob-*)` in `tokens.css`, including theme overrides
-  under `[data-theme=<name>]`. Never hardcode hex in new sections.
+- **`shared/themes.js`** exposes `window.JarvisThemes`: `actual()` →
+  `{ modo: system|light|dark, acento: blue|sky|teal|green|orange|mono, contraste: std|high }`,
+  `aplicar(partial)`, `modoEfectivo()`, `init()` and the pure `normalizar/migrarTema/arrancar/
+  resolverModo/atributos` (tested in `shared/__tests__/themes.test.js`). It writes
+  `html[data-mode]` (always), `[data-accent]` (non-blue) and `[data-contrast="high"]`, updates
+  `<meta name="theme-color">` and fires `theme-changed`. Old `jarvis.theme` values migrate
+  once (violet/pink themes → neutral + Blue); `jarvis.tinte/.glass/.fondo` are deleted.
+- The 24 themes, Tonalidad, Liquid Glass and the custom background were REMOVED (2026-12) —
+  don't reintroduce them.
+- **`shared/icons/`** — CLI SVGs (lobehub 1.91.0). **`window.cliLogo(tipo, size)`** returns
+  the `<img>` (dark-glyph logos get `.cli-logo-inv`, which light mode undoes).
 
 ## Language (i18n ES⇆EN)
 
 The UI is authored in Spanish; `shared/i18n.js` translates the DOM at runtime against
 `shared/i18n-dict.js` (+ `JarvisI18n.agregar({...})` tables a module registers itself).
 Every new visible text needs its entry — with English on, nothing may stay in Spanish.
-- Text nodes and `title`/`placeholder`/`aria-label` are matched whole (whitespace
+- Text nodes and `title`/`placeholder`/`aria-label`/`data-tip` are matched whole (whitespace
   collapsed). Dynamic texts use **templates**: `"hace {t}": "{t} ago"` matches
   "hace 5 min". Same markers on both sides (`shared/__tests__/i18n-dict.test.js` checks
   it). A template with <6 fixed chars only matches when every captured value has a digit

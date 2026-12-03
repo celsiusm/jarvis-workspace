@@ -15,7 +15,7 @@
   --c-kw: oklch(78% 0.12 300); --c-fn: oklch(80% 0.10 235); --c-str: oklch(80% 0.11 150);
   --c-num: oklch(82% 0.12 65); --c-dec: oklch(80% 0.10 340); --c-com: var(--ob-fg-3); --c-punc: var(--ob-fg-3); --c-txt: var(--ob-fg-1);
 }
-:root[data-theme="papel"] .jw-ed, :root[data-theme="alba"] .jw-ed{
+:root[data-mode="light"] .jw-ed{
   --c-kw: oklch(46% 0.17 300); --c-fn: oklch(44% 0.14 245); --c-str: oklch(46% 0.13 150);
   --c-num: oklch(52% 0.15 50); --c-dec: oklch(48% 0.14 340); --c-txt: var(--ob-fg-0);
 }
@@ -52,7 +52,7 @@
   border-right: 1px solid color-mix(in oklch, var(--ob-fg-0) 6%, transparent); touch-action: none;
   transition: color .14s, background .14s, transform .19s var(--ez); }
 .jw-ed .ed-tab > svg{ width: 14px; height: 14px; flex: none; color: oklch(70% 0.11 var(--ed-h, 260)); }
-:root[data-theme="papel"] .jw-ed .ed-tab > svg, :root[data-theme="alba"] .jw-ed .ed-tab > svg{ color: oklch(52% 0.12 var(--ed-h, 260)); }
+:root[data-mode="light"] .jw-ed .ed-tab > svg{ color: oklch(52% 0.12 var(--ed-h, 260)); }
 .jw-ed .ed-tab .tn{ overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .jw-ed .ed-tab:hover{ color: var(--ob-fg-1); background: color-mix(in oklch, var(--ob-fg-0) 3%, transparent); }
 .jw-ed .ed-tab.active{ color: var(--ob-fg-0); background: var(--ob-bg-0); }
