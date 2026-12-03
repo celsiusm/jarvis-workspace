@@ -579,11 +579,12 @@ async def obtener_proyecto(project_id: int):
 @router.delete("/{project_id}")
 async def eliminar_proyecto(
     project_id: int,
-    keep_folder: bool = Query(False, description="Si true, NO borra la carpeta del disco — solo lo saca del workspace"),
+    keep_folder: bool = Query(True, description="Default: la carpeta queda intacta en el disco (sólo sale del workspace). keep_folder=false la BORRA."),
 ):
     """Elimina un proyecto: DB rows, sesiones tmux, preview server.
-    Si keep_folder=false (default), también borra la CARPETA del disco.
-    Si keep_folder=true, la carpeta queda intacta en disco y solo lo quita del workspace.
+    Por defecto la CARPETA queda intacta en el disco (es lo que hace la UI: «Quitar
+    del workspace»); sólo `keep_folder=false` explícito la borra. El default era
+    borrar: cualquier llamada a la API que olvidara el parámetro se llevaba el código.
 
     Orden importante (para que el rmtree no falle en silencio):
       1. Buscar terminal_ids del proyecto
