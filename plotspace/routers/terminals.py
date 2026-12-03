@@ -1687,7 +1687,9 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
       desplaza al dueño (los clientes de control conviven) ni toca el tamaño.
     """
     from plotspace.core.control_mode import (ClienteControl, armar_seed,
-                                           debe_resembrar, liberar_dueno,
+                                           captura_de_bloque,
+                                           debe_resembrar, descartar_capturado,
+                                           liberar_dueno,
                                            masa_capture, registrar_dueno,
                                            reseed_seguro, resolver_modos,
                                            seed_degradado, sincronizar_modos)
@@ -1814,13 +1816,13 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
             "'#{alternate_on}|#{cursor_x}|#{cursor_y}|#{pane_height}|"
             "#{mouse_any_flag}|#{mouse_button_flag}|#{mouse_all_flag}|"
             "#{keypad_cursor_flag}'")
-        ok2, cuerpo2 = await cliente.comando_con_respuesta(
-            f'capture-pane -p -e -t {cliente.pane} -S -{_SEED_LINEAS}')
+        ok2, cuerpo2, marca = await cliente.comando_con_respuesta(
+            f'capture-pane -p -e -t {cliente.pane} -S -{_SEED_LINEAS}', con_marca=True)
         if not ok1 or not ok2:
             raise RuntimeError(f'capture por control falló: {(cuerpo1 or cuerpo2)[:1]}')
         info = (cuerpo1[0] if cuerpo1 else '').split('|')
-        cap = '\n'.join(cuerpo2)
-        return info, cap
+        cap = captura_de_bloque(cuerpo2)
+        return info, cap, marca
 
     async def _hacer_seed(proteger: bool = False) -> bool:
         """Captura + drena la cola + siembra xterm. True si el WS sigue vivo.
@@ -1867,14 +1869,16 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
         seed_en_curso = True
         try:
             _drenar_cola()
+            base = cliente.salidas      # todo lo despachado hasta acá ya se tiró
             cliente.reanudar_lectura()
-            info, cap = [], ''
+            info, cap, marca = [], '', None
             for intento in range(2):
                 try:
-                    info, cap = await _capturar_seed_control()
+                    info, cap, marca = await _capturar_seed_control()
                 except Exception:
                     # Camino degradado: captura por subprocess (con timeout). Menos
                     # exacto (ventana de ms entre captura y drenaje) pero jamás muda.
+                    marca = None
                     try:
                         info, cap = await asyncio.to_thread(_capturar_seed_sync)
                     except Exception:
@@ -1883,10 +1887,12 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                     break
                 if intento == 0 and not cerrando:
                     await asyncio.sleep(0.3)
-            # Drenar lo encolado DURANTE la captura: con el camino serializado
-            # TODO lo anterior al %end ya está en la captura; re-aplicarlo
-            # encima del seed duplicaba el contenido.
-            _drenar_cola()
+            # Sacar de la cola lo que la captura YA contiene (llegó antes de su
+            # %end: re-aplicarlo encima del seed duplicaba el contenido) y
+            # CONSERVAR lo que llegó después — tirarlo todo perdía las líneas que
+            # la app escribió justo en ese instante (un «tick» faltante al volver
+            # a un proyecto). Sin marca (camino degradado), se vacía todo.
+            descartar_capturado(cola, None if marca is None else max(0, marca - base))
             # El decoder UTF-8 es INCREMENTAL: si el último chunk enviado dejó un
             # carácter multibyte a medias, su continuación estaba en lo que
             # acabamos de tirar — sin resetearlo, el primer byte POST-seed se
