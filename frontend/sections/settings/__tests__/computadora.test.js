@@ -15,7 +15,7 @@ ok('resumen del sistema: distro, WSL y arquitectura', () => {
 ok('estado de una parte: apagada > falta instalar > lista', () => {
   assert.deepStrictEqual(C.estadoParte({ activa: false, disponible: true }), { texto: 'Apagada', nivel: 'off' });
   assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: false }), { texto: 'Falta instalar', nivel: 'work' });
-  assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: true }), { texto: 'Lista', nivel: 'run' });
+  assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: true }), { texto: 'Lista para usar', nivel: 'run' });
 });
 
 ok('lo que falta y el diagnóstico (lo que falla primero)', () => {

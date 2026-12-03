@@ -157,8 +157,9 @@
 .agv-marca > svg { flex: none; width: 15px; height: 15px; color: var(--ob-fg-3); }
 .agv-marca i { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; color: var(--ob-fg-3); }
 .agv-marca .link { font: inherit; }
-details.agv-marca-d { align-self: center; max-width: 90%; display: flex; flex-direction: column; align-items: center; }
-details.agv-marca-d > summary { list-style: none; cursor: default; padding: 2px var(--sp-2); border-radius: var(--radius-sm); }
+.agv-marca > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.agv-marca-d { align-self: center; width: fit-content; max-width: 90%; display: flex; flex-direction: column; align-items: center; }
+details.agv-marca-d > summary { max-width: 100%; list-style: none; cursor: default; padding: 2px var(--sp-2); border-radius: var(--radius-sm); }
 details.agv-marca-d > summary::-webkit-details-marker { display: none; }
 details.agv-marca-d > summary:hover { background: var(--ob-hover); color: var(--ob-fg-1); }
 .agv-marca-p {

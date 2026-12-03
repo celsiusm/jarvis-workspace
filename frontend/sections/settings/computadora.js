@@ -25,7 +25,7 @@
     if (!p) return { texto: '', nivel: 'off' };
     if (!p.activa) return { texto: t('Apagada'), nivel: 'off' };
     if (!p.disponible) return { texto: t('Falta instalar'), nivel: 'work' };
-    return { texto: t('Lista'), nivel: 'run' };
+    return { texto: t('Lista para usar'), nivel: 'run' };
   }
 
   /** «Falta: xdotool, DISPLAY» (o ''). */
