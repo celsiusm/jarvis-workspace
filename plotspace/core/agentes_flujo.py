@@ -1,0 +1,276 @@
+"""JARVIS — Agentes: capa PURA del flujo de un turno.
+
+Traduce lo que emite el CLI headless (`claude -p --output-format stream-json`)
+a los eventos que pinta el chat del agente, y decide qué pide permiso:
+
+  · `eventos(linea)`        una línea de stream-json → eventos del chat
+  · `paso_de(nombre, ent)`  una herramienta → {tipo, titulo, detalle} legible
+  · `categoria(nombre)`     a qué permiso del agente pertenece una herramienta
+  · `decidir(permisos, cat)` 'permitir' | 'preguntar' según lo que eligió la persona
+
+Sin E/S: todo testeable con líneas grabadas del CLI real.
+"""
+import json
+
+# ─── Permisos ─────────────────────────────────────────────────────────────────
+# Lo que la persona elige por agente (como OpenBot: «Preguntar» o «Permitir»).
+CATEGORIAS = ('comandos', 'archivos', 'navegador', 'escritorio', 'web')
+# Como OpenBot: todo lo que cambia algo arranca en «Preguntar»; mirar no pregunta
+# nunca (leer archivos, abrir/ver/scrollear páginas, buscar en la web).
+PERMISOS_DEFECTO = {
+    'comandos': 'preguntar',
+    'archivos': 'preguntar',
+    'navegador': 'preguntar',
+    'escritorio': 'preguntar',
+    'web': 'permitir',
+}
+# Del navegador, sólo lo que ACTÚA sobre la página pide permiso (por sitio).
+_NAV_ACTUA = {'navegador_click', 'navegador_escribir', 'navegador_tecla'}
+
+_ARCHIVOS = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'}
+_LECTURA = {'Read', 'Glob', 'Grep', 'LS', 'TodoWrite', 'Task', 'TaskCreate',
+            'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch'}
+_WEB = {'WebFetch', 'WebSearch'}
+PREFIJO_MCP = 'mcp__jarvis__'
+
+
+def herramienta_corta(nombre: str) -> str:
+    """`mcp__jarvis__navegador_abrir` → `navegador_abrir`."""
+    n = str(nombre or '')
+    return n[len(PREFIJO_MCP):] if n.startswith(PREFIJO_MCP) else n
+
+
+def categoria(nombre: str) -> str:
+    n = str(nombre or '')
+    corta = herramienta_corta(n)
+    if n in ('Bash', 'BashOutput', 'KillShell', 'KillBash'):
+        return 'comandos'
+    if n in _ARCHIVOS:
+        return 'archivos'
+    if n in _WEB:
+        return 'web'
+    if corta in _NAV_ACTUA:
+        return 'navegador'
+    if corta.startswith('navegador_'):
+        return 'lectura'
+    if corta.startswith('pantalla_'):
+        return 'escritorio'
+    if n in _LECTURA or corta in ('recordar', 'olvidar', 'pedir_a_agente'):
+        return 'lectura'
+    return 'otro'
+
+
+def permisos_normalizados(p) -> dict:
+    """Mezcla lo guardado con los valores por defecto; valores raros → defecto.
+    `sitios` = hosts donde el navegador puede actuar sin preguntar («Siempre en
+    github.com»)."""
+    base = dict(PERMISOS_DEFECTO)
+    base['sitios'] = []
+    if isinstance(p, str):
+        try:
+            p = json.loads(p)
+        except ValueError:
+            p = {}
+    if isinstance(p, dict):
+        for k in CATEGORIAS:
+            if p.get(k) in ('preguntar', 'permitir'):
+                base[k] = p[k]
+        sitios = p.get('sitios')
+        if isinstance(sitios, list):
+            base['sitios'] = sorted({str(x).strip().lower() for x in sitios
+                                     if isinstance(x, str) and x.strip()})[:100]
+    return base
+
+
+def decidir(permisos, cat: str, sitio: str = '') -> str:
+    """'permitir' o 'preguntar'. Lectura y herramientas sin categoría no
+    molestan a la persona (son de solo mirar o internas del CLI). En el
+    navegador, un sitio permitido siempre no pregunta."""
+    if cat not in CATEGORIAS:
+        return 'permitir'
+    p = permisos_normalizados(permisos)
+    if cat == 'navegador' and sitio and sitio.lower() in p['sitios']:
+        return 'permitir'
+    return p[cat]
+
+
+# ─── Pasos legibles ───────────────────────────────────────────────────────────
+
+def _corto(v, n=160) -> str:
+    s = str(v or '').strip().replace('\n', ' ⏎ ')
+    return s if len(s) <= n else s[:n - 1] + '…'
+
+
+def motivo_de(entrada: dict) -> str:
+    """El «por qué» que el agente dejó en la llamada (Bash trae `description`;
+    las herramientas de Jarvis, `motivo`). Va bajo el título de la tarjeta."""
+    e = entrada if isinstance(entrada, dict) else {}
+    return _corto(e.get('motivo') or e.get('description') or '', 200)
+
+
+def paso_de(nombre: str, entrada: dict) -> dict:
+    """{tipo, titulo, detalle} de una herramienta, para la fila del paso.
+    `tipo` elige el ícono en la UI; `titulo` va traducido por el front."""
+    e = entrada if isinstance(entrada, dict) else {}
+    corta = herramienta_corta(nombre)
+    if nombre == 'Bash':
+        return {'tipo': 'comando', 'titulo': 'Ejecutó un comando', 'detalle': _corto(e.get('command'), 300)}
+    if nombre == 'Read':
+        return {'tipo': 'leer', 'titulo': 'Leyó un archivo', 'detalle': _corto(e.get('file_path'))}
+    if nombre == 'Write':
+        return {'tipo': 'crear', 'titulo': 'Escribió un archivo', 'detalle': _corto(e.get('file_path'))}
+    if nombre in ('Edit', 'MultiEdit', 'NotebookEdit'):
+        return {'tipo': 'editar', 'titulo': 'Editó un archivo',
+                'detalle': _corto(e.get('file_path') or e.get('notebook_path'))}
+    if nombre in ('Glob', 'Grep', 'LS'):
+        return {'tipo': 'buscar', 'titulo': 'Buscó en los archivos',
+                'detalle': _corto(e.get('pattern') or e.get('path'))}
+    if nombre == 'WebSearch':
+        return {'tipo': 'web', 'titulo': 'Buscó en la web', 'detalle': _corto(e.get('query'))}
+    if nombre == 'WebFetch':
+        return {'tipo': 'web', 'titulo': 'Leyó una página', 'detalle': _corto(e.get('url'))}
+    if corta == 'navegador_abrir':
+        return {'tipo': 'navegador', 'titulo': 'Abrió una página', 'detalle': _corto(e.get('url'))}
+    if corta == 'navegador_ver':
+        return {'tipo': 'navegador', 'titulo': 'Miró el navegador', 'detalle': ''}
+    if corta == 'navegador_click':
+        ref = e.get('ref')
+        return {'tipo': 'navegador', 'titulo': 'Hizo clic en el navegador',
+                'detalle': f'[{ref}]' if ref not in (None, '') else _corto(f'{e.get("x")}, {e.get("y")}')}
+    if corta == 'navegador_escribir':
+        return {'tipo': 'navegador', 'titulo': 'Escribió en el navegador', 'detalle': _corto(e.get('texto'), 80)}
+    if corta.startswith('navegador_'):
+        return {'tipo': 'navegador', 'titulo': 'Usó el navegador', 'detalle': _corto(e.get('tecla') or e.get('direccion') or '')}
+    if corta == 'pantalla_ver':
+        return {'tipo': 'pantalla', 'titulo': 'Miró la pantalla', 'detalle': ''}
+    if corta.startswith('pantalla_'):
+        return {'tipo': 'pantalla', 'titulo': 'Usó la computadora',
+                'detalle': _corto(e.get('texto') or e.get('tecla') or
+                                  (f'{e.get("x")}, {e.get("y")}' if 'x' in e else ''), 80)}
+    if corta == 'pedir_a_agente':
+        return {'tipo': 'agente', 'titulo': 'Le pidió algo a otro agente', 'detalle': _corto(e.get('agente'))}
+    if corta == 'recordar':
+        return {'tipo': 'memoria', 'titulo': 'Guardó un recuerdo', 'detalle': _corto(e.get('texto'))}
+    if corta == 'olvidar':
+        return {'tipo': 'memoria', 'titulo': 'Olvidó un recuerdo', 'detalle': ''}
+    if nombre in ('TodoWrite', 'TaskCreate', 'TaskUpdate'):
+        return {'tipo': 'plan', 'titulo': 'Actualizó su plan', 'detalle': ''}
+    if nombre == 'Task':
+        return {'tipo': 'agente', 'titulo': 'Delegó una subtarea', 'detalle': _corto(e.get('description'))}
+    return {'tipo': 'otro', 'titulo': 'Usó una herramienta', 'detalle': _corto(corta)}
+
+
+def _texto_resultado(contenido) -> str:
+    if isinstance(contenido, str):
+        return contenido
+    if isinstance(contenido, list):
+        partes = []
+        for b in contenido:
+            if isinstance(b, dict):
+                if b.get('type') == 'text':
+                    partes.append(b.get('text') or '')
+                elif b.get('type') == 'image':
+                    partes.append('[imagen]')
+        return '\n'.join(partes)
+    return ''
+
+
+# ─── Parser del stream-json ───────────────────────────────────────────────────
+
+def eventos(linea: str):
+    """Eventos del chat a partir de UNA línea del CLI:
+      {'t': 'sesion', 'id'}                         init: id de sesión para --resume
+      {'t': 'delta', 'texto'}                       texto en vivo
+      {'t': 'texto', 'texto'}                       bloque de texto completo
+      {'t': 'paso', 'id', 'herramienta', 'tipo', 'titulo', 'detalle', 'categoria'}
+      {'t': 'paso_fin', 'id', 'ok', 'resumen'}
+      {'t': 'fin', 'ok', 'texto', 'sesion', 'turnos', 'subtipo', 'ms'}
+    Líneas que no son JSON o no interesan → nada."""
+    linea = (linea or '').strip()
+    if not linea or linea[0] != '{':
+        return
+    try:
+        d = json.loads(linea)
+    except ValueError:
+        return
+    t = d.get('type')
+    if t == 'system' and d.get('subtype') == 'init':
+        if d.get('session_id'):
+            yield {'t': 'sesion', 'id': d['session_id']}
+    elif t == 'stream_event':
+        ev = d.get('event') or {}
+        if d.get('parent_tool_use_id'):
+            return                      # texto de un subagente: no es la respuesta
+        if ev.get('type') == 'content_block_delta':
+            delta = ev.get('delta') or {}
+            if delta.get('type') == 'text_delta' and delta.get('text'):
+                yield {'t': 'delta', 'texto': delta['text']}
+    elif t == 'assistant':
+        if d.get('parent_tool_use_id'):
+            return
+        for b in ((d.get('message') or {}).get('content') or []):
+            if not isinstance(b, dict):
+                continue
+            if b.get('type') == 'text' and (b.get('text') or '').strip():
+                yield {'t': 'texto', 'texto': b['text']}
+            elif b.get('type') == 'tool_use':
+                nombre = b.get('name') or '?'
+                p = paso_de(nombre, b.get('input') or {})
+                yield {'t': 'paso', 'id': b.get('id') or '', 'herramienta': herramienta_corta(nombre),
+                       'categoria': categoria(nombre), **p}
+    elif t == 'user':
+        if d.get('parent_tool_use_id'):
+            return
+        contenido = (d.get('message') or {}).get('content')
+        if not isinstance(contenido, list):
+            return
+        for b in contenido:
+            if isinstance(b, dict) and b.get('type') == 'tool_result':
+                texto = _texto_resultado(b.get('content'))
+                yield {'t': 'paso_fin', 'id': b.get('tool_use_id') or '',
+                       'ok': not b.get('is_error'), 'resumen': _corto(texto, 400)}
+    elif t == 'result':
+        yield {'t': 'fin', 'ok': not d.get('is_error'), 'texto': d.get('result') or '',
+               'sesion': d.get('session_id') or '', 'turnos': d.get('num_turns') or 0,
+               'subtipo': d.get('subtype') or '', 'ms': d.get('duration_ms') or 0}
+
+
+# ─── El mensaje del agente, acumulado ─────────────────────────────────────────
+
+def nuevo_turno() -> dict:
+    return {'texto': '', 'pasos': [], 'vivo': ''}
+
+
+def aplicar(turno: dict, ev: dict, ahora: float) -> dict:
+    """Acumula un evento en el estado del mensaje del agente (in place).
+    `texto` = lo dicho entre pasos se va juntando por bloques (párrafos);
+    `vivo` = el texto que está llegando ahora (deltas), se limpia al cerrar el bloque."""
+    t = ev.get('t')
+    if t == 'delta':
+        turno['vivo'] += ev['texto']
+    elif t == 'texto':
+        turno['vivo'] = ''
+        sep = '\n\n' if turno['texto'] else ''
+        turno['texto'] += sep + ev['texto'].strip()
+    elif t == 'paso':
+        turno['vivo'] = ''
+        turno['pasos'].append({'id': ev['id'], 'herramienta': ev['herramienta'],
+                               'tipo': ev['tipo'], 'titulo': ev['titulo'], 'detalle': ev['detalle'],
+                               'categoria': ev['categoria'], 'estado': 'corriendo',
+                               'inicio': ahora, 'fin': None, 'resumen': ''})
+    elif t == 'paso_fin':
+        for p in turno['pasos']:
+            if p['id'] == ev['id']:
+                p['estado'] = 'ok' if ev['ok'] else 'error'
+                p['fin'] = ahora
+                p['resumen'] = ev['resumen']
+                break
+    elif t == 'fin':
+        turno['vivo'] = ''
+        if not turno['texto'] and ev.get('texto'):
+            turno['texto'] = ev['texto'].strip()
+        for p in turno['pasos']:
+            if p['estado'] == 'corriendo':
+                p['estado'] = 'ok' if ev.get('ok') else 'error'
+                p['fin'] = ahora
+    return turno

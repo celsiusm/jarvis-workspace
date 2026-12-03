@@ -36,7 +36,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from plotspace.core.database import init_db, get_db
 from plotspace.core.events import broadcaster
-from plotspace.routers import browser, cuentas, fondo, fs, live, memory, mobile_preview, radio, review, orchestrator, plugins, projects, projects_files, system, tasks, terminals, voice, workspace
+from plotspace.routers import agentes, browser, cuentas, fondo, fs, live, memory, mobile_preview, radio, review, orchestrator, plugins, projects, projects_files, system, tasks, terminals, voice, workspace
 
 # Referencias a los background tasks del startup: asyncio solo guarda weakrefs
 # a las tasks, así que sin esto el GC podía recogerlas a mitad de ejecución.
@@ -536,6 +536,11 @@ async def _startup():
 
 
 async def _shutdown():
+    # Los Agentes: cortar los turnos en curso y cerrar sus navegadores.
+    try:
+        await asyncio.wait_for(agentes.cerrar_todo(), timeout=10)
+    except Exception:
+        pass
     # El libro del enjambre, a disco: un Ctrl+C o un SIGTERM no tienen por qué
     # dejar ciegos a los agentes. (El re-exec del updater NO pasa por acá —
     # execv no corre el shutdown de lifespan — así que lo guarda `_reexec()`.)
@@ -568,6 +573,7 @@ app.include_router(cuentas.router)  # /api/cuentas: vincular/switchear cuentas d
 app.include_router(radio.router)    # /api/radio: fuentes de la Radio (música local + Spotify)
 app.include_router(fondo.router)    # /api/fondo: imagen de fondo del modo Glass
 app.include_router(browser.router)  # /ws/browser: Browser server-side (Chromium + screencast)
+app.include_router(agentes.router)  # /api/bots + /ws/bots: Agentes persistentes (chat, computadora, MCP)
 
 # ─── Host / Origin (anti DNS-rebinding y CSRF). No hay token de acceso. ──────
 

@@ -81,11 +81,21 @@ class _Pool:
         self._browser = None
         self.vivas = 0
 
+    async def playwright(self):
+        """El driver de Playwright compartido (lo usan también los navegadores
+        persistentes de los Agentes, `core/agentes_pc.py`)."""
+        async with self._lock:
+            if self._pw is None:
+                from playwright.async_api import async_playwright
+                self._pw = await async_playwright().start()
+            return self._pw
+
     async def browser(self):
         async with self._lock:
             if self._browser is None or not self._browser.is_connected():
                 from playwright.async_api import async_playwright
-                self._pw = await async_playwright().start()
+                if self._pw is None:
+                    self._pw = await async_playwright().start()
                 try:
                     self._browser = await self._pw.chromium.launch(
                         headless=True, channel=_CHANNEL, args=_args_chromium())

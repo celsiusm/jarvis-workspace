@@ -262,6 +262,52 @@ def init_db():
     ''')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_project_notes_proj ON project_notes(project_id)')
 
+    # Agentes persistentes (sección «Agentes», estilo OpenBot/Grok Bot): cada uno
+    # con su identidad (nombre, avatar, color), sus instrucciones, el CLI que lo
+    # mueve (`claude -p --resume <sesion>`), la carpeta donde trabaja y qué le
+    # deja hacer la persona sin preguntar (`permisos`, JSON por categoría).
+    # Ver core/agentes.py.
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS agentes (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre        TEXT    NOT NULL,
+            instrucciones TEXT    NOT NULL DEFAULT '',
+            cli           TEXT    NOT NULL DEFAULT 'claude',
+            modelo        TEXT    NOT NULL DEFAULT 'sonnet',
+            color         TEXT    NOT NULL DEFAULT 'violeta',
+            forma         TEXT    NOT NULL DEFAULT 'gota',
+            project_id    INTEGER,
+            carpeta       TEXT    NOT NULL DEFAULT '',
+            permisos      TEXT    NOT NULL DEFAULT '{}',
+            computadora   INTEGER NOT NULL DEFAULT 0,
+            memoria       TEXT    NOT NULL DEFAULT '[]',
+            sesion        TEXT    NOT NULL DEFAULT '',
+            estado        TEXT    NOT NULL DEFAULT 'libre',
+            leido_hasta   INTEGER NOT NULL DEFAULT 0,
+            archivado     INTEGER NOT NULL DEFAULT 0,
+            creado        TEXT    NOT NULL,
+            actualizado   TEXT    NOT NULL,
+            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+        )
+    ''')
+    # La conversación: `rol` yo | agente | aviso. Un mensaje del agente guarda
+    # sus pasos (herramientas) en `pasos` (JSON) para plegarlos «N pasos en Xs».
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS agente_mensajes (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            agente_id  INTEGER NOT NULL,
+            rol        TEXT    NOT NULL,
+            texto      TEXT    NOT NULL DEFAULT '',
+            pasos      TEXT    NOT NULL DEFAULT '[]',
+            estado     TEXT    NOT NULL DEFAULT 'ok',
+            meta       TEXT    NOT NULL DEFAULT '{}',
+            ts         TEXT    NOT NULL,
+            dur_ms     INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (agente_id) REFERENCES agentes(id) ON DELETE CASCADE
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_agente_mensajes_ag ON agente_mensajes(agente_id, id)')
+
     # ── lápidas del Web Builder v1 ───────────────────────────────────────────
     # `web_pages`, `wb_chats` y `wb_chat_mensajes` murieron con el v1 (2026-07-11)
     # pero nadie hizo el DROP: quedaron en la DB de todos los que ya la tenían,
