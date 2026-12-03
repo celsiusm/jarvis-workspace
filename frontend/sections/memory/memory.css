@@ -43,6 +43,7 @@
   transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 .mem-prob b { font-weight: 600; color: var(--ob-work); font-variant-numeric: tabular-nums; }
+.mem-prob--info b { color: var(--ob-fg-2); }   /* orphans: information, not a problem */
 .mem-prob:hover { background: var(--ob-active); color: var(--ob-fg-0); }
 .mem-prob[aria-pressed="true"] { background: var(--ob-active); color: var(--ob-fg-0); box-shadow: inset 0 0 0 1px var(--ob-line-3); }
 

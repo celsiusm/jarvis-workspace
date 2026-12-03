@@ -2508,4 +2508,5 @@ window.JarvisI18n && window.JarvisI18n.agregar({
   "Categoría": "Category",
   "Automática (por los tags)": "Automatic (from the tags)",
   "autor: usuario · estado: vigente": "author: user · state: current",
+  "Sesión vencida — volvé a iniciar sesión": "Session expired — sign in again",
 });

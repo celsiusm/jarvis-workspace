@@ -181,7 +181,7 @@
           <span class="dot ${punt.conProblemas ? 'dot--work' : 'dot--run'}"></span>${esc(_t('{s} de {n} sin problemas').replace('{s}', punt.sanas).replace('{n}', _memorias.length))}</span>` : ''}
       </div>
       ${probs.length ? `<div class="mem-probs" role="group" aria-label="${esc(_t('Salud de la memoria'))}">
-        ${probs.map(p => `<button type="button" class="mem-prob" data-k="${p.k}" aria-pressed="${_saludK === p.k}">
+        ${probs.map(p => `<button type="button" class="mem-prob${M().esProblema(p.k) ? '' : ' mem-prob--info'}" data-k="${p.k}" aria-pressed="${_saludK === p.k}">
           <b>${p.n}</b>${esc(_t(SALUD[p.k] ? SALUD[p.k][p.n === 1 ? 1 : 0] : p.k))}</button>`).join('')}
       </div>` : ''}`;
   }
