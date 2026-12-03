@@ -150,3 +150,39 @@ def test_lo_staged_ajeno_con_espacios_en_el_nombre_tampoco_viaja():
     assert r.json()['ok'] is True, r.json()
     assert _git(d, 'show', '--name-only', '--format=', 'HEAD').split('\n')[0] == 'app.py'
     assert 'notas del otro.txt' not in _git(d, 'show', '--name-only', '--format=', 'HEAD')
+
+
+def test_commit_que_falla_no_deja_el_indice_a_medias():
+    """Un commit que git rechaza (hook que dice no, identidad sin configurar en
+    una máquina nueva) dejaba los archivos STAGED: un `git commit` posterior de
+    cualquier agente se los llevaba. Lo que la Review stageó se des-stagea; lo
+    que alguien ya tenía staged de antes queda como estaba."""
+    c, pid, d = _repo()
+    hook = os.path.join(d, '.git', 'hooks', 'pre-commit')
+    with open(hook, 'w') as f:
+        f.write('#!/bin/sh\necho "no se puede" >&2\nexit 1\n')
+    os.chmod(hook, 0o755)
+    _escribir(d, 'otro.py', 'x = 2\n')
+    _escribir(d, 'nuevo.py', 'y = 1\n')
+    _escribir(d, 'ya_staged.py', 'z = 1\n')
+    _git(d, 'add', 'ya_staged.py')
+    r = c.post(f'/api/projects/{pid}/review/commit',
+               json={'archivos': ['otro.py', 'nuevo.py', 'ya_staged.py'], 'mensaje': 'feat: x'})
+    assert r.json()['ok'] is False and 'no se puede' in r.json()['error']
+    st = _git(d, 'status', '--porcelain')
+    assert ' M otro.py' in st, st
+    assert '?? nuevo.py' in st, st
+    assert 'A  ya_staged.py' in st, st
+
+
+def test_sin_identidad_de_git_el_error_dice_que_hacer():
+    """Máquina nueva: git no sabe quién sos. En vez del párrafo crudo de git
+    («*** Please tell me who you are…»), una frase que dice qué configurar."""
+    msg = review._error_commit('', "Author identity unknown\n\n*** Please tell me who you are.\n\n"
+                               "Run\n\n  git config --global user.email \"you@example.com\"\n"
+                               "fatal: unable to auto-detect email address (got 'root@vm.(none)')")
+    assert 'user.name' in msg and 'user.email' in msg
+    assert 'Please tell me' not in msg
+    # cualquier otro error de git pasa tal cual (el motivo real del hook, etc.)
+    assert review._error_commit('', 'pre-commit: secreto detectado') == 'pre-commit: secreto detectado'
+    assert review._error_commit('', '') == 'git commit falló'

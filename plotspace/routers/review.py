@@ -64,6 +64,26 @@ def _error_git(out: str, err: str, defecto: str) -> str:
     return (err.strip() + '\n' + out.strip()).strip() or defecto
 
 
+_SIN_IDENTIDAD = re.compile(r'Author identity unknown|Please tell me who you are|'
+                            r'unable to auto-detect email address', re.I)
+
+
+def _error_commit(out: str, err: str) -> str:
+    """El error de un `git commit` para la persona. Sin identidad de git (máquina
+    nueva) git escupe un párrafo en inglés; se dice en una frase qué configurar.
+    Cualquier otro motivo (hook, secreto detectado…) pasa tal cual."""
+    texto = _error_git(out, err, 'git commit falló')
+    if _SIN_IDENTIDAD.search(texto):
+        from plotspace.core.idioma_ui import L
+        return L('Git todavía no sabe quién sos. Configurá tu nombre y email en una terminal: '
+                 'git config --global user.name "Tu nombre" && '
+                 'git config --global user.email "vos@ejemplo.com" — y volvé a commitear.',
+                 "Git doesn't know who you are yet. Set your name and email in a terminal: "
+                 'git config --global user.name "Your name" && '
+                 'git config --global user.email "you@example.com" — then commit again.')
+    return texto
+
+
 # ─── Atribución archivo→agente (lógica PURA, testeable sin git/DB) ────────────
 
 def _norm_path(p: str) -> str:
@@ -364,13 +384,21 @@ def commit_por_agente(project_id: int, body: dict = Body(default=None)):
             if not por_hunk:
                 # Camino de siempre: archivos enteros y commit acotado a esos paths
                 # (`commit -- paths` no arrastra lo que otro dejó staged).
+                _, previos = _git(cwd, 'diff', '--cached', '--name-only', '-z', '--', *rels)
+                ya_staged = {f for f in previos.split('\0') if f}
                 rc, out, err = _git_full(cwd, 'add', '--', *rels)
                 if rc != 0:
                     return {"ok": False, "error": _error_git(out, err, "git add falló")}
                 args = ['commit', '-m', mensaje] + (['-m', trailer] if trailer else []) + ['--', *rels]
                 rc, out, err = _git_full(cwd, *args, timeout=GIT_COMMIT_TIMEOUT)
                 if rc != 0:
-                    return {"ok": False, "error": _error_git(out, err, "git commit falló")}
+                    # Commit rechazado (hook, identidad de git sin configurar…): lo
+                    # que stageamos acá vuelve a como estaba — staged a medias, el
+                    # próximo `git commit` de cualquier agente se lo llevaba.
+                    mios = [r for r in rels if r not in ya_staged]
+                    if mios:
+                        _git(cwd, 'reset', '-q', '--', *mios)
+                    return {"ok": False, "error": _error_commit(out, err)}
                 _, hash_ = _git(cwd, 'rev-parse', '--short', 'HEAD')
                 return {"ok": True, "commit": hash_.strip(), "por_hunk": [], "omitidos": []}
 
@@ -406,7 +434,7 @@ def commit_por_agente(project_id: int, body: dict = Body(default=None)):
             rc, out, err = _git_full(cwd, *args, timeout=GIT_COMMIT_TIMEOUT)
             if rc != 0:
                 _git(cwd, 'reset', '-q', '--', *staged)    # no dejar el índice a medias
-                return {"ok": False, "error": _error_git(out, err, "git commit falló")}
+                return {"ok": False, "error": _error_commit(out, err)}
             _, hash_ = _git(cwd, 'rev-parse', '--short', 'HEAD')
             return {"ok": True, "commit": hash_.strip(), "por_hunk": subidos_por_hunk,
                     "omitidos": omitidos}
