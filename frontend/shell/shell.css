@@ -286,7 +286,8 @@ body:has(.voice-pill.dragging) .vp-grip { cursor: grabbing; }
   border-top: 1px solid var(--ob-line-1); font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
 .pal-foot .kbd { margin-right: var(--sp-1); }
 
-/* Breadcrumb link «Agentes» (agent mode) */
+/* Breadcrumb link «Agentes» (agent mode): same rhythm as «proyecto / rama» */
+.jw-crumb-ag { display: inline-flex; align-items: center; gap: var(--sp-1_5); min-width: 0; }
 .jw-crumb-lnk { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
 .jw-crumb-btn:hover .jw-crumb-lnk { color: var(--ob-fg-1); }
 
