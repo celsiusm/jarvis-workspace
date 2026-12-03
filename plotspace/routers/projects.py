@@ -621,14 +621,7 @@ async def eliminar_proyecto(
         for tid in terminal_ids:
             backend().matar_sesion_por_nombre(backend().nombre_sesion(tid))
 
-    # 2. Parar el preview server si está corriendo (lazy import por circular)
-    try:
-        from plotspace.routers.orchestrator import _detener_preview_si_existe
-        _detener_preview_si_existe(project_id)
-    except Exception as e:
-        print(f'[delete] No pude parar preview: {e}')
-
-    # 3. Limpiar DB
+    # 2. Limpiar DB
     conn = get_db()
     try:
         cursor = conn.cursor()
@@ -641,7 +634,7 @@ async def eliminar_proyecto(
     finally:
         conn.close()
 
-    # 4. Borrar la carpeta del disco (a menos que keep_folder=true)
+    # 3. Borrar la carpeta del disco (a menos que keep_folder=true)
     folder_deleted = False
     folder_error   = None
     ruta_abs = os.path.abspath(ruta) if ruta else ''

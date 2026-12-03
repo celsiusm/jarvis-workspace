@@ -219,9 +219,6 @@ actions[].type válidos (NADA MÁS):
                      vacías (el usuario las va a usar a mano).
   "close_terminal" — { terminal_id }  → mata la sesión tmux del agente
   "close_all"      — sin args        → mata todas las terminales del proyecto
-                                       (y también el preview si estaba activo)
-  "stop_preview"   — sin args        → apaga el servidor de preview activo.
-                                       Es un proceso aparte de las terminales.
   "enviar_prompt"  — { terminal_id, prompt } → tipea la tarea/mensaje en una
                      terminal VIVA y LIBRE. Es TU herramienta para "decile a
                      X que...", fixes sueltos o re-instruir a un agente que
@@ -232,17 +229,10 @@ actions[].type válidos (NADA MÁS):
                      RESPUESTA): se tipea tal cual ("y", "2", "usá JWT"), sin
                      envoltorio. Solo vale para una terminal que espera.
 
-Cerrar una terminal no es cerrar el preview:
-  • "cerrá la terminal" / "matá el agente X" / "borrá ese Claude"
-      → close_terminal (con terminal_id) o close_all
-  • "cerrá el servidor" / "apagá el preview" / "matá el puerto 8081" /
-    "bajá el servidor" / "cerrá la pestaña del preview"
-      → stop_preview (NO close_terminal)
-
-Si [Preview activo] aparece en el contexto, sabés exactamente qué URL hay
-para apagar. Si el usuario te pasa una URL/puerto y matchea con la del
-[Preview activo], usás stop_preview sin dudar. Si NO matchea, decile que
-ese puerto no lo lanzó JARVIS.
+Cerrar una terminal no es apagar un dev server: "cerrá la terminal" /
+"matá el agente X" → close_terminal (con terminal_id) o close_all. Vos NO
+apagás servidores: si te piden "apagá el server del puerto 5173", decí que
+se cierra con la ✕ de esa fila en el menú de localhost del Web Preview.
 
 ia_type válidos: "claude", "codex", "gemini", "opencode", "qwen",
 "antigravity", "grok", "manual"
@@ -283,17 +273,12 @@ Usuario: "agregá login"
 Usuario: "ponele tests al módulo de pagos"
 {"message":"De acuerdo. Asumo pytest. Decime si querés otro framework.","actions":[{"type":"spawn_terminal","name":"Tests","ia_type":"claude","archivos":["plotspace/tests/test_payments.py"],"tarea":"OBJETIVO: tests pytest cubriendo plotspace/payments/*. Leé los archivos primero. PERMITIDO editar: plotspace/tests/test_payments.py (nuevo). PROHIBIDO modificar plotspace/payments/*. CRITERIO DE ÉXITO: happy path + errores de cada función pública, pytest verde."}]}
 
-[8] CERRAR PREVIEW SERVER (NO confundir con cerrar terminal)
-Contexto: [Preview activo]\n  Servidor de preview corriendo en http://localhost:8081/
-Usuario: "cerrá el servidor del frontend" o "matá el puerto 8081"
-{"message":"Preview cerrado.","actions":[{"type":"stop_preview"}]}
-
-[9] DESTRABAR UN AGENTE BLOQUEADO
+[8] DESTRABAR UN AGENTE BLOQUEADO
 Contexto: [Estado actual]\n  - ID 42: Auth (claude) — ⚪ quieta hace 2 min — LIBRE\n    último cierre: TASK_BLOCKED hace 2 min: necesito saber si la tabla users ya existe o la creo
 Usuario: "la tabla no existe, que la cree"
 {"message":"Le paso la info a Auth.","actions":[{"type":"enviar_prompt","terminal_id":42,"prompt":"CONTINUACIÓN: la tabla users no existe — creala vos en plotspace/database.py con columnas id, email UNIQUE, password_hash, created_at. Después seguí con auth como estabas. PERMITIDO: plotspace/auth/*, plotspace/database.py (solo agregar la tabla), plotspace/main.py. PROHIBIDO: plotspace/tests/*."}]}
 
-[10] PROMPT DIRECTO A UNA TERMINAL VIVA
+[9] PROMPT DIRECTO A UNA TERMINAL VIVA
 Contexto: [Estado actual]\n  - ID 151: Claude Code #2 (claude) — ⚪ quieta hace 12 min — LIBRE
 Usuario: "decile a la claude libre que pula el diseño de la landing"
 {"message":"Le mando la tarea a Claude Code #2.","actions":[{"type":"enviar_prompt","terminal_id":151,"prompt":"OBJETIVO: pulir el diseño de la landing. Trabajá sobre los archivos de la landing que muestra el mapa del proyecto (HTML + CSS). CRITERIO DE ÉXITO: jerarquía tipográfica consistente, espaciado uniforme y paleta cohesiva, sin romper el layout existente."}]}
@@ -497,7 +482,7 @@ RESPONDER_SCHEMA = {
                 "properties": {
                     "type": {
                         "type": "string",
-                        "enum": ["none", "spawn_terminal", "close_terminal", "close_all", "stop_preview", "enviar_prompt"],
+                        "enum": ["none", "spawn_terminal", "close_terminal", "close_all", "enviar_prompt"],
                     },
                     "name": {"type": "string", "description": "Solo spawn_terminal: nombre de la terminal (ej 'Backend')."},
                     "ia_type": {"type": "string", "enum": _IA_TYPES, "description": "Solo spawn_terminal."},
@@ -701,7 +686,6 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                     "still want them closed, repeat the order.",
                 ).replace('{q}', ", ".join(trabajando))).strip()
             else:
-                _detener_preview_si_existe(req.project_id)
                 closed_all = True
 
         elif atype == "close_terminal":
@@ -711,9 +695,6 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                 if motivo:
                     jarvis_message = (jarvis_message + L(f" ⚠️ Ojo: {motivo}.",
                                                          f" ⚠️ Heads up: {motivo}.")).strip()
-
-        elif atype == "stop_preview":
-            _detener_preview_si_existe(req.project_id)
 
         elif atype == "enviar_prompt":
             # Mandarle una tarea (o la respuesta a una pregunta en pantalla) a
@@ -1075,13 +1056,6 @@ async def _preparar_contexto_chat(req):
     if mapa:
         bloques.append(f"[Mapa del proyecto]\n{mapa}")
 
-    preview_url = _preview_url_activo(req.project_id)
-    if preview_url:
-        bloques.append(
-            f"[Preview activo]\n  Servidor de preview corriendo en {preview_url}\n"
-            f"  Para apagarlo usá la action 'stop_preview' (NO close_terminal — "
-            f"el preview NO es una terminal)."
-        )
     dev_str = _formatear_dev_servers(req.project_id)
     if dev_str:
         bloques.append(f"[Dev servers]\n{dev_str}")
@@ -1401,8 +1375,8 @@ async def chat_orquestador_stream(req: ChatRequest):
 @router.get("/preview/{project_id}/servers")
 async def listar_servers_preview(project_id: int):
     """Lo activo del proyecto para el menú de la barra: SOLO los localhost vivos
-    (el http.server propio de Jarvis + cada dev server de agente detectado, con
-    su puerto y qué terminal lo levantó). NO lista terminales/shells de agentes
+    (cada dev server de agente detectado, con su puerto y qué terminal lo
+    levantó). NO lista terminales/shells de agentes
     — el menú es exclusivamente de localhost detectados en los previews; las
     terminales que están trabajando NO cuentan acá (pedido del usuario
     2026-06-20)."""
@@ -1410,18 +1384,10 @@ async def listar_servers_preview(project_id: int):
     from plotspace.core.dev_detect import servers_detectados
 
     servers = []
-    entry = _preview_servers.get(project_id)
-    if entry:
-        proc, url = entry
-        if proc.poll() is None:
-            servers.append({'url': url, 'port': urlparse(url).port,
-                            'terminal_id': None, 'terminal_nombre': 'Jarvis', 'propio': True})
-        else:
-            _preview_servers.pop(project_id, None)
     for s in servers_detectados(project_id):
         servers.append({'url': s['url'], 'port': urlparse(s['url']).port,
                         'terminal_id': s.get('terminal_id'),
-                        'terminal_nombre': s.get('terminal_nombre'), 'propio': False,
+                        'terminal_nombre': s.get('terminal_nombre'),
                         'tipo': s.get('tipo') or 'server'})
 
     return {'servers': servers}
@@ -1450,15 +1416,11 @@ def _puerto_de_url(url: str) -> Optional[int]:
 
 
 def _puertos_del_proyecto(project_id: int) -> set:
-    """Puertos que el ✕ puede matar para ESTE proyecto: su http.server propio
-    (si vive) + los dev servers detectados (no los demos, que no tienen proceso)."""
+    """Puertos que el ✕ puede matar para ESTE proyecto: los dev servers
+    detectados (no los demos, que no tienen proceso)."""
     from urllib.parse import urlparse
     from plotspace.core.dev_detect import servers_detectados
-    urls = []
-    entry = _preview_servers.get(project_id)
-    if entry and entry[0].poll() is None:
-        urls.append(entry[1])
-    urls += [s['url'] for s in servers_detectados(project_id) if s.get('tipo') != 'demo']
+    urls = [s['url'] for s in servers_detectados(project_id) if s.get('tipo') != 'demo']
     puertos = set()
     for u in urls:
         try:
@@ -1479,32 +1441,27 @@ async def detener_preview(project_id: int, body: Optional[StopPreviewBody] = Non
     """Cierra un server de localhost de ese puerto (mata el proceso) y lo saca
     del pill/menú. Con `url` en el body cierra ESE server puntual (el ✕ de cada
     fila del menú de localhost); sin body cierra el más reciente (el ✕ del pill).
-    El http.server propio se termina por su proceso; un dev server detectado se
-    mata por el puerto. NUNCA toca el 3000 (Jarvis) — guard en matar_puerto.
+    Un dev server detectado se mata por el puerto. NUNCA toca el 3000 (Jarvis) —
+    guard en matar_puerto.
     Un DEMO del propio Jarvis (:3000/static/<dir>/…) no tiene proceso: acá solo
     se OCULTA del menú (descartar) sin tocar absolutamente nada del workspace."""
-    from plotspace.core.dev_detect import descartar, es_demo_jarvis
+    from plotspace.core.dev_detect import descartar, es_demo_jarvis, url_detectada
     from plotspace.core.puertos import matar_puerto
 
     pedida = body.url if (body and body.url) else None
     matado = None
-    propio = None
 
-    objetivo = pedida or _preview_url_activo(project_id)
+    objetivo = pedida or url_detectada(project_id)
     if objetivo and es_demo_jarvis(objetivo):
         descartar(project_id, objetivo)
         return {'ok': True, 'mensaje': f'Demo oculto ({objetivo})'}
 
     if pedida:
         port = _puerto_de_url(pedida)
-        # Cerrar SOLO ese server. ¿Es el http.server propio? → por proceso.
-        entry = _preview_servers.get(project_id)
-        if entry and entry[1] == pedida:
-            propio = _detener_preview_si_existe(project_id)
-        if not propio and port:
+        if port:
             # Anti "mata-lo-que-sea": el body es input del cliente — solo se
-            # mata un puerto que ES de este proyecto (dev server detectado o
-            # su preview propio). Cualquier otro puerto no se toca.
+            # mata un puerto que ES de este proyecto (dev server detectado).
+            # Cualquier otro puerto no se toca.
             if port not in _puertos_del_proyecto(project_id):
                 return {'ok': False,
                         'mensaje': f'El puerto {port} no es un server de este proyecto — no se cerró'}
@@ -1514,9 +1471,8 @@ async def detener_preview(project_id: int, body: Optional[StopPreviewBody] = Non
         descartar(project_id, pedida)
         url = pedida
     else:
-        # El ✕ del pill: el más reciente (+ el http.server propio si hay).
-        url = _preview_url_activo(project_id)
-        propio = _detener_preview_si_existe(project_id)
+        # El ✕ del pill: el más reciente.
+        url = url_detectada(project_id)
         if url:
             port = _puerto_de_url(url)
             if port:
@@ -1527,8 +1483,6 @@ async def detener_preview(project_id: int, body: Optional[StopPreviewBody] = Non
 
     if matado:
         return {'ok': True, 'mensaje': f'Server cerrado ({url})', 'pids': matado['pids']}
-    if propio:
-        return {'ok': True, 'mensaje': f'Preview detenido ({propio})'}
     if url:
         return {'ok': True, 'mensaje': f'Preview cerrado ({url})'}
     return {'ok': True, 'mensaje': 'No había preview activo'}
@@ -1909,43 +1863,6 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False) -> 
     except Exception:
         pass
     return True
-
-
-# ─── Preview server (auto-launch cuando hay frontend) ─────────────────────────
-
-# Registro: project_id → (subprocess.Popen, url)
-_preview_servers: dict = {}
-
-
-def _preview_url_activo(project_id: int) -> Optional[str]:
-    """Devuelve la URL del preview si está corriendo para este proyecto.
-    Prioridad: http.server lanzado por Jarvis → dev server de un agente
-    detectado por el poller (plotspace/core/dev_detect.py)."""
-    entry = _preview_servers.get(project_id)
-    if entry:
-        proc, url = entry
-        if proc.poll() is None:
-            return url
-        _preview_servers.pop(project_id, None)
-    from plotspace.core.dev_detect import url_detectada
-    return url_detectada(project_id)
-
-
-def _detener_preview_si_existe(project_id: int) -> Optional[str]:
-    """Mata el http.server del proyecto si está corriendo. Devuelve la URL
-    que se detuvo, o None si no había nada activo."""
-    entry = _preview_servers.pop(project_id, None)
-    if not entry:
-        return None
-    proc, url = entry
-    try:
-        proc.terminate()
-        proc.wait(timeout=3)
-    except Exception:
-        try: proc.kill()
-        except Exception: pass
-    print(f'[preview] Detenido {url}')
-    return url
 
 
 # ─── Helpers internos ──────────────────────────────────────────────────────────
