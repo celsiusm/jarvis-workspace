@@ -279,7 +279,37 @@
     }).join('');
   }
 
-  const api = { esc, ms, animo, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
+  // ── Motores y modelos ────────────────────────────────────────────
+  const NOMBRE_MOTOR = { claude: 'Claude Code', opencode: 'OpenCode' };
+  const MODELOS_CLAUDE = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+
+  // Igual que core/agentes_motores.es_gratis: «free» como palabra del id.
+  function esGratis(modelo) { return /(^|[-:/_.])free($|[-:/_.])/i.test(String(modelo || '')); }
+
+  function etiquetaModelo(cli, modelo, t) {
+    t = t || ident;
+    const m = String(modelo || '');
+    if ((cli || 'claude') === 'claude') return MODELOS_CLAUDE[m] || (m ? m.charAt(0).toUpperCase() + m.slice(1) : 'Sonnet');
+    if (!m) return t('Predeterminado de OpenCode');
+    return m.includes('/') ? m.slice(m.indexOf('/') + 1) : m;
+  }
+
+  function filtrarModelos(lista, q) {
+    const f = String(q || '').trim().toLowerCase();
+    const xs = (lista || []).filter((m) => !f || String(m.id).toLowerCase().includes(f));
+    return xs.slice().sort((a, b) => (b.gratis ? 1 : 0) - (a.gratis ? 1 : 0));
+  }
+
+  // El equipo de un orquestador (en su orden) y los orquestadores de un agente.
+  function equipoDe(agentes, ids) {
+    const por = new Map((agentes || []).map((a) => [a.id, a]));
+    return (ids || []).map((i) => por.get(Number(i))).filter(Boolean);
+  }
+  function jefesDe(agentes, id) {
+    return (agentes || []).filter((a) => a.id !== id && (a.equipo || []).map(Number).includes(Number(id)));
+  }
+
+  const api = { esc, ms, animo, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
     transcurrido, items, separador, tarjeta, lugar, estadoPanel, tinta, md, recorte, FRASES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesPure = api;

@@ -1,0 +1,260 @@
+"""JARVIS — Agentes: los MOTORES que pueden mover a un agente.
+
+Un agente no está atado a Claude: cada uno elige su motor y su modelo.
+  · claude    `claude -p --resume … --output-format stream-json` (la suscripción de Claude)
+  · opencode  `opencode run --format json --session … -m <proveedor/modelo>` — cualquier
+              modelo de OpenCode: los GRATIS de OpenCode Zen (DeepSeek Flash, …), OpenRouter,
+              DeepSeek, Gemini, modelos locales (Ollama/LM Studio) y lo que la persona
+              tenga configurado.
+
+Así un agente con un modelo barato/gratis puede ORQUESTAR a otros más fuertes
+(`pedir_a_agente`), y cada uno corre con lo que mejor le sirve.
+
+Lo de OpenCode está verificado contra el CLI 1.19 (su código embebido):
+  · `run --format json` escribe una línea por evento: {type, timestamp, sessionID, part}
+    — `text` (part.text, bloque completo), `tool_use` (part.tool, part.callID,
+    part.state = {status: completed|error, input, output|error, time}), `step_start`,
+    `step_finish`, `reasoning` y `error` (error.data.message). No hay evento final:
+    el turno termina cuando termina el proceso.
+  · el mensaje entra por stdin; la config va inline en OPENCODE_CONFIG_CONTENT
+    (mcp local = {type: local, command: [...], environment}, plugin = [file://…],
+    instructions = [archivos], permission).
+  · en `run`, un permiso «ask» se RECHAZA solo salvo con `--auto`: por eso se lanza
+    con `--auto` y el que decide es el plugin de Jarvis (`agentes_opencode_plugin.js`,
+    `tool.execute.before` → la misma tarjeta «Permitir / Denegar» que los de Claude).
+
+Capa pura (sin E/S): argv, env, config, normalizar herramientas y `LectorOpenCode`.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+from plotspace.core import agentes_flujo as F
+
+MOTORES = ('claude', 'opencode')
+NOMBRES = {'claude': 'Claude Code', 'opencode': 'OpenCode'}
+MODELOS_CLAUDE = [
+    {'id': 'opus', 'nombre': 'Opus', 'nota': 'El más capaz'},
+    {'id': 'sonnet', 'nombre': 'Sonnet', 'nota': 'Rápido y capaz'},
+    {'id': 'haiku', 'nombre': 'Haiku', 'nota': 'El más rápido'},
+]
+# El modelo de OpenCode es «proveedor/modelo» (o vacío = el predeterminado de OpenCode).
+_RE_MODELO = re.compile(r'[A-Za-z0-9._\-\[\]:@+]{1,80}(?:/[A-Za-z0-9._\-\[\]:@+/]{1,120})?')
+
+
+def binario(cli: str) -> str:
+    """El ejecutable de cada motor (los tests/QA lo cambian por uno falso)."""
+    if cli == 'opencode':
+        return os.environ.get('JARVIS_AGENTES_OPENCODE') or 'opencode'
+    return os.environ.get('JARVIS_AGENTES_CLAUDE') or 'claude'
+
+
+def instalado(cli: str) -> bool:
+    return bool(shutil.which(binario(cli)))
+
+
+def modelo_valido(cli: str, modelo: str) -> bool:
+    if cli == 'opencode' and modelo == '':
+        return True
+    return bool(_RE_MODELO.fullmatch(modelo or ''))
+
+
+def modelo_por_defecto(cli: str) -> str:
+    return 'sonnet' if cli == 'claude' else ''
+
+
+def es_gratis(modelo: str) -> bool:
+    """OpenCode marca sus modelos gratis con «free» en el id (…-flash-free, …:free)."""
+    m = str(modelo or '').lower()
+    return bool(re.search(r'(^|[-:/_.])free($|[-:/_.])', m))
+
+
+def nombre_modelo(modelo: str) -> str:
+    """'opencode/deepseek-v4.1-flash-free' → 'deepseek-v4.1-flash-free' (para la UI)."""
+    m = str(modelo or '')
+    return m.split('/', 1)[1] if '/' in m else m
+
+
+def modelos_de_texto(salida: str) -> list:
+    """Salida de `opencode models` (un «proveedor/modelo» por línea) → lista para la UI,
+    los gratis primero."""
+    vistos, out = set(), []
+    for linea in (salida or '').splitlines():
+        m = linea.strip()
+        if not m or ' ' in m or '/' not in m or m in vistos or not _RE_MODELO.fullmatch(m):
+            continue
+        vistos.add(m)
+        out.append({'id': m, 'nombre': nombre_modelo(m), 'proveedor': m.split('/', 1)[0], 'gratis': es_gratis(m)})
+    return sorted(out, key=lambda x: (not x['gratis'], x['proveedor'] != 'opencode', x['id']))
+
+
+_cache_modelos: dict = {}
+
+
+def modelos(cli: str, refrescar: bool = False) -> dict:
+    """{'modelos': [...], 'error': str|None}. OpenCode consulta su catálogo (puede tardar):
+    se cachea 10 min."""
+    if cli == 'claude':
+        return {'modelos': [dict(m, gratis=False) for m in MODELOS_CLAUDE], 'error': None}
+    c = _cache_modelos.get(cli)
+    if c and not refrescar and time.time() - c[0] < 600:
+        return c[1]
+    if not instalado(cli):
+        r = {'modelos': [], 'error': 'no_instalado'}
+    else:
+        try:
+            p = subprocess.run([binario(cli), 'models'], capture_output=True, text=True, timeout=40,
+                               env={**os.environ, 'OPENCODE_DISABLE_AUTOUPDATE': '1'})
+            lista = modelos_de_texto(p.stdout)
+            r = {'modelos': lista, 'error': None if lista else ((p.stderr or p.stdout or '').strip()[:200] or 'sin modelos')}
+        except subprocess.TimeoutExpired:
+            r = {'modelos': [], 'error': 'timeout'}
+        except OSError as e:
+            r = {'modelos': [], 'error': str(e)[:200]}
+    _cache_modelos[cli] = (time.time(), r)
+    return r
+
+
+# ─── OpenCode: herramientas → los nombres de siempre ──────────────────────────
+# El chat, las categorías de permiso y los pasos hablan en «nombres de Claude»
+# (Bash, Edit, Read, mcp__jarvis__…): así se traduce lo de OpenCode.
+_OC_NOMBRES = {
+    'bash': 'Bash', 'read': 'Read', 'write': 'Write', 'edit': 'Edit', 'patch': 'Edit',
+    'multiedit': 'MultiEdit', 'apply_patch': 'Edit', 'glob': 'Glob', 'grep': 'Grep',
+    'list': 'LS', 'ls': 'LS', 'webfetch': 'WebFetch', 'websearch': 'WebSearch',
+    'todowrite': 'TodoWrite', 'todoread': 'TodoWrite', 'task': 'Task',
+}
+_OC_CLAVES = {'filePath': 'file_path', 'oldString': 'old_string', 'newString': 'new_string',
+              'notebookPath': 'notebook_path'}
+
+
+def herramienta_opencode(tool: str) -> str:
+    t = str(tool or '')
+    if t.startswith('jarvis_'):
+        return F.PREFIJO_MCP + t[len('jarvis_'):]
+    return _OC_NOMBRES.get(t, t)
+
+
+def entrada_opencode(args) -> dict:
+    a = args if isinstance(args, dict) else {}
+    return {_OC_CLAVES.get(k, k): v for k, v in a.items()}
+
+
+# ─── argv / env / config ──────────────────────────────────────────────────────
+
+def argv_opencode(agente: dict, binario_: str = 'opencode', directorio: str = '') -> list:
+    """OpenCode NO usa el cwd del proceso para su carpeta de trabajo (hereda PWD):
+    sin `--dir` corría los comandos en la carpeta desde la que se lanzó Jarvis."""
+    argv = [binario_, 'run', '--format', 'json', '--auto']
+    if directorio:
+        argv += ['--dir', directorio]
+    if agente.get('modelo'):
+        argv += ['-m', agente['modelo']]
+    if agente.get('sesion'):
+        argv += ['--session', agente['sesion']]
+    return argv
+
+
+def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: str) -> dict:
+    """La config inline del turno: el puente MCP de Jarvis, el plugin de permisos y
+    las instrucciones del agente. OpenCode ya no pregunta nada por su cuenta (el
+    plugin lo hace con las tarjetas de Jarvis)."""
+    return {
+        '$schema': 'https://opencode.ai/config.json',
+        'mcp': {'jarvis': {'type': 'local', 'command': list(mcp_cmd), 'environment': dict(mcp_env), 'enabled': True}},
+        'plugin': [f'file://{plugin}'],
+        'instructions': [instrucciones],
+        'permission': {'edit': 'allow', 'bash': 'allow', 'webfetch': 'allow'},
+    }
+
+
+def env_opencode(base: dict, config: dict, mcp_env: dict, directorio: str = '') -> dict:
+    env = dict(base)
+    if directorio:
+        env['PWD'] = directorio
+    env.update(mcp_env)                       # el plugin lee JARVIS_URL / _AGENTE_ID / _AGENTE_TOKEN
+    env['OPENCODE_CONFIG_CONTENT'] = json.dumps(config, ensure_ascii=False)
+    env['OPENCODE_DISABLE_AUTOUPDATE'] = '1'
+    return env
+
+
+# ─── Lector de `opencode run --format json` ──────────────────────────────────
+
+class LectorOpenCode:
+    """Convierte las líneas de OpenCode en los eventos del chat de siempre
+    (los mismos que `agentes_flujo.eventos` saca de Claude). Lleva estado: la
+    sesión se anuncia una vez, el texto se acumula y, como OpenCode no manda un
+    «resultado», `cerrar()` arma el fin con el código de salida."""
+
+    def __init__(self):
+        self.sesion = ''
+        self.textos: list = []
+        self.error = ''
+
+    def eventos(self, linea: str) -> list:
+        linea = (linea or '').strip()
+        if not linea or linea[0] != '{':
+            return []
+        try:
+            d = json.loads(linea)
+        except ValueError:
+            return []
+        out = []
+        sid = d.get('sessionID') or ''
+        if sid and not self.sesion:
+            self.sesion = sid
+            out.append({'t': 'sesion', 'id': sid})
+        t = d.get('type')
+        part = d.get('part') or {}
+        if t == 'text':
+            txt = str(part.get('text') or '').strip()
+            if txt:
+                self.textos.append(txt)
+                out.append({'t': 'texto', 'texto': txt})
+        elif t == 'tool_use':
+            state = part.get('state') or {}
+            nombre = herramienta_opencode(part.get('tool'))
+            entrada = entrada_opencode(state.get('input'))
+            p = F.paso_de(nombre, entrada)
+            cid = part.get('callID') or part.get('id') or ''
+            out.append({'t': 'paso', 'id': cid, 'herramienta': F.herramienta_corta(nombre),
+                        'categoria': F.categoria(nombre), **p})
+            ok = state.get('status') == 'completed'
+            res = state.get('output') if ok else (state.get('error') or state.get('output'))
+            if isinstance(res, (dict, list)):
+                res = json.dumps(res, ensure_ascii=False)
+            out.append({'t': 'paso_fin', 'id': cid, 'ok': ok, 'resumen': F._corto(res, 400)})
+        elif t == 'error':
+            err = d.get('error') or {}
+            msg = ((err.get('data') or {}).get('message') if isinstance(err, dict) else None) \
+                or (err.get('name') if isinstance(err, dict) else None) or str(err)
+            self.error = str(msg)[:400]
+        return out
+
+    def cerrar(self, codigo: int) -> dict:
+        ok = codigo == 0 and not self.error
+        texto = '\n\n'.join(self.textos) if ok else (self.error or 'OpenCode terminó con error.')
+        return {'t': 'fin', 'ok': ok, 'texto': texto, 'sesion': self.sesion, 'turnos': 0,
+                'subtipo': 'success' if ok else 'error', 'ms': 0}
+
+
+class LectorClaude:
+    """El de Claude es sin estado (su stream ya trae el `result`)."""
+
+    def eventos(self, linea: str) -> list:
+        return list(F.eventos(linea))
+
+    def cerrar(self, codigo: int):
+        return None
+
+
+def lector(cli: str):
+    return LectorOpenCode() if cli == 'opencode' else LectorClaude()
+
+
+def python_actual() -> str:
+    return sys.executable

@@ -2709,4 +2709,29 @@
     "El más rápido": "Fastest",
     "Agregá un dato": "Add a fact",
   });
+  // Agentes: motores (Claude Code · OpenCode), modelos gratis y equipo/orquestador
+  window.JarvisI18n.agregar({
+    "Reparte el trabajo entre su equipo": "Splits the work among its team",
+    "Orquesta a {n}": "Orchestrates {n}",
+    "Gratis": "Free",
+    "no instalado": "not installed",
+    "OpenCode mueve cualquier modelo: los gratis de OpenCode Zen (DeepSeek Flash y otros), Gemini, OpenRouter, modelos locales… los que tengas configurados.": "OpenCode runs any model: OpenCode Zen's free ones (DeepSeek Flash and others), Gemini, OpenRouter, local models… whatever you have configured.",
+    "Claude Code con tu suscripción de Claude.": "Claude Code with your Claude subscription.",
+    "Buscar modelo: deepseek, flash, gemini…": "Search model: deepseek, flash, gemini…",
+    "u otro: proveedor/modelo": "or another: provider/model",
+    "Predeterminado de OpenCode": "OpenCode default",
+    "El que tengas configurado en OpenCode": "Whatever you set in OpenCode",
+    "Buscando los modelos de OpenCode…": "Looking up OpenCode's models…",
+    "OpenCode no está instalado en esta máquina.": "OpenCode isn't installed on this machine.",
+    "Instalar OpenCode": "Install OpenCode",
+    "No pude leer los modelos de OpenCode.": "Couldn't read OpenCode's models.",
+    "Ningún modelo coincide.": "No model matches.",
+    "Creá otro agente para armarle un equipo.": "Create another agent to give it a team.",
+    "Su equipo": "Its team",
+    "Trabaja para": "Works for",
+    "Motor y modelo": "Engine and model",
+    "Equipo": "Team",
+    "Con un equipo, este agente se vuelve orquestador: planifica y le reparte el trabajo a los que marques, que pueden ser más fuertes que él (por ejemplo, un modelo gratis dirigiendo a Claude Opus).": "With a team, this agent becomes an orchestrator: it plans and hands the work to the ones you tick, which can be stronger than it (for example, a free model directing Claude Opus).",
+    "Orquesta a (opcional)": "Orchestrates (optional)",
+  });
 })();

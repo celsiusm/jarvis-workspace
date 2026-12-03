@@ -127,7 +127,7 @@
 /* ── Centro: cabecera ──────────────────────────────────────────── */
 .ag-main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ag-head { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 12px 0 18px; flex: none; border-bottom: 1px solid var(--ob-line-1); }
-.ag-nombre { display: flex; align-items: center; gap: 10px; min-width: 0; height: 36px; padding: 0 8px 0 4px; border-radius: 10px; }
+.ag-nombre { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 42%; flex: none; height: 36px; padding: 0 8px 0 4px; border-radius: 10px; }
 .ag-nombre:hover { background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); }
 .ag-nombre b { font-size: 16px; font-weight: 600; color: var(--ob-fg-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ag-lugar { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; min-width: 0; max-width: 260px;
@@ -136,6 +136,11 @@
 .ag-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ob-run); }
 .ag-dot.work { animation: ag-latido 1.4s infinite; }
 .ag-head-sp { flex: 1; }
+/* Con poco ancho cede SÓLO la carpeta: nombre, «Orquesta a N» y modelo no se encogen
+   (encoger aunque sea medio píxel ya les pone «…» a textos que entran justo). */
+.ag-head .ag-lugar { flex: 0 1 auto; }
+.ag-head .ag-eq-chip, .ag-head [data-a="modelo"] { flex: none; }
+.ag-head [data-a="modelo"] > span:first-child { min-width: 0; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ag-pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; font-size: 14px; font-weight: 500;
   color: var(--ob-fg-1); box-shadow: inset 0 0 0 1px var(--ob-line-2); flex: none; }
 .ag-pill:hover { color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); }
@@ -380,6 +385,47 @@
 .ag-pick-c button { width: 26px; height: 26px; border-radius: 50%; background: var(--ag-c); }
 .ag-pick-c button.on { box-shadow: 0 0 0 2px var(--ob-bg-1), 0 0 0 4px var(--ob-fg-0); }
 
+/* ── Motor y modelo · equipo ───────────────────────────────────── */
+.ag-motor { margin: 0 0 8px; }
+.ag-noinst { font-style: normal; font-size: 11px; margin-left: 6px; color: var(--ob-fg-4); }
+.ag-aj-nota2 { margin: 0 2px 10px; font-size: 13px; color: var(--ob-fg-3); line-height: 1.5; }
+.ag-gratis { flex: none; height: 20px; padding: 0 8px; border-radius: 10px; display: inline-flex; align-items: center; margin-left: 6px;
+  font-size: 11.5px; font-weight: 650; color: var(--ob-run); background: color-mix(in oklch, var(--ob-run) 14%, transparent); }
+.ag-mod { display: grid; gap: 8px; }
+.ag-mod-q, .ag-mod-in { width: 100%; height: 36px; padding: 0 12px; border-radius: 10px; border: 0; outline: 0; font: 13.5px var(--font-ui);
+  color: var(--ob-fg-0); background: var(--ob-bg-0); box-shadow: inset 0 0 0 1px var(--ob-line-2); }
+.ag-mod-q:focus, .ag-mod-in:focus { box-shadow: inset 0 0 0 1.5px var(--ob-fg-3); }
+.ag-mod-l { grid-template-columns: minmax(0, 1fr); max-height: 260px; overflow-y: auto; display: grid; gap: 2px; padding: 4px; border-radius: 12px; background: var(--ob-bg-0);
+  box-shadow: inset 0 0 0 1px var(--ob-line-1); scrollbar-width: thin; }
+.ag-mod-l > button { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px; border-radius: 9px; text-align: left; }
+.ag-mod-l > button:hover { background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); }
+.ag-mod-l > button.on { background: color-mix(in oklch, var(--ob-fg-0) 9%, transparent); box-shadow: inset 0 0 0 1.5px var(--ob-fg-1); }
+.ag-mod-l b { font-weight: 600; font-size: 13.5px; color: var(--ob-fg-0); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-mod-l i { font-style: normal; font-size: 12px; color: var(--ob-fg-3); margin-left: auto; flex: 0 10 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-mod-msg { margin: 6px 10px; font-size: 13px; color: var(--ob-fg-3); }
+.ag-mod-otro { display: flex; align-items: center; gap: 8px; }
+.ag-mod-otro > .ag-mod-in { flex: 1; min-width: 0; }
+.ag-pop .ag-mod-otro > button { display: inline-flex; align-items: center; width: auto; flex: none; }
+.ag-eq { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 4px; cursor: pointer; }
+.ag-eq + .ag-eq { border-top: 1px solid var(--ob-line-1); }
+.ag-eq input { width: 18px; height: 18px; accent-color: var(--ob-fg-0); flex: none; }
+.ag-eq-av { flex: none; display: grid; place-items: center; }
+.ag-eq-t { flex: 1; min-width: 0; display: grid; }
+.ag-eq-t b { font-weight: 600; font-size: 14px; color: var(--ob-fg-0); }
+.ag-eq-t i { font-style: normal; font-size: 12.5px; color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-eq-chip { gap: 6px; }
+.ag-eq-chip svg { flex: none; }
+.ag-eq-row { width: 100%; text-align: left; cursor: pointer; }
+.ag-eq-row:hover { background: color-mix(in oklch, var(--ob-fg-0) 4%, transparent); }
+.ag-eq-row > svg:last-child { color: var(--ob-fg-4); }
+.ag-pop.ancho { width: 360px; padding: 10px; }
+.ag-pop-h { padding: 2px 4px 8px; font-size: 12.5px; font-weight: 600; color: var(--ob-fg-3); }
+.ag-pop .ag-segm { grid-template-columns: 1fr; }
+.ag-n-eq { display: flex; flex-wrap: wrap; gap: 6px; }
+.ag-n-eq button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 6px; border-radius: 16px; font-size: 13px;
+  box-shadow: inset 0 0 0 1px var(--ob-line-2); }
+.ag-n-eq button.on { box-shadow: inset 0 0 0 2px var(--ob-fg-0); font-weight: 600; }
+
 /* ── Modal «Nuevo agente» ──────────────────────────────────────── */
 .ag-modal { position: fixed; inset: 0; z-index: 970; display: grid; place-items: center; padding: 20px;
   background: color-mix(in oklch, var(--ob-bg-void) 55%, transparent); animation: ag-fundido 180ms var(--ag-ease); font: 14px/1.45 var(--font-ui); color: var(--ob-fg-1); }
@@ -432,6 +478,8 @@
   .ag-side { display: none; }
   .ag-tr-in { padding: 16px 14px 8px; }
   .ag-pie { padding: 0 12px 12px; }
+  .ag-head .ag-lugar:not(.ag-eq-chip) { display: none; }
+  .ag-head .ag-eq-chip > span { display: none; }
   .ag-pick-f { grid-template-columns: repeat(5, 48px); }
   .ag-pick-c { grid-template-columns: repeat(6, 26px); }
 }

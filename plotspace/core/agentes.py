@@ -33,6 +33,7 @@ from datetime import datetime
 from typing import Optional
 
 from plotspace.core import agentes_flujo as F
+from plotspace.core import agentes_motores as M
 from plotspace.core.database import get_db
 
 # ─── Identidad ────────────────────────────────────────────────────────────────
@@ -42,8 +43,8 @@ COLORES = ('violeta', 'azul', 'turquesa', 'verde', 'amarillo', 'ambar',
            'naranja', 'rojo', 'rosa', 'marron', 'grafito', 'gris')
 FORMAS = ('circulo', 'canto', 'cuadro', 'rombo', 'nube', 'estrella', 'gota', 'poroto',
           'triangulo', 'flor', 'sol', 'mancha', 'antena')
-CLIS = ('claude',)
-MODELOS = {'claude': ('sonnet', 'opus', 'haiku')}
+CLIS = M.MOTORES                 # claude · opencode (core/agentes_motores.py)
+MAX_EQUIPO = 12
 MAX_NOMBRE = 40
 MAX_INSTRUCCIONES = 8000
 MAX_MENSAJE = 40000
@@ -70,8 +71,9 @@ def carpeta_defecto(nombre: str, base: str = None) -> str:
     return os.path.join(base or CARPETA_BASE, slug(nombre))
 
 
-def validar(datos: dict, parcial: bool = False) -> dict:
-    """Limpia lo que llega de la UI. Lanza ValueError con un motivo legible."""
+def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> dict:
+    """Limpia lo que llega de la UI. Lanza ValueError con un motivo legible.
+    `cli_actual` = el motor que ya tiene el agente (el modelo se valida contra él)."""
     out = {}
     if 'nombre' in datos or not parcial:
         nombre = str(datos.get('nombre') or '').strip()
@@ -80,16 +82,32 @@ def validar(datos: dict, parcial: bool = False) -> dict:
         out['nombre'] = nombre[:MAX_NOMBRE]
     if 'instrucciones' in datos:
         out['instrucciones'] = str(datos.get('instrucciones') or '').strip()[:MAX_INSTRUCCIONES]
+    cli = cli_actual
     if 'cli' in datos:
         cli = str(datos.get('cli') or 'claude')
         if cli not in CLIS:
-            raise ValueError(f'CLI no soportado: {cli}')
+            raise ValueError(f'Motor no soportado: {cli}')
         out['cli'] = cli
+        if 'modelo' not in datos and cli != cli_actual:
+            out['modelo'] = M.modelo_por_defecto(cli)      # cambió de motor: su modelo de siempre
     if 'modelo' in datos:
         modelo = str(datos.get('modelo') or '').strip()
-        if not re.fullmatch(r'[A-Za-z0-9._\-\[\]]{1,60}', modelo):
+        if not M.modelo_valido(cli, modelo):
             raise ValueError('Modelo inválido.')
         out['modelo'] = modelo
+    if 'equipo' in datos:
+        eq = datos.get('equipo') or []
+        if not isinstance(eq, list):
+            raise ValueError('El equipo tiene que ser una lista de agentes.')
+        ids = []
+        for x in eq:
+            try:
+                i = int(x)
+            except (TypeError, ValueError):
+                continue
+            if i > 0 and i not in ids:
+                ids.append(i)
+        out['equipo'] = json.dumps(ids[:MAX_EQUIPO])
     if 'color' in datos:
         c = str(datos.get('color') or '')
         out['color'] = c if c in COLORES else COLORES[0]
@@ -115,6 +133,10 @@ def validar(datos: dict, parcial: bool = False) -> dict:
 def _fila(row) -> dict:
     d = dict(row)
     d['permisos'] = F.permisos_normalizados(d.get('permisos'))
+    try:
+        d['equipo'] = [int(x) for x in json.loads(d.get('equipo') or '[]')]
+    except (ValueError, TypeError):
+        d['equipo'] = []
     try:
         d['memoria'] = json.loads(d.get('memoria') or '[]')
     except ValueError:
@@ -155,11 +177,12 @@ def crear(datos: dict) -> dict:
         v.setdefault('permisos', json.dumps(F.PERMISOS_DEFECTO))
         if not v.get('carpeta') and not v.get('project_id'):
             v['carpeta'] = carpeta_defecto(nombre)
+        cli = v.get('cli', 'claude')
         cols = ['nombre', 'instrucciones', 'cli', 'modelo', 'color', 'forma', 'project_id',
-                'carpeta', 'permisos', 'computadora']
-        vals = [v.get('nombre'), v.get('instrucciones', ''), v.get('cli', 'claude'),
-                v.get('modelo', 'sonnet'), v['color'], v['forma'], v.get('project_id'),
-                v.get('carpeta', ''), v['permisos'], v.get('computadora', 0)]
+                'carpeta', 'permisos', 'computadora', 'equipo']
+        vals = [v.get('nombre'), v.get('instrucciones', ''), cli,
+                v.get('modelo', M.modelo_por_defecto(cli)), v['color'], v['forma'], v.get('project_id'),
+                v.get('carpeta', ''), v['permisos'], v.get('computadora', 0), v.get('equipo', '[]')]
         cur = conn.execute(
             f'INSERT INTO agentes ({", ".join(cols)}, creado, actualizado) '
             f'VALUES ({", ".join("?" * len(cols))}, ?, ?)', (*vals, ts, ts))
@@ -188,7 +211,12 @@ def obtener(aid) -> Optional[dict]:
 
 
 def actualizar(aid, datos: dict) -> Optional[dict]:
-    v = validar(datos, parcial=True)
+    actual = obtener(aid) or {}
+    v = validar(datos, parcial=True, cli_actual=actual.get('cli') or 'claude')
+    # Una sesión es de UN motor y de UNA carpeta: retomarla desde otra cuelga a
+    # OpenCode y Claude no la encuentra. Si cambia cualquiera, arranca de cero.
+    if actual and any(k in v and v[k] != actual.get(k) for k in ('cli', 'project_id', 'carpeta')):
+        v['sesion'] = ''
     if not v:
         return obtener(aid)
     conn = get_db()
@@ -323,13 +351,10 @@ def listar() -> list:
 
 # ─── El CLI ───────────────────────────────────────────────────────────────────
 
-def bin_claude() -> str:
-    """El binario (los tests lo cambian por un CLI falso)."""
-    return os.environ.get('JARVIS_AGENTES_CLAUDE') or 'claude'
-
-
-def sistema_de(agente: dict, directorio: str, otros: list = None) -> str:
-    """Lo que el agente sabe de sí mismo (va con --append-system-prompt)."""
+def sistema_de(agente: dict, directorio: str, otros: list = None, equipo: list = None) -> str:
+    """Lo que el agente sabe de sí mismo (va con --append-system-prompt en Claude,
+    como archivo de `instructions` en OpenCode). `equipo` = [{nombre, motor, modelo}]
+    de los agentes que orquesta."""
     partes = [
         f'Sos «{agente["nombre"]}», un agente persistente de Jarvis Workspace. '
         f'Trabajás en la carpeta {directorio}. La persona te habla por chat: '
@@ -348,6 +373,15 @@ def sistema_de(agente: dict, directorio: str, otros: list = None) -> str:
     mem = [m for m in (agente.get('memoria') or []) if isinstance(m, dict) and m.get('texto')]
     if mem:
         partes.append('Lo que recordás (id · dato):\n' + '\n'.join(f'- [{m.get("id")}] {m["texto"]}' for m in mem))
+    if equipo:
+        lineas = '\n'.join(f'- «{e["nombre"]}» ({e.get("motor") or "?"}'
+                           + (f', {e["modelo"]}' if e.get('modelo') else '') + ')' for e in equipo)
+        partes.append(
+            'Sos el ORQUESTADOR de un equipo. Tu trabajo es planificar y repartir, no hacer el '
+            'trabajo pesado vos: dividí el pedido en partes, mandale cada parte al agente que '
+            'mejor la resuelva con pedir_a_agente (podés pedirle a varios a la vez), revisá lo que '
+            'te devuelven, pedí correcciones si hace falta y respondé a la persona con un resumen '
+            'de lo que hizo cada uno. Tu equipo:\n' + lineas)
     if otros:
         partes.append('Otros agentes de esta persona: ' + ', '.join(otros) + '.')
     if agente.get('instrucciones'):
@@ -579,15 +613,17 @@ class Motor:
             os.makedirs(directorio, exist_ok=True)
         except OSError:
             pass
-        binario = bin_claude()
+        cli = agente.get('cli') or 'claude'
+        binario = M.binario(cli)
         if not shutil.which(binario):
-            m = guardar_mensaje(aid, 'agente', 'No encuentro el CLI de Claude (`claude`). '
+            nombre_cli = M.NOMBRES.get(cli, cli)
+            m = guardar_mensaje(aid, 'agente', f'No encuentro {nombre_cli} (`{os.path.basename(binario)}`). '
                                 'Instalalo desde «Nuevo agente» y volvé a escribirme.', estado='error',
-                                meta={'codigo': 'no_instalado'})
+                                meta={'codigo': 'no_instalado', 'cli': cli})
             await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': m})
             fut = self._esperas.pop(msg_yo['id'], None)
             if fut and not fut.done():
-                fut.set_result('Ese agente no puede trabajar ahora (falta el CLI).')
+                fut.set_result('Ese agente no puede trabajar ahora (falta su CLI).')
             return
         inicio = time.time()
         turno = F.nuevo_turno()
@@ -596,13 +632,18 @@ class Motor:
         self._tarea_ok[aid] = set()
         await self._emit_estado(aid)
 
-        otros = [a['nombre'] for a in listar() if a['id'] != aid and not a['archivado']]
-        argv = argv_claude(agente, sistema_de(agente, directorio, otros),
-                           mcp_config(aid, self.token(aid), url_local()), binario)
+        todos = listar()
+        otros = [a['nombre'] for a in todos if a['id'] != aid and not a['archivado']]
+        por_id = {a['id']: a for a in todos}
+        equipo = [{'nombre': por_id[i]['nombre'], 'motor': M.NOMBRES.get(por_id[i]['cli'], por_id[i]['cli']),
+                   'modelo': M.nombre_modelo(por_id[i]['modelo'])}
+                  for i in (agente.get('equipo') or []) if i in por_id and i != aid]
+        sistema = sistema_de(agente, directorio, otros, equipo)
+        argv, env = self._lanzamiento(agente, cli, binario, sistema)
         proc = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT, cwd=directorio if os.path.isdir(directorio) else None,
-            env=env_agente(), limit=8 * 1024 * 1024)
+            env=env, limit=8 * 1024 * 1024)
         self._procs[aid] = proc
         prompt = msg_yo['texto']
         de = (msg_yo.get('meta') or {}).get('de')
@@ -621,6 +662,7 @@ class Motor:
         crudo: list = []
         ultimo_emit = 0.0
         sesion = None
+        lector = M.lector(cli)
         deadline = inicio + TIMEOUT_TURNO_S
         try:
             while True:
@@ -637,7 +679,7 @@ class Motor:
                     break
                 texto_l = linea.decode('utf-8', 'replace')
                 hubo = False
-                for ev in F.eventos(texto_l):
+                for ev in lector.eventos(texto_l):
                     hubo = True
                     if ev['t'] == 'sesion':
                         sesion = ev['id']
@@ -657,6 +699,14 @@ class Motor:
         finally:
             if proc.returncode is None:
                 proc.kill()
+        # Motores sin evento final (OpenCode): el fin sale del código de salida.
+        if fin is None and not turno.get('parado') and proc.returncode is not None:
+            fin = lector.cerrar(proc.returncode)
+            if fin:
+                sesion = fin.get('sesion') or sesion
+                if not fin['ok'] and crudo and fin['texto'].startswith('OpenCode terminó'):
+                    fin['texto'] = ' · '.join(crudo[-3:])
+                F.aplicar(turno, fin, time.time())
 
         if sesion and sesion != agente.get('sesion'):
             _set(aid, sesion=sesion)
@@ -684,6 +734,29 @@ class Motor:
         fut = self._esperas.pop(msg_yo['id'], None)
         if fut and not fut.done():
             fut.set_result(texto if estado == 'ok' else f'({estado}) {texto}'.strip())
+
+    def _lanzamiento(self, agente: dict, cli: str, binario: str, sistema: str) -> tuple:
+        """(argv, env) del turno según el motor del agente."""
+        aid = int(agente['id'])
+        url = url_local()
+        if cli == 'opencode':
+            from plotspace.core.datadir import ruta_data
+            base = ruta_data('agentes', str(aid))
+            os.makedirs(base, exist_ok=True)
+            instr = os.path.join(base, 'sistema.md')
+            with open(instr, 'w', encoding='utf-8') as f:
+                f.write(sistema)
+            puente = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'agentes_mcp.py')
+            plugin = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'agentes_opencode_plugin.js')
+            mcp_env = {'JARVIS_URL': url, 'JARVIS_AGENTE_ID': str(aid), 'JARVIS_AGENTE_TOKEN': self.token(aid)}
+            cfg = M.config_opencode([sys.executable, puente], mcp_env, plugin, instr)
+            directorio = agente.get('directorio') or ''
+            return (M.argv_opencode(agente, binario, directorio),
+                    M.env_opencode(env_agente(), cfg, mcp_env, directorio))
+        env = env_agente()
+        if agente.get('directorio'):
+            env['PWD'] = agente['directorio']
+        return (argv_claude(agente, sistema, mcp_config(aid, self.token(aid), url), binario), env)
 
     # ── pedido entre agentes (herramienta pedir_a_agente) ──
     async def pedir(self, aid, nombre_destino: str, mensaje: str, cadena: list = None) -> str:
@@ -723,6 +796,9 @@ class Motor:
         aid = int(aid)
         nombre = str(args.get('tool_name') or '')
         entrada = args.get('input') if isinstance(args.get('input'), dict) else {}
+        if args.get('motor') == 'opencode':          # lo manda el plugin de OpenCode
+            nombre = M.herramienta_opencode(nombre)
+            entrada = M.entrada_opencode(entrada)
         cat = F.categoria(nombre)
         agente = obtener(aid) or {}
         if cat == 'escritorio' and not agente.get('computadora'):

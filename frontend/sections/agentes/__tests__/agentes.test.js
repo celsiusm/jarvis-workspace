@@ -172,5 +172,25 @@ test('md: seguro (sin HTML del agente), código, negrita, links http', () => {
   assert.ok(!P.md('2*3*4').includes('<i>'), 'un producto no es cursiva');
 });
 
+test('motores y modelos: gratis, etiquetas, filtro', () => {
+  assert.ok(P.esGratis('opencode/deepseek-v4.1-flash-free') && P.esGratis('openrouter/x:free'));
+  assert.ok(!P.esGratis('opencode/freestyle') && !P.esGratis('sonnet'));
+  assert.strictEqual(P.etiquetaModelo('claude', 'opus'), 'Opus');
+  assert.strictEqual(P.etiquetaModelo(undefined, ''), 'Sonnet');
+  assert.strictEqual(P.etiquetaModelo('opencode', ''), 'Predeterminado de OpenCode');
+  assert.strictEqual(P.etiquetaModelo('opencode', 'opencode/deepseek-v4.1-flash-free'), 'deepseek-v4.1-flash-free');
+  assert.strictEqual(P.etiquetaModelo('opencode', 'openrouter/qwen/qwen3:free'), 'qwen/qwen3:free');
+  const lista = [{ id: 'anthropic/claude', gratis: false }, { id: 'opencode/deepseek-flash-free', gratis: true }, { id: 'google/gemini-flash', gratis: false }];
+  assert.deepStrictEqual(P.filtrarModelos(lista).map((m) => m.id)[0], 'opencode/deepseek-flash-free');
+  assert.deepStrictEqual(P.filtrarModelos(lista, 'FLASH').map((m) => m.id), ['opencode/deepseek-flash-free', 'google/gemini-flash']);
+  assert.strictEqual(P.NOMBRE_MOTOR.opencode, 'OpenCode');
+});
+test('equipo: miembros en orden y jefes de un agente', () => {
+  const ags = [{ id: 1, nombre: 'Jefe', equipo: [3, 2, 99] }, { id: 2, nombre: 'A', equipo: [] }, { id: 3, nombre: 'B' }, { id: 4, nombre: 'Otro', equipo: ['3'] }];
+  assert.deepStrictEqual(P.equipoDe(ags, [3, 2, 99]).map((a) => a.nombre), ['B', 'A']);
+  assert.deepStrictEqual(P.jefesDe(ags, 3).map((a) => a.nombre), ['Jefe', 'Otro']);
+  assert.deepStrictEqual(P.jefesDe(ags, 1), []);
+});
+
 if (fails) { console.log(`\n${fails} test(s) fallaron`); process.exit(1); }
 console.log('\nagentes: todo ok');
