@@ -581,13 +581,18 @@ def _proyectos_para_inicio() -> list:
 
 
 @app.get("/")
-async def pagina_home(evitar: str = ''):
+async def pagina_home(request: Request, evitar: str = ''):
     try:
         proyectos = await asyncio.to_thread(_proyectos_para_inicio)
     except Exception as e:
         print(f'[inicio] no pude leer los proyectos: {e}')
         proyectos = []
-    return RedirectResponse(destino_inicio(proyectos, evitar or None), status_code=307)
+    destino = destino_inicio(proyectos, evitar or None)
+    # El modo observador de QA (`?qa=1`: no roba ni redimensiona el attach del
+    # usuario) tiene que sobrevivir al redirect.
+    if 'qa' in request.query_params:
+        destino += '&qa=1'
+    return RedirectResponse(destino, status_code=307)
 
 
 @app.get("/workspace")
