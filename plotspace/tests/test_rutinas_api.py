@@ -88,6 +88,7 @@ def test_crud_vista_previa_y_ejecutar_ahora(entorno):
         assert not v['valido'] and '5 campos' in v['error']
         v = c.post('/api/rutinas/vista-previa', json={'en': '2099-01-01T09:00'}).json()
         assert v['valido'] and v['proximas'] == ['2099-01-01T09:00:00+00:00']
+        assert v['proximas_texto']['en'] == ['Thu Jan 1, 9:00']
         # Zona de la persona
         assert c.put('/api/rutinas/zona', json={'zona': 'Marte/Base'}).status_code == 400
         assert c.put('/api/rutinas/zona', json={'zona': 'America/Lima'}).json() == {'zona': 'America/Lima'}

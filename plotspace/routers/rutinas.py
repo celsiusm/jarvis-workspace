@@ -129,7 +129,8 @@ async def vista_previa(datos: dict = Body(...)):
             return {'valido': bool(ts), 'error': '' if ts else L('Esa hora ya pasó.', 'That time has already passed.'),
                     'cuando_i18n': {'es': C.describir_una_vez(t, zona, 'es'), 'en': C.describir_una_vez(t, zona, 'en')},
                     'proximas': [R.iso(x) for x in ts],
-                    'proximas_texto': [C.fecha_corta(x, zona, 'es') for x in ts]}
+                    'proximas_texto': {'es': [C.fecha_corta(x, zona, 'es') for x in ts],
+                                       'en': [C.fecha_corta(x, zona, 'en') for x in ts]}}
         c = C.parsear(datos.get('cron'))
         ts = C.proximas(c, zona, R.ahora(), 5)
     except C.CronInvalido as e:
