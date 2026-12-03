@@ -15,6 +15,7 @@ from fastapi import APIRouter, Body, HTTPException, Request, WebSocket, WebSocke
 
 from plotspace.core import agentes as A
 from plotspace.core import agentes_herramientas as H
+from plotspace.core import agentes_motores as M
 from plotspace.core import auth as jarvis_auth
 from plotspace.core.agentes_pc import backend_pantalla, computadoras
 from plotspace.core.events import broadcaster
@@ -23,11 +24,6 @@ router = APIRouter(tags=['agentes'])
 motor = A.motor
 motor.emitir = broadcaster.broadcast_global
 
-_MODELOS = [
-    {'id': 'opus', 'nombre': 'Opus', 'nota': 'El más capaz'},
-    {'id': 'sonnet', 'nombre': 'Sonnet', 'nota': 'Rápido y capaz'},
-    {'id': 'haiku', 'nombre': 'Haiku', 'nota': 'El más rápido'},
-]
 
 
 def _agente(aid) -> dict:
@@ -49,9 +45,20 @@ def _vivo(a: dict) -> dict:
 
 @router.get('/api/bots/opciones')
 async def opciones():
-    return {'colores': list(A.COLORES), 'formas': list(A.FORMAS), 'modelos': _MODELOS,
-            'clis': list(A.CLIS), 'pantalla': backend_pantalla(), 'carpeta_base': A.CARPETA_BASE,
+    return {'colores': list(A.COLORES), 'formas': list(A.FORMAS), 'modelos': M.MODELOS_CLAUDE,
+            'clis': list(A.CLIS),
+            'motores': [{'id': c, 'nombre': M.NOMBRES[c], 'instalado': M.instalado(c)} for c in M.MOTORES],
+            'pantalla': backend_pantalla(), 'carpeta_base': A.CARPETA_BASE,
             'categorias': list(A.F.CATEGORIAS), 'permisos_defecto': A.F.PERMISOS_DEFECTO}
+
+
+@router.get('/api/bots/modelos')
+async def modelos(cli: str = 'claude', refrescar: bool = False):
+    """Los modelos del motor: Claude (fijos) u OpenCode (`opencode models`, los
+    gratis primero — DeepSeek Flash Free, etc.)."""
+    if cli not in M.MOTORES:
+        raise HTTPException(400, 'Motor desconocido.')
+    return await asyncio.to_thread(M.modelos, cli, refrescar)
 
 
 @router.get('/api/bots')

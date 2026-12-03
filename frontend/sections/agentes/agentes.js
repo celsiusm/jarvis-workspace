@@ -64,7 +64,7 @@
     iniciado: false, abierto: false, agentes: [], sel: null, det: null, vista: 'chat',
     panel: true, tabPanel: 'actividad', filtro: '', buscando: false, opciones: null,
     pasosAbiertos: new Set(), vivoAbierto: true, tick: null, borradores: {},
-    pc: null, compu: null,
+    pc: null, compu: null, modelos: {},
   };
   let _root = null;
 
@@ -257,7 +257,8 @@
         <span class="ag-lugar" title="${esc(a.directorio || '')}"><i class="ag-dot ${P.animo(a) === 'trabajando' ? 'work' : 'ok'}"></i><span data-i18n-skip>${esc(P.lugar(a))}</span></span>
         <span class="ag-head-sp"></span>
         <button class="ag-pill" type="button" data-a="ver-nav" title="${esc(t('Ver su navegador en vivo'))}" ${a.navegador && a.navegador.abierto ? '' : 'hidden'}>${I.ojo}<span>${esc(t('Ver'))}</span></button>
-        <button class="ag-pill" type="button" data-a="modelo" aria-haspopup="menu">${esc(_nombreModelo(a.modelo))}${SV('<path d="m6 9 6 6 6-6"/>', 14)}</button>
+        ${(a.equipo || []).length ? `<span class="ag-lugar ag-eq-chip" title="${esc(t('Reparte el trabajo entre su equipo'))}">${I.paso.agente}<span>${esc(t('Orquesta a {n}').replace('{n}', a.equipo.length))}</span></span>` : ''}
+        <button class="ag-pill" type="button" data-a="modelo" aria-haspopup="menu" title="${esc(P.NOMBRE_MOTOR[a.cli] || '')}"><span data-i18n-skip>${esc(P.etiquetaModelo(a.cli, a.modelo, t))}</span>${P.esGratis(a.modelo) ? `<span class="ag-gratis">${esc(t('Gratis'))}</span>` : ''}${SV('<path d="m6 9 6 6 6-6"/>', 14)}</button>
         <button class="ag-ib${S.panel ? ' on' : ''}" type="button" data-a="panel" title="${esc(t('Detalles'))}" aria-label="${esc(t('Detalles'))}">${I.panel}</button>
       </header>
       <div class="ag-tr" id="ag-tr" style="--ag-c: var(--ag-${AV.colorDe(a)})" data-tinta="${tienta}">
@@ -282,9 +283,94 @@
     if (global.innerWidth > 700) setTimeout(() => ta.focus(), 30);
   }
 
-  function _nombreModelo(m) {
-    const o = (S.opciones && S.opciones.modelos || []).find((x) => x.id === m);
-    return o ? o.nombre : (m ? m.charAt(0).toUpperCase() + m.slice(1) : 'Sonnet');
+  // ── Motor y modelo (crear agente · ajustes · menú de la cabecera) ─
+  function _motorInstalado(cli) {
+    const m = ((S.opciones && S.opciones.motores) || []).find((x) => x.id === cli);
+    return m ? m.instalado : true;
+  }
+
+  function _htmlMotor(cli, attr) {
+    return `<div class="ag-seg chico ag-motor">${['claude', 'opencode'].map((c) => `<button type="button" ${attr} data-v="${c}" class="${c === (cli || 'claude') ? 'on' : ''}">${esc(P.NOMBRE_MOTOR[c])}${_motorInstalado(c) ? '' : `<i class="ag-noinst">${esc(t('no instalado'))}</i>`}</button>`).join('')}</div>
+      <p class="ag-aj-nota2">${esc((cli || 'claude') === 'opencode'
+        ? t('OpenCode mueve cualquier modelo: los gratis de OpenCode Zen (DeepSeek Flash y otros), Gemini, OpenRouter, modelos locales… los que tengas configurados.')
+        : t('Claude Code con tu suscripción de Claude.'))}</p>`;
+  }
+
+  async function _cargarModelos(cli, refrescar) {
+    if (cli !== 'opencode') return;
+    const c = S.modelos[cli];
+    if (c && (c.estado === 'cargando' || (c.estado === 'ok' && !refrescar))) return;
+    S.modelos[cli] = { estado: 'cargando', lista: [], error: null };
+    setTimeout(_repintarModelos, 0);
+    try {
+      const d = await _api(`/api/bots/modelos?cli=${cli}${refrescar ? '&refrescar=1' : ''}`);
+      const lista = d.modelos || [];
+      S.modelos[cli] = { estado: d.error && !lista.length ? 'error' : 'ok', lista, error: d.error };
+    } catch (e) {
+      S.modelos[cli] = { estado: 'error', lista: [], error: e.message };
+    }
+    _repintarModelos();
+  }
+
+  function _repintarModelos() {
+    document.querySelectorAll('.ag-mod').forEach((box) => {
+      const l = box.querySelector('.ag-mod-l');
+      if (l) l.innerHTML = _htmlListaModelos(box.dataset.cli, box.dataset.sel, (box.querySelector('.ag-mod-q') || {}).value || '');
+    });
+  }
+
+  function _htmlModelos(cli, modelo, ctx) {
+    if ((cli || 'claude') !== 'opencode') {
+      const ms = (S.opciones && S.opciones.modelos) || [{ id: 'opus', nombre: 'Opus' }, { id: 'sonnet', nombre: 'Sonnet' }, { id: 'haiku', nombre: 'Haiku' }];
+      return `<div class="ag-segm" data-ctx="${ctx}">${ms.map((m) => `<button type="button" data-a="elegir-modelo" data-v="${esc(m.id)}" class="${modelo === m.id ? 'on' : ''}"><b>${esc(m.nombre)}</b>${m.nota ? `<i>${esc(t(m.nota))}</i>` : ''}</button>`).join('')}</div>`;
+    }
+    _cargarModelos('opencode');
+    return `<div class="ag-mod" data-cli="opencode" data-sel="${esc(modelo || '')}" data-ctx="${ctx}">
+      <input class="ag-mod-q" type="search" placeholder="${esc(t('Buscar modelo: deepseek, flash, gemini…'))}" autocomplete="off" spellcheck="false">
+      <div class="ag-mod-l">${_htmlListaModelos('opencode', modelo || '', '')}</div>
+      <div class="ag-mod-otro"><input class="ag-mod-in" placeholder="${esc(t('u otro: proveedor/modelo'))}" autocomplete="off" spellcheck="false"><button class="ag-btn sm" type="button" data-a="elegir-modelo-otro">${esc(t('Usar'))}</button></div>
+    </div>`;
+  }
+
+  function _htmlListaModelos(cli, sel, q) {
+    const c = S.modelos[cli] || { estado: 'cargando', lista: [] };
+    let h = `<button type="button" data-a="elegir-modelo" data-v="" class="${!sel ? 'on' : ''}"><b>${esc(t('Predeterminado de OpenCode'))}</b><i>${esc(t('El que tengas configurado en OpenCode'))}</i></button>`;
+    if (c.estado === 'cargando') return h + `<p class="ag-mod-msg">${esc(t('Buscando los modelos de OpenCode…'))}</p>`;
+    if (c.estado === 'error') {
+      if (c.error === 'no_instalado') {
+        return h + `<p class="ag-mod-msg">${esc(t('OpenCode no está instalado en esta máquina.'))} <button class="ag-lnk" type="button" data-a="instalar-motor" data-v="opencode">${esc(t('Instalar OpenCode'))}</button></p>`;
+      }
+      return h + `<p class="ag-mod-msg">${esc(t('No pude leer los modelos de OpenCode.'))} <button class="ag-lnk" type="button" data-a="reintentar-modelos">${esc(t('Reintentar'))}</button></p>`;
+    }
+    let lista = P.filtrarModelos(c.lista, q);
+    // El elegido va arriba (sin filtro): si no, uno de proveedor propio queda perdido al fondo.
+    if (sel && !q) {
+      const elegido = c.lista.find((m) => m.id === sel)
+        || { id: sel, nombre: P.etiquetaModelo('opencode', sel), proveedor: sel.split('/')[0], gratis: P.esGratis(sel) };
+      lista = [elegido, ...lista.filter((m) => m.id !== sel)];
+    }
+    h += lista.slice(0, 200).map((m) => `<button type="button" data-a="elegir-modelo" data-v="${esc(m.id)}" class="${m.id === sel ? 'on' : ''}"><b data-i18n-skip>${esc(m.nombre)}</b><i data-i18n-skip>${esc(m.proveedor)}</i>${m.gratis ? `<span class="ag-gratis">${esc(t('Gratis'))}</span>` : ''}</button>`).join('');
+    if (!lista.length) h += `<p class="ag-mod-msg">${esc(t('Ningún modelo coincide.'))}</p>`;
+    return h;
+  }
+
+  // El valor elegido, desde un clic adentro de un selector.
+  function _modeloDe(b) {
+    if (b.dataset.a === 'elegir-modelo-otro') {
+      const v = ((b.closest('.ag-mod') || document).querySelector('.ag-mod-in') || {}).value || '';
+      return v.trim();
+    }
+    return b.dataset.v || '';
+  }
+
+  function _htmlEquipo(a) {
+    const otros = S.agentes.filter((o) => o.id !== a.id && !o.archivado);
+    const eq = (a.equipo || []).map(Number);
+    if (!otros.length) return `<p class="ag-ph-v">${esc(t('Creá otro agente para armarle un equipo.'))}</p>`;
+    return otros.map((o) => `<label class="ag-eq"><input type="checkbox" data-a="equipo-tg" data-id="${o.id}" ${eq.includes(o.id) ? 'checked' : ''}>
+      <span class="ag-eq-av">${_avatar(o, 30, null, true)}</span>
+      <span class="ag-eq-t"><b data-i18n-skip>${esc(o.nombre)}</b><i data-i18n-skip>${esc(P.NOMBRE_MOTOR[o.cli] || o.cli)} · ${esc(P.etiquetaModelo(o.cli, o.modelo, t))}</i></span>
+      ${P.esGratis(o.modelo) ? `<span class="ag-gratis">${esc(t('Gratis'))}</span>` : ''}</label>`).join('');
   }
 
   function _htmlBienvenida() {
@@ -508,7 +594,7 @@
         <button type="button" role="tab" data-a="tab" data-tab="actividad" class="${S.tabPanel === 'actividad' ? 'on' : ''}">${esc(t('Actividad'))}</button>
         <button type="button" role="tab" data-a="tab" data-tab="memoria" class="${S.tabPanel === 'memoria' ? 'on' : ''}">${esc(t('Memoria'))}</button>
       </div>
-      ${S.tabPanel === 'actividad' ? `
+      ${S.tabPanel === 'actividad' ? `${_htmlPanelEquipo(a)}
         <div class="ag-ph">${esc(t('Computadora'))}</div>
         <div class="ag-tarj">
           <div class="ag-tr-row">${I.paso.navegador}<span class="ag-tr-t"><b>${esc(t('Navegador'))}</b><i data-i18n-skip>${esc(nav.abierto ? (nav.titulo || nav.url || t('Abierto')) : t('Cerrado · se abre cuando lo usa'))}</i></span>
@@ -526,6 +612,17 @@
           : `<p class="ag-ph-v">${esc(t('Nada todavía. El agente guarda datos acá cuando le pedís que se acuerde de algo.'))}</p>`}
         <div class="ag-mem-n"><input id="ag-mem-in" type="text" maxlength="500" placeholder="${esc(t('Agregá un dato que deba saber'))}"><button class="ag-btn sm" type="button" data-a="mem-add">${esc(t('Agregar'))}</button></div>`}`;
     if (!S.pc || S.pc._id !== a.id) _cargarPc(a.id);
+  }
+
+  function _htmlPanelEquipo(a) {
+    const eq = P.equipoDe(S.agentes, a.equipo || []);
+    const jefes = P.jefesDe(S.agentes, a.id);
+    const fila = (o) => `<button class="ag-tr-row ag-eq-row" type="button" data-a="sel" data-id="${o.id}">${_avatar(o, 30)}
+      <span class="ag-tr-t"><b data-i18n-skip>${esc(o.nombre)}</b><i data-i18n-skip>${esc(P.NOMBRE_MOTOR[o.cli] || o.cli)} · ${esc(P.etiquetaModelo(o.cli, o.modelo, t))}</i></span>${I.chev}</button>`;
+    let h = '';
+    if (eq.length) h += `<div class="ag-ph">${esc(t('Su equipo'))}</div><div class="ag-tarj">${eq.map(fila).join('')}</div>`;
+    if (jefes.length) h += `<div class="ag-ph">${esc(t('Trabaja para'))}</div><div class="ag-tarj">${jefes.map(fila).join('')}</div>`;
+    return h;
   }
 
   const _NOMBRE_PERM = { comandos: 'Comandos', archivos: 'Archivos', navegador: 'Navegador', escritorio: 'Tu computadora' };
@@ -550,23 +647,26 @@
 
   function _htmlAjustes(a) {
     const proys = (global.JarvisProyectos ? global.JarvisProyectos() : []) || [];
-    const modelos = (S.opciones && S.opciones.modelos) || [{ id: 'opus', nombre: 'Opus' }, { id: 'sonnet', nombre: 'Sonnet' }, { id: 'haiku', nombre: 'Haiku' }];
     const pant = S.opciones && S.opciones.pantalla;
     const sitios = (a.permisos && a.permisos.sitios) || [];
     return `<div class="ag-aj">
       <div class="ag-aj-top"><button class="ag-pill" type="button" data-a="volver">${I.atras}<span>${esc(t('Volver al chat'))}</span></button></div>
       <div class="ag-aj-hero">${_avatar(a, 88)}<div><input class="ag-aj-nombre" id="ag-aj-nombre" value="${esc(a.nombre)}" maxlength="40" aria-label="${esc(t('Nombre'))}" data-i18n-skip>
-        <p data-i18n-skip>${esc(_nombreModelo(a.modelo))} · ${esc(t('trabaja en {x}').replace('{x}', P.lugar(a)))}</p></div></div>
+        <p data-i18n-skip>${esc(P.NOMBRE_MOTOR[a.cli] || a.cli)} · ${esc(P.etiquetaModelo(a.cli, a.modelo, t))} · ${esc(t('trabaja en {x}').replace('{x}', P.lugar(a)))}</p></div></div>
       <section class="ag-aj-c"><h3>${esc(t('Imagen'))}</h3>${_htmlPicker(a.color, a.forma, 'aj')}</section>
       <section class="ag-aj-c"><h3>${esc(t('Rol e instrucciones'))}</h3>
         <textarea id="ag-aj-inst" rows="6" placeholder="${esc(t('Qué hace este agente, cómo trabaja, qué tiene que evitar…'))}">${esc(a.instrucciones || '')}</textarea>
         <div class="ag-aj-acc" id="ag-aj-acc" hidden><button class="ag-btn ghost" type="button" data-a="inst-cancelar">${esc(t('Cancelar'))}</button><button class="ag-btn pri" type="button" data-a="inst-guardar">${esc(t('Guardar'))}</button></div></section>
-      <section class="ag-aj-c"><h3>${esc(t('Modelo'))}</h3>
-        <div class="ag-segm">${modelos.map((m) => `<button type="button" data-a="set-modelo" data-v="${esc(m.id)}" class="${a.modelo === m.id ? 'on' : ''}"><b>${esc(m.nombre)}</b>${m.nota ? `<i>${esc(t(m.nota))}</i>` : ''}</button>`).join('')}</div></section>
+      <section class="ag-aj-c"><h3>${esc(t('Motor y modelo'))}</h3>
+        ${_htmlMotor(a.cli, 'data-a="set-cli"')}
+        ${_htmlModelos(a.cli, a.modelo, 'aj')}</section>
       <section class="ag-aj-c"><h3>${esc(t('Dónde trabaja'))}</h3>
         <label class="ag-campo"><span>${esc(t('Proyecto'))}</span><select id="ag-aj-proy"><option value="">${esc(t('Su carpeta propia'))}</option>
           ${proys.map((p) => `<option value="${esc(p.id)}"${String(p.id) === String(a.project_id || '') ? ' selected' : ''} data-i18n-skip>${esc(p.name || p.nombre)}</option>`).join('')}</select></label>
         <p class="ag-aj-nota mono" data-i18n-skip>${esc(a.directorio || '')}</p></section>
+      <section class="ag-aj-c"><h3>${esc(t('Equipo'))}</h3>
+        <p class="ag-aj-nota2">${esc(t('Con un equipo, este agente se vuelve orquestador: planifica y le reparte el trabajo a los que marques, que pueden ser más fuertes que él (por ejemplo, un modelo gratis dirigiendo a Claude Opus).'))}</p>
+        ${_htmlEquipo(a)}</section>
       <section class="ag-aj-c"><h3>${esc(t('Permisos'))}</h3>
         ${PERMISOS.map(([k, tit, sub]) => `<div class="ag-perm"><div><b>${esc(t(tit))}</b><i>${esc(t(sub))}</i></div>
           <div class="ag-seg chico"><button type="button" data-a="set-perm" data-k="${k}" data-v="preguntar" class="${a.permisos[k] !== 'permitir' ? 'on' : ''}">${esc(t('Preguntar'))}</button><button type="button" data-a="set-perm" data-k="${k}" data-v="permitir" class="${a.permisos[k] === 'permitir' ? 'on' : ''}">${esc(t('Permitir'))}</button></div></div>`).join('')}
@@ -607,7 +707,7 @@
   // ── Nuevo agente ────────────────────────────────────────────────
   function _nuevo() {
     const n = S.agentes.length;
-    const st = { color: AV.COLORES[(n * 5) % 12], forma: AV.FORMAS[(n * 7) % 12], mas: false };
+    const st = { color: AV.COLORES[(n * 5) % 12], forma: AV.FORMAS[(n * 7) % 12], mas: false, cli: 'claude', modelo: 'sonnet', equipo: [] };
     const proys = (global.JarvisProyectos ? global.JarvisProyectos() : []) || [];
     const m = document.createElement('div');
     m.className = 'ag-modal';
@@ -621,8 +721,9 @@
         <button class="ag-lnk ag-n-mas" type="button" data-n="mas">${esc(st.mas ? t('Menos opciones') : t('Más opciones'))}</button>
         <div class="ag-n-ops" ${st.mas ? '' : 'hidden'}>
           <label class="ag-campo"><span>${esc(t('Para qué está'))}</span><textarea id="ag-n-inst" rows="3" placeholder="${esc(t('Ej.: revisá el deploy cada mañana y avisame si algo falla'))}">${esc(st.inst || '')}</textarea></label>
-          <label class="ag-campo"><span>${esc(t('Modelo'))}</span><select id="ag-n-modelo">${['sonnet', 'opus', 'haiku'].map((x) => `<option value="${x}"${(st.modelo || 'sonnet') === x ? ' selected' : ''}>${esc(_nombreModelo(x))}</option>`).join('')}</select></label>
+          <div class="ag-campo"><span>${esc(t('Motor y modelo'))}</span>${_htmlMotor(st.cli, 'data-n="cli"')}${_htmlModelos(st.cli, st.modelo, 'n')}</div>
           <label class="ag-campo"><span>${esc(t('Dónde trabaja'))}</span><select id="ag-n-proy"><option value="">${esc(t('Su carpeta propia'))}</option>${proys.map((p) => `<option value="${esc(p.id)}"${String(st.proy || '') === String(p.id) ? ' selected' : ''}>${esc(p.name || p.nombre)}</option>`).join('')}</select></label>
+          ${S.agentes.length ? `<div class="ag-campo"><span>${esc(t('Orquesta a (opcional)'))}</span><div class="ag-n-eq">${S.agentes.filter((o) => !o.archivado).map((o) => `<button type="button" data-n="equipo" data-id="${o.id}" class="${st.equipo.includes(o.id) ? 'on' : ''}">${_avatar(o, 22, null, true)}<span data-i18n-skip>${esc(o.nombre)}</span></button>`).join('')}</div></div>` : ''}
         </div>
         <button class="ag-btn pri grande" type="button" data-n="crear" ${nombre.trim() ? '' : 'disabled'}>${esc(t('Crear agente'))}</button>
       </div>`;
@@ -631,14 +732,32 @@
       inp.setSelectionRange(inp.value.length, inp.value.length);
     };
     const guardarOps = () => {
-      if ($('#ag-n-inst', m)) { st.inst = $('#ag-n-inst', m).value; st.modelo = $('#ag-n-modelo', m).value; st.proy = $('#ag-n-proy', m).value; }
+      if ($('#ag-n-inst', m)) { st.inst = $('#ag-n-inst', m).value; st.proy = $('#ag-n-proy', m).value; }
     };
     const cerrarM = () => { m.remove(); };
     m.addEventListener('click', async (e) => {
       if (e.target === m) { cerrarM(); return; }
-      const b = e.target.closest('[data-n], [data-a^="pick-"]');
+      const b = e.target.closest('[data-n], [data-a^="pick-"], [data-a^="elegir-modelo"], [data-a="reintentar-modelos"], [data-a="instalar-motor"]');
       if (!b) return;
       guardarOps();
+      if (b.dataset.a === 'elegir-modelo' || b.dataset.a === 'elegir-modelo-otro') {
+        st.modelo = _modeloDe(b);
+        const box = b.closest('.ag-mod, .ag-segm');
+        if (box) {
+          if (box.dataset) box.dataset.sel = st.modelo;
+          box.querySelectorAll('[data-a="elegir-modelo"]').forEach((x) => x.classList.toggle('on', (x.dataset.v || '') === st.modelo));
+        }
+        return;
+      }
+      if (b.dataset.a === 'reintentar-modelos') { _cargarModelos('opencode', true); return; }
+      if (b.dataset.a === 'instalar-motor') { cerrarM(); cerrar(); global.JarvisCliInstalar?.instalar?.(b.dataset.v); return; }
+      if (b.dataset.n === 'cli') { st.cli = b.dataset.v; st.modelo = st.cli === 'claude' ? 'sonnet' : ''; pintar(); return; }
+      if (b.dataset.n === 'equipo') {
+        const id = Number(b.dataset.id);
+        st.equipo = st.equipo.includes(id) ? st.equipo.filter((x) => x !== id) : st.equipo.concat([id]);
+        b.classList.toggle('on', st.equipo.includes(id));
+        return;
+      }
       if (b.dataset.a === 'pick-forma') { st.forma = b.dataset.v; pintar(); return; }
       if (b.dataset.a === 'pick-color') { st.color = b.dataset.v; pintar(); return; }
       if (b.dataset.n === 'x') { cerrarM(); return; }
@@ -650,7 +769,7 @@
         try {
           const nuevo = await _api('/api/bots', { method: 'POST', body: {
             nombre, color: st.color, forma: st.forma, instrucciones: st.inst || '',
-            modelo: st.modelo || 'sonnet', project_id: st.proy || null } });
+            cli: st.cli, modelo: st.modelo, equipo: st.equipo, project_id: st.proy || null } });
           cerrarM();
           await refrescarLista();
           await seleccionar(nuevo.id);
@@ -661,6 +780,7 @@
       }
     });
     m.addEventListener('input', (e) => {
+      if (e.target.classList.contains('ag-mod-q')) { _repintarModelos(); return; }
       if (e.target.id === 'ag-n-nombre') {
         const ok = !!e.target.value.trim();
         const cb = $('[data-n="crear"]', m);
@@ -802,7 +922,11 @@
   async function _onClick(e) {
     const b = e.target.closest('[data-a]');
     // Un clic fuera de un menú abierto lo cierra.
-    _root.querySelectorAll('.ag-menu:not([hidden]), .ag-pop').forEach((m) => { if (!b || !m.contains(b)) { if (m.classList.contains('ag-pop')) m.remove(); else if (!b || b.dataset.a !== 'aprobar-menu') m.hidden = true; } });
+    _root.querySelectorAll('.ag-menu:not([hidden]), .ag-pop').forEach((m) => {
+      if (m.contains(e.target)) return;                        // clic adentro (p. ej. el buscador del menú)
+      if (m.classList.contains('ag-pop')) { if (!b || b.dataset.a !== 'modelo') m.remove(); }
+      else if (!b || b.dataset.a !== 'aprobar-menu') m.hidden = true;
+    });
     if (!b) return;
     const a = b.dataset.a;
     const det = S.det;
@@ -836,7 +960,19 @@
       case 'cuentas': cerrar(); global.JarvisSettings?.open?.('cuentas'); break;   // Ajustes vive debajo de esta vista
       case 'instalar': cerrar(); global.JarvisNuevoAgente?.(); break;
       case 'modelo': _menuModelo(b); break;
-      case 'set-modelo-menu': await _patch({ modelo: b.dataset.v }); _pintarMain(); break;
+      case 'elegir-modelo':
+      case 'elegir-modelo-otro': {
+        const ctx = (b.closest('[data-ctx]') || {}).dataset ? b.closest('[data-ctx]').dataset.ctx : '';
+        const v = _modeloDe(b);
+        if (b.dataset.a === 'elegir-modelo-otro' && !v) break;
+        _root.querySelectorAll('.ag-pop').forEach((x) => x.remove());
+        await _patch({ modelo: v });
+        if (ctx === 'menu' || ctx === 'aj') _pintarMain();
+        break;
+      }
+      case 'set-cli': if (det && det.cli !== b.dataset.v) { await _patch({ cli: b.dataset.v }); _pintarMain(); } break;
+      case 'reintentar-modelos': _cargarModelos('opencode', true); break;
+      case 'instalar-motor': cerrar(); global.JarvisCliInstalar?.instalar?.(b.dataset.v); break;
       case 'aprobar-menu': { const m = b.closest('.ag-card').querySelector('.ag-menu'); m.hidden = !m.hidden; break; }
       case 'aprobar': {
         const card = b.closest('.ag-card');
@@ -855,7 +991,6 @@
       case 'mem-add': _agregarMemoria(); break;
       case 'pick-forma': await _patch({ forma: b.dataset.v }); _pintarMain(); break;
       case 'pick-color': await _patch({ color: b.dataset.v }); _pintarMain(); break;
-      case 'set-modelo': await _patch({ modelo: b.dataset.v }); _pintarMain(); break;
       case 'set-perm': {
         const p = Object.assign({}, det.permisos, { [b.dataset.k]: b.dataset.v });
         await _patch({ permisos: p }); _pintarMain(); break;
@@ -888,16 +1023,19 @@
 
   function _menuModelo(btn) {
     const a = S.det;
+    const abierto = _root.querySelector('.ag-pop');
     _root.querySelectorAll('.ag-pop').forEach((m) => m.remove());
-    const modelos = (S.opciones && S.opciones.modelos) || [];
+    if (abierto) return;                                       // segundo clic: cierra
     const m = document.createElement('div');
-    m.className = 'ag-pop';
+    m.className = 'ag-pop' + (a.cli === 'opencode' ? ' ancho' : '');
     m.setAttribute('role', 'menu');
-    m.innerHTML = modelos.map((x) => `<button type="button" role="menuitemradio" aria-checked="${x.id === a.modelo}" data-a="set-modelo-menu" data-v="${esc(x.id)}" class="${x.id === a.modelo ? 'on' : ''}"><b>${esc(x.nombre)}</b><i>${esc(t(x.nota || ''))}</i></button>`).join('');
+    m.innerHTML = `<div class="ag-pop-h">${esc(P.NOMBRE_MOTOR[a.cli] || a.cli)}</div>${_htmlModelos(a.cli, a.modelo, 'menu')}`;
     const r = btn.getBoundingClientRect(), z = (global.JarvisEscala && global.JarvisEscala.zoom && global.JarvisEscala.zoom()) || 1;
     m.style.top = `${r.bottom / z + 6}px`;
     m.style.right = `${Math.max(8, (global.innerWidth - r.right) / z)}px`;
     _root.appendChild(m);
+    const q = m.querySelector('.ag-mod-q');
+    if (q) q.focus();
   }
 
   async function _agregarMemoria() {
@@ -914,6 +1052,7 @@
   function _onInput(e) {
     const el = e.target;
     if (el.id === 'ag-q') { S.filtro = el.value; _pintarLista(); }
+    else if (el.classList.contains('ag-mod-q')) _repintarModelos();
     else if (el.id === 'ag-ta') { if (S.det) S.borradores[S.det.id] = el.value; _autoAlto(el); _pintarBoton(); }
     else if (el.id === 'ag-aj-inst') { const acc = $('#ag-aj-acc', _root); if (acc) acc.hidden = el.value === (S.det.instrucciones || ''); }
   }
@@ -921,7 +1060,11 @@
   async function _onChange(e) {
     const el = e.target;
     if (el.id === 'ag-file') { await _adjuntar([...el.files]); el.value = ''; }
-    else if (el.dataset.a === 'sw-pc') { await _patch({ computadora: el.checked }); S.pc = null; _pintarPanel(); if (S.vista === 'ajustes') _pintarMain(); }
+    else if (el.dataset.a === 'equipo-tg') {
+      const id = Number(el.dataset.id);
+      const eq = (S.det.equipo || []).map(Number).filter((x) => x !== id).concat(el.checked ? [id] : []);
+      await _patch({ equipo: eq });
+    } else if (el.dataset.a === 'sw-pc') { await _patch({ computadora: el.checked }); S.pc = null; _pintarPanel(); if (S.vista === 'ajustes') _pintarMain(); }
     else if (el.id === 'ag-aj-proy') { await _patch({ project_id: el.value || null }); _pintarMain(); }
     else if (el.id === 'ag-aj-nombre') { const v = el.value.trim(); if (v && v !== S.det.nombre) { await _patch({ nombre: v }); } else el.value = S.det.nombre; }
   }
@@ -929,6 +1072,7 @@
   function _onKey(e) {
     if (e.target.id === 'ag-ta' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); _enviar(); }
     else if (e.target.id === 'ag-mem-in' && e.key === 'Enter') { e.preventDefault(); _agregarMemoria(); }
+    else if (e.target.classList.contains('ag-mod-in') && e.key === 'Enter') { e.preventDefault(); e.target.parentElement.querySelector('[data-a="elegir-modelo-otro"]').click(); }
     else if (e.target.id === 'ag-aj-nombre' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
     else if (e.target.id === 'ag-q' && e.key === 'Escape') { e.stopPropagation(); S.buscando = false; S.filtro = ''; e.target.value = ''; $('.ag-buscar', _root).hidden = true; _pintarLista(); }
   }

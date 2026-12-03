@@ -103,6 +103,13 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
             decision = await motor.permiso(aid, args)
             return _texto(json.dumps(decision, ensure_ascii=False))
 
+        # OpenCode no pasa las herramientas de Jarvis por el plugin de permisos:
+        # las que ACTÚAN se deciden acá (para Claude ya lo hizo --permission-prompt-tool).
+        if agente.get('cli') == 'opencode' and F.categoria(F.PREFIJO_MCP + nombre) in F.CATEGORIAS:
+            d = await motor.permiso(aid, {'tool_name': F.PREFIJO_MCP + nombre, 'input': args})
+            if d.get('behavior') != 'allow':
+                return _texto(d.get('message') or 'La persona no lo permitió.', True)
+
         if nombre.startswith('navegador_'):
             nav = computadoras.nav(aid)
             if nombre in _ACTUAN and nav.persona_tiene_control():

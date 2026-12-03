@@ -12,7 +12,9 @@ sidebar's «Agentes» or `?agente=<id>`. Backend: `plotspace/routers/agentes.py`
   - `agentes-pure.js` — **pure UMD**: mood (`animo`), list sections, row preview
     and chip, transcript items (time separators, folded steps, requests, notices),
     step summary («N pasos en X s»), live label, approval card content, safe
-    markdown (`md`: escapes everything, then code blocks, `code`, **bold**, *italic*, http links).
+    markdown (`md`: escapes everything, then code blocks, `code`, **bold**, *italic*, http links),
+    engines/models (`NOMBRE_MOTOR`, `etiquetaModelo`, `esGratis`, `filtrarModelos` — free first)
+    and the team (`equipoDe`, `jefesDe`).
   - `agentes.js` — the DOM: list, chat, live row (repainted in four parts — a
     pending approval card is NEVER repainted, it would eat the click), details
     panel, settings page, «Nuevo agente» modal, live browser view with
@@ -22,9 +24,17 @@ sidebar's «Agentes» or `?agente=<id>`. Backend: `plotspace/routers/agentes.py`
     only own palette is the 12 identity colors `--ag-<color>`; mood animations;
     no `backdrop-filter`.
   - `__tests__/agentes.test.js` — Node tests of the two pure modules.
+- **Engine and model:** ONE chooser (`_htmlModelos(cli, modelo, ctx)`) serves the «Nuevo agente»
+  modal (`ctx 'n'`), the settings page (`'aj'`) and the header menu (`'menu'`): Claude = segmented
+  Opus/Sonnet/Haiku; OpenCode = search + list from `GET /api/bots/modelos?cli=opencode` (selected
+  one on top, «Gratis» chip) + «u otro: proveedor/modelo». The header keeps the name and the
+  model from shrinking (half a pixel already ellipsizes them): only the folder pill gives way.
+- **Team:** «Equipo» in settings/modal (checkbox/chips), «Orquesta a N» chip in the header,
+  «Su equipo» / «Trabaja para» rows in the panel (click = open that agent).
 - **Rules:** user/agent text always under `data-i18n-skip` and through `P.esc`/`P.md`;
   new texts go to `shared/i18n-dict.js` (block «Sección «Agentes»»). Step titles are
   born on the server (`core/agentes_flujo.paso_de`) and translated here with `t()`.
 - **Verification:** `node frontend/sections/agentes/__tests__/agentes.test.js` +
-  `python -m pytest plotspace/tests/test_agentes*.py -q` (a fake `claude` CLI and a
-  real Chromium). Browser QA with `?qa=1` and `JARVIS_AGENTES_CLAUDE=<fake>`.
+  `python -m pytest plotspace/tests/test_agentes*.py -q` (a fake `claude` CLI, a fake
+  `opencode` and a real Chromium) + `node frontend/sections/agentes/__tests__/opencode-plugin.test.js`. Browser QA with `?qa=1` and `JARVIS_AGENTES_CLAUDE=<fake>` (`JARVIS_AGENTES_OPENCODE=<binary>` +
+  an OpenAI-compatible fake provider in the sandbox HOME's opencode config to drive the real OpenCode offline).

@@ -11,7 +11,9 @@ plotspace/
 │                 # puertos, web_search (Radio's YouTube), stt_proc (STT worker in its own
 │                 # process — NEVER load ML models in-proc: the GIL freezes the loop)
 │   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…)
-│   ├── agentes.py   # persistent Agents: identity, chat, FIFO queue, claude -p --resume turns, approvals
+│   ├── agentes.py   # persistent Agents: identity, chat, FIFO queue, turns (claude or opencode), approvals, team
+│   ├── agentes_motores.py # the engines: claude / opencode argv+env+inline config, model list, LectorOpenCode (pure)
+│   ├── agentes_opencode_plugin.js # OpenCode plugin: tool.execute.before → Jarvis approval cards (ONE export)
 │   ├── agentes_flujo.py / agentes_herramientas.py / agentes_pc.py / agentes_mcp.py
 │   │                # stream-json → chat (pure) · MCP tools · its browser + desktop · stdio MCP bridge (stdlib, run by path)
 │   ├── orq_cli.py   # claude -p headless transport (prompt via stdin, stream-json parser)

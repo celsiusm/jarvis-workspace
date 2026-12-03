@@ -281,6 +281,7 @@ def init_db():
             permisos      TEXT    NOT NULL DEFAULT '{}',
             computadora   INTEGER NOT NULL DEFAULT 0,
             memoria       TEXT    NOT NULL DEFAULT '[]',
+            equipo        TEXT    NOT NULL DEFAULT '[]',
             sesion        TEXT    NOT NULL DEFAULT '',
             estado        TEXT    NOT NULL DEFAULT 'libre',
             leido_hasta   INTEGER NOT NULL DEFAULT 0,
@@ -307,6 +308,11 @@ def init_db():
         )
     ''')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_agente_mensajes_ag ON agente_mensajes(agente_id, id)')
+    # El equipo que orquesta (ids de otros agentes): llegó después de la tabla.
+    try:
+        cursor.execute("ALTER TABLE agentes ADD COLUMN equipo TEXT NOT NULL DEFAULT '[]'")
+    except sqlite3.OperationalError:
+        pass   # ya existe
 
     # ── lápidas del Web Builder v1 ───────────────────────────────────────────
     # `web_pages`, `wb_chats` y `wb_chat_mensajes` murieron con el v1 (2026-07-11)
