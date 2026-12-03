@@ -105,36 +105,9 @@ def init_db():
     #  del orquestador— se eliminaron 2026-09-28 junto con sus features. Una DB
     #  vieja las conserva huérfanas y sin uso — no las dropeamos.)
 
-    cursor.execute('''
-        CREATE TABLE IF NOT EXISTS project_skills (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            project_id  INTEGER NOT NULL,
-            nombre      TEXT    NOT NULL,
-            descripcion TEXT    NOT NULL DEFAULT '',
-            contenido   TEXT    NOT NULL DEFAULT '',
-            activa      INTEGER NOT NULL DEFAULT 1,
-            created_at  TEXT    NOT NULL,
-            FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
-        )
-    ''')
-
-    # Dedupe filas con mismo (project_id, nombre) antes de crear el índice único
-    # (la primera ejecución contra una DB legacy podría tener duplicados).
-    # Conservamos la fila con id más alto = la más reciente.
-    cursor.execute('''
-        DELETE FROM project_skills
-        WHERE id NOT IN (
-            SELECT MAX(id) FROM project_skills
-            GROUP BY project_id, nombre
-        )
-    ''')
-
-    # UNIQUE constraint sobre (project_id, nombre) — habilita UPSERT atómico
-    # vía ON CONFLICT en plugins.py
-    cursor.execute('''
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_project_skills_unique
-        ON project_skills(project_id, nombre)
-    ''')
+    # (project_skills —el "toggle" de plugins por proyecto, que solo anotaba
+    #  texto en el CLAUDE.md— ya no se crea desde 2026-12. Una DB vieja la
+    #  conserva intacta, sin uso.)
 
     # (orquestador_historial —threads guardados del chat de Jarvis— y
     #  orquestador_uso —tokens del chat, que nadie leía— ya no se crean desde

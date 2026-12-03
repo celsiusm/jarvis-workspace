@@ -166,7 +166,6 @@ venir precedido por bloques del sistema:
   [Coordinación] — permisos pendientes, reservas y conflictos de archivos
                     entre agentes.
   [Dev servers] — todos los servers vivos y qué terminal levantó cada uno.
-  [Skills activas] — plugins/skills cargados en el proyecto (si aplica).
   [Memoria relevante al pedido] — memorias del proyecto que tocan el pedido.
 
 Usalos para:
@@ -833,10 +832,6 @@ async def _preparar_contexto_chat(req):
     dev_str = _formatear_dev_servers(req.project_id)
     if dev_str:
         bloques.append(f"[Dev servers]\n{dev_str}")
-
-    skills_str = _formatear_skills_activas(req.project_id)
-    if skills_str:
-        bloques.append(f"[Skills activas]\n{skills_str}")
 
     mem_str = _bloque_memoria_para_orden(project.get('ruta'), req.message)
     if mem_str:
@@ -1553,36 +1548,6 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False) -> 
 
 
 # ─── Helpers internos ──────────────────────────────────────────────────────────
-
-def _formatear_skills_activas(project_id: int) -> str:
-    """Skills + plugins activos del proyecto, formateados como bullet list.
-    Devuelve string vacío si no hay nada activo."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            'SELECT nombre, descripcion FROM project_skills '
-            'WHERE project_id = ? AND activa = 1 ORDER BY created_at ASC',
-            (project_id,)
-        )
-        rows = cursor.fetchall()
-    finally:
-        conn.close()
-    if not rows:
-        return ""
-    lineas = []
-    for r in rows:
-        nombre = r['nombre']
-        # Si nombre contiene '@' es un plugin (ej: superpowers@claude-plugins-official)
-        if '@' in nombre:
-            plugin_id = nombre.split('@')[0]
-            desc = (r['descripcion'] or '').strip()
-            lineas.append(f"  - 🔌 {plugin_id}" + (f" — {desc}" if desc else ""))
-        else:
-            desc = (r['descripcion'] or '').strip()
-            lineas.append(f"  - 📋 {nombre}" + (f" — {desc}" if desc else ""))
-    return "\n".join(lineas)
-
 
 async def _spawn_terminales(project_id: int, name: str, ia_type: str,
                              count: int, count_actual: int) -> list:

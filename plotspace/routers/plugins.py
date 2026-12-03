@@ -9,14 +9,14 @@ Skills del proyecto (formato .md):
   - {project_path}/.claude/skills/{nombre}.md   (flat)
   - {project_path}/.claude/skills/{nombre}/SKILL.md  (convención Claude Code)
 
-Toggle de plugins por proyecto se persiste en la tabla project_skills:
-  nombre = "{plugin_id}@{marketplace}" (contiene "@")
-  activa = 0/1
+Todo es de LECTURA salvo las skills .md del proyecto (archivos que Claude
+Code descubre solo). (El "toggle" de plugins por proyecto —que solo anotaba
+texto en el CLAUDE.md y no prendía nada en Claude Code— y la tabla
+project_skills se eliminaron en 2026-12.)
 """
 import json
 import os
 import re
-from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -170,107 +170,6 @@ async def listar_marketplace():
     return resultado
 
 
-# ═══ ENDPOINTS: TOGGLE PLUGINS POR PROYECTO ══════════════════════════════════
-
-class PluginToggleRequest(BaseModel):
-    plugin_id: str   # acepta "superpowers" o "superpowers@claude-plugins-official"
-    activo:    bool
-
-
-def _resolver_full_id(plugin_id: str) -> str:
-    """Si plugin_id no trae @marketplace, busca el primero que coincida en installed."""
-    if '@' in plugin_id:
-        return plugin_id
-    instalados = _leer_installed_plugins().get('plugins') or {}
-    for full_id in instalados.keys():
-        if full_id.startswith(plugin_id + '@'):
-            return full_id
-    return plugin_id  # devolver tal cual si no se encuentra
-
-
-@router.get("/api/projects/{project_id}/plugins/activos")
-async def listar_plugins_activos(project_id: int):
-    """Plugins activos PARA ESTE PROYECTO (filtrados de project_skills donde nombre contiene @)."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT nombre FROM project_skills "
-            "WHERE project_id = ? AND activa = 1 AND nombre LIKE '%@%'",
-            (project_id,)
-        )
-        activos = [r['nombre'] for r in cursor.fetchall()]
-    finally:
-        conn.close()
-    return {'activos': activos}
-
-
-@router.post("/api/projects/{project_id}/plugins/toggle")
-async def toggle_plugin(project_id: int, req: PluginToggleRequest):
-    """Activa/desactiva un plugin para un proyecto.
-
-    UPSERT atómico vía ON CONFLICT(project_id, nombre). Después del INSERT/UPDATE
-    re-consulta la DB y devuelve el estado real para que el frontend se reconcilie."""
-    full_id = _resolver_full_id(req.plugin_id)
-
-    # Sólo permitir toggle de plugins efectivamente instalados
-    instalados = _leer_installed_plugins().get('plugins') or {}
-    if full_id not in instalados:
-        raise HTTPException(status_code=404, detail=f"Plugin no instalado: {full_id}")
-
-    plugin_id_corto = full_id.split('@')[0]
-    marketplace     = full_id.split('@')[1] if '@' in full_id else ''
-    manifest_dir    = os.path.join(MARKETPLACES, marketplace, 'plugins', plugin_id_corto)
-    manifest        = _leer_manifest_plugin(manifest_dir) if os.path.isdir(manifest_dir) else {}
-    descripcion     = manifest.get('description', '')
-    contenido       = f'Plugin activo: **{_humanize(plugin_id_corto)}** — {descripcion}' if req.activo else ''
-
-    from datetime import datetime
-    ahora = datetime.now().isoformat()
-    activa = 1 if req.activo else 0
-
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('SELECT id FROM projects WHERE id = ?', (project_id,))
-        if not cursor.fetchone():
-            raise HTTPException(status_code=404, detail="Proyecto no encontrado")
-
-        # UPSERT atómico — requiere el UNIQUE INDEX idx_project_skills_unique
-        # creado en database.py init_db()
-        cursor.execute(
-            '''INSERT INTO project_skills (project_id, nombre, descripcion, contenido, activa, created_at)
-               VALUES (?, ?, ?, ?, ?, ?)
-               ON CONFLICT(project_id, nombre) DO UPDATE SET
-                   activa      = excluded.activa,
-                   descripcion = excluded.descripcion,
-                   contenido   = excluded.contenido''',
-            (project_id, full_id, descripcion, contenido, activa, ahora)
-        )
-        conn.commit()
-
-        # Re-leer el estado guardado para devolver la verdad de la DB,
-        # no lo que se mandó. Así el frontend nunca asume — verifica.
-        cursor.execute(
-            'SELECT activa FROM project_skills WHERE project_id = ? AND nombre = ?',
-            (project_id, full_id)
-        )
-        row = cursor.fetchone()
-        activo_real = bool(row['activa']) if row else False
-    finally:
-        conn.close()
-
-    # Refresh de worktrees activos del proyecto (lazy import: evita circular)
-    try:
-        from plotspace.routers.terminals import refrescar_skills_en_proyecto
-        import asyncio
-        asyncio.create_task(refrescar_skills_en_proyecto(project_id))
-    except Exception as e:
-        print(f'[plugins] Error refrescando worktrees: {e}')
-
-    return {'ok': True, 'plugin_id': full_id, 'full_id': full_id, 'activo': activo_real}
-
-
 # ═══ ENDPOINTS: SKILLS .md DEL PROYECTO ═══════════════════════════════════════
 
 def _project_path(project_id: int) -> str:
@@ -389,14 +288,6 @@ async def guardar_skill_md(project_id: int, datos: SkillMdSave):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error guardando: {e}")
 
-    # Refresh worktrees
-    try:
-        from plotspace.routers.terminals import refrescar_skills_en_proyecto
-        import asyncio
-        asyncio.create_task(refrescar_skills_en_proyecto(project_id))
-    except Exception:
-        pass
-
     return {'ok': True, 'nombre': nombre, 'path': os.path.relpath(path, ruta)}
 
 
@@ -413,13 +304,6 @@ async def eliminar_skill_md(project_id: int, nombre: str):
         os.remove(path)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error eliminando: {e}")
-
-    try:
-        from plotspace.routers.terminals import refrescar_skills_en_proyecto
-        import asyncio
-        asyncio.create_task(refrescar_skills_en_proyecto(project_id))
-    except Exception:
-        pass
 
 
 # ═══ ENDPOINTS: DETECCIÓN MULTI-IA (core/skills_ia.py) ════════════════════════

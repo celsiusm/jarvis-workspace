@@ -68,8 +68,11 @@ The server-dependent ones are fetched by `_cargarResumen()` on open.
   (`plotspace/core/skills_ia.py` — skills, commands, agents and rules of Claude,
   Codex, Gemini, Antigravity, Cursor, Qwen, OpenCode, Copilot, Windsurf, Cline,
   Roo; only a ≤160-char description leaves the backend, never home-file
-  contents) + the existing plugins/marketplace endpoints. Only Claude project
+  contents) + the read-only plugins/marketplace endpoints. Only Claude project
   skills are editable; other AIs' files are read-only (open in the editor).
+  `onActivos(n)` now reports the number of INSTALLED plugins: the per-project
+  plugin switch (which only wrote text into CLAUDE.md, never enabled anything in
+  Claude Code) and `project_skills` were removed in 2026-12 — don't bring them back.
 - The account-linking modal (`.cta-alta-*`) keeps its DOM and its **4 flows**
   (manual, device-code, paste code, callback) + abort on close.
 - Esc yields to sub-modals (the Extensions drawer `.ex-drawer.open`, `.cta-alta-overlay`,

@@ -626,7 +626,6 @@ async def eliminar_proyecto(
     try:
         cursor = conn.cursor()
         cursor.execute('DELETE FROM terminals WHERE project_id = ?', (project_id,))
-        cursor.execute('DELETE FROM project_skills WHERE project_id = ?', (project_id,))
         cursor.execute('DELETE FROM task_events WHERE project_id = ?', (project_id,))
         cursor.execute('DELETE FROM projects WHERE id = ?', (project_id,))
         conn.commit()
