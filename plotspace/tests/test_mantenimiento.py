@@ -10,51 +10,33 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from plotspace.core import mantenimiento
-from plotspace.core.mantenimiento import logs_a_purgar, _tid_de_log
 
 # Estos tests verifican el argv EXACTO de tmux: desde F5·2 el default es el
 # termhost, así que hay que pedir ese motor explícitamente (ver conftest).
 pytestmark = pytest.mark.usefixtures('motor_tmux')
 
 
-# ─── Janitor de logs (.workspace/logs crecía sin techo: 790MB medidos) ────────
+# ─── Logs por-terminal legado (Jarvis ya no los escribe; se borran al boot) ──
 
-def test_tid_de_log_parsea_id():
-    assert _tid_de_log('terminal_405_Claude_Code__2.log') == 405
-    assert _tid_de_log('terminal_405_Claude.log.1') == 405   # el .1 rotado también
-    assert _tid_de_log('otra_cosa.txt') is None
-
-
-def test_logs_purga_terminales_inactivas():
-    ahora = 1000.0
-    archivos = [
-        {'path': 'terminal_1_X.log',   'mtime': 999.0, 'tid': 1},  # activa+reciente → queda
-        {'path': 'terminal_2_Y.log',   'mtime': 999.0, 'tid': 2},  # inactiva → borrar
-        {'path': 'terminal_2_Y.log.1', 'mtime': 999.0, 'tid': 2},  # inactiva (.1) → borrar
-    ]
-    borrar = logs_a_purgar(archivos, {1}, ahora, max_edad_s=10 * 86400)
-    assert set(borrar) == {'terminal_2_Y.log', 'terminal_2_Y.log.1'}
+def test_borrar_logs_legado_solo_los_de_jarvis(tmp_path):
+    logs = tmp_path / 'p1' / '.workspace' / 'logs'
+    logs.mkdir(parents=True)
+    for n in ('terminal_405_Claude_Code__2.log', 'terminal_405_Claude.log.1',
+              'terminal_7_X.log'):
+        (logs / n).write_text('x')
+    (logs / 'notas-mias.txt').write_text('no tocar')
+    assert mantenimiento.borrar_logs_legado([str(tmp_path / 'p1')]) == 3
+    assert sorted(os.listdir(logs)) == ['notas-mias.txt'], 'lo ajeno queda'
 
 
-def test_logs_purga_viejas_aunque_la_terminal_siga_activa():
-    ahora = 30 * 86400
-    archivos = [{'path': 'terminal_1_X.log', 'mtime': 0.0, 'tid': 1}]  # activa pero 30d sin tocar
-    assert logs_a_purgar(archivos, {1}, ahora, max_edad_s=7 * 86400) == ['terminal_1_X.log']
-
-
-def test_logs_activa_y_reciente_no_se_toca():
-    ahora = 1000.0
-    archivos = [{'path': 'terminal_1_X.log', 'mtime': 999.0, 'tid': 1}]
-    assert logs_a_purgar(archivos, {1}, ahora, max_edad_s=7 * 86400) == []
-
-
-def test_logs_archivo_sin_tid_solo_se_borra_si_viejo():
-    ahora = 30 * 86400
-    archivos = [
-        {'path': 'raro.log',     'mtime': ahora - 100, 'tid': None},  # sin tid, reciente → queda
-        {'path': 'viejo.log',    'mtime': 0.0,         'tid': None},  # sin tid, viejo → borrar
-    ]
-    assert logs_a_purgar(archivos, set(), ahora, max_edad_s=7 * 86400) == ['viejo.log']
+def test_borrar_logs_legado_quita_la_carpeta_vacia_y_tolera_rutas_raras(tmp_path):
+    logs = tmp_path / 'p1' / '.workspace' / 'logs'
+    logs.mkdir(parents=True)
+    (logs / 'terminal_1_A.log').write_text('x')
+    n = mantenimiento.borrar_logs_legado([str(tmp_path / 'p1'), '', None,
+                                          str(tmp_path / 'no-existe')])
+    assert n == 1
+    assert not logs.exists() and (tmp_path / 'p1' / '.workspace').exists()
 
 
 # ── Janitor de huérfanos (post-mortem segfault tmux 2026-07-02) ──────────────

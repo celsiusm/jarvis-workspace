@@ -27,20 +27,6 @@ reconcile_listo = asyncio.Event()
 # workspace.js). El mosaico auto-tile reparte el espacio hasta este número.
 MAX_TERMINALES = 12
 
-# Tope de tamaño del log persistente por terminal. Al superarlo rota a un único
-# `.1` (pisa el `.1` previo) → disco acotado a ~2× por terminal. Antes crecía
-# sin techo: se midieron 122 MB en un solo log y ~500 MB en total.
-MAX_LOG_BYTES = 5 * 1024 * 1024  # 5 MB
-
-# Buffer de log del PTY: cada cuánto (s) y cada cuántos bytes acumulados se
-# vuelca el log a disco. El write salía SÍNCRONO por cada chunk de os.read
-# dentro del event loop (cientos/seg con un agente activo) → micro-stalls en
-# ráfaga que congelaban TODOS los WS a la vez (lag de tipeo + entrega de voz).
-# Ahora se acumula en memoria y se flushea FUERA del loop (to_thread). Ver
-# _LogWriter y [[lag-tipeo-append-log]].
-_LOG_FLUSH_S = 0.5
-_LOG_FLUSH_BYTES = 64 * 1024
-
 
 # Lo que NUNCA debe llegar a un pane: la key de la API (los agentes usan sus
 # propias credenciales), las marcas de IDENTIDAD de sesión de Claude Code — si
@@ -1018,14 +1004,9 @@ async def reconciliar_sesiones_tmux():
             pass
 
 
-# ─── Log helpers ───────────────────────────────────────────────────────────────
-
-def _log_path(project_path: str, terminal_id: int, nombre: str) -> str:
-    safe = re.sub(r'[^a-zA-Z0-9_-]', '_', nombre)[:30]
-    logs_dir = os.path.join(project_path, '.workspace', 'logs')
-    os.makedirs(logs_dir, exist_ok=True)
-    return os.path.join(logs_dir, f'terminal_{terminal_id}_{safe}.log')
-
+# ─── Stream helpers ────────────────────────────────────────────────────────────
+# (El log byte a byte de cada terminal en .workspace/logs/ se eliminó en
+# 2026-12: nada lo leía salvo el janitor que lo borraba.)
 
 def _nuevo_decoder_utf8():
     """Decoder UTF-8 incremental para el stream del PTY (uno por conexión).
@@ -1153,70 +1134,6 @@ class _FlujoWS:
             await asyncio.wait_for(self._hay_capacidad.wait(), timeout=FC_TIMEOUT)
         except asyncio.TimeoutError:
             pass
-
-
-def _escribir_log(log_file: str, data: str):
-    """Vuelca `data` (ya con su prefijo de timestamp) al log, con rotación.
-    SÍNCRONO a propósito: se invoca SIEMPRE vía asyncio.to_thread (flush normal)
-    o en el cierre del WS (tail) — NUNCA directo en el event loop. Sacarlo del
-    hot path elimina los micro-stalls que congelaban el tipeo y la voz."""
-    try:
-        # Rotación: al pasar el tope, mover el log a `.1` (atómico, pisa el .1
-        # viejo) y arrancar uno nuevo en el próximo open('a'). Acota el disco.
-        try:
-            if os.path.getsize(log_file) > MAX_LOG_BYTES:
-                os.replace(log_file, log_file + '.1')
-        except FileNotFoundError:
-            pass
-        with open(log_file, 'a', encoding='utf-8', errors='replace') as f:
-            f.write(data)
-    except Exception:
-        pass
-
-
-class _LogWriter:
-    """Acumula los chunks del PTY en memoria y los vuelca a disco FUERA del
-    event loop. Reemplaza al viejo _append_log que escribía síncrono por cada
-    chunk dentro del loop. Un lock serializa los flushes (el periódico y el
-    por-tamaño) para no intercalar writes en el mismo archivo."""
-    __slots__ = ('log_file', '_buf', '_bytes', '_lock')
-
-    def __init__(self, log_file: str):
-        self.log_file = log_file
-        self._buf = []
-        self._bytes = 0
-        self._lock = asyncio.Lock()
-
-    def append(self, texto: str):
-        chunk = f"[{datetime.now().strftime('%H:%M:%S')}] {texto}"
-        self._buf.append(chunk)
-        self._bytes += len(chunk)
-
-    @property
-    def bytes_pendientes(self) -> int:
-        return self._bytes
-
-    def _tomar(self) -> str:
-        """Pop atómico (sync, sin await): junta el buffer y lo vacía."""
-        if not self._buf:
-            return ''
-        data = ''.join(self._buf)
-        self._buf = []
-        self._bytes = 0
-        return data
-
-    async def flush(self):
-        """Vuelca lo acumulado en un thread (no bloquea el event loop)."""
-        async with self._lock:
-            data = self._tomar()
-            if data:
-                await asyncio.to_thread(_escribir_log, self.log_file, data)
-
-    def flush_sync(self):
-        """Tail síncrono para el cierre del WS (un único write chico)."""
-        data = self._tomar()
-        if data:
-            _escribir_log(self.log_file, data)
 
 
 # ─── Modelos ───────────────────────────────────────────────────────────────────
@@ -1804,7 +1721,6 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
         return
 
     project_path = terminal['project_path']
-    nombre       = terminal['nombre']
     project_id   = terminal['project_id']
 
     # Asegurar proyecto + skills + sesión tmux (puede faltar si el servidor reinició)
@@ -1837,14 +1753,12 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
             pass
         return
 
-    log_file = _log_path(project_path, terminal_id, nombre)
-
     # MOTOR DE UN EMULADOR: tmux no dibuja — attach -C (control mode) entrega
     # los bytes CRUDOS de la app y xterm.js es el ÚNICO emulador (scroll local
     # nativo, sin copy-mode, sin re-wrap doble). tmux es guardián de procesos +
     # caño. (El motor classic de PTY + attach, TERMINALES_MOTOR=classic, se
     # eliminó en 2026-12.)
-    await _sesion_control(websocket, terminal_id, log_file,
+    await _sesion_control(websocket, terminal_id,
                           cols=cols, rows=rows, observer=bool(observer),
                           fc=bool(fc))
 
@@ -1982,7 +1896,7 @@ _RESEED_MUDO_S = 0.4
 _SYNC_MODOS_S = 1.0
 
 
-async def _sesion_control(websocket: WebSocket, terminal_id: int, log_file: str,
+async def _sesion_control(websocket: WebSocket, terminal_id: int,
                           cols: Optional[int] = None, rows: Optional[int] = None,
                           observer: bool = False, fc: bool = False):
     """Attach por tmux CONTROL MODE: el browser recibe los bytes CRUDOS de la
@@ -2007,7 +1921,6 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int, log_file: str,
     r_ini, c_ini = _winsize_inicial(cols, rows)
     decoder = _nuevo_decoder_utf8()
     flujo = _FlujoWS(activo=fc)
-    log_writer = _LogWriter(log_file)
     cliente = ClienteControl(session)
     cola: asyncio.Queue = asyncio.Queue()
     cerrando = False
@@ -2075,9 +1988,6 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int, log_file: str,
                         except Exception:
                             return
                         flujo.enviado(len(texto))
-                        log_writer.append(texto)
-                        if log_writer.bytes_pendientes > 64 * 1024:
-                            await log_writer.flush()
                 if eof:
                     if not cerrando:
                         try:
@@ -2409,7 +2319,6 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int, log_file: str,
         if tarea_envio is not None:
             tarea_envio.cancel()
         await cliente.cerrar()        # detach: la sesión y el agente siguen
-        log_writer.flush_sync()
 
 
 # ─── Cierre de tarea (TASK_*) ──────────────────────────────────────────────────

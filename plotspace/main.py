@@ -426,10 +426,10 @@ async def _startup():
     from plotspace.core.codex_watch import poller_codex
     _bg_tasks.append(asyncio.create_task(poller_codex()))
 
-    # 12. Janitor de logs: purga periódica de .workspace/logs (fuga de disco
-    #     medida en 790MB — logs de terminales muertas que nunca se purgaban)
-    from plotspace.core.mantenimiento import poller_purga_logs
-    _bg_tasks.append(asyncio.create_task(poller_purga_logs()))
+    # 12. Janitor (30 min): backup de la DB, foto del WIP, INDEX de memoria,
+    #     clientes tmux huérfanos (y al boot, los logs por-terminal legado)
+    from plotspace.core.mantenimiento import poller_janitor
+    _bg_tasks.append(asyncio.create_task(poller_janitor()))
 
     # 13. Snapshot de shells: guarda el scrollback de las terminales SHELL para
     #     restaurar su historial visual tras un corte de luz (los CLIs reanudan
