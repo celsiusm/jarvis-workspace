@@ -691,7 +691,7 @@ def _reexec():
     en el exec y el server nuevo puede bindearlo sin carrera.
 
     Antes del exec, cierre ordenado de los HIJOS (clientes `tmux -C` del motor
-    control y attaches PTY del classic): el PID sobrevive al execv, así que
+    control y el worker de STT): el PID sobrevive al execv, así que
     todo hijo vivo quedaba zombi colgando del server nuevo, que no los conoce
     ni los reapea (auditoría 2026-07-02: 144 defunct acumulados). Todo es
     best-effort: un fallo acá JAMÁS puede frenar el restart."""
@@ -700,17 +700,6 @@ def _reexec():
         _cerrar = getattr(_cm, 'cerrar_clientes_para_reexec', None)
         if _cerrar:
             _cerrar()
-    except Exception:
-        pass
-    try:
-        from plotspace.routers import terminals as _t
-        for _info in list(getattr(_t, 'terminal_processes', {}).values()):
-            try:
-                _p = _info.get('process') if isinstance(_info, dict) else _info
-                if _p is not None:
-                    _p.terminate()
-            except Exception:
-                pass
     except Exception:
         pass
     try:

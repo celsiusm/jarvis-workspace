@@ -64,7 +64,6 @@ def _limpiar_guards():
     """Los guards globales ('una vez por proceso') harían que el segundo test
     no vea los comandos del primero."""
     tb._ESTILO_OBSIDIAN_APLICADO = False
-    tb._COPY_MODE_BINDINGS_INSTALADOS = False
 
 
 def _fake(monkeypatch, respuestas=None, default=(0, '')):
@@ -390,16 +389,9 @@ def test_refrescar_apunta_al_tty_no_a_la_sesion(monkeypatch):
 
 # ── selección del motor ──────────────────────────────────────────────────
 
-def test_tmux_sigue_siendo_alcanzable(monkeypatch):
-    """Desde F5·2 el default es el termhost, en los tres sistemas.
-
-    Este test antes afirmaba lo contrario (`el default es tmux`). Lo que
-    importa ahora es que tmux siga siendo ALCANZABLE: es la vía de escape del
-    cambio, y borrarla dejaría sin salida a quien dependa de algo que solo tmux
-    hace. Qué motor sale por defecto lo cubre `test_motor_default.py`.
-    """
+def test_el_motor_es_tmux():
+    """tmux es el ÚNICO motor (los de la app nativa de Windows se fueron)."""
     tb.set_backend(None)
-    monkeypatch.setenv('TERMINALES_MOTOR', 'tmux')
     assert isinstance(tb.backend(), TmuxBackend)
     tb.set_backend(None)
 
@@ -419,7 +411,6 @@ def test_backend_es_inyectable():
         async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
-        def estado_pane(self, tid, formato): return None
 
     try:
         tb.set_backend(Falso())
@@ -451,7 +442,6 @@ def test_capturar_async_default_envuelve_la_sincronica():
         async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
-        def estado_pane(self, tid, formato): return None
 
     assert asyncio.run(SoloSync().capturar_async(1, 120)) == 'pantalla 120'
 
@@ -473,7 +463,6 @@ def test_capturar_async_nunca_devuelve_none():
         async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
-        def estado_pane(self, tid, formato): return None
 
     assert asyncio.run(Caido().capturar_async(1)) == ''
 

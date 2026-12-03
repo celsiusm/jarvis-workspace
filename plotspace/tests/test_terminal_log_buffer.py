@@ -32,7 +32,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # para importar el módulo hermano
 
 import plotspace.routers.terminals as term
-from test_terminal_flow_control import FakeWSFlujo, FakePty
 
 # Estos tests verifican el argv EXACTO de tmux: desde F5·2 el default es el
 # termhost, así que hay que pedir ese motor explícitamente (ver conftest).
@@ -111,73 +110,10 @@ async def _call(coro_fn):
     await coro_fn()
 
 
-# ─── 3: integración — la sesión batchea los writes del PTY ───────────────────
-
-def _correr_sesion_log(ws, fd, escenario, log_file):
-    """Corre _sesion_tmux con ptyprocess/subprocess mockeados y _LOG_FLUSH_S
-    grande (sin flush periódico durante el test) — así todos los chunks se
-    acumulan y se vuelcan en UNA pasada al cerrar. Espía `_escribir_log`."""
-    fake_mod = mock.Mock()
-    fake_mod.PtyProcess.spawn.return_value = FakePty(fd)
-    run_mock = mock.Mock(return_value=mock.Mock(returncode=0, stdout='', stderr=''))
-    escrituras = []
-    real_escribir = term._escribir_log
-
-    def spy(lf, data):
-        escrituras.append(data)
-        return real_escribir(lf, data)
-
-    async def go():
-        with mock.patch.dict(sys.modules, {'ptyprocess': fake_mod}), \
-             mock.patch.object(term.subprocess, 'run', run_mock), \
-             mock.patch.object(term, '_LOG_FLUSH_S', 100.0), \
-             mock.patch.object(term, '_escribir_log', spy):
-            tarea = asyncio.create_task(term._sesion_tmux(
-                ws, 997, '/tmp', log_file,
-                cols=100, rows=30, observer=False, fc=True,
-            ))
-            await asyncio.sleep(0.05)
-            await escenario(ws)
-            await asyncio.wait_for(tarea, timeout=5)
-    asyncio.run(go())
-    return escrituras
-
-
-def test_sesion_batchea_writes_de_log():
-    r, w = os.pipe()
-    ws = FakeWSFlujo()
-    with tempfile.TemporaryDirectory() as d:
-        log = os.path.join(d, 'term.log')
-
-        async def escenario(ws):
-            # 5 chunks chicos separados (como el eco de tecleo / output goteado)
-            for ch in (b'a', b'b', b'c', b'd', b'e'):
-                os.write(w, ch * 10)
-                await asyncio.sleep(0.03)
-            os.close(w)   # EOF → cierra el WS, dispara el flush final
-
-        try:
-            escrituras = _correr_sesion_log(ws, r, escenario, log)
-        finally:
-            try: os.close(r)
-            except OSError: pass
-
-        # PRUEBA DEL FIX: 5 chunks del PTY → UNA sola escritura a disco (batch),
-        # no 5. Antes (síncrono por chunk) habría 5 writes en el event loop.
-        assert len(escrituras) == 1, \
-            f'el log no se batcheó: {len(escrituras)} writes (esperaba 1)'
-        # y el contenido está completo
-        with open(log) as f:
-            contenido = f.read()
-        for ch in ('aaa', 'bbb', 'ccc', 'ddd', 'eee'):
-            assert ch in contenido, f'falta {ch} en el log'
-
-
 if __name__ == "__main__":
     test_escribir_log_escribe_contenido()
     test_escribir_log_appendea_no_pisa()
     test_escribir_log_rota_al_pasar_el_tope()
     test_logwriter_acumula_con_timestamp()
     test_logwriter_flush_escribe_y_limpia()
-    test_sesion_batchea_writes_de_log()
     print("OK")

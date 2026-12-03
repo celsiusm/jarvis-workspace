@@ -87,7 +87,6 @@ def _crear_con_mocks(tipo_ia, launch_cmd, env_flag=None):
     with mock.patch.object(term, "_sesion_tmux_existe", return_value=False), \
          mock.patch.object(_tb.TmuxBackend, "existe", return_value=False), \
          mock.patch.object(term.os.path, "isdir", return_value=True), \
-         mock.patch.object(term, "_instalar_bindings_copy_mode"), \
          mock.patch.object(term, "_tipo_ia_de", return_value=tipo_ia), \
          mock.patch.object(term, "_launch_command_de_terminal", return_value=launch_cmd), \
          mock.patch.object(term, "_lanzar_tipeo_visible", side_effect=inline), \

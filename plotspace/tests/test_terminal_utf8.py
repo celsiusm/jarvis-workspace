@@ -13,19 +13,15 @@ entreverado, caja del input partida, se cura sola.
 Invariantes que fijan el fix (decoder UTF-8 incremental por conexión):
 1. Un multibyte partido entre dos os.read se re-une (cero '�').
 2. Bytes genuinamente inválidos siguen saliendo como '�' (no explotan).
-3. leer() end-to-end (pipe real): texto con '✶' partido llega ENTERO al WS.
 """
 import os
 import sys
 
 import pytest
-import threading
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import plotspace.routers.terminals as term
-from plotspace.tests.test_terminal_attach import FakeWS, FakePty, _correr_sesion
 
 # Estos tests verifican el argv EXACTO de tmux: desde F5·2 el default es el
 # termhost, así que hay que pedir ese motor explícitamente (ver conftest).
@@ -59,43 +55,3 @@ def test_decoder_es_stateful_no_global():
     assert d1.decode(raw[:1]) == ''          # incompleto: bufferea
     assert d2.decode(raw) == '✶'             # d2 no se contamina con d1
     assert d1.decode(raw[1:]) == '✶'
-
-
-# ─── 3: end-to-end por leer() (pipe real, dos os.read separados) ─────────────
-
-def test_leer_no_rompe_utf8_partido_entre_chunks():
-    """Un redraw que parte '✶' entre dos chunks del PTY llega ENTERO al WS."""
-
-    class WSRecorder(FakeWS):
-        def __init__(self):
-            super().__init__()
-            self.recibido = []
-
-        async def send_text(self, txt):
-            self.recibido.append(txt)
-
-    raw = '╭─ ✶ Billowing… · ↓ 4.2k ─╮'.encode('utf-8')
-    corte = raw.index('✶'.encode('utf-8')) + 1   # a mitad del '✶'
-
-    r, w = os.pipe()
-    ws = WSRecorder()
-
-    def escribir_en_dos_tandas():
-        def _go():
-            os.write(w, raw[:corte])
-            time.sleep(0.15)                  # fuerza DOS os.read separados
-            os.write(w, raw[corte:])
-            time.sleep(0.15)
-            os.close(w)                       # EOF → termina leer()
-        threading.Thread(target=_go, daemon=True).start()
-
-    try:
-        _correr_sesion(ws, FakePty(r), observer=False,
-                       al_arrancar=escribir_en_dos_tandas)
-        texto = ''.join(ws.recibido)
-        assert '✶' in texto and '�' not in texto, \
-            f"el multibyte partido se corrompió: {texto!r}"
-        assert texto == '╭─ ✶ Billowing… · ↓ 4.2k ─╮'
-    finally:
-        try: os.close(r)
-        except OSError: pass

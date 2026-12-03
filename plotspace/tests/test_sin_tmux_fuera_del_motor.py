@@ -21,7 +21,7 @@ resuelve al termhost y en Linux a tmux.
 
 Si este test te frena: no agregues tu módulo a la lista de abajo. Buscá el
 método que corresponde en `core/terminal_backend.py` — capturar, enviar_texto,
-listar_sesiones, estado_pane, matar_sesion_por_nombre… están casi todos.
+listar_sesiones, matar_sesion_por_nombre… están casi todos.
 """
 import ast
 import os
