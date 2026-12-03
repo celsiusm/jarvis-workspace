@@ -57,6 +57,8 @@ def categoria(nombre: str) -> str:
         return 'escritorio'
     if n in _LECTURA or corta in ('recordar', 'olvidar', 'pedir_a_agente'):
         return 'lectura'
+    if corta.startswith(('rutina_', 'correo_')):      # sus rutinas y leer su correo: como OpenBot, sin aprobación
+        return 'lectura'
     return 'otro'
 
 
@@ -153,6 +155,16 @@ def paso_de(nombre: str, entrada: dict) -> dict:
         return {'tipo': 'memoria', 'titulo': 'Guardó un recuerdo', 'detalle': _corto(e.get('texto'))}
     if corta == 'olvidar':
         return {'tipo': 'memoria', 'titulo': 'Olvidó un recuerdo', 'detalle': ''}
+    if corta.startswith('rutina_'):
+        titulos = {'rutina_crear': 'Creó una rutina', 'rutina_listar': 'Listó sus rutinas',
+                   'rutina_editar': 'Editó una rutina', 'rutina_borrar': 'Borró una rutina',
+                   'rutina_pausar': 'Pausó una rutina' if e.get('pausada') else 'Reanudó una rutina'}
+        return {'tipo': 'rutina', 'titulo': titulos.get(corta, 'Usó sus rutinas'),
+                'detalle': _corto(e.get('nombre') or e.get('id') or '')}
+    if corta == 'correo_buscar':
+        return {'tipo': 'correo', 'titulo': 'Leyó el correo', 'detalle': _corto(e.get('consulta'))}
+    if corta == 'correo_leer':
+        return {'tipo': 'correo', 'titulo': 'Abrió un correo', 'detalle': ''}
     if nombre in ('TodoWrite', 'TaskCreate', 'TaskUpdate'):
         return {'tipo': 'plan', 'titulo': 'Actualizó su plan', 'detalle': ''}
     if nombre == 'Task':
