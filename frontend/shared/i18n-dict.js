@@ -2505,4 +2505,7 @@ window.JarvisI18n && window.JarvisI18n.agregar({
   "Esa tecla se usa para escribir. Probá Alt, Ctrl o una tecla de función.": "That key is for typing. Try Alt, Ctrl or a function key.",
   "archivo de instrucciones": "instructions file",
   "archivos de instrucciones": "instructions files",
+  "Categoría": "Category",
+  "Automática (por los tags)": "Automatic (from the tags)",
+  "autor: usuario · estado: vigente": "author: user · state: current",
 });
