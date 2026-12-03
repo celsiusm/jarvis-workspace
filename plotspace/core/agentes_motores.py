@@ -111,29 +111,59 @@ def env_listado(base=None) -> dict:
     return env
 
 
-def modelos(cli: str, refrescar: bool = False) -> dict:
+# `opencode models` tarda unos segundos y la PRIMERA vez en una máquina instala las
+# dependencias de sus plugins (más de un minuto): corre en un hilo propio con tope
+# largo — cortarlo a los 40 s la dejaba fría para siempre — y quien pide la lista
+# espera sólo ESPERA_LISTADO_S; si no llegó, recibe error 'cargando' y vuelve a pedir.
+VALE_LISTADO_S = 600            # una lista buena vale 10 min (o hasta que cambie la conexión)
+VALE_ERROR_S = 60               # un error se reintenta al minuto, no a los 10
+ESPERA_LISTADO_S = 8.0
+TOPE_LISTADO_S = 240
+_listando: dict = {}            # cli -> threading.Thread que está listando
+
+
+def _listar(cli: str, huella: str) -> None:
+    try:
+        p = subprocess.run([binario(cli), 'models'], capture_output=True, text=True,
+                           timeout=TOPE_LISTADO_S, env=env_listado())
+        lista = modelos_de_texto(p.stdout)
+        r = {'modelos': lista, 'error': None if lista else ((p.stderr or p.stdout or '').strip()[:200] or 'sin modelos')}
+    except subprocess.TimeoutExpired:
+        r = {'modelos': [], 'error': 'timeout'}
+    except OSError as e:
+        r = {'modelos': [], 'error': str(e)[:200]}
+    _cache_modelos[cli] = (time.time(), r, huella)
+
+
+def modelos(cli: str, refrescar: bool = False, esperar: float = None) -> dict:
     """{'modelos': [...], 'error': str|None}. OpenCode consulta su catálogo con las
-    compañías conectadas (puede tardar): se cachea 10 min o hasta que cambie la conexión."""
+    compañías conectadas (puede tardar): se cachea 10 min (un error, 1 min) o hasta
+    que cambie la conexión. Si la lista no llega en `esperar` s, error 'cargando'
+    (el listado sigue en su hilo y la próxima llamada la encuentra)."""
+    import threading
     if cli == 'claude':
         return {'modelos': [dict(m, gratis=False) for m in MODELOS_CLAUDE], 'error': None}
     huella = PV.huella()
     c = _cache_modelos.get(cli)
-    if c and not refrescar and time.time() - c[0] < 600 and c[2] == huella:
+    if c and not refrescar and c[2] == huella and \
+            time.time() - c[0] < (VALE_ERROR_S if c[1].get('error') else VALE_LISTADO_S):
         return c[1]
     if not instalado(cli):
         r = {'modelos': [], 'error': 'no_instalado'}
-    else:
-        try:
-            p = subprocess.run([binario(cli), 'models'], capture_output=True, text=True, timeout=40,
-                               env=env_listado())
-            lista = modelos_de_texto(p.stdout)
-            r = {'modelos': lista, 'error': None if lista else ((p.stderr or p.stdout or '').strip()[:200] or 'sin modelos')}
-        except subprocess.TimeoutExpired:
-            r = {'modelos': [], 'error': 'timeout'}
-        except OSError as e:
-            r = {'modelos': [], 'error': str(e)[:200]}
-    _cache_modelos[cli] = (time.time(), r, huella)
-    return r
+        _cache_modelos[cli] = (time.time(), r, huella)
+        return r
+    pedido = time.time()
+    hilo = _listando.get(cli)
+    if not hilo or not hilo.is_alive():
+        hilo = threading.Thread(target=_listar, args=(cli, huella), name=f'modelos-{cli}', daemon=True)
+        _listando[cli] = hilo
+        hilo.start()
+        pedido = 0                     # este hilo es nuevo: su resultado sirve aunque `refrescar`
+    hilo.join(ESPERA_LISTADO_S if esperar is None else esperar)
+    c = _cache_modelos.get(cli)
+    if c and c[2] == huella and c[0] >= pedido:
+        return c[1]
+    return {'modelos': [], 'error': 'cargando'}
 
 
 def _orden_proveedor(pid: str) -> tuple:
@@ -215,6 +245,9 @@ def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: st
         'plugin': [f'file://{plugin}'],
         'instructions': [instrucciones],
         'permission': {'edit': 'allow', 'bash': 'allow', 'webfetch': 'allow'},
+        # El permiso lo pide el plugin directo por HTTP (/mcp/llamar): como herramienta del
+        # modelo sólo servía para que inventara tarjetas de aprobación sueltas.
+        'tools': {'jarvis_permiso': False},
     }
     if proveedores:
         cfg['provider'] = dict(proveedores)

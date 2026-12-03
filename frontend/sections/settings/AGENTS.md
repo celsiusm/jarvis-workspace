@@ -70,6 +70,16 @@ A full-screen PAGE (not a modal) over the workspace, opened from the sidebar's �
   `:root[data-mode="light"] …`. Text never below `--ob-fg-3`.
 - Icon-only buttons carry `data-tip` (+ `data-tip-kbd`).
 - New texts go to `shared/i18n-dict.js` (block "Overlays redesign 2026-12").
+- **Language switch**: the page is painted with `_t()` (English is baked in and the
+  i18n engine can't turn it back), so on `jarvis:lang` Settings repaints itself — after
+  `window._idiomaReportado` (the shell's POST of the new language) so server-born text
+  (Computadora, Modelos) comes back in the new language too.
+- **Teclado capture**: `shell/ptt-captura.js decisionTecla` decides each keydown — the
+  modifier of «Ctrl + Y» keeps listening, chords the workspace/editing use (Ctrl K/B/T/
+  P/J/E/./,/1–9, C/V/X/Z/A/W/R) and typing keys as the voice key are refused with a
+  toast. Keep `_CTRL_OCUPADO` in sync with `_ATAJOS_FIJOS`. While a capture listens,
+  and while any `.dialog-scrim` is open, the global shortcuts stand down.
+- Cuentas: an account without a label is titled by its masked email (`q•••@x.com`).
 
 ## Verification
 Sandbox server + `?qa=1`: open each section with `JarvisSettings.open(id)`, search a

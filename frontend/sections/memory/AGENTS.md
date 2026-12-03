@@ -16,6 +16,12 @@ an overlay.
   delete / Editar, title, meta line, tags, rendered markdown, «Enlaza a» / «Citada por»).
   Editor = markdown source + live preview (Ctrl S saves, Esc cancels); composer = title,
   tags, content + preview (Ctrl ↵ creates). Below 720 px one pane at a time.
+- **Orphans are information, not a problem** (`INFORMATIVOS` / `esProblema` in
+  memory-meta.js): the protocol asks for ONE short note, never for links, so an orphan
+  doesn't dent «N de M sin problemas», paints no warning dot and its chip count is
+  neutral (`.mem-prob--info`); the chip still filters them.
+- **Composer category**: a «Categoría» menu (Automática by default = inferred from the
+  tags by the backend); `POST …/memory` takes `categoria` when it's a valid id.
 - **Keys:** ↑ ↓ / j k move, E edits, N new, `/` search, Esc cancels an edit (else Settings closes).
 - **Endpoints:** `GET/POST /api/projects/{id}/memory`, `GET/PUT/DELETE …/memory/{slug}`,
   `GET …/memory/salud`.

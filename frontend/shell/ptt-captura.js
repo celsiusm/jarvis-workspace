@@ -38,7 +38,37 @@
     return !!capturado || esBotonLateral(button);
   }
 
-  const api = { esBotonLateral, decisionMouse, debeTragar };
+  // ── Keys ─────────────────────────────────────────────────────────────────
+  const _MODIFICADOR = /^(?:(?:Control|Shift|Alt|Meta|OS)(?:Left|Right)|AltGraph)$/;
+  // Ctrl + these is already something: the workspace's fixed shortcuts (keep in
+  // sync with _ATAJOS_FIJOS in sections/settings/settings.js) and the editing /
+  // browser ones every field and terminal needs.
+  const _CTRL_OCUPADO = {
+    KeyB: 'Ctrl B', KeyT: 'Ctrl T', KeyK: 'Ctrl K', Period: 'Ctrl .', Comma: 'Ctrl ,',
+    KeyP: 'Ctrl P', KeyJ: 'Ctrl J', KeyE: 'Ctrl E',
+    KeyC: 'Ctrl C', KeyV: 'Ctrl V', KeyX: 'Ctrl X', KeyZ: 'Ctrl Z', KeyA: 'Ctrl A',
+    KeyW: 'Ctrl W', KeyR: 'Ctrl R',
+  };
+  for (let d = 1; d <= 9; d++) _CTRL_OCUPADO['Digit' + d] = 'Ctrl ' + d;
+  // A key you type with: as the voice key (held) it would start dictation mid-word.
+  const _ESCRITURA = /^(?:Key[A-Z]|Digit\d|Space|Enter|Tab|Backspace|Delete|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|IntlBackslash|IntlRo|IntlYen|Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
+
+  // ¿Este keydown se guarda como binding?
+  //   code — e.code · modo — 'press' (Ctrl + tecla: «Nueva terminal rápida») | 'hold' (voz)
+  // → { accion: 'bindear' } | { accion: 'esperar' } (seguir escuchando)
+  //   | { accion: 'rechazar', motivo: 'ocupado', atajo } | { accion: 'rechazar', motivo: 'escritura' }
+  function decisionTecla({ code, modo }) {
+    if (!code || code === 'Unidentified') return { accion: 'esperar' };
+    if (modo === 'press') {
+      if (_MODIFICADOR.test(code)) return { accion: 'esperar' };   // the Ctrl of «Ctrl + Y»
+      if (_CTRL_OCUPADO[code]) return { accion: 'rechazar', motivo: 'ocupado', atajo: _CTRL_OCUPADO[code] };
+      return { accion: 'bindear' };
+    }
+    if (_ESCRITURA.test(code)) return { accion: 'rechazar', motivo: 'escritura' };
+    return { accion: 'bindear' };
+  }
+
+  const api = { esBotonLateral, decisionMouse, debeTragar, decisionTecla };
   api._pure = api;
 
   root.PttCaptura = api;

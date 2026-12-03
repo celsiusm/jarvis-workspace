@@ -18,4 +18,14 @@ explicit selection (never `git add -A`).
   «updated N s ago» text lives in the refresh button's tooltip. Rows are keyboard
   reachable (↑ ↓, Space selects, Enter opens the diff). Below 560 px (container query)
   list and diff stack.
-- Strings use the file's `_L(es, en)` helper (no dictionary entries needed).
+- Strings use the file's `_L(es, en)` helper (no dictionary entries needed); the
+  router's user-facing errors go through `idioma_ui.L()`.
+- **Grouping by agent** (`routers/review.py`): live owners from agent_live (the
+  anti-collision lock, 10 min TTL) **plus** the first writer of every other file from the
+  provenance ledger, active terminals only (`duenos_con_libro`) — a FINISHED agent keeps
+  its group. Both are in memory: after a server restart everything is «Sin atribuir»
+  until agents write again. A new folder is one porcelain row («web/»); when an owner
+  wrote inside it, it is listed file by file (`expandir_carpetas_untracked`) and
+  `_untracked()` knows both granularities (commit / discard of `web/index.html` work).
+  Those files are only in `/by-agent`: `_statDe` takes their status and `+N −M` from
+  there (`JarvisReviewGrupos.statDeEntrada`).

@@ -63,8 +63,18 @@ assert.deepStrictEqual(mk['deck-viejo'].sort(), ['choques', 'huerfanas']);
 assert.deepStrictEqual(mk.raro.sort(), ['contrato', 'huerfanas']);
 assert.deepStrictEqual(M.slugsDe(salud, 'huerfanas'), ['deck-viejo', 'raro']);
 assert.deepStrictEqual(M.marcasSalud(null), {});
+// puertos (roto) · deck-viejo (choque) · raro (contrato) · xterm-foco (choque)
 assert.deepStrictEqual(M.puntajeSalud(salud, 4), { pct: 0, sanas: 0, conProblemas: 4 });
-assert.deepStrictEqual(M.puntajeSalud({ huerfanas: ['raro'] }, 4), { pct: 75, sanas: 3, conProblemas: 1 });
+// An orphan is INFORMATION, not a problem: the protocol asks agents for ONE
+// short note, never for wikilinks, so a fresh project's seed notes (all
+// orphans) read «0 of 3 without issues» with a warning dot on every row
+// (E2E 2026-12). The «huérfanas» chip still filters them.
+assert.deepStrictEqual(M.puntajeSalud({ huerfanas: ['raro'] }, 4), { pct: 100, sanas: 4, conProblemas: 0 });
+assert.deepStrictEqual(M.puntajeSalud({ huerfanas: ['raro'], contrato: [{ slug: 'raro' }] }, 4),
+  { pct: 75, sanas: 3, conProblemas: 1 });
+assert.strictEqual(M.esProblema('huerfanas'), false);
+assert.strictEqual(M.esProblema('rotos'), true);
+assert.deepStrictEqual(M.slugsDe({ huerfanas: ['raro'] }, 'huerfanas'), ['raro'], 'the chip still filters orphans');
 assert.strictEqual(M.puntajeSalud(salud, 0), null, 'sin memorias = sin puntaje');
 
 // ── fechaRelativa ────────────────────────────────────────────────

@@ -26,7 +26,7 @@
     command:      { label: 'Comando',       uno: 'comando',       varios: 'comandos' },
     agent:        { label: 'Agente',        uno: 'agente',        varios: 'agentes' },
     rules:        { label: 'Reglas',        uno: 'regla',         varios: 'reglas' },
-    instructions: { label: 'Instrucciones', uno: 'instrucciones', varios: 'instrucciones' },
+    instructions: { label: 'Instrucciones', uno: 'archivo de instrucciones', varios: 'archivos de instrucciones' },
     config:       { label: 'Config',        uno: 'config',        varios: 'config' },
   };
 
@@ -288,7 +288,7 @@
         <dt>${esc(_t('Tipo'))}</dt><dd>${esc(tipo)}</dd>
         <dt>${esc(_t('Alcance'))}</dt><dd>${esc(usr ? _t('Tu usuario (~/) — aplica a todos tus proyectos') : _t('Este proyecto'))}</dd>
         ${it.detalle ? `<dt>${esc(_t('Aplica a'))}</dt><dd><code>${esc(_det(it.detalle))}</code></dd>` : ''}
-        <dt>${esc(_t('Archivo'))}</dt><dd><code data-i18n-skip>${esc(it.path)}</code></dd>
+        <dt>${esc(_t('Ubicación'))}</dt><dd><code data-i18n-skip>${esc(it.path)}</code></dd>
       </dl>
       ${usr
         ? `<p class="ex-leer-lock">${ic('eye-off', 14)}${esc(_t('Archivo de tu usuario: se muestra solo el resumen, nunca el contenido.'))}</p>`
