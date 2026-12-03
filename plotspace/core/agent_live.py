@@ -1,9 +1,10 @@
 # plotspace/core/agent_live.py
 """Agents Live — tracking en vivo de qué archivo toca cada agente.
 
-Poller background (patrón dev_detect): cada 2s captura las últimas ~120
-líneas del pane tmux de cada terminal activa y parsea las operaciones de
-archivo que las CLIs imprimen (`● Update(path)` etc.). Con eso mantiene:
+Las operaciones de archivo llegan por el HOOK del CLI (registrar_op_externa,
+POST /api/swarm/op — provenance). El poller (cada 2s) solo mantiene roster,
+fases, permisos y reservas. (El parser del pane, que buscaba `● Update(path)`,
+se eliminó en 2026-12: Claude Code dejó de imprimirlo.) Con eso mantiene:
 
   - qué archivos tocó cada agente (reads/writes + timestamps)
   - PROPIEDAD: el primer agente que escribe un archivo es su dueño
@@ -25,9 +26,6 @@ Eventos WS por el broadcaster del proyecto (todos llevan snapshot completo
   - permiso_resuelto  {permiso, snapshot}
   - conflicto_archivo {archivo, dueno_nombre, intruso_nombre, terminal_id, snapshot}
 
-Formatos de op por CLI: ver _PATRONES_OPS. Para agregar una CLI nueva,
-capturá su pane real (`tmux capture-pane -t jarvis_<id> -p -S -120`) y
-sumá su regex + test.
 """
 
 import asyncio
@@ -40,7 +38,6 @@ from datetime import datetime
 
 from plotspace.core.database import get_db
 from plotspace.core.events import broadcaster
-from plotspace.core import pane_capture
 from plotspace.core.idioma_ui import L
 from plotspace import protocolos
 
@@ -54,18 +51,6 @@ MAX_ACTIVIDAD = 50
 # su banner → aparece en Live sin esperar el poll de 2s; y el estado se refresca).
 _TIPOS_FASE = {'agente_trabajando', 'agente_espera', 'agente_termino'}
 
-_ANSI_RE = re.compile(r'\x1b\[[0-9;]*[mGKHFJA-Z]')
-
-# Operaciones de archivo por CLI. La línea debe ARRANCAR con el bullet de la
-# CLI (filtra menciones en prosa: "usá Update(x)" citado en una tarea).
-# Claude Code: `● Update(path)` (relevado de panes reales 2026-06-07).
-# Codex/Gemini: agregar acá al relevar sus panes (ver docstring).
-_PATRONES_OPS = [
-    re.compile(r'^[●⏺]\s*(?P<verbo>Update|Write|Create|Edit|NotebookEdit|Read)\((?P<path>[^)\n]+)\)'),
-]
-_VERBOS_READ = {'Read'}
-
-
 # ─── Lógica pura (testeable sin tmux ni asyncio) ──────────────────────────────
 
 def _limpiar_path(p: str) -> str:
@@ -73,43 +58,6 @@ def _limpiar_path(p: str) -> str:
     if p.startswith('./'):
         p = p[2:]
     return p
-
-
-def operaciones_nuevas(texto, vistos: dict) -> list:
-    """[(op, path)] de un texto de pane (op ∈ {'read','write'}), solo lo
-    NUEVO respecto de la captura anterior (ventanas solapadas). `vistos` (mutado en el lugar) guarda
-    {hash_linea: ocurrencias_en_la_captura_anterior}: una línea repetida MÁS
-    veces que antes son ops nuevas. Una re-edición real del mismo archivo
-    imprime una línea idéntica — el dedup viejo (presencia en un FIFO sin
-    expiración) la perdía para siempre: la propiedad del dueño expiraba
-    aunque siguiera editando y las escrituras repetidas de un intruso
-    pasaban sin alerta. Lo que scrolleó fuera del pane desaparece de
-    `vistos` con esta captura: si reaparece después, cuenta. Caso aceptado:
-    una ocurrencia sale y otra idéntica entra en el MISMO intervalo de 2s
-    → esa no se cuenta."""
-    limpio = _ANSI_RE.sub('', texto or '')
-    ops = []
-    ahora_counts: dict = {}
-    for linea in limpio.splitlines():
-        linea = linea.strip()
-        if not linea:
-            continue
-        match = None
-        for pat in _PATRONES_OPS:
-            match = pat.match(linea)
-            if match:
-                break
-        if not match:
-            continue
-        h = hash(linea)
-        ahora_counts[h] = ahora_counts.get(h, 0) + 1
-        if ahora_counts[h] <= vistos.get(h, 0):
-            continue
-        op = 'read' if match.group('verbo') in _VERBOS_READ else 'write'
-        ops.append((op, _limpiar_path(match.group('path'))))
-    vistos.clear()
-    vistos.update(ahora_counts)
-    return ops
 
 
 def relativo_al_proyecto(path: str, ruta_proyecto: str) -> str:
@@ -495,7 +443,6 @@ def asegurar_live(project_path: str):
 
 # ─── Estado del poller (en memoria, muere con el server — por diseño) ─────────
 
-_vistos:    dict = {}  # tid → {hash de línea → ocurrencias en la última captura}
 _archivos:  dict = {}  # tid → {path → {'reads','writes','primera','ultima'}}
 _duenos:    dict = {}  # (pid, path) → {'tid','nombre','desde','ultima'}
 _permisos:  dict = {}  # pid → [permiso, ...]  # (las listas de permisos no se podan: volumen real acotado, mueren con el server)
@@ -617,13 +564,6 @@ async def _on_evento_broadcast(data: dict):
         return
     if pid is not None:
         await publicar_roster(pid)
-
-
-async def _capture_pane(terminal_id: int) -> str:
-    """Pane tmux vía la captura COMPARTIDA con cache: una sola captura por terminal por tick sirve
-    a los tres pollers (antes cada uno forkeaba su propio capture-pane con `-S -120`). Para agent_live
-    es IDÉNTICO (mismo `-S -120`); para los otros dos ahorra dos capture-pane por tick por terminal."""
-    return await pane_capture.capturar(terminal_id)
 
 
 async def _publicar(pid: int, ruta: str, rows_pid: list, tipo: str = 'live_update',
@@ -836,9 +776,11 @@ def _purgar_terminales(vivas: set):
 
     Lo que sí se libera es el TERRITORIO y la PROPIEDAD: un muerto no puede
     seguir bloqueándole el paso a los vivos."""
-    for tid in list(_vistos.keys()):
+    conocidas = set(_archivos.keys())
+    for tids in _roster.values():
+        conocidas |= set(tids)
+    for tid in conocidas:
         if tid not in vivas:
-            _vistos.pop(tid, None)
             _archivos.pop(tid, None)
             try:
                 from plotspace.core import briefing
@@ -894,29 +836,6 @@ async def _ciclo():
     cambios |= cambios_de_roster(_roster, roster_actual, _fases_prev, fases_actual, tid_pid)
     _roster.clear();     _roster.update(roster_actual)
     _fases_prev.clear(); _fases_prev.update(fases_actual)
-
-    for row in rows:
-        tid, pid = row['tid'], row['pid']
-        texto = await _capture_pane(tid)
-        if not texto:
-            continue
-        ops = operaciones_nuevas(texto, _vistos.setdefault(tid, {}))
-        for op, path in ops:
-            path = relativo_al_proyecto(path, row['ruta'])
-            info = _archivos.setdefault(tid, {}).setdefault(
-                path, {'reads': 0, 'writes': 0, 'primera': ahora, 'ultima': ahora})
-            info['reads' if op == 'read' else 'writes'] += 1
-            info['ultima'] = ahora
-            cambios.add(pid)
-            if op != 'write':
-                continue
-            _registrar_actividad(pid, f"✏ {row['tnombre']} → {path}", 'op')
-            res, dueno = registrar_escritura(_duenos, (pid, path), tid,
-                                             row['tnombre'], ahora)
-            if res == 'conflicto':
-                clave = (pid, path, frozenset({tid, dueno['tid']}))
-                if debe_alertar(_alertas, clave, ahora):
-                    await _registrar_conflicto(pid, path, dueno, row, ahora)
 
     cambios |= _revisar_permisos(ahora)
     cambios |= _revisar_reservas(ahora)

@@ -624,23 +624,10 @@ function conectarEventosWs() {
       // Otro agente le dejó un mensaje a ESTA terminal (mailbox 1-a-1) → aura
       // sutil en su card, sin sonido (es un "tenés mensaje", no una alarma).
       window.TerminalAura?.notificar?.('mailbox_aviso', data.terminal_id);
-    } else if (data.type === 'swarm_grupos') {
-      // Dos o tres agentes convergieron sobre la misma superficie (o dejaron de
-      // hacerlo): el ícono de vínculo de sus cards reacciona al instante.
-      window.SwarmLink?.aplicar?.(data.grupos);
-    } else if (data.type === 'colision_funcional') {
-      // Uno borró algo que otras cards usan → aviso a la VÍCTIMA por la animación
-      // del Swarm (pulso en su card + mensaje desde su lado), nunca por su pane.
-      window.SwarmLink?.alertarColision?.(data);
     } else if (data.type === 'live_update' || data.type === 'permiso_pedido'
                || data.type === 'permiso_resuelto' || data.type === 'conflicto_archivo') {
       // Agents Live → pestaña Live del modal de Memoria (si está abierto)
       window.JarvisMemory?.onLiveEvent?.(data);
-      if (data.type === 'conflicto_archivo') {
-        // dos agentes sobre el mismo archivo: mismas notas graves de atención
-        sonarEventoTarea('TASK_BLOCKED');
-        toast(_sbT('⚠ {a} y {b} sobre {archivo}').replace('{a}', data.intruso_nombre).replace('{b}', data.dueno_nombre).replace('{archivo}', data.archivo), 'info');
-      }
     } else if (data.type === 'sistema_huerfanos') {
       // Janitor (post-mortem segfault tmux 2026-07-02): procesos huérfanos
       // pesados de los proyectos quemando CPU sin terminal. No se matan solos
@@ -1127,9 +1114,6 @@ async function cargarProyecto() {
     agregarTarjetaTerminal(t);
   }
   actualizarVista();
-  // Vínculos del enjambre: las cards recién creadas tienen que nacer con su
-  // ícono si ya venían enredadas (el WS solo avisa los CAMBIOS).
-  window.SwarmLink?.recargar?.(projectId);
 }
 
 // ─── Sidebar: lista de proyectos (V4) ────────
@@ -2194,8 +2178,6 @@ async function cambiarProyecto(nuevoId) {
   window.JarvisDock?.onProjectChanged(projectId);
   window.TerminalAura?.reset?.();  // las auras son del proyecto que dejamos
   window.AgentSemaphore?.reset?.();   // el semáforo también es del proyecto viejo
-  window.SwarmOverlay?.cerrar?.();    // el grupo abierto era del proyecto viejo
-  window.SwarmLink?.onProjectChanged?.(projectId);  // vínculos del proyecto nuevo
 
   // Re-detectar el preview del proyecto recién cargado si la pestaña está visible.
   if (window.JarvisDock && window.JarvisDock.isOpen?.() && window.JarvisDock.activeTab?.() === 'preview') {
@@ -2289,8 +2271,6 @@ window.addEventListener('popstate', async e => {
     window.JarvisDock?.onProjectChanged(projectId);
     window.TerminalAura?.reset?.();                   // auras/semáforo eran del proyecto viejo
     window.AgentSemaphore?.reset?.();
-    window.SwarmOverlay?.cerrar?.();                  // el grupo era del proyecto viejo
-    window.SwarmLink?.onProjectChanged?.(projectId);  // vínculos del proyecto nuevo
     _restaurarChat();
     // El canal /ws/events es POR proyecto: sin re-suscribir, tras Atrás/Adelante
     // seguían llegando los eventos del proyecto anterior (chat, sonidos, links).

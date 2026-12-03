@@ -47,37 +47,6 @@ def get_live(project_id: int):
 VENTANA_SOBRESCRITURA_S = 900     # 15 min
 
 
-@router.get("/swarm/grupos/{project_id}")
-def swarm_grupos(project_id: int):
-    """Qué terminales están trabajando sobre la MISMA superficie, ahora.
-
-    Lo consume el ícono de cada card (¿estoy enredado con alguien?) y la lista
-    del overlay. Si tres agentes convergen en un archivo, devuelve UN grupo de
-    tres — no tres pares."""
-    from plotspace.core import swarm_grupos
-    grupos = swarm_grupos.detectar_grupos(provenance.ediciones(pid=project_id))
-    con_alerta = {c['tid'] for c in provenance.colisiones(pid=project_id)} | \
-                 {c['contra_tid'] for c in provenance.colisiones(pid=project_id)}
-    for g in grupos:
-        # 🔵 convergencia (informativo) vs 🔴 colisión (alerta real). Prender la
-        # alarma por compartir archivo sería el ruido que ya sabemos que se
-        # termina ignorando.
-        g['estado'] = 'colision' if any(m['tid'] in con_alerta
-                                        for m in g['miembros']) else 'convergencia'
-    return {'grupos': grupos}
-
-
-@router.get("/swarm/grupo/{project_id}/{grupo_id}")
-def swarm_grupo_detalle(project_id: int, grupo_id: str):
-    """Todo lo del overlay: quién es quién, la superficie compartida, la línea
-    de tiempo entrelazada, la conversación entre ellos y las colisiones."""
-    from plotspace.core import swarm_grupos
-    d = swarm_grupos.detalle(project_id, grupo_id)
-    if not d:
-        raise HTTPException(status_code=404, detail="Ese grupo ya no existe")
-    return d
-
-
 class MensajeSwarm(BaseModel):
     terminal_id: int
     para: str
@@ -289,11 +258,6 @@ async def swarm_op(body: HookOp):
     except Exception as e:
         print(f'[swarm] chequeo de colisión falló: {e}')
 
-    # Grupos en vivo: si esta edición cambió quién está enredado con quién, el
-    # ícono de las cards tiene que reaccionar YA, no en el próximo poll.
-    if pid is not None:
-        await _publicar_grupos(pid)
-
     # Briefing de PIGGYBACK: los CLIs sin hook de prompt (Antigravity, opencode)
     # no tienen otro canal para enterarse del enjambre. Viaja acá, pegado al
     # resultado de su propia herramienta, y SOLO cuando el estado cambió — el
@@ -317,42 +281,14 @@ async def swarm_op(body: HookOp):
             'briefing': brief}
 
 
-_grupos_previos: dict = {}      # pid → firma del último set publicado
-
-
-async def _publicar_grupos(pid):
-    """Emite `swarm_grupos` solo cuando el set de grupos CAMBIÓ (alta, baja o
-    cambio de estado). Sin el dedup, cada edición sería un broadcast."""
-    try:
-        from plotspace.core import swarm_grupos as sg
-        from plotspace.core.events import broadcaster
-        grupos = sg.detectar_grupos(provenance.ediciones(pid=pid))
-        con_alerta = set()
-        for c in provenance.colisiones(pid=pid):
-            con_alerta.update({c['tid'], c['contra_tid']})
-        for g in grupos:
-            g['estado'] = 'colision' if any(m['tid'] in con_alerta
-                                            for m in g['miembros']) else 'convergencia'
-        firma = tuple(sorted((g['id'], g['estado']) for g in grupos))
-        if _grupos_previos.get(pid) == firma:
-            return
-        _grupos_previos[pid] = firma
-        await broadcaster.broadcast(pid, {'type': 'swarm_grupos', 'grupos': grupos})
-    except Exception as e:
-        print(f'[swarm] no pude publicar grupos: {e}')
-
-
 async def _avisar_colision(pid, tid, avisos):
-    """Deja constancia de la colisión para el humano: actividad de Agents Live
-    + evento WS. El agente ya se entera por la respuesta del hook."""
-    from plotspace.core.events import broadcaster
+    """Deja constancia de la colisión: actividad de Agents Live (LIVE.md) +
+    log. El agente ya se entera por la respuesta del hook."""
     for c in avisos:
         agent_live._registrar_actividad(
             pid, f"⚠ colisión: `{c['simbolo']}` lo usa {c['nombre']} "
                  f"en {c['path']}", 'alerta')
-    # Nombre del ACTOR (el que borró): lo lleva el evento para que la animación
-    # del Swarm le diga a la víctima QUIÉN le rompió el símbolo. Defensivo: si no
-    # se puede resolver, queda '' (el front cae a "Otro agente").
+    # Nombre del ACTOR (el que borró). Defensivo: si no se puede resolver, ''.
     try:
         nombre = (agent_live._row_terminal(tid) or {}).get('tnombre', '')
     except Exception:
@@ -362,12 +298,6 @@ async def _avisar_colision(pid, tid, avisos):
     try:
         provenance.registrar_colision(pid, tid, nombre,
                                       avisos[0].get('path', ''), avisos)
-    except Exception:
-        pass
-    try:
-        await broadcaster.broadcast(pid, {
-            'type': 'colision_funcional', 'terminal_id': tid,
-            'terminal_nombre': nombre, 'colisiones': avisos})
     except Exception:
         pass
     try:
