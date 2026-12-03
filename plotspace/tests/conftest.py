@@ -58,6 +58,17 @@ def _dev_detect_persistencia_aislada(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _autoria_aislada(tmp_path, monkeypatch):
+    """El libro de autoría de Review (core/autoria) nunca lee ni escribe el
+    data/review-autoria.json real: cada test arranca con el libro vacío."""
+    import plotspace.core.autoria as au
+    au.reset()
+    monkeypatch.setattr(au, 'ruta_libro', lambda: str(tmp_path / 'review-autoria.json'))
+    yield
+    au.reset()
+
+
+@pytest.fixture(autouse=True)
 def _proveedores_aislados(tmp_path, monkeypatch):
     """Las compañías conectadas (claves) y las sesiones de OpenCode de la máquina
     nunca entran a la suite: cada test arranca sin nada conectado."""

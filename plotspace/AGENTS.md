@@ -40,6 +40,13 @@ plotspace/
 │   │                # shared memory: zero-API recall (BM25) · health + auto-archive · categories · seed · repo scan
 │   ├── database.py  # SQLite WAL (DB_PATH → data/jarvis.db), get_db(), init_db(), purgar_task_events()
 │   ├── events.py    # EventBroadcaster (WebSocket per project_id), singleton `broadcaster`
+│   ├── autoria.py   # Review's DURABLE authorship of uncommitted changes (data/review-autoria.json):
+│   │                # agent_live's ownership expires in 10 min and dies on restart; review/by-agent
+│   │                # adds this one so agents keep their groups. Pruned by Review (committed = gone)
+│   ├── escucha.py   # host/port THIS server listens on, resolved like uvicorn (LAST --host, UVICORN_HOST):
+│   │                # the token gate, the panes' JARVIS_PORT (jv + CLI hooks) and dev_detect read it
+│   ├── pane_capture.py # shared pane capture; captures requested together go out in ONE tmux process
+│   │                # (TmuxBackend.capturar_varios, byte-identical to the single capture)
 │   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH) + es_ruta_webhook
 │                    #   (POST /hooks/{token} is EXEMPT from token+Host on purpose: the URL token is the credential)
 ├── routers/         # one router per area (18): orchestrator, terminals, agentes, rutinas,

@@ -631,6 +631,11 @@ async def eliminar_proyecto(
         conn.commit()
     finally:
         conn.close()
+    try:
+        from plotspace.core import autoria
+        autoria.olvidar_proyecto(project_id)   # su autoría de Review no le sirve a nadie
+    except Exception:
+        pass
 
     # 3. Borrar la carpeta del disco (a menos que keep_folder=true)
     folder_deleted = False

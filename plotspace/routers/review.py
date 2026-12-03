@@ -129,13 +129,41 @@ def atribuir_cambios(archivos_cambiados: list, duenos: list) -> dict:
     return {'agentes': agentes, 'sin_atribuir': sin_atribuir}
 
 
+def sumar_autoria(vivos: list, autores: dict) -> list:
+    """Dueños vivos (agent_live) + la autoría DURABLE (core/autoria) de los
+    archivos que hoy no tienen dueño vigente. Puro. Los vivos van primero
+    (atribuir_cambios: el primer dueño gana); un autor que no está entre los
+    vivos (su propiedad venció, el server se reinició o cerraste la terminal)
+    recupera su grupo con su nombre de cuando escribió."""
+    out = [{'terminal_id': d['terminal_id'], 'nombre': d['nombre'],
+            'archivos': list(d.get('archivos') or [])} for d in vivos]
+    por_tid = {d['terminal_id']: d for d in out}
+    ya = {_norm_path(p) for d in out for p in d['archivos']}
+    for path, a in sorted((autores or {}).items(), key=lambda kv: kv[1].get('ts', 0)):
+        if _norm_path(path) in ya:
+            continue
+        g = por_tid.get(a['tid'])
+        if g is None:
+            g = por_tid[a['tid']] = {'terminal_id': a['tid'], 'nombre': a.get('nombre') or '',
+                                     'archivos': []}
+            out.append(g)
+        g['archivos'].append(path)
+        ya.add(_norm_path(path))
+    return out
+
+
 def _duenos_para(project_id: int) -> list:
-    """Mapeo dueño→archivos del proyecto, leído del estado VIVO de agent_live.
+    """Mapeo dueño→archivos del proyecto: el estado VIVO de agent_live + la
+    autoría durable (sobrevive al vencimiento de 10 min y a un reinicio).
     Aislado en una función para poder mockearlo en los tests (seam)."""
-    from plotspace.core import agent_live
+    from plotspace.core import agent_live, autoria
     rows = agent_live._rows_de(project_id)
     snap = agent_live.snapshot(project_id, rows)
-    return duenos_desde_snapshot(snap)
+    try:
+        autores = autoria.autores(project_id)
+    except Exception:
+        autores = {}
+    return sumar_autoria(duenos_desde_snapshot(snap), autores)
 
 
 def _cap_diff(diff: str) -> str:
@@ -179,8 +207,8 @@ def review_por_agente(project_id: int):
 
     # Tracked: working tree vs HEAD (staged + unstaged), igual semántica que GET /review.
     # core.quotepath=false: paths unicode sin escapar a octal.
-    _, name_status = _git(cwd, '-c', 'core.quotepath=false',
-                          'diff', 'HEAD', '--name-status')
+    rc_diff, name_status = _git(cwd, '-c', 'core.quotepath=false',
+                                'diff', 'HEAD', '--name-status')
     for linea in name_status.splitlines():
         partes = linea.split('\t')
         if len(partes) < 2 or not partes[0]:
@@ -194,9 +222,20 @@ def review_por_agente(project_id: int):
                                    'diff': _cap_diff(diff)})
 
     # Untracked: archivos nuevos completos (status '??', como en git status --porcelain).
-    _, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
+    rc_status, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
     untracked = [l[3:].strip() for l in porcelain.splitlines()
                  if l.startswith('??') and len(l) > 3]
+    # La autoría de lo que ya no está cambiado (commiteado o revertido) se va:
+    # así el libro se poda solo. SOLO con git respondiendo bien — con un git
+    # caído la lista vendría vacía y se borraría la autoría de todo el proyecto.
+    if rc_diff == 0 and rc_status == 0:
+        try:
+            from plotspace.core import autoria
+            cambiados = {_norm_path(l[3:].split(' -> ')[-1].strip().strip('"'))
+                         for l in porcelain.splitlines() if len(l) > 3}
+            autoria.podar_proyecto(project_id, cambiados)
+        except Exception:
+            pass
     for path in untracked[:MAX_UNTRACKED]:
         _, diff = _git(cwd, 'diff', '--no-color', '--no-index', '/dev/null', path)
         archivos_cambiados.append({'path': path, 'status': '??',
