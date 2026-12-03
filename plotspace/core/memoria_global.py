@@ -1,16 +1,16 @@
 """
-memoria_global — semilla de lecciones cross-proyecto.
+memoria_global — semilla de lecciones de entorno para proyectos nuevos.
 
 Cada proyecto nuevo del workspace arranca con `.jarvis/memory/` vacía: el
 enjambre re-tropieza con lo mismo (WSL no reenvía puertos, el 3000 es de
 Jarvis, el índice git es compartido) hasta que lo aprende de nuevo. Este
 módulo siembra esas lecciones de ENTORNO —las que valen para cualquier repo
-corrido en este workspace— al crear el proyecto, y permite PROMOVER una
-lección local a global para que los futuros proyectos la hereden.
+corrido en este workspace— al crear el proyecto.
 
-Dos fuentes: `SEMILLA` (curada, versionada con el código) + un store en el
-data dir (`memoria-global/`) que crece cuando se promueve una lección. El
-sembrado es idempotente y NUNCA pisa una memoria existente del proyecto.
+Dos fuentes: `SEMILLA` (curada, versionada con el código) + el store del data
+dir (`memoria-global/`) con las lecciones que se promovieron antes de 2026-12
+(promover y sus sugerencias se eliminaron; lo ya promovido se sigue sembrando).
+El sembrado es idempotente y NUNCA pisa una memoria existente del proyecto.
 """
 import os
 from datetime import date
@@ -105,7 +105,7 @@ def sembrar(project_path: str, store_dir=None) -> int:
             creadas += 1
         except OSError:
             pass
-    # 2) store global (lecciones promovidas) — copia byte a byte, sin pisar
+    # 2) store global (lecciones promovidas antes) — copia byte a byte, sin pisar
     sd = _store_dir(store_dir)
     if os.path.isdir(sd):
         for nombre in sorted(os.listdir(sd)):
@@ -123,92 +123,3 @@ def sembrar(project_path: str, store_dir=None) -> int:
             except OSError:
                 pass
     return creadas
-
-
-def sugerir_promociones(project_path: str, store_dir=None,
-                        motivos_ajenos: list = None,
-                        project_id: int = None) -> list:
-    """Candidatas a memoria GLOBAL calculadas por el sistema (el canal
-    promover() existía pero exigía acordarse de usarlo — estaba en cero).
-    Dos señales:
-      - lección de ENTORNO: el box (WSL, puertos, git compartido) es el mismo
-        para todos los proyectos — una lección de entorno es global por
-        definición.
-      - lección que matchea un motivo de fallo de OTRO proyecto: si allá
-        tropezaron con esto, heredarla les hubiera ahorrado el golpe.
-    Devuelve [{slug, motivo}]. El sistema PROPONE; promover es del usuario
-    (POST .../promover). `motivos_ajenos` inyectable para tests."""
-    from plotspace.core.memoria_endurecimiento import (lecciones_del_proyecto,
-                                                     motivo_matchea)
-    import re as _re
-    lecciones = lecciones_del_proyecto(project_path)
-    if not lecciones:
-        return []
-    ya_globales = {m['slug'] for m in SEMILLA}
-    sd = _store_dir(store_dir)
-    if os.path.isdir(sd):
-        ya_globales.update(n[:-3] for n in os.listdir(sd) if n.endswith('.md'))
-    # categoría por lección (frontmatter del archivo)
-    cat_re = _re.compile(r'^categoria:\s*(\S+)', _re.MULTILINE)
-    if motivos_ajenos is None:
-        motivos_ajenos = _motivos_de_otros_proyectos(project_id)
-    sugeridas, vistas = [], set()
-    for lec in lecciones:
-        slug = lec['slug']
-        if slug in ya_globales or slug in vistas:
-            continue
-        src = ''
-        try:
-            with open(os.path.join(_mem_dir(project_path), slug + '.md'),
-                      encoding='utf-8') as f:
-                src = f.read()
-        except OSError:
-            pass
-        mc = cat_re.search(src)
-        if mc and mc.group(1).strip().lower() == 'entorno':
-            sugeridas.append({'slug': slug, 'motivo': 'leccion-de-entorno'})
-            vistas.add(slug)
-            continue
-        if any(motivo_matchea(m, lec['texto']) for m in motivos_ajenos):
-            sugeridas.append({'slug': slug, 'motivo': 'reincide-en-otro-proyecto'})
-            vistas.add(slug)
-    return sugeridas
-
-
-def _motivos_de_otros_proyectos(project_id, limite: int = 100) -> list:
-    """Motivos de fallo de los DEMÁS proyectos (task_events) — la señal
-    cruzada de sugerir_promociones. Vacío si no hay DB o datos."""
-    try:
-        from plotspace.core.database import get_db
-        conn = get_db()
-        try:
-            if project_id is None:
-                return []
-            filas = conn.execute(
-                "SELECT motivo FROM task_events WHERE project_id != ? "
-                "AND motivo IS NOT NULL AND motivo != '' "
-                "AND event IN ('TASK_BLOCKED','TASK_ERROR') "
-                "ORDER BY id DESC LIMIT ?", (project_id, limite)).fetchall()
-            return [f['motivo'] for f in filas]
-        finally:
-            conn.close()
-    except Exception:
-        return []
-
-
-def promover(slug: str, project_path: str, store_dir=None) -> bool:
-    """Copia una memoria del proyecto al store global (para que la hereden los
-    proyectos futuros). No la mueve — queda también en el proyecto. True si ok."""
-    origen = os.path.join(_mem_dir(project_path), slug + '.md')
-    if not os.path.exists(origen):
-        return False
-    sd = _store_dir(store_dir)
-    try:
-        os.makedirs(sd, exist_ok=True)
-        with open(origen, encoding='utf-8') as f:
-            contenido = f.read()
-        with open(os.path.join(sd, slug + '.md'), 'w', encoding='utf-8') as f:
-            f.write(contenido)
-        return True
-    except OSError:
-        return False

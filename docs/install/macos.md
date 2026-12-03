@@ -48,8 +48,7 @@ Open `http://127.0.0.1:3000`.
 
 **tmux** and **git** are required.
 
-Optional: `ANTHROPIC_API_KEY` / `GROQ_API_KEY` in `plotspace/.env` for
-orchestrator-chat extras and cloud STT.
+Optional: `GROQ_API_KEY` in `plotspace/.env` for cloud STT.
 
 ## Where data lives
 

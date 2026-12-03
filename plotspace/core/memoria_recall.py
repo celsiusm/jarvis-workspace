@@ -23,8 +23,8 @@ import os
 import re
 
 # _TOKEN_RE/_STOP viven en memoria_lint (tokenización compartida del
-# subsistema); se re-exportan acá porque memoria_endurecimiento los importa
-# de este módulo. BM25 usa tokens 3+ chars sin palabras-función.
+# subsistema); se importan de ahí
+# — BM25 usa tokens 3+ chars sin palabras-función.
 from plotspace.core.memoria_lint import _PATH_RE, _FRONT_RE, _TOKEN_RE, _STOP
 from plotspace.core import memoria_categorias as mcat
 

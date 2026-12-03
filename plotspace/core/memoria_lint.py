@@ -28,8 +28,8 @@ from plotspace.core import memoria_categorias as mcat
 
 _WIKILINK_RE = re.compile(r'\[\[([^\]\n]+)\]\]')
 _SLUG_LIMPIO = re.compile(r'[^a-z0-9]+')
-# Tokenización compartida (la usa también memoria_recall para BM25 y
-# memoria_endurecimiento para el matching motivo↔lección): tokens de 3+
+# Tokenización compartida (la usa también memoria_recall para BM25): tokens
+# de 3+
 # chars (incluye 'pty', 'wsl', 'oom'), minúsculas, sin palabras-función.
 _TOKEN_RE = re.compile(r'[a-zá-úñ0-9]{3,}')
 _STOP = {

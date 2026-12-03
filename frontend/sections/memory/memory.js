@@ -75,7 +75,7 @@
   const NOMBRES_SALUD = {
     rotos: 'links rotos', citas: 'citas muertas', huerfanas: 'huérfanas',
     contrato: 'no cumplen contrato', choques: 'choques', cuarentena: 'en cuarentena',
-    guard: 'candidatas a guard', duplicados: 'duplicadas', global: 'candidatas a global',
+    duplicados: 'duplicadas',
   };
   const NOMBRE_MARCA = {
     rotos: 'link roto', citas: 'cita muerta', huerfanas: 'huérfana', contrato: 'contrato incompleto',
@@ -374,7 +374,7 @@
   /* ══ RESUMEN ═════════════════════════════════════════════════════
      Lo que antes vivía en ⚙ → Memoria (y obligaba a tocar "Abrir" para
      llegar al panel): el pulso de un vistazo, la salud, los tableros por
-     constelación, lo último tocado y el destilador de lecciones. Todo es
+     constelación y lo último tocado. Todo es
      navegable: una constelación filtra la Lista, una memoria se abre, un
      problema de salud filtra la Lista por esas memorias. */
   function _renderResumen(body) {
@@ -385,7 +385,6 @@
     const alt = (_salud && _salud.altimetro) || {};
     const hayTel = (alt.inyecciones || 0) > 0;
     const tasa = hayTel && alt.tasa_lectura != null ? Math.round(alt.tasa_lectura * 100) : null;
-    const lec = (_salud && _salud.lecciones) || null;
     const cats = M.resumenCategorias(_memorias, _salud);
     const maxCat = Math.max(1, ...cats.map(c => c.total));
     const rec = M.recientes(_memorias, 7);
@@ -456,24 +455,9 @@
           : `<div class="mem-res-vacio">Todavía no hay memorias.</div>`}
       </section>`;
 
-    const lecciones = `
-      <section class="mem-res-sec">
-        <h3 class="mem-res-h">Lecciones <span>lo que el enjambre aprendió</span></h3>
-        <div class="mem-res-lec${lec && lec.activo ? '' : ' off'}">
-          <span class="mem-res-lec-ico">${icon('sparkle', 16)}</span>
-          <span class="mem-res-lec-tx">
-            <b>Destilador de lecciones</b>
-            <span>Junta los motivos de los pasos trabados y los convierte en reglas cortas que se inyectan a TODOS los agentes.</span>
-            ${lec ? `<span class="mem-res-lec-n">${_t('{n} lecciones · {s} señales pendientes (destila a las {u})')
-              .replace('{n}', lec.lecciones_memoria || 0).replace('{s}', lec.senales_pendientes || 0).replace('{u}', lec.umbral || 6)}</span>` : ''}
-          </span>
-          <span class="mem-res-pill ${lec && lec.activo ? 'on' : ''}">${lec && lec.activo ? 'activo' : 'apagado'}</span>
-        </div>
-      </section>`;
-
     body.innerHTML = `<div class="mem-resumen">${tiles}<div class="mem-res-grid">
         <div class="mem-res-col">${tableros}${salud}</div>
-        <div class="mem-res-col">${recientes}${lecciones}</div>
+        <div class="mem-res-col">${recientes}</div>
       </div></div>`;
 
     body.querySelectorAll('.mem-res-cat').forEach(b => b.addEventListener('click', () => {
@@ -536,22 +520,19 @@
   }
 
   // Pulso de salud del atlas: anillo con % de memorias sanas + chips que
-  // FILTRAN la lista (huérfanas, links rotos…) + loop de lecciones,
-  // altímetro del recall y candidatas a memoria global (Promover).
+  // FILTRAN la lista (huérfanas, links rotos…) + altímetro del recall.
   function _saludHTML() {
     const M = Meta();
     if (!M || !_memorias.length) return '';
     const probs = M.problemasSalud(_salud);
-    const lecc = M.estadoLecciones(_salud);
     const alti = M.altimetro(_salud);
-    const globales = (_salud && _salud.candidatas_global) || [];
     const punt = M.puntajeSalud(_salud, _memorias.length);
     if (!_salud || !punt) return '';
     const plegada = _ls.get('jarvis.mem.salud', 'abierta') === 'plegada';
     const C = 2 * Math.PI * 15;
     const nivel = punt.pct >= 90 ? 'ok' : punt.pct >= 60 ? 'medio' : 'bajo';
     return `
-      <section class="mem-salud-card nivel-${nivel}${plegada ? ' plegada' : ''}${lecc?.alerta ? ' alerta' : ''}" id="mem-salud-card">
+      <section class="mem-salud-card nivel-${nivel}${plegada ? ' plegada' : ''}" id="mem-salud-card">
         <button type="button" class="mem-salud-head" aria-expanded="${!plegada}">
           <svg class="mem-anillo" viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
             <circle class="pista" cx="18" cy="18" r="15"/>
@@ -565,22 +546,13 @@
           <span class="mem-salud-chev">${CHEV}</span>
         </button>
         <div class="mem-salud-body">
-          ${probs.length ? `<div class="mem-salud-probs" title="Salud de .jarvis/memory/ — links rotos, citas a archivos borrados, huérfanas, contrato de admisión, choques lápida-vs-vigente, cuarentena por no-uso, duplicadas (misma memoria escrita dos veces), lecciones violadas N veces (candidatas a guard) y lecciones que merecen ser globales">
+          ${probs.length ? `<div class="mem-salud-probs" title="Salud de .jarvis/memory/ — links rotos, citas a archivos borrados, huérfanas, contrato de admisión, choques lápida-vs-vigente, cuarentena por no-uso y duplicadas (misma memoria escrita dos veces)">
             ${probs.map(p => FILTRABLES.has(p.k)
               ? `<button type="button" class="mem-prob${_saludFiltro?.k === p.k ? ' activo' : ''}" data-k="${p.k}"><b>${p.n}</b><span>${NOMBRES_SALUD[p.k] || p.k}</span></button>`
               : `<span class="mem-prob estatico"><b>${p.n}</b><span>${NOMBRES_SALUD[p.k] || p.k}</span></span>`).join('')}
           </div>` : `<div class="mem-salud-linea ok">${icon('check', 11)}<span>Sin links rotos, huérfanas ni choques.</span></div>`}
-          ${lecc ? `<div class="mem-salud-linea${lecc.alerta ? ' alerta' : ''}" title="Loop de lecciones: cuántas reglas están siempre-cargadas en CLAUDE.md/AGENTS.md y el estado del destilador de fallos">
-            ${icon('sparkle', 11)}<span>${esc(lecc.texto)}</span></div>` : ''}
           ${alti ? `<div class="mem-salud-linea" title="¿El recall rinde? De las memorias que el sistema inyectó a los prompts (7 días), cuántas leyeron de verdad los agentes según su cierre, y cuántas lecturas fueron en pasos que terminaron bien">
             ${icon('chart', 11)}<span>${esc(alti.texto)}</span></div>` : ''}
-          ${globales.length ? `<div class="mem-salud-global" title="Lecciones de este proyecto que valen para TODOS (entorno compartido o fallo repetido en otro proyecto) — promover las siembra en cada proyecto nuevo">
-            <span class="mem-salud-sub">${icon('globe', 11)} Candidatas a memoria global</span>
-            ${globales.slice(0, 4).map(c => `
-              <span class="mem-global-chip"><span data-i18n-skip>${esc(c.slug)}</span>
-                <button class="mem-promover" data-slug="${esc(c.slug)}" type="button">Promover</button>
-              </span>`).join('')}
-          </div>` : ''}
         </div>
       </section>`;
   }
@@ -599,23 +571,6 @@
       card.querySelectorAll('.mem-prob[data-k]').forEach(x => x.classList.toggle('activo', x.dataset.k === _saludFiltro?.k));
       _renderItems();
     }));
-    card.querySelectorAll('.mem-promover').forEach(btn =>
-      btn.addEventListener('click', () => _promover(btn.dataset.slug, btn)));
-  }
-
-  async function _promover(slug, btn) {
-    if (btn) { btn.disabled = true; btn.textContent = '…'; }
-    try {
-      const r = await fetch(`/api/projects/${_projectId}/memory/${encodeURIComponent(slug)}/promover`,
-                            { method: 'POST' });
-      if (!r.ok) throw new Error(await r.text());
-      window.toast?.(_t('Globo · {slug} promovida a memoria global').replace('{slug}', slug), 'ok');
-      await _cargar();
-      _renderTodo();
-    } catch (e) {
-      window.toast?.(_t('No pude promover {slug}').replace('{slug}', slug), 'error');
-      if (btn) { btn.disabled = false; btn.textContent = _t('Promover'); }
-    }
   }
 
   // Orden de la lista: por constelación (orden canónico), dentro de cada una

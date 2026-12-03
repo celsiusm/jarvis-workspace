@@ -277,14 +277,6 @@ def asegurar_memoria_proyecto(project_path: str):
         except Exception as e:
             print(f'[memoria] No pude inyectar el protocolo en {nombre}: {e}')
 
-    # Lecciones del enjambre: si el destilador ya escribió lecciones para este
-    # proyecto, refrescar su bloque siempre-cargado (no-op si no hay archivo).
-    try:
-        from plotspace.core.memoria_lecciones import inyectar_lecciones
-        inyectar_lecciones(project_path)
-    except Exception as e:
-        print(f'[memoria] No pude inyectar las lecciones: {e}')
-
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
@@ -365,28 +357,6 @@ async def salud_memoria(project_id: int):
     path = _ruta_proyecto(project_id)
     usados = await asyncio.to_thread(_slugs_usados)
     salud = await asyncio.to_thread(lint_memorias, path, None, usados)
-    # Escalera de endurecimiento: lecciones violadas N+ veces → candidatas a
-    # guard determinista (lectura del estado persistido, sin recalcular).
-    try:
-        from plotspace.core.memoria_endurecimiento import candidatas_actuales
-        salud['candidatas_guard'] = await asyncio.to_thread(candidatas_actuales)
-    except Exception:
-        salud['candidatas_guard'] = []
-    # Estado del loop de lecciones (por qué corre o no corre el destilador):
-    # visible en vez de degradar en silencio.
-    try:
-        from plotspace.core.memoria_lecciones import estado_lecciones
-        salud['lecciones'] = await asyncio.to_thread(estado_lecciones, project_id, path)
-    except Exception:
-        salud['lecciones'] = {}
-    # Candidatas a memoria GLOBAL (lecciones de entorno + reincidencia
-    # cruzada): el sistema propone, promover es del usuario.
-    try:
-        from plotspace.core.memoria_global import sugerir_promociones
-        salud['candidatas_global'] = await asyncio.to_thread(
-            sugerir_promociones, path, None, None, project_id)
-    except Exception:
-        salud['candidatas_global'] = []
     # Altímetro: inyectadas vs leídas vs en pasos done (últimos 7 días) —
     # el número que dice si el recall rinde de verdad.
     try:
@@ -529,15 +499,3 @@ async def borrar_memoria(project_id: int, slug: str):
     os.remove(archivo)
     _regenerar_index(path)
     return {'ok': True}
-
-
-@router.post("/projects/{project_id}/memory/{slug}/promover")
-async def promover_memoria(project_id: int, slug: str):
-    """Promueve una lección local a la memoria global — la heredan los proyectos
-    NUEVOS del workspace (semilla cross-proyecto)."""
-    path = _ruta_proyecto(project_id)
-    from plotspace.core.memoria_global import promover
-    ok = await asyncio.to_thread(promover, _slug_seguro(slug), path)
-    if not ok:
-        raise HTTPException(status_code=404, detail="Memoria no encontrada o no se pudo promover")
-    return {'ok': True, 'slug': slug}

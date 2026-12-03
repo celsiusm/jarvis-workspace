@@ -280,7 +280,6 @@ def mantener_memorias() -> dict:
         return resumen
     # Lazy import (router → se evita el ciclo en el boot de core)
     from plotspace.routers.memory import _regenerar_index
-    from plotspace.core.memoria_lecciones import inyectar_lecciones
     for ruta in rutas:
         if not os.path.isdir(os.path.join(ruta or '', '.jarvis', 'memory')):
             continue
@@ -301,13 +300,6 @@ def mantener_memorias() -> dict:
             resumen['proyectos'] += 1
         except Exception as e:
             print(f'[mantenimiento] memoria: INDEX de {ruta} falló: {e}')
-        # Bloque siempre-cargado de lecciones: se recompila acá (determinista
-        # desde las memorias [leccion] + destilado si existe) para que refleje
-        # lo que el enjambre escribió. Compare-before-write.
-        try:
-            inyectar_lecciones(ruta)
-        except Exception as e:
-            print(f'[mantenimiento] memoria: lecciones de {ruta} fallaron: {e}')
         # MAILBOX largo → archivo histórico (solo si está QUIETO >1h: no pisar
         # un append en vuelo; el watcher re-baselinea al ver el archivo achicarse).
         try:
@@ -376,16 +368,6 @@ async def poller_janitor():
             await asyncio.to_thread(mantener_memorias)
         except Exception as e:
             print(f'[mantenimiento] janitor de memoria falló: {e}')
-        try:
-            from plotspace.core.memoria_lecciones import tal_vez_destilar_todos
-            await asyncio.to_thread(tal_vez_destilar_todos)
-        except Exception as e:
-            print(f'[mantenimiento] destilador de lecciones falló: {e}')
-        try:
-            from plotspace.core.memoria_endurecimiento import pasada_janitor
-            await asyncio.to_thread(pasada_janitor)
-        except Exception as e:
-            print(f'[mantenimiento] escalera de endurecimiento falló: {e}')
         await _pasada_wip()
         try:
             r2 = await asyncio.to_thread(ronda_huerfanos)
