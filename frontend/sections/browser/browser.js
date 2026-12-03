@@ -127,7 +127,12 @@
     out[i >= 0 ? i : out.length - 1] = id;
     return out;
   }
-  const _pure = { normalizarUrl, interpretarEntrada, urlBusqueda, linkAlPreview, faviconSrc,
+  // Device sizes of the toolbar (replaces the removed Mobile Studio): the page is
+  // rendered by the remote Chromium at that CSS width (capped by the room there is).
+  const DISPOSITIVOS = { escritorio: 0, tablet: 768, telefono: 390 };
+  function dispositivoValido(d) { return Object.prototype.hasOwnProperty.call(DISPOSITIVOS, d) ? d : 'escritorio'; }
+
+  const _pure = { normalizarUrl, interpretarEntrada, urlBusqueda, linkAlPreview, faviconSrc, DISPOSITIVOS, dispositivoValido,
     disposicion, mayorQueEntra, asignarSlots, elegirTab, CELDA_MIN };
 
   // Bilingüe para strings COMPUESTAS (números/valores adentro → el observer de
@@ -148,6 +153,8 @@
   let _pendienteUrl = null, _layoutRaf = 0;
   const MAX_TABS = 4;
   const LS_LAYOUT = 'jarvis.browser.layout';
+  const LS_DISP = 'jarvis.browser.dispositivo';
+  let _disp = 'escritorio';
 
   const $ = (sel) => _cont ? _cont.querySelector(sel) : null;
   const _tabDe = (id) => _tabs.find((t) => t.id === id) || null;
@@ -162,7 +169,9 @@
     play: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M5 3.5 12.5 8 5 12.5z"/></svg>',
     plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>',
     x: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m2 2 8 8M10 2l-8 8"/></svg>',
-    monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>',
+    monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>',
+    tablet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M11 18.5h2"/></svg>',
+    telefono: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>',
     // Iconos del selector de paneles: DIBUJAN la disposición (2 = lado a lado,
     // 3 = uno grande + dos, 4 = cuadrícula) para entenderse sin leer.
     layout: (n) => {
@@ -183,6 +192,7 @@
     if (!_cont) return;
     _montado = true;
     try { const g = localStorage.getItem(LS_LAYOUT); if (g && /^[1-4]$/.test(g)) _layoutPref = g; } catch { /* noop */ }
+    try { _disp = dispositivoValido(localStorage.getItem(LS_DISP)); } catch { /* noop */ }
     _montar();
     window.addEventListener('jarvis:lang', () => { if (_montado) { _renderTabs(); _renderLayoutBtns(); } });
     if (_pendienteUrl) { const u = _pendienteUrl; _pendienteUrl = null; setUrl(u); }
@@ -200,19 +210,20 @@
       'Dividir pantalla': 'Split view',
       'Atrás': 'Back', 'Adelante': 'Forward', 'Recargar': 'Reload',
       'Pestañas abiertas': 'Open tabs', 'Pestañas': 'Tabs', 'Buscá o pegá una URL': 'Search or paste a URL', 'Reciente': 'Recent', 'Ir a': 'Go to',
+      'Tamaño de pantalla': 'Screen size', 'Escritorio': 'Desktop', 'Tablet · 768 px': 'Tablet · 768 px', 'Teléfono · 390 px': 'Phone · 390 px',
     });
     _cont.innerHTML = `
       <div class="br-wrap">
         <div class="br-chrome">
           <div class="br-tabs" id="br-tabs" role="tablist" aria-label="Pestañas"></div>
-          <button class="br-tab-new" id="br-new" title="Nueva pestaña" aria-label="Nueva pestaña">${SVG.plus}</button>
+          <button class="br-tab-new" id="br-new" data-tip="Nueva pestaña" aria-label="Nueva pestaña">${SVG.plus}</button>
           <div class="br-layouts" role="group" aria-label="Dividir pantalla" id="br-layouts">
             ${[1, 2, 3, 4].map((n) => `<button class="br-ls" data-layout="${n}" aria-pressed="${n === 1}">${SVG.layout(n)}</button>`).join('')}
           </div>
         </div>
         <div class="br-bar">
-          <button class="br-nav" id="br-back" title="Atrás" aria-label="Atrás" disabled>${SVG.back}</button>
-          <button class="br-nav" id="br-fwd" title="Adelante" aria-label="Adelante" disabled>${SVG.fwd}</button>
+          <button class="br-nav" id="br-back" data-tip="Atrás" aria-label="Atrás" disabled>${SVG.back}</button>
+          <button class="br-nav" id="br-fwd" data-tip="Adelante" aria-label="Adelante" disabled>${SVG.fwd}</button>
           <div class="br-omni-wrap">
             <div class="br-omni">
               <span>${SVG.lupa}</span>
@@ -221,7 +232,12 @@
             </div>
             <div class="br-dd" id="br-dd" hidden></div>
           </div>
-          <button class="br-nav" id="br-reload" title="Recargar" aria-label="Recargar">${SVG.reload}</button>
+          <button class="br-nav" id="br-reload" data-tip="Recargar" aria-label="Recargar">${SVG.reload}</button>
+          <div class="seg br-disp" role="radiogroup" aria-label="Tamaño de pantalla" id="br-disp">
+            <button type="button" role="radio" data-disp="escritorio" data-device="desktop" aria-label="Escritorio" data-tip="Escritorio">${SVG.monitor}</button>
+            <button type="button" role="radio" data-disp="tablet" data-device="tablet" aria-label="Tablet · 768 px" data-tip="Tablet · 768 px">${SVG.tablet}</button>
+            <button type="button" role="radio" data-disp="telefono" data-device="phone" aria-label="Teléfono · 390 px" data-tip="Teléfono · 390 px">${SVG.telefono}</button>
+          </div>
           <button class="br-nav wp-localhosts" id="jw-localhosts-btn" type="button" hidden
                   title="Localhost activos" aria-label="Localhost activos" aria-haspopup="menu" aria-expanded="false"></button>
         </div>
@@ -241,6 +257,11 @@
     _btnBack.addEventListener('click', () => _accionFoco({ t: 'back' }));
     _btnFwd.addEventListener('click', () => _accionFoco({ t: 'fwd' }));
     $('#br-reload').addEventListener('click', refresh);
+    $('#br-disp').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-disp]');
+      if (b) _setDispositivo(b.dataset.disp);
+    });
+    _setDispositivo(_disp, true);
     $('#br-new').addEventListener('click', () => { _nuevaTab(null, true); });
     $('#br-layouts').addEventListener('click', (e) => {
       const b = e.target.closest('.br-ls');
@@ -287,7 +308,7 @@
       <div class="br-pane-h">
         <span class="fav fallback">${SVG.globo}</span>
         <span class="t"></span>
-        <button class="x" type="button" title="Cerrar pestaña" aria-label="Cerrar pestaña">${SVG.x}</button>
+        <button class="x" type="button" data-tip="Cerrar pestaña" aria-label="Cerrar pestaña">${SVG.x}</button>
       </div>
       <div class="br-body">
         <img class="br-frame" alt="" hidden>
@@ -397,8 +418,21 @@
       b.disabled = !cabe;
       const nombre = n === 1 ? _L('1 panel', '1 pane') : _L(`${n} paneles`, `${n} panes`);
       b.setAttribute('aria-label', nombre);
-      b.title = cabe ? nombre : `${nombre} — ${_L('no entra en este ancho: agrandá el panel', 'doesn\'t fit this width: make the panel bigger')}`;
+      b.dataset.tip = cabe ? nombre : `${nombre} — ${_L('no entra en este ancho: agrandá el panel', 'doesn\'t fit this width: make the panel bigger')}`;
     });
+  }
+
+  // Device size: the page body gets that CSS width (centred, hairline frame);
+  // _medir() reads it and the remote session is resized to match.
+  function _setDispositivo(d, inicial) {
+    _disp = dispositivoValido(d);
+    if (!inicial) { try { localStorage.setItem(LS_DISP, _disp); } catch { /* noop */ } }
+    if (_grid) {
+      _grid.dataset.disp = _disp;
+      _grid.style.setProperty('--br-disp-w', DISPOSITIVOS[_disp] ? DISPOSITIVOS[_disp] + 'px' : 'none');
+    }
+    _cont?.querySelectorAll('#br-disp [data-disp]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.disp === _disp)));
+    if (!inicial) { _pedirLayout(); _programarResize(); }
   }
 
   function _setLayout(l) {

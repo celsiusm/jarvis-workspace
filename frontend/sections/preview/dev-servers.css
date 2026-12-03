@@ -1,181 +1,46 @@
-/* ─── Menú de localhost activos ───────────────────────────────────────────────
-   Botón en la TOOLBAR del Web Preview (br-bar) con contador + popover (lista de
-   dev servers vivos con abrir-en-preview y cierre). Se movió acá desde la barra
-   del workspace. Theme-aware: tokens (--ob-*/--sb-*), sin hex. */
+/* ─── «Localhost activos» menu (Web Preview toolbar) ───────────────────────
+   A ghost button with a count + a §7.4 popover listing the live dev servers
+   (open in the preview · stop). Flat float: bg-2 + one shadow, no gradient,
+   no glow, no breathing dot. Careful: ✕ KILLS the port's process. */
 
-/* ── Botón (.br-nav): icono + contador. El id le gana al width:30px de .br-nav
-   para ensancharse y mostrar el contador; alto/inline-flex los hereda de .br-nav. */
-#jw-localhosts-btn { gap: 5px; width: auto; padding: 0 8px; }
-.jw-ds-count {
-  min-width: 15px;
-  padding: 0 4px;
-  font: 600 var(--text-2xs) var(--font-mono);
-  line-height: 15px;
-  text-align: center;
-  border-radius: var(--radius-sm);
-  background: var(--ob-accent-14);
-  color: var(--ob-accent-fg);
-}
-#jw-localhosts-btn.jw-ds-vacio .jw-ds-count {
-  background: var(--ob-bg-3);
-  color: var(--ob-fg-3);
-}
-#jw-localhosts-btn.activo .jw-ds-count {
-  background: var(--ob-accent-24);
-  color: var(--ob-accent-fg);
-}
+#jw-localhosts-btn { gap: var(--sp-1); width: auto; padding: 0 var(--sp-1_5); display: inline-flex; align-items: center; }
+#jw-localhosts-btn[hidden] { display: none; }
+.jw-ds-count { min-width: 16px; height: 16px; padding: 0 var(--sp-1); display: inline-flex; align-items: center; justify-content: center;
+  font: 500 var(--text-2xs)/1 var(--font-ui); font-variant-numeric: tabular-nums;
+  border-radius: var(--radius-pill); background: var(--ob-active); color: var(--ob-fg-1); }
+#jw-localhosts-btn.activo { background: var(--ob-active); color: var(--ob-fg-0); }
 
-/* ── Popover — panel glass (mismo idioma que la galería/⋯ del preview) ── */
-.jw-ds-pop {
-  position: fixed;
-  z-index: 950;
-  width: 320px;
-  max-height: min(calc(var(--jw-vh, 100vh) * .7), 460px);
-  display: flex;
-  flex-direction: column;
-  background: linear-gradient(180deg,
-    color-mix(in oklch, var(--ob-bg-2) 78%, var(--ob-bg-1)),
-    var(--ob-bg-1));
-  border: 1px solid var(--ob-line-2);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-pop), inset 0 1px 0 var(--ob-glass-hi);
-  overflow: hidden;
-  animation: jw-ds-in var(--dur-2) var(--ease-snap);
-}
+.jw-ds-pop { position: fixed; z-index: var(--z-popover); width: 320px; max-height: min(calc(var(--jw-vh, 100vh) * .7), 460px);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--ob-bg-2); border-radius: var(--radius); box-shadow: var(--shadow-pop);
+  animation: ob-pop-in var(--dur-2) var(--ease-out); }
 .jw-ds-pop[hidden] { display: none; }
-@keyframes jw-ds-in {
-  from { opacity: 0; transform: translateY(-4px) scale(.98); }
-  to   { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .jw-ds-pop, .jw-ds-dot { animation: none; }
-}
+@media (prefers-reduced-motion: reduce) { .jw-ds-pop { animation: none; } }
 
-/* ── Encabezado ── */
-.jw-ds-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  background: linear-gradient(180deg,
-    color-mix(in oklch, var(--ob-bg-3) 45%, transparent),
-    transparent);
-  border-bottom: 1px solid var(--ob-line-1);
-}
-.jw-ds-title {
-  font: 600 12px var(--font-ui);
-  color: var(--ob-fg-1);
-  letter-spacing: .01em;
-}
-.jw-ds-n {
-  font: 600 var(--text-2xs) var(--font-mono);
-  color: var(--ob-accent-fg);
-  background: var(--ob-accent-14);
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-}
-.jw-ds-closeall {
-  margin-left: auto;
-  font: 600 11px var(--font-ui);
-  color: var(--ob-err);
-  background: transparent;
-  border: 1px solid color-mix(in oklch, var(--ob-err) 35%, transparent);
-  border-radius: var(--radius-btn);
-  padding: 3px 8px;
-  cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
-}
-.jw-ds-closeall:hover { background: var(--ob-err-08); border-color: var(--ob-err); }
-.jw-ds-closeall:disabled { opacity: .4; cursor: not-allowed; }
+.jw-ds-head { display: flex; align-items: center; gap: var(--sp-2); height: 40px; padding: 0 var(--sp-2) 0 var(--sp-3);
+  border-bottom: 1px solid var(--ob-line-1); }
+.jw-ds-title { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); }
+.jw-ds-n { min-width: 18px; height: 18px; padding: 0 var(--sp-1); display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-pill); background: var(--ob-active); color: var(--ob-fg-1); font: 500 var(--text-xs)/1 var(--font-ui); }
+.jw-ds-closeall { margin-left: auto; height: var(--h-sm); padding: 0 var(--sp-2); border-radius: var(--radius-sm);
+  font: 500 var(--text-sm)/1 var(--font-ui); color: var(--ob-err); background: transparent;
+  border: 1px solid color-mix(in oklch, var(--ob-err) 40%, transparent); cursor: default; }
+.jw-ds-closeall:hover { background: var(--ob-err-08); }
+.jw-ds-closeall:disabled { opacity: .4; }
 
-/* ── Lista ── */
-.jw-ds-list { overflow-y: auto; padding: 6px; }
-.jw-ds-vacio-msg {
-  padding: 18px 14px;
-  text-align: center;
-  font: 400 12px var(--font-ui);
-  color: var(--ob-fg-3);
-  line-height: 1.5;
-}
-
-.jw-ds-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  cursor: pointer;
-  outline: none;
-  transition: background 110ms ease, border-color 110ms ease;
-}
-.jw-ds-row:hover,
-.jw-ds-row:focus-visible { background: var(--ob-bg-3); border-color: var(--ob-line-1); }
-
-/* Punto verde "vivo" que respira (mismo pulso que el chip LOCAL de la omnibar) */
-.jw-ds-dot {
-  flex-shrink: 0;
-  width: 8px; height: 8px;
-  border-radius: 50%;
-  background: var(--ob-run);
-  box-shadow: 0 0 7px color-mix(in oklch, var(--ob-run) 50%, transparent);
-  animation: jw-ds-vivo 2.2s var(--ease-in-out) infinite;
-}
-@keyframes jw-ds-vivo {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: .5; }
-}
-/* Demo servido por el propio Jarvis: punto acento (no hay proceso propio) */
-.jw-ds-dot.demo {
-  background: var(--ob-accent);
-  box-shadow: 0 0 7px var(--ob-accent-24);
-}
-
-/* Chip "demo" al lado del nombre de la carpeta */
-.jw-ds-chip-demo {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: var(--radius-pill);
-  background: var(--ob-accent-14);
-  color: var(--ob-accent);
-  font: 600 var(--text-2xs) var(--font-ui);
-  letter-spacing: .06em;
-  text-transform: uppercase;
-  vertical-align: 1px;
-}
-
-.jw-ds-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.jw-ds-host {
-  font: 600 12.5px var(--font-mono);
-  color: var(--ob-fg-0);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.jw-ds-quien {
-  font: 400 10.5px var(--font-ui);
-  color: var(--ob-fg-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.jw-ds-x {
-  flex-shrink: 0;
-  width: 26px; height: 26px;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: var(--ob-fg-3);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background 110ms ease, color 110ms ease;
-}
+.jw-ds-list { overflow-y: auto; padding: var(--sp-1); }
+.jw-ds-vacio-msg { padding: var(--sp-5) var(--sp-4); text-align: center; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+.jw-ds-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2);
+  border-radius: var(--radius-xs); cursor: default; outline: none; }
+.jw-ds-row:hover, .jw-ds-row:focus-visible { background: var(--ob-bg-3); }
+/* live = a static green dot; a demo served by Jarvis = the info dot */
+.jw-ds-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ob-run); }
+.jw-ds-dot.demo { background: var(--ob-info); }
+.jw-ds-chip-demo { display: inline-flex; align-items: center; height: 18px; margin-left: var(--sp-1_5); padding: 0 var(--sp-1);
+  border-radius: var(--radius-xs); background: var(--ob-hover); color: var(--ob-fg-2); font: 500 var(--text-2xs)/1 var(--font-ui); vertical-align: 1px; }
+.jw-ds-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.jw-ds-host { font: 400 var(--text-base)/var(--leading-base) var(--font-mono); color: var(--ob-fg-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jw-ds-quien { font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jw-ds-x { flex: none; width: var(--h-sm); height: var(--h-sm); display: inline-flex; align-items: center; justify-content: center;
+  color: var(--ob-fg-3); background: transparent; border: none; border-radius: var(--radius-sm); cursor: default; }
 .jw-ds-x:hover { background: var(--ob-err-08); color: var(--ob-err); }
