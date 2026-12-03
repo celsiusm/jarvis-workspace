@@ -23,12 +23,11 @@ plotspace/
 ├── routers/         # one router per section (19): orchestrator, terminals, agentes,
 │   │                # projects, projects_files, plugins, voice, workspace,
 │   │                # mobile_preview, memory, tasks, browser, radio,
-│   │                # review, live, system, cuentas, fs, fondo
+│   │                # review, live, system, cuentas, fs
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
 │   ├── terminals.py      # /api/terminals/* + tmux + task closure (_procesar_keyword_evento, called by the sentinel)
 │   ├── projects.py       # /api/projects/*
-│   ├── fondo.py          # /api/fondo: the custom Glass-mode background image (validated by magic bytes, data/fondo/)
 │   ├── projects_files.py # «Archivos» tab + editor backend (tree/read/save/upload/git-status/git-diff, with safe-join)
 │   └── ...
 └── tests/           # pytest (config in pytest.ini) — each test also runs
