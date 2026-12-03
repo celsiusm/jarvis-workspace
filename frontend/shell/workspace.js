@@ -2013,6 +2013,9 @@ window.addEventListener('jarvis:lang', () => renderSidebar());
 document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
   if (!mod) return;
+  // Rebinding a shortcut (Settings → Teclado): the chord belongs to the capture,
+  // which refuses the taken ones — Ctrl+K used to open the palette instead.
+  if (_capturando) return;
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
     // From anywhere but Monaco: a text field has no use for ⌘. / ⌘, and the agent
     // chat focuses its composer on open — guarding fields left you stuck in agent mode.
@@ -3570,6 +3573,7 @@ window.JarvisNuevoAgente = _abrirQuickPicker;
 // onPress de CONTROLS sea real y no engañe a futuros mantenedores.
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  if (_capturando) return;   // the chord is being captured (Settings → Teclado)
   const binding = _controlBindings['quick-terminal'];
   if (!binding || binding.type !== 'key' || e.code !== binding.value) return;
   // Guard puro (testeado en Node): bloquea en campos de texto reales pero NO en
@@ -4804,7 +4808,19 @@ function _iniciarCaptura(id) {
     if (e.key === 'Escape') { _cancelarCaptura(); cleanup(); return; }
     e.preventDefault();
     e.stopPropagation();
-    if (!e.code || e.code === 'Unidentified') return;
+    // Pure decision (shell/ptt-captura.js): the Ctrl of «Ctrl + Y» is not the
+    // key; a chord the workspace already uses or a key you type with is refused
+    // with the reason, and the capture keeps listening.
+    const d = window.PttCaptura?.decisionTecla?.({ code: e.code, modo: ctrl.mode })
+      ?? { accion: (!e.code || e.code === 'Unidentified') ? 'esperar' : 'bindear' };
+    if (d.accion === 'esperar') return;
+    if (d.accion === 'rechazar') {
+      const _t = window.JarvisI18n?.t || ((s) => s);
+      toast(d.motivo === 'ocupado'
+        ? _t('{k} ya se usa. Probá otra tecla.').replace('{k}', d.atajo)
+        : _t('Esa tecla se usa para escribir. Probá Alt, Ctrl o una tecla de función.'), 'warning', 4000);
+      return;
+    }
     _controlBindings[id] = { type: 'key', value: e.code };
     _guardarBinding(id, _controlBindings[id]);
     _detenerCaptura();
