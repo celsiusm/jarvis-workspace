@@ -7,7 +7,10 @@ everything of a section lives in its folder, with its `.js` and `.css` together.
 frontend/
 ├── shell/              # workspace shell (NOT a section)
 │   ├── workspace.html  # served on GET /workspace
-│   └── workspace.js    # "glue": boots everything, WebSockets, navigation, TTS
+│   ├── workspace.js    # "glue": boots everything, WebSockets, navigation, TTS
+│   ├── shell.css       # the frame: top bar + breadcrumb, content, agent hosts, empty states, voice HUD, palette
+│   ├── modo.js         # window.JarvisShell — code ⇄ agents mode switch (Ctrl+.), ?id=/?agente= URLs, breadcrumb, dock
+│   └── paleta.js       # window.JarvisPaleta — Ctrl+K command palette (projects, agents, terminals, actions, «/» files)
 ├── shared/
 │   ├── DESIGN.md       # ★ THE design-system guide: tokens, type, primitives, do/don't — read it first
 │   ├── tokens.css      # ★ tokens (--ob-*, type, space, radii, elevation, motion) + @font-face
@@ -16,15 +19,16 @@ frontend/
 │   ├── ui.js           # ★ icon() / toast() / confirmar() / pedirTexto() / dialogo() / menu() / popover() / cliLogo() (also window.ui)
 │   ├── themes.js       # ★ Mode × Accent × Contrast (html[data-mode|data-accent|data-contrast], localStorage jarvis.apariencia)
 │   ├── icons/          # vendored CLI logos (lobehub 1.91.0): claude, codex, gemini…
-│   ├── base.css        # reset, base layout + shell/terminal styles
+│   ├── base.css        # reset + base layout (shell chrome lives in shell/shell.css, cards in terminals/terminals.css)
 │   └── __tests__/      # Node suites (themes, tip, i18n, …)
 ├── vendor/
 │   ├── fonts/          # Inter Variable (opsz) + JetBrains Mono Variable, SIL OFL (license files inside)
 │   └── xterm/
 └── sections/
-    ├── sidebar/        # left sidebar: nav, Bandeja/Actividad flyouts, Recientes, account footer (sidebar.js + sidebar-pure.js)
+    ├── sidebar/        # the ONE permanent sidebar: brand, nav, Proyectos (with nested live terminals), Agentes (GET /api/bots rows),
+    │                   #   Bandeja/Actividad flyouts, account footer + calm update row (sidebar.js + sidebar-pure.js)
     ├── agentes/        # «Agentes»: persistent agents — list, chat, approvals, their browser live (agentes.js + agentes-pure.js + agentes-avatar.js)
-    ├── terminals/      # terminal grid (terminal.js, terminal-layout.js) + «Nuevo agente» (quick-picker.js)
+    ├── terminals/      # terminal grid (terminal.js, terminal-layout.js, card chrome in terminals.css) + «Nuevo agente» (quick-picker.js)
     ├── proyecto-nuevo/ # «Nuevo proyecto»: folder on your PC or GitHub link
     ├── panel/          # right dock (panel.js) + «Actualizar Jarvis» (updater.js)
     ├── files/          # dock tab «Archivos» (files.js — tree with git marks)
@@ -114,3 +118,13 @@ Every new visible text needs its entry — with English on, nothing may stay in 
 - Each section exposes one global and consumes only the public surface of the others
   (see the `AGENTS.md` of each folder). Don't touch another section's internals.
 - `workspace.js` (shell) wires sections together; it's the only one that knows all of them.
+
+## Shell: code ⇄ agents (`shell/modo.js`, `window.JarvisShell`)
+One permanent sidebar; the main column shows either the project (terminals +
+editor + dock) or a persistent agent's chat. `JarvisShell.modo()` → `'codigo'|'agente'`,
+`abrirAgente(id)` (→ `JarvisAgentes.abrir`, URL `?id=<id>`), `abrirProyecto(pid)`
+(→ `JarvisAgentes.cerrar`), `alternar()` (Ctrl+.), `dock(open?)` (no arg = query),
+`breadcrumb(texto)`. Fires `jw-modo` `{detail:{modo}}` on window. The agents module is
+mounted ONCE into `#jw-agente-main` / `#jw-agente-dock`; the sidebar refreshes its
+agent rows on the module's `jw-agentes` event. URL changes use `pushState` and keep
+`&qa=1`. Ctrl+K = the palette (`shell/paleta.js`), Ctrl+, = Settings.
