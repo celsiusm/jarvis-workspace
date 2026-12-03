@@ -36,8 +36,10 @@ _locks: dict = {}          # terminal_id → asyncio.Lock (evita capturas duplic
 
 
 async def _capturar_directo(terminal_id: int) -> str:
-    """La pantalla cruda, sin cache — la sirve el motor de terminales."""
-    return await motor_terminales().capturar_async(terminal_id, LINEAS_PANE)
+    """La pantalla cruda, sin cache — la sirve el motor de terminales. Con las
+    líneas que el ancho de la card partió UNIDAS: todos los que leen esta
+    captura buscan texto (una pregunta, una URL, un límite), no la grilla."""
+    return await motor_terminales().capturar_async(terminal_id, LINEAS_PANE, unir=True)
 
 
 async def _actividad(terminal_id: int):

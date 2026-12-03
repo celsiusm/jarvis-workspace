@@ -120,7 +120,7 @@ class TerminalBackend(ABC):
         atrás; None = solo la pantalla. None de retorno = no se pudo."""
 
     async def capturar_async(self, terminal_id: int,
-                             lineas: Optional[int] = None) -> str:
+                             lineas: Optional[int] = None, unir: bool = False) -> str:
         """Igual que `capturar`, para los POLLERS (agent_watch 1s, agent_live y
         dev_detect 2s). Existe aparte porque esos corren en el event loop y no
         pueden pagar un `subprocess.run` sincrónico por terminal por tick.
@@ -130,6 +130,10 @@ class TerminalBackend(ABC):
         conectado. La conciencia ambiental del enjambre (los sonidos, el aura,
         la detección de dev servers) tiene que funcionar con el browser cerrado
         — así que la pantalla la sirve quien SIEMPRE lee la PTY: tmux.
+
+        `unir=True`: las líneas que el ANCHO del pane partió vuelven enteras
+        (tmux `-J`) — lo que leen la Bandeja, la detección de dev servers y el
+        contexto del orquestador es texto, no la grilla de la card.
 
         Default: envolver la versión sincrónica en un thread. Los motores que
         tienen una vía async nativa la pisan."""
@@ -361,13 +365,15 @@ class TmuxBackend(TerminalBackend):
         return r.stdout if r.returncode == 0 else None
 
     async def capturar_async(self, terminal_id: int,
-                             lineas: Optional[int] = None) -> str:
+                             lineas: Optional[int] = None, unir: bool = False) -> str:
         """Vía async nativa para los pollers. Es la ÚNICA excepción a la regla
         de `subprocess.run` para tmux (ver CLAUDE.md): `capture-pane` produce
         salida y termina, así que no cuelga como los comandos de control — y
         acá el beneficio es real, son ~3N capturas por segundo que no deben
         pasar por un thread cada una."""
         argv = ['tmux', 'capture-pane', '-t', self._pane_exacto(terminal_id), '-p']
+        if unir:
+            argv.append('-J')          # une las líneas partidas por el ancho del pane
         if lineas == TODO_EL_SCROLLBACK:
             argv += ['-S', '-']
         elif lineas:

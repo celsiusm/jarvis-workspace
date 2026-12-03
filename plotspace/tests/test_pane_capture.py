@@ -21,7 +21,7 @@ def _sin_foto_de_actividad(monkeypatch):
     monkeypatch.setattr(pc, '_actividad', _nada)
 
 
-def test_cache_ttl_y_lock():
+def test_cache_ttl_y_lock(monkeypatch):
     async def main():
         pc._cache.clear(); pc._locks.clear()
         llamadas = {'n': 0}
@@ -29,7 +29,7 @@ def test_cache_ttl_y_lock():
             llamadas['n'] += 1
             await asyncio.sleep(0)   # cede el loop (simula el subprocess)
             return f'pane-{tid}-cap{llamadas["n"]}'
-        pc._capturar_directo = fake
+        monkeypatch.setattr(pc, '_capturar_directo', fake)   # sin filtrar el fake a otros tests
 
         # dos lecturas concurrentes dentro del TTL → UNA sola captura real (lock + cache)
         a, b = await asyncio.gather(pc.capturar(7, ttl=5.0), pc.capturar(7, ttl=5.0))
@@ -46,11 +46,11 @@ def test_cache_ttl_y_lock():
     asyncio.run(main())
 
 
-def test_cap_anti_leak():
+def test_cap_anti_leak(monkeypatch):
     async def main():
         pc._cache.clear(); pc._locks.clear()
         async def fake(tid): return f'x{tid}'
-        pc._capturar_directo = fake
+        monkeypatch.setattr(pc, '_capturar_directo', fake)
         for tid in range(300):
             await pc.capturar(tid, ttl=999.0)
         assert len(pc._cache) <= 256
@@ -161,10 +161,56 @@ def test_captura_vacia_no_se_reusa(monkeypatch):
     asyncio.run(main())
 
 
+def test_la_captura_compartida_une_las_lineas_partidas_por_el_ancho(monkeypatch):
+    """Una card angosta parte las líneas largas a mitad de palabra: sin `-J` la
+    Bandeja mostraba «Do you want to make thi s edit…» y las opciones cortadas
+    («No, and tell Claud»), y el detector de dev servers podía partir una URL.
+    La captura que comparten los pollers pide las líneas UNIDAS."""
+    pedidos = []
+
+    class Motor:
+        async def capturar_async(self, tid, lineas=None, unir=False):
+            pedidos.append((tid, lineas, unir))
+            return 'x'
+
+    monkeypatch.setattr(pc, 'motor_terminales', lambda: Motor())
+    assert asyncio.run(pc._capturar_directo(3)) == 'x'
+    assert pedidos == [(3, pc.LINEAS_PANE, True)]
+
+
+def test_tmux_capturar_async_unir_junta_las_lineas_wrappeadas():
+    """Contra tmux REAL: una línea más larga que el pane vuelve entera con unir=True."""
+    import shutil
+    import subprocess as sp
+    if not shutil.which('tmux'):
+        pytest.skip('sin tmux en el entorno')
+    from plotspace.core.terminal_backend import TmuxBackend
+
+    tid = 987650
+    ses = f'jarvis_{tid}'
+    larga = 'Do you want to make this edit to app.py? ' + 'x' * 30
+    sp.run(['tmux', 'kill-session', '-t', f'={ses}'], capture_output=True)
+    r = sp.run(['tmux', 'new-session', '-d', '-s', ses, '-x', '25', '-y', '10',
+                f"printf '%s\\n' '{larga}'; sleep 60"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+    async def main():
+        b = TmuxBackend()
+        for _ in range(100):
+            partida = await b.capturar_async(tid, 50)
+            if 'xxx' in partida:
+                break
+            await asyncio.sleep(0.05)
+        unida = await b.capturar_async(tid, 50, unir=True)
+        return partida, unida
+
+    try:
+        partida, unida = asyncio.run(main())
+    finally:
+        sp.run(['tmux', 'kill-session', '-t', f'={ses}'], capture_output=True)
+    assert larga not in partida
+    assert larga in unida
+
+
 if __name__ == "__main__":
-    test_cache_ttl_y_lock(); print("  OK ttl_y_lock")
-    test_cap_anti_leak();     print("  OK cap_anti_leak")
-    test_ttl_default_sirve_a_los_pollers_de_2s(); print("  OK ttl_default")
-    test_agent_watch_captura_fresco_cada_tick(); print("  OK ttl_agent_watch")
-    test_ttl_propio_fuerza_recaptura_y_alimenta_el_cache(); print("  OK ttl_recaptura")
-    print("test_pane_capture: TODOS OK")
+    sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
