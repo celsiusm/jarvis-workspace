@@ -1,37 +1,12 @@
 'use strict';
-// ─── Memoria: lógica pura de metadatos ───────────────────────────────────────
-// SIN DOM (patrón UMD _pure, como live-state.js): badges de estado
-// (lápida/obsoleta/lección), sublínea de la lista y resumen de salud del
-// linter. memory.js la consume; los tests corren en Node.
+// ─── Memoria: lógica pura ─────────────────────────────────────────────────────
+// SIN DOM (UMD): categorías, estados, filtro de la lista, vecindario (links y
+// backlinks), resumen de salud del linter, fechas relativas y el markdown mini.
+// memory.js la consume; los tests corren en Node.
 
 (function (root) {
 
   const _t = (s) => (root.JarvisI18n && root.JarvisI18n.t) ? root.JarvisI18n.t(s) : s;
-
-  // Badges visuales de una memoria: estado no-vigente primero, después la
-  // marca de lección (tags [leccion] = regla de prevención del enjambre).
-  function badges(m) {
-    const out = [];
-    const estado = ((m && m.estado) || 'vigente').toLowerCase();
-    if (estado === 'lapida')   out.push({ k: 'lapida',   label: 'lápida' });
-    if (estado === 'obsoleta') out.push({ k: 'obsoleta', label: 'obsoleta' });
-    if (((m && m.tags) || []).some(t => String(t).toLowerCase() === 'leccion')) {
-      out.push({ k: 'leccion', label: 'lección' });
-    }
-    return out;
-  }
-
-  // "autor · fecha · N links" — la fecha viva es actualizado (si existe) con
-  // el prefijo "act." para distinguir frescura de creación.
-  function subLinea(m) {
-    m = m || {};
-    const partes = [m.autor || '—'];
-    if (m.actualizado) partes.push(_t('act. {f}').replace('{f}', m.actualizado));
-    else if (m.creado) partes.push(m.creado);
-    const n = (m.links || []).length;
-    if (n) partes.push(n + ' link' + (n !== 1 ? 's' : ''));
-    return partes.join(' · ');
-  }
 
   // Contadores no-cero del endpoint /memory/salud → [{k, n}] para el strip.
   // Incluye los chequeos de la capa de coherencia.
@@ -49,61 +24,26 @@
     return out;
   }
 
-  // Salud desglosada por categoría → filas SOLO de las que tienen problemas,
-  // ordenadas por cantidad de problemas desc (el cuadro más sucio arriba).
-  function categoriasSalud(salud) {
-    const por = (salud && salud.por_categoria) || {};
-    const filas = [];
-    for (const cid of Object.keys(por)) {
-      const c = por[cid];
-      const problemas = (c.rotos || 0) + (c.citas_muertas || 0) +
-                        (c.huerfanas || 0) + (c.contrato || 0);
-      if (problemas) filas.push({ id: cid, nombre: c.nombre || cid, total: c.total || 0, problemas: problemas });
-    }
-    filas.sort((a, b) => b.problemas - a.problemas || a.nombre.localeCompare(b.nombre));
-    return filas;
-  }
-
-  // Altímetro (7 días): ¿el recall rinde? inyectadas vs leídas de verdad
-  // (según el cierre de los agentes) y cuántas lecturas fueron en pasos OK.
-  // null mientras no hay datos (rodaje): una línea de ceros solo mete ruido.
-  function altimetro(salud) {
-    const a = (salud && salud.altimetro) || null;
-    if (!a || !Object.keys(a).length) return null;
-    const iny = a.inyecciones || 0;
-    const lec = a.lecturas || 0;
-    if (!iny && !lec) return null;
-    const partes = [_t('{d}d: {n} inyectadas').replace('{d}', a.dias || 7).replace('{n}', iny)];
-    let leidas = (a.tasa_lectura !== null && a.tasa_lectura !== undefined)
-      ? _t('{n} leídas ({p}%)').replace('{n}', lec).replace('{p}', Math.round(a.tasa_lectura * 100))
-      : _t('{n} leídas').replace('{n}', lec);
-    partes.push(leidas);
-    partes.push(_t('{n} en pasos OK').replace('{n}', a.lecturas_en_done || 0));
-    return { texto: _t('Altímetro') + ' ' + partes.join(' · ') };
-  }
-
-  // ── Atlas (rediseño 2026-09): categorías como constelaciones ──────────────
+  // ── Categorías ────────────────────────────────────────────────────────────
   // La taxonomía canónica vive en plotspace/protocolos/categorias.json; acá
-  // solo el matiz (hue OKLCH) con que se pinta cada una. El CSS arma el color
-  // con oklch(var(--mc-l) var(--mc-c) var(--h)) → L/C siguen al tema (claros
-  // más profundos), el matiz identifica la categoría. Sin hex en ningún lado.
+  // solo el nombre que se muestra (agrupa la lista).
   const CATEGORIAS = [
-    { id: 'terminales', nombre: 'Terminales & tmux',   hue: 220 },
-    { id: 'ui',         nombre: 'UI · Workspace',      hue: 290 },
-    { id: 'swarm',      nombre: 'Backend & Swarm',     hue: 155 },
-    { id: 'diseno',     nombre: 'Diseño & Craft',      hue: 330 },
-    { id: 'preview',    nombre: 'Web Preview', hue: 255 },
-    { id: 'cuentas',    nombre: 'Cuentas & CLIs',      hue: 88 },
-    { id: 'voz',        nombre: 'Voz & Audio',         hue: 22 },
-    { id: 'desktop',    nombre: 'Desktop',             hue: 122 },
-    { id: 'entorno',    nombre: 'Entorno · WSL & Git', hue: 55 },
-    { id: 'producto',   nombre: 'Producto & Roadmap',  hue: 190 },
+    { id: 'terminales', nombre: 'Terminales & tmux' },
+    { id: 'ui',         nombre: 'UI · Workspace' },
+    { id: 'swarm',      nombre: 'Backend & Swarm' },
+    { id: 'diseno',     nombre: 'Diseño & Craft' },
+    { id: 'preview',    nombre: 'Web Preview' },
+    { id: 'cuentas',    nombre: 'Cuentas & CLIs' },
+    { id: 'voz',        nombre: 'Voz & Audio' },
+    { id: 'desktop',    nombre: 'Desktop' },
+    { id: 'entorno',    nombre: 'Entorno · WSL & Git' },
+    { id: 'producto',   nombre: 'Producto & Roadmap' },
   ];
-  const SIN_CAT = { id: 'sin-clasificar', nombre: 'Sin clasificar', hue: 270, neutra: true };
+  const SIN_CAT = { id: 'sin-clasificar', nombre: 'Sin clasificar', neutra: true };
 
   function categoria(id) {
     return CATEGORIAS.find(c => c.id === id) || (id && id !== SIN_CAT.id
-      ? { id: id, nombre: id, hue: 270, neutra: true } : SIN_CAT);
+      ? { id: id, nombre: id, neutra: true } : SIN_CAT);
   }
 
   // Categorías presentes con su cantidad, en el orden canónico (las
@@ -123,29 +63,6 @@
       .map(id => Object.assign({}, categoria(id), { n: n[id] }));
   }
 
-  // ── Resumen (pestaña 4) ──
-  // Tableros por constelación: cuántas memorias tiene cada una y cuántos
-  // problemas del linter carga (por_categoria de /memory/salud). Ordenadas por
-  // tamaño: lo más poblado arriba.
-  function resumenCategorias(memorias, salud) {
-    const por = (salud && salud.por_categoria) || {};
-    return contarCategorias(memorias)
-      .map(c => {
-        const s = por[c.id] || {};
-        const problemas = (s.rotos || 0) + (s.citas_muertas || 0) + (s.huerfanas || 0) + (s.contrato || 0);
-        return { id: c.id, nombre: c.nombre, hue: c.hue, neutra: !!c.neutra, total: c.n, problemas: problemas };
-      })
-      // desempate: las conocidas en orden canónico (sort estable), las neutras al final
-      .sort((a, b) => b.total - a.total || (a.neutra ? 1 : 0) - (b.neutra ? 1 : 0));
-  }
-
-  // Las últimas tocadas (por `actualizado` desc; sin fecha, al final).
-  function recientes(memorias, n) {
-    return (memorias || []).slice()
-      .sort((a, b) => String((b && b.actualizado) || '').localeCompare(String((a && a.actualizado) || '')))
-      .slice(0, n || 7);
-  }
-
   // Estado normalizado (lápida con tilde también vale).
   function estadoDe(m) {
     const e = String((m && m.estado) || 'vigente').toLowerCase().replace('á', 'a');
@@ -153,7 +70,7 @@
   }
   const esLeccion = (m) => ((m && m.tags) || []).some(t => String(t).toLowerCase() === 'leccion');
 
-  // Filtro único que comparten la Lista y el Grafo.
+  // Filtro de la lista.
   // f = { q, cats: [ids] (vacío = todas), estado: 'todas'|'vigente'|'obsoleta'
   //       |'lapida'|'archivo'|'leccion', slugs: [slugs] | null }
   function filtrar(memorias, f) {
@@ -199,19 +116,7 @@
     return { salientes, entrantes, rotos };
   }
 
-  // Grado (conexiones únicas, en cualquier dirección) por slug.
-  function grados(edges) {
-    const vec = {};
-    for (const e of edges || []) {
-      (vec[e.from] = vec[e.from] || new Set()).add(e.to);
-      (vec[e.to] = vec[e.to] || new Set()).add(e.from);
-    }
-    const out = {};
-    for (const k in vec) out[k] = vec[k].size;
-    return out;
-  }
-
-  // slug → [tipos de problema] desde /memory/salud (para marcar las cards).
+  // slug → [tipos de problema] desde /memory/salud (para marcar las filas).
   function marcasSalud(salud) {
     const out = {};
     if (!salud) return out;
@@ -259,28 +164,6 @@
     if (dias < 60) return _t('hace {n} sem').replace('{n}', Math.round(dias / 7));
     if (dias < 365) return _t('hace {n} mes').replace('{n}', Math.round(dias / 30));
     return _t('hace {n} a').replace('{n}', Math.round(dias / 365));
-  }
-
-  // Timestamp ISO de un evento → "12s" / "4m" / "3h" / "2d" (relojito del feed).
-  function haceCorto(iso, ahora) {
-    const t = new Date(iso).getTime();
-    if (isNaN(t)) return '';
-    const s = Math.max(0, Math.round(((ahora || Date.now()) - t) / 1000));
-    if (s < 60) return s + 's';
-    if (s < 3600) return Math.floor(s / 60) + 'm';
-    if (s < 86400) return Math.floor(s / 3600) + 'h';
-    return Math.floor(s / 86400) + 'd';
-  }
-
-  // Resultado de un evento de memoria_uso → etiqueta + clase visual.
-  function resultadoUso(r) {
-    switch (r) {
-      case 'inyectada': return { k: 'inyectada', label: 'sugerida' };
-      case 'done':      return { k: 'done',      label: 'leída · OK' };
-      case 'blocked':   return { k: 'blocked',   label: 'leída · bloqueado' };
-      case 'error':     return { k: 'error',     label: 'leída · error' };
-      default:          return { k: 'otro',      label: String(r || '—') };
-    }
   }
 
   // ── Markdown mini (puro): escapa PRIMERO, después marca. ──────────────────
@@ -353,16 +236,6 @@
     return out.join('');
   }
 
-  // Resumen de una card: markdown → texto plano (sin **, `, [[ ]], #, >).
-  function textoPlano(s) {
-    return String(s == null ? '' : s)
-      .replace(/\[\[([^\]\n]+)\]\]/g, '$1')
-      .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
-      .replace(/\*\*|__|`/g, '')
-      .replace(/^\s*(#{1,6}|>|[-*]|\d+[.)])\s+/, '')
-      .replace(/\s+/g, ' ').trim();
-  }
-
   // Texto de un [[wikilink]] → slug (mismo criterio que _slugify del router:
   // sin acentos, minúsculas, todo lo no alfanumérico = guión).
   function slugDeLink(t) {
@@ -371,10 +244,8 @@
     return s.slice(0, 64) || 'memoria';
   }
 
-  const api = { badges, subLinea, problemasSalud, categoriasSalud, altimetro,
-    slugDeLink, textoPlano, CATEGORIAS, categoria, contarCategorias, estadoDe, esLeccion, filtrar, contarEstados,
-    conexiones, grados, marcasSalud, slugsDe, puntajeSalud, fechaRelativa, haceCorto,
-    resultadoUso, escHTML, markdown, resumenCategorias, recientes };
+  const api = { problemasSalud, slugDeLink, CATEGORIAS, categoria, contarCategorias, estadoDe, esLeccion,
+    filtrar, contarEstados, conexiones, marcasSalud, slugsDe, puntajeSalud, fechaRelativa, escHTML, markdown };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.JarvisMemoryMeta = api;
 
