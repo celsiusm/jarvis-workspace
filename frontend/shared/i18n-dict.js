@@ -863,7 +863,7 @@
     "corrida": "run", "corridas": "runs",
     "paso cerrado": "step closed", "en curso": "running", "pendiente": "pending",
     "Ejemplo: rediseño de una sección": "Example: redesigning a section",
-    // ── Vínculo del enjambre (swarm-link.js / swarm-overlay.js) ──
+    // ── Vínculo del enjambre ──
     "Ver el vínculo con los otros agentes": "See the link with the other agents",
     "Línea de tiempo del grupo": "Group timeline",
     "colisión": "collision", "colisiones": "collisions",

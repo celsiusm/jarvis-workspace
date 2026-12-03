@@ -5,7 +5,7 @@ sidebar lives in `sections/sidebar/`; the project list itself is painted by
 `shell/workspace.js` (`renderSidebar`).
 
 - **Files:**
-  - `panel.js` — dock engine: tabs (preview · jarvis · review · files · mobile),
+  - `panel.js` — dock engine: tabs (preview · jarvis · review · files),
     splitter, maximize, badges, persistence. Default 360px (min 300) — the user's
     persisted width wins. In agent mode (`JarvisShell.modo() === 'agente'`) the tabs
     hide and the dock shows `#jw-agente-dock` (the agent's context, owned by the

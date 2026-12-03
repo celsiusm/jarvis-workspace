@@ -64,7 +64,7 @@
 
 /* Light mode: the header joins the light frame; the body stays graphite
    (CLI dark themes paint truecolor white text — a light canvas would hide
-   it; opt-in light canvas: html[data-terminal="claro"], see tokens.css). */
+   it; opt-in light canvas: html[data-terminal="clara"], see tokens.css). */
 :root[data-mode="light"] .terminal-chrome { background: var(--ob-bg-2); border-bottom-color: var(--ob-line-1); }
 :root[data-mode="light"] .terminal-card { border-color: var(--ob-line-2); }
 :root[data-mode="light"] .terminal-card.activa { border-color: var(--ob-line-3); }

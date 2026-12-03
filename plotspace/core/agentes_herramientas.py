@@ -147,7 +147,7 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
 
         parte = _parte_de(nombre)
         if parte and not C.parte_activa(parte):
-            return _texto('La persona apagó esa parte de la computadora («Esta computadora» en ⚙ → Agentes).', True)
+            return _texto('La persona apagó esa parte de la computadora (⚙ → Computadora).', True)
 
         if nombre.startswith('navegador_'):
             nav = computadoras.nav(aid)

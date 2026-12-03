@@ -1,6 +1,6 @@
 # sections/settings/ — Configuración
 
-A full-screen PAGE (not a modal) over the workspace, opened from ⚙ (`#jw-gear`) or
+A full-screen PAGE (not a modal) over the workspace, opened from the sidebar's «Configuración» row, Ctrl+, or
 `JarvisSettings.open(seccion)`. Redesign 2026-12 (`shared/DESIGN.md`, ade-diseno §8.7).
 
 - **Files:** `settings.js`, `settings.css` (frame + Voz, Teclado, Apariencia, Cuentas),
