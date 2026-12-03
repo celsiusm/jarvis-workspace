@@ -479,11 +479,13 @@
                    data-tip="${esc(_t('Restaurar el predeterminado'))}" aria-label="${esc(_t('Restaurar el predeterminado'))}">${icon('undo', 14)}</button>`,
           c.label);
       }).join('');
-      const lista = (xs) => xs.map(a => fila(a.que, '', `<span class="sx-chord">${_chord(a.k)}</span>`, null, 'sx-row-sm')).join('');
+      // Key chords get one .kbd per key; mouse gestures are ONE label («Click derecho»).
+      const lista = (xs, gesto) => xs.map(a => fila(a.que, '',
+        `<span class="sx-chord">${gesto ? `<span class="kbd">${esc(_t(a.k))}</span>` : _chord(a.k)}</span>`, null, 'sx-row-sm')).join('');
       b.innerHTML =
         (cfg ? grupo('Configurables', cfg, { key: 'Atajos configurables' }) : '') +
         grupo('Workspace', lista(_ATAJOS_FIJOS), { key: 'Atajos del workspace' }) +
-        grupo('Mouse', lista(_MOUSE));
+        grupo('Mouse', lista(_MOUSE, true));
       b.querySelectorAll('.set-keybind').forEach(x =>
         x.addEventListener('click', () => window.JarvisControls?.capturar?.(x.dataset.id)));
       b.querySelectorAll('.set-keybind-reset').forEach(x =>
