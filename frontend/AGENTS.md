@@ -10,7 +10,8 @@ frontend/
 │   ├── workspace.js    # "glue": boots everything, WebSockets, navigation, TTS
 │   ├── shell.css       # the frame: top bar + breadcrumb, content, agent hosts, empty states, voice HUD, palette
 │   ├── modo.js         # window.JarvisShell — code ⇄ agents mode switch (Ctrl+.), ?id=/?agente= URLs, breadcrumb, dock
-│   └── paleta.js       # window.JarvisPaleta — Ctrl+K command palette (projects, agents, terminals, actions, «/» files)
+│   ├── paleta.js       # window.JarvisPaleta — Ctrl+K command palette (projects, agents, terminals, actions, «/» files)
+│   └── voice-target.js foco-hover.js voice-field.js ptt-*.js   # the mouse points the terminal + push-to-talk (pure, tested)
 ├── shared/
 │   ├── DESIGN.md       # ★ THE design-system guide: tokens, type, primitives, do/don't — read it first
 │   ├── tokens.css      # ★ tokens (--ob-*, type, space, radii, elevation, motion) + @font-face
@@ -18,8 +19,10 @@ frontend/
 │   ├── tip.js          # ★ the one tooltip engine (data-tip; auto-upgrades button titles)
 │   ├── ui.js           # ★ icon() / toast() / confirmar() / pedirTexto() / dialogo() / menu() / popover() / cliLogo() (also window.ui)
 │   ├── themes.js       # ★ Mode × Accent × Contrast (html[data-mode|data-accent|data-contrast], localStorage jarvis.apariencia)
-│   ├── icons/          # vendored CLI logos (lobehub 1.91.0): claude, codex, gemini…
+│   ├── icons/          # vendored CLI logos (lobehub 1.91.0): claude, codex, opencode… + the ORIGINAL Jarvis mark (jarvis-*.png — keep it)
 │   ├── base.css        # reset + base layout (shell chrome lives in shell/shell.css, cards in terminals/terminals.css)
+│   ├── i18n.js i18n-dict.js escala.js sonido-fin.js abrir-rapido.js monaco.js cli-instalar.js notify.js …
+│   │                   #   ES⇆EN · app zoom · alert tones · Ctrl+Shift+P · Monaco loader (Review diff) · «Instalar» · «finished» notices
 │   └── __tests__/      # Node suites (themes, tip, i18n, …)
 ├── vendor/
 │   ├── fonts/          # Inter Variable (opsz) + JetBrains Mono Variable, SIL OFL (license files inside)
@@ -27,14 +30,17 @@ frontend/
 └── sections/
     ├── sidebar/        # the ONE permanent sidebar: brand, nav, Proyectos (with nested live terminals), Agentes (GET /api/bots rows),
     │                   #   Bandeja/Actividad flyouts, account footer + calm update row (sidebar.js + sidebar-pure.js)
-    ├── agentes/        # «Agentes»: persistent agents — list, chat, approvals, their browser live (agentes.js + agentes-pure.js + agentes-avatar.js)
+    ├── agentes/        # «Agentes»: persistent agents — chat, approvals, settings (agentes.js + -pure + -avatar),
+    │                   #   routines/watchers (agentes-rutinas.js + -pure), computer live view/receipts (agentes-compu.js)
     ├── terminals/      # terminal grid (terminal.js, terminal-layout.js, card chrome in terminals.css) + «Nuevo agente» (quick-picker.js)
     ├── proyecto-nuevo/ # «Nuevo proyecto»: folder on your PC or GitHub link
-    ├── panel/          # right dock (panel.js) + «Actualizar Jarvis» (updater.js)
+    ├── panel/          # right dock (panel.js) + the updater row «Actualización lista · Ver» (updater.js)
     ├── files/          # dock tab «Archivos» (files.js — tree with git marks)
     ├── editor-slide/   # code editor docked right of the terminals (editor-slide.js)
-    ├── orchestrator/   # orchestrator panel (orchestrator.js + .css)
-    └── review/ memory/ settings/ browser/ preview/
+    ├── orchestrator/   # the Jarvis chat — dock tab «jarvis» (orchestrator.js + .css)
+    ├── settings/       # ⚙ full-screen page (Voz · Teclado · Apariencia · Cuentas y uso · Modelos · Computadora · Extensiones · Memoria)
+    ├── memory/         # Memoria — rendered INSIDE Settings (no overlay)
+    └── review/ browser/ preview/   # Review · Web Preview · its «Live localhost» menu
 ```
 
 ## Serving (important)
@@ -121,10 +127,10 @@ Every new visible text needs its entry — with English on, nothing may stay in 
 
 ## Shell: code ⇄ agents (`shell/modo.js`, `window.JarvisShell`)
 One permanent sidebar; the main column shows either the project (terminals +
-editor + dock) or a persistent agent's chat. `JarvisShell.modo()` → `'codigo'|'agente'`,
-`abrirAgente(id)` (→ `JarvisAgentes.abrir`, URL `?id=<id>`), `abrirProyecto(pid)`
-(→ `JarvisAgentes.cerrar`), `alternar()` (Ctrl+.), `dock(open?)` (no arg = query),
-`breadcrumb(texto)`. Fires `jw-modo` `{detail:{modo}}` on window. The agents module is
+editor + dock) or a persistent agent's chat. `JarvisShell.modo()` → `'proyecto'|'agente'`,
+`abrirAgente(id)` (→ `JarvisAgentes.abrir`, URL `?agente=<id>`), `abrirProyecto(pid)`
+(→ `JarvisAgentes.cerrar`, URL `?id=<pid>`), `alternar()` (Ctrl+.), `dock(open?)` (no arg = query),
+`breadcrumb(texto)`. Fires `jw-modo` `{detail:{modo, id}}` on window. The agents module is
 mounted ONCE into `#jw-agente-main` / `#jw-agente-dock`; the sidebar refreshes its
 agent rows on the module's `jw-agentes` event. URL changes use `pushState` and keep
 `&qa=1`. Ctrl+K = the palette (`shell/paleta.js`), Ctrl+, = Settings.

@@ -5,7 +5,7 @@ FastAPI + uvicorn. Organized by section in `routers/`.
 ```
 plotspace/
 ├── main.py          # entrypoint: app, startup, mount /static, HTML routes. Command:
-│                    #   python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000
+│                    #   python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000 --loop asyncio
 ├── core/         # database, events, auth, ssrf, mantenimiento,
 │                 # agent_live, agent_watch, dev_detect, fe_watch, mailbox,
 │                 # puertos, stt_proc (STT worker in its own
@@ -36,14 +36,17 @@ plotspace/
 │   ├── agentes_delegar.py     # «Delegar a una terminal»: terminal_tarea/terminal_estado/proyectos_ver — spawns
 │   │                # through orchestrator._spawn_terminales + _lanzar_agente_con_tarea, waits the sentinel
 │   ├── orq_cli.py   # claude -p headless transport (prompt via stdin, stream-json parser)
+│   ├── memoria_recall.py / memoria_lint.py / memoria_categorias.py / memoria_global.py / memoria_scan.py
+│   │                # shared memory: zero-API recall (BM25) · health + auto-archive · categories · seed · repo scan
 │   ├── database.py  # SQLite WAL (DB_PATH → data/jarvis.db), get_db(), init_db(), purgar_task_events()
 │   ├── events.py    # EventBroadcaster (WebSocket per project_id), singleton `broadcaster`
 │   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH) + es_ruta_webhook
 │                    #   (POST /hooks/{token} is EXEMPT from token+Host on purpose: the URL token is the credential)
-├── routers/         # one router per section (20): orchestrator, terminals, agentes, rutinas,
-│   │                # projects, projects_files, plugins, voice, workspace,
-│   │                # memory, tasks (/api/agentes + /api/actividad for the sidebar), browser,
-│   │                # review, live, system, cuentas, fs, rutinas, agentes_computadora
+├── routers/         # one router per area (18): orchestrator, terminals, agentes, rutinas,
+│   │                # agentes_computadora, projects, projects_files, plugins (read-only: installed
+│   │                # plugins + skills/detectadas), voice, workspace, memory, tasks (/api/agentes +
+│   │                # /api/actividad for the sidebar), browser, review, live (/api/swarm/* for jv
+│   │                # and the CLI hooks), system, cuentas, fs
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
 │   ├── rutinas.py        # /api/bots/{id}/rutinas|vigilancias, /api/rutinas/*, /api/correo/*, POST /hooks/{token}
