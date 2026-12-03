@@ -1,14 +1,11 @@
 """
 JARVIS — Mantenimiento del estado local.
 
-Antes no había NINGUNA herramienta para limpiar estado viejo, así que se
-acumulaba: task_events sin techo y sesiones tmux huérfanas (sin terminal en
-DB). Esto junta esas limpiezas en una pasada segura, disparable a mano desde
-la UI (POST /api/workspace/mantenimiento).
-
-`sesiones_huerfanas` es pura y testeable; `ejecutar_mantenimiento` la usa.
+El janitor de cada 30 min (poller_purga_logs): backup de la DB, fotos del WIP
+sucio, INDEX de memoria y clientes tmux huérfanos. (La pasada manual
+`ejecutar_mantenimiento` + POST /api/workspace/mantenimiento no tenía botón
+que la llamara y se eliminó en 2026-12.)
 """
-import json
 import asyncio
 import os
 import re
@@ -21,66 +18,12 @@ from datetime import datetime
 from plotspace.core.database import get_db
 from plotspace.core.terminal_backend import backend
 
-# Solo sesiones de card (jarvis_<id>). El mobile preview u otras sesiones con
-# otro nombre NO matchean y por lo tanto nunca se las considera huérfanas.
-_SESION_RE = re.compile(r'^jarvis_(\d+)$')
-
 # Logs por-terminal (.workspace/logs/terminal_<id>_<nombre>.log[.1]): crecían sin
 # techo (790MB medidos) porque la rotación de 5MB acota cada log VIVO pero los de
 # terminales muertas nunca se purgaban. Janitor: borra logs de terminales no
 # activas o sin tocar hace más de _LOG_MAX_EDAD_DIAS.
 _LOG_RE = re.compile(r'terminal_(\d+)_')
 _LOG_MAX_EDAD_DIAS = 7
-
-
-def sesiones_huerfanas(sesiones_tmux: list, ids_db) -> list:
-    """Nombres de sesión `jarvis_<n>` que NO corresponden a ninguna terminal
-    conocida en DB (ids_db). Pura: el caller le pasa el estado ya leído."""
-    ids = set(ids_db)
-    huerfanas = []
-    for s in sesiones_tmux:
-        m = _SESION_RE.match((s or '').strip())
-        if m and int(m.group(1)) not in ids:
-            huerfanas.append(s.strip())
-    return huerfanas
-
-
-def huerfanas_a_matar(sesiones_tmux: list, ids_db, db_ok: bool, existe_en_db=None) -> list:
-    """Lista FINAL de sesiones a matar, con el guard anti kill-all.
-
-    Si el paso DB falló o no devolvió NINGÚN id (`db_ok`/`ids_db`), la lista de
-    terminales está incompleta y TODA sesión jarvis_* parecería huérfana → no se
-    mata NADA (un `database is locked` mataba el enjambre entero). `existe_en_db`
-    re-chequea cada candidata justo antes del kill (cierra la race con una
-    terminal creada entre el snapshot de ids y el list-sessions); si el chequeo
-    falla, ante la duda NO se mata. Pura salvo el callback: testeable."""
-    if not db_ok or not ids_db:
-        return []
-    matar = []
-    for s in sesiones_huerfanas(sesiones_tmux, ids_db):
-        if existe_en_db is not None:
-            tid = int(_SESION_RE.match(s).group(1))
-            try:
-                if existe_en_db(tid):
-                    continue
-            except Exception:
-                continue
-        matar.append(s)
-    return matar
-
-
-def _existe_terminal(terminal_id: int) -> bool:
-    """Re-chequeo puntual pre-kill. Ante error de DB devuelve True: en la duda,
-    la sesión NO se mata (el mantenimiento se puede repetir; un agente muerto no)."""
-    try:
-        conn = get_db()
-        try:
-            return conn.execute('SELECT 1 FROM terminals WHERE id = ?',
-                                (terminal_id,)).fetchone() is not None
-        finally:
-            conn.close()
-    except Exception:
-        return True
 
 
 def _tid_de_log(nombre: str):
@@ -355,83 +298,6 @@ def ronda_huerfanos() -> dict:
         ]
     except Exception as e:
         print(f'[mantenimiento] detección de huérfanos falló: {e}')
-    return resumen
-
-
-def ejecutar_mantenimiento(keep_eventos: int = 5000) -> dict:
-    """Síncrona (el caller la corre en un thread). Devuelve un resumen de lo
-    limpiado. Cada paso es defensivo: un fallo no aborta los demás."""
-    resumen = {
-        'task_events_purgados':   0,
-        'tmux_huerfanas_matadas': 0,
-        'logs_borrados':          0,
-        'bytes_liberados':        0,
-        'vacuum':                 False,
-    }
-
-    # ── DB: purga de task_events ─────────────────────────────────────────────
-    ids_db: set = set()
-    db_ok = False
-    try:
-        conn = get_db()
-        try:
-            cur = conn.cursor()
-            antes = cur.execute('SELECT COUNT(*) FROM task_events').fetchone()[0]
-            cur.execute(
-                'DELETE FROM task_events WHERE id NOT IN '
-                '(SELECT id FROM task_events ORDER BY id DESC LIMIT ?)',
-                (keep_eventos,)
-            )
-            despues = cur.execute('SELECT COUNT(*) FROM task_events').fetchone()[0]
-            resumen['task_events_purgados'] = max(0, antes - despues)
-
-            ids_db = {row['id'] for row in cur.execute('SELECT id FROM terminals').fetchall()}
-            conn.commit()
-            db_ok = True
-        finally:
-            conn.close()
-    except Exception as e:
-        print(f'[mantenimiento] paso DB falló: {e}')
-
-    # ── tmux: matar sesiones huérfanas (sin terminal en DB) ───────────────────
-    # GUARD anti kill-all: con el paso DB fallido (o sin ids) la lista está
-    # incompleta y TODAS las jarvis_* parecerían huérfanas → se saltea entero.
-    if not db_ok or not ids_db:
-        resumen['tmux_salteado'] = 'db_fallo' if not db_ok else 'db_sin_ids'
-        print(f"[mantenimiento] paso tmux SALTEADO ({resumen['tmux_salteado']}): "
-              "no se mata nada con la lista de terminales incompleta")
-    else:
-        try:
-            sesiones = sorted(backend().listar_sesiones())
-            for s in huerfanas_a_matar(sesiones, ids_db, db_ok, _existe_terminal):
-                backend().matar_sesion_por_nombre(s)
-                resumen['tmux_huerfanas_matadas'] += 1
-        except Exception as e:
-            print(f'[mantenimiento] paso tmux falló: {e}')
-
-    # ── logs por-terminal: purga de viejos / de terminales inactivas ──────────
-    try:
-        resumen.update(purgar_logs_viejos())
-    except Exception as e:
-        print(f'[mantenimiento] purga de logs falló: {e}')
-
-    # ── janitor de huérfanos: clientes attach muertos + detección de pesados ──
-    try:
-        resumen.update(ronda_huerfanos())
-    except Exception as e:
-        print(f'[mantenimiento] janitor de huérfanos falló: {e}')
-
-    # ── VACUUM: reclamar espacio tras las purgas ──────────────────────────────
-    try:
-        conn = get_db()
-        try:
-            conn.execute('VACUUM')
-            resumen['vacuum'] = True
-        finally:
-            conn.close()
-    except Exception as e:
-        print(f'[mantenimiento] VACUUM falló: {e}')
-
     return resumen
 
 

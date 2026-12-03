@@ -720,28 +720,6 @@ def _parse_diff_hunks(diff: str) -> list:
     return hunks
 
 
-def _parse_blame(out: str) -> dict:
-    """Extrae autor/tiempo/resumen del `git blame --porcelain -L n,n`."""
-    lineas = out.split('\n')
-    if not lineas or not lineas[0]:
-        return {}
-    info = {'hash': lineas[0].split(' ')[0][:8], 'autor': '',
-            'tiempo': 0, 'resumen': ''}
-    for ln in lineas[1:]:
-        if ln.startswith('author '):
-            info['autor'] = ln[7:].strip()
-        elif ln.startswith('author-time '):
-            try:
-                info['tiempo'] = int(ln[12:].strip())
-            except ValueError:
-                pass
-        elif ln.startswith('summary '):
-            info['resumen'] = ln[8:].strip()
-        elif ln.startswith('\t'):
-            break
-    return info
-
-
 @router.get("/projects/{project_id}/files/git-diff")
 def git_diff_archivo(project_id: int, path: str = Query(...)):
     """Rangos de líneas cambiadas de UN archivo vs HEAD (gutter del editor)."""
@@ -768,23 +746,6 @@ def git_diff_archivo(project_id: int, path: str = Query(...)):
     _, diff = _git(cwd, '-c', 'core.quotepath=false',
                    'diff', '--unified=0', '--no-color', 'HEAD', '--', rel)
     return {'git': True, 'hunks': _parse_diff_hunks(diff)}
-
-
-@router.get("/projects/{project_id}/files/git-blame")
-def git_blame_linea(project_id: int, path: str = Query(...), line: int = Query(1)):
-    """Blame de UNA línea (blame inline del editor)."""
-    cwd = _ruta_proyecto(project_id)
-    rel = _path_relativo_seguro(cwd, path)
-    if rel is None:
-        raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
-        return {'git': False}
-    ln = max(1, int(line))
-    rc, out = _git(cwd, 'blame', '--porcelain', '-L', f'{ln},{ln}', '--', rel)
-    if rc != 0:
-        return {'git': False}
-    return {'git': True, 'blame': _parse_blame(out)}
 
 
 @router.get("/projects/{project_id}/review/file")

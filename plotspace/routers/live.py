@@ -162,33 +162,6 @@ def swarm_briefing(terminal_id: int, solo_si_cambio: bool = False):
     return briefing.briefing_para(terminal_id, solo_si_cambio=solo_si_cambio)
 
 
-@router.get("/swarm/salud")
-def swarm_salud():
-    """¿La provenance está viva? Responde sin adivinar: cuántas ediciones
-    reales entraron, de cuántos agentes, y si el CLI mandó algún payload con
-    formato desconocido (la señal de que hay que actualizar el normalizador).
-
-    `hook_instalado` mira el settings.json de verdad: un hook desinstalado a
-    mano deja todo el subsistema ciego y hasta ahora no había forma de saberlo."""
-    import os
-    from plotspace.core import hooks_cli
-    s = provenance.salud()
-    instalado = False
-    try:
-        import json as _json
-        p = os.path.join(os.path.expanduser('~'), '.claude', 'settings.json')
-        with open(p, encoding='utf-8') as f:
-            hooks = (_json.load(f) or {}).get('hooks') or {}
-        instalado = all(
-            any(hooks_cli.NOMBRE_SCRIPT in (h.get('command') or '')
-                for g in (hooks.get(ev) or []) for h in (g.get('hooks') or []))
-            for ev, _ in hooks_cli._EVENTOS)
-    except Exception:
-        pass
-    s['hook_instalado'] = instalado
-    return s
-
-
 class HookOp(BaseModel):
     """Payload del hook. Todo opcional salvo terminal_id: el contrato del CLI
     cambia entre versiones y el endpoint tiene que sobrevivir a eso."""
@@ -480,10 +453,3 @@ async def swarm_claim(body: ReclamoSwarm):
     r = territorio.reclamar(row['pid'], body.terminal_id, row['tnombre'],
                             body.patrones)
     return {'ok': True, **r}
-
-
-@router.get("/swarm/territorio/{project_id}")
-def swarm_territorio(project_id: int):
-    """Quién tiene reclamado qué, ahora. Lo consume el panel y `jv estado`."""
-    from plotspace.core import territorio
-    return {'reclamos': territorio.reclamos(project_id)}

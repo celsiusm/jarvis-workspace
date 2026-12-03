@@ -327,13 +327,6 @@ def test_op_NO_auto_reclama_el_archivo(cliente):
     assert territorio.duenio(7, 'compartido.js') is None
 
 
-def test_territorio_lista_los_reclamos(cliente):
-    from plotspace.core import territorio
-    territorio.reclamar(7, 396, 'Otro', ['x.js'])
-    d = cliente.get('/api/swarm/territorio/7').json()
-    assert d['reclamos'][0]['patron'] == 'x.js'
-
-
 # ─── Grupos del enjambre (panel de visibilidad) ──────────────────────────────
 
 def test_grupos_vacio_sin_solapamiento(cliente):

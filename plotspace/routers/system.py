@@ -36,7 +36,6 @@ from plotspace.core.database import get_db
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
-_ARRANQUE = time.time()   # ~arranque del proceso (para el uptime del endpoint de métricas)
 
 _REPO_ROOT      = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _VERSION_PATH   = os.path.join(_REPO_ROOT, 'VERSION')
@@ -747,40 +746,6 @@ def reiniciar_servidor(retraso: float = 1.0):
 
 
 # ─── Endpoints ───────────────────────────────────────────────────────────────
-
-@router.get("/metrics")
-def metrics():
-    """Snapshot de runtime del swarm para observabilidad/diagnóstico (read-only).
-    `def` (no async) → FastAPI lo threadpolea: la DB sync no bloquea el event loop.
-    Devuelve: uptime, terminales activas, últimos task_events,
-    uso acumulado del orquestador, y los eventos estructurados recientes del log."""
-    from plotspace.core import logs as _logs
-    snap = {'uptime_s': round(time.time() - _ARRANQUE, 1)}
-    try:
-        conn = get_db()
-        try:
-            cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) AS n FROM terminals WHERE activa = 1")
-            snap['terminales_activas'] = cur.fetchone()['n']
-            cur.execute("SELECT terminal_id, project_id, event, timestamp "
-                        "FROM task_events ORDER BY id DESC LIMIT 10")
-            snap['task_events_recientes'] = [dict(r) for r in cur.fetchall()]
-            cur.execute("SELECT COALESCE(SUM(input_tokens),0) AS i, COALESCE(SUM(output_tokens),0) AS o, "
-                        "COALESCE(SUM(llamadas),0) AS ll FROM orquestador_uso")
-            u = cur.fetchone()
-            snap['orquestador_uso'] = {'input_tokens': u['i'], 'output_tokens': u['o'], 'llamadas': u['ll']}
-        finally:
-            conn.close()
-    except Exception as e:
-        snap['db_error'] = str(e)
-    # Salud de los pollers heurísticos (¿cuántos agentes ve trabajando/esperando ahora?)
-    try:
-        snap['agentes_estado'] = {k: v.get('fase') for k, v in agent_watch._estados.items()}
-    except Exception:
-        snap['agentes_estado'] = {}
-    snap['log_reciente'] = _logs.leer_recientes(20)
-    return snap
-
 
 @router.get("/version")
 async def version():
