@@ -657,7 +657,16 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
         # antes del CLI → el auto-lanzamiento de codex usa el binario NATIVO de
         # Ubuntu desde el arranque, sin caer al shim de Windows. Ver [[codex-wsl-path-node]].
         # (En modo visible no hace falta: el login shell ya carga nvm en su rc.)
-        comando = f'{_prefijo_path_wsl(_nvm)}{cmd_cli}; exec bash -l'
+        #
+        # `set -m` (job control): el CLI corre como grupo de procesos en PRIMER
+        # PLANO del pane. Sin eso comparte el grupo de `bash -c`, tmux reporta
+        # «bash» como pane_current_command mientras el CLI vive, y la terminal
+        # se veía CAÍDA (💀) cada vez que el CLI estaba quieto: enviar_prompt la
+        # rechazaba, el mailbox la salteaba y la barra lateral la pintaba de rojo.
+        # Al salir el CLI el pane vuelve a decir «bash» → una caída real se sigue
+        # detectando. (El orquestador ya lo antepone: no se duplica.)
+        cli = cmd_cli[len('set -m; '):] if cmd_cli.startswith('set -m; ') else cmd_cli
+        comando = f'set -m; {_prefijo_path_wsl(_nvm)}{cli}; exec bash -l'
 
     # Acá termina la lógica de PRODUCTO y empieza el motor: le pasamos QUÉ
     # correr y él sabe CÓMO (tmux hoy, ConPTY en Windows). Las opciones
