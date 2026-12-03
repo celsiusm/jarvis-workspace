@@ -462,9 +462,8 @@ function conectarEventosWs() {
   eventsWs.onmessage = e => {
     let data;
     try { data = JSON.parse(e.data); } catch { return; }
-    // Agentes persistentes: the agents module renders them; the sidebar rows
-    // («Agentes» + Bandeja) refresh on the same events (contract shell ⇄ agentes).
-    if (window.JarvisSidebar?.esEventoBot?.(data.type)) window.JarvisSidebar.eventoBot(data);
+    // Persistent agents: their events belong to the agents module (the sidebar
+    // rows follow its `jw-agentes` window event — contract shell ⇄ agentes).
     if (window.JarvisAgentes?.TIPOS_WS?.has(data.type)) { window.JarvisAgentes.evento(data); return; }
 
     // FE Watch — UN solo camino de reload autorizado (pedido del usuario 2026-07-03):

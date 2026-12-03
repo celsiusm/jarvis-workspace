@@ -29,12 +29,10 @@
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
   const kb = (s) => (isMac ? s.replace(/Ctrl /g, '⌘') : s);
 
-  // WS types that change a persistent agent's row (contract shell ⇄ agentes)
-  const TIPOS_BOT = new Set(['agentes_lista', 'agente_estado', 'agente_mensaje', 'agente_aprobacion', 'agente_aprobacion_fin', 'agente_turno']);
 
   // ── State ─────────────────────────────────────────────────────────
   let _agentes = [];            // GET /api/agentes (live terminals of every project)
-  let _bots = [];               // GET /api/bots (persistent agents)
+  let _bots = [];               // GET /api/bots (fallback until the agents module has its list)
   let _botActivo = null;        // agent open in the main column
   let _estadoCuentas = null;
   let _usos = {};
@@ -69,17 +67,29 @@
       .finally(() => { _agP = null; });
     return _agP;
   }
-  let _botP = null, _botOtra = false;
+  // Persistent agents: the agents module owns the list (decorated with
+  // `necesita`, `aviso`, `proxima_rutina`) and fires `jw-agentes` on every
+  // change; /api/bots is only the fallback before it has loaded.
+  function _listaBots() {
+    const m = global.JarvisAgentes?.agentes?.();
+    return (Array.isArray(m) && m.length) ? m : _bots;
+  }
+  function _repintarBots() {
+    _pintarBots(); _pintarBadges();
+    if (_fly?.cual === 'bandeja') _pintarFly();
+    global.JarvisShell?.refrescarCrumb?.();
+  }
+  let _botP = null;
   function refrescarBots() {
-    if (_botP) { _botOtra = true; return _botP; }
+    if (_botP) return _botP;
     _botP = _json('/api/bots')
-      .then((d) => { _bots = (d && Array.isArray(d.agentes)) ? d.agentes : []; _pintarBots(); _pintarBadges(); if (_fly?.cual === 'bandeja') _pintarFly(); global.JarvisShell?.refrescarCrumb?.(); })
+      .then((d) => { _bots = (d && Array.isArray(d.agentes)) ? d.agentes : []; _repintarBots(); })
       .catch(() => {})
-      .finally(() => { _botP = null; if (_botOtra) { _botOtra = false; refrescarBots(); } });
+      .finally(() => { _botP = null; });
     return _botP;
   }
   let _botDeb = 0;
-  function eventoBot() { clearTimeout(_botDeb); _botDeb = setTimeout(refrescarBots, 250); }
+  function _alCambiarBots() { clearTimeout(_botDeb); _botDeb = setTimeout(_repintarBots, 60); }
   function refrescarReview() {
     const pid = _pid();
     if (!pid) return;
@@ -111,7 +121,7 @@
     el.textContent = n > 99 ? '99+' : String(n || '');
   }
   function _pintarBadges() {
-    _badge($('sb2-n-bandeja'), P.contarAtencion(_agentes, _vistos) + P.bandejaBots(_bots).length);
+    _badge($('sb2-n-bandeja'), P.contarAtencion(_agentes, _vistos) + P.bandejaBots(_listaBots()).length);
     _badge($('sb2-n-review'), _review && _review.git ? (_review.n | 0) : 0);
   }
 
@@ -174,17 +184,33 @@
     const AP = global.JarvisAgentesPure;
     try { return AP?.hora ? AP.hora((b.ultimo && b.ultimo.ts) || '') : ''; } catch (_) { return ''; }
   }
+  // Right side of the row, from the agents module's own chipFila (no duplicate
+  // logic): aprobar → needs-you dot · puntos → spinner · nuevo → count · hora.
+  const _CHIP = { aprobar: 'espera', puntos: 'trabajando', nuevo: 'nuevo', hora: 'hora' };
+  function _lado(b) {
+    const AP = global.JarvisAgentesPure;
+    if (AP?.chipFila) {
+      try {
+        const c = AP.chipFila(b);
+        const tipo = _CHIP[c.tipo] || '';
+        if (tipo === 'hora' && AP.animo?.(b) === 'aviso') return { tipo: 'aviso', texto: '' };
+        return { tipo: tipo === 'hora' && !c.texto ? '' : tipo, texto: c.texto || '' };
+      } catch (_) { /* fall through */ }
+    }
+    return P.ladoBot(b, _hora(b));
+  }
   function _pintarBots() {
     const box = $('sb-agentes');
     if (!box) return;
-    const lista = P.ordenarBots(_bots);
+    const lista = P.ordenarBots(_listaBots());
     if (!lista.length) {
       box.innerHTML = `<div class="sb-vacio">${esc(t('Agentes que trabajan por vos, con su propia memoria.'))} <a class="link" data-sb="nuevo-bot">${esc(t('Crear uno'))}</a></div>`;
       return;
     }
     const html = lista.map((b) => {
-      const lado = P.ladoBot(b, _hora(b));
+      const lado = _lado(b);
       const der = lado.tipo === 'espera' ? `<span class="dot dot--work" aria-label="${esc(t('Te espera'))}"></span>`
+        : lado.tipo === 'aviso' ? `<span class="dot dot--accent" aria-label="${esc(t('Aviso nuevo'))}"></span>`
         : lado.tipo === 'trabajando' ? '<span class="spinner" aria-hidden="true"></span>'
         : lado.tipo === 'nuevo' ? `<span class="badge">${esc(lado.texto)}</span>`
         : lado.tipo === 'hora' ? `<span class="sb-ag-h">${esc(lado.texto)}</span>` : '';
@@ -351,7 +377,7 @@
 
   function _htmlBandeja() {
     const items = P.bandeja(_agentes, _vistos, ahora());
-    const bots = P.bandejaBots(_bots);
+    const bots = P.bandejaBots(_listaBots());
     const extra = items.length ? `<button class="btn btn--ghost btn--sm" type="button" data-sbf="visto-todo">${esc(t('Marcar todo como visto'))}</button>` : '';
     const htmlBots = bots.map((b) => `<div class="sbf-it espera">
         <div class="sbf-it-h"><span class="sbf-quien"><span class="sb-ag-av" aria-hidden="true">${_avatar(b, 16)}</span><b data-i18n-skip>${esc(b.nombre)}</b><span class="sbf-proy">${esc(t('Agente'))}</span></span></div>
@@ -516,10 +542,11 @@
     }, true);
     global.addEventListener('jarvis:lang', () => { _pintarTodo(); _pintarPie(); _pintarBots(); if (_fly) _pintarFly(); });
     global.addEventListener('jw-modo', (e) => { marcarAgente(e.detail?.modo === 'agente' ? e.detail.id : null); });
+    global.addEventListener('jw-agentes', _alCambiarBots);   // the agents module changed its list
 
     refrescar(); refrescarBots(); refrescarReview(); refrescarCuentas(false);
     setInterval(() => { if (!document.hidden) refrescar(); }, 4000);
-    setInterval(() => { if (!document.hidden) refrescarBots(); }, 15000);
+    setInterval(() => { if (!document.hidden && !global.JarvisAgentes?.agentes?.()?.length) refrescarBots(); }, 30000);
     setInterval(() => { if (!document.hidden) refrescarReview(); }, 10000);
     setInterval(() => { if (!document.hidden) refrescarCuentas(false); }, 60000);
     setInterval(() => { if (!document.hidden && _fly?.cual === 'actividad') _cargarActividad(false); }, 8000);
@@ -528,11 +555,9 @@
   global.JarvisSidebar = {
     init, abrir, cerrar, refrescar, refrescarBots, refrescarReview, refrescarCuentas,
     pintarTerminales, alternarExpandido, expandido, marcarAgente, enfocarAgentes,
-    esEventoBot: (tipo) => TIPOS_BOT.has(tipo),
-    eventoBot,
     cuentas: _cuentas,
     agentes: () => _agentes.slice(),
-    bots: () => _bots.slice(),
+    bots: () => _listaBots().slice(),
     setAtencion(raw) { _atencionRaw = raw || {}; },
     atencion: () => _atencionRaw,
     onProjectChanged() { _review = { git: false, n: 0 }; _pintarBadges(); refrescarReview(); _pintarPie(); pintarTerminales(); },

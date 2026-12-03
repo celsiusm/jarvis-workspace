@@ -290,7 +290,7 @@
 
   /** Persistent agents (bots) that need you: an approval card or action. */
   function botEspera(b) {
-    return !!(b && !b.archivado && (b.aprobacion || (b.pendientes | 0) > 0 || b.estado_vivo === 'esperando'));
+    return !!(b && !b.archivado && (b.aprobacion || (b.pendientes | 0) > 0 || (b.necesita | 0) > 0 || b.estado_vivo === 'esperando'));
   }
   function bandejaBots(bots) {
     return (Array.isArray(bots) ? bots : []).filter(botEspera);

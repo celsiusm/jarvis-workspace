@@ -169,6 +169,7 @@ assert.deepStrictEqual(S.ordenarBots(bots).map((b) => b.id), [3, 2, 1], 'needs-y
 assert.deepStrictEqual(S.bandejaBots(bots).map((b) => b.id), [3]);
 assert.strictEqual(S.botEspera({ pendientes: 2 }), true);
 assert.strictEqual(S.botEspera({ estado_vivo: 'esperando' }), true);
+assert.strictEqual(S.botEspera({ necesita: 1 }), true, '«Acción necesaria» from the agents module');
 assert.strictEqual(S.botEspera({ aprobacion: {}, archivado: true }), false);
 assert.deepStrictEqual(S.ladoBot(bots[2]), { tipo: 'espera', texto: '' });
 assert.deepStrictEqual(S.ladoBot(bots[1]), { tipo: 'trabajando', texto: '' });

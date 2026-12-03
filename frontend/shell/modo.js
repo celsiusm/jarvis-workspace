@@ -99,29 +99,14 @@
     if (lay) lay.hidden = _modo === 'agente';
   }
 
-  /** Mount the two hosts in the agents module, once (contract). Without the
-   *  redesigned module (no montar), the shell paints a small placeholder that
-   *  opens the legacy view, so nothing is lost while the branches converge. */
+  /** Mount the two hosts in the agents module, once (contract shell ⇄ agentes). */
   function montar() {
     if (_montado) return;
     const A = _A();
-    if (!A) return;
+    if (!A || typeof A.montar !== 'function') return;
     A.init?.();
-    if (typeof A.montar === 'function') { A.montar($('jw-agente-main'), $('jw-agente-dock')); _montado = true; }
-  }
-
-  function _placeholder(id) {
-    const main = $('jw-agente-main'), dock = $('jw-agente-dock');
-    if (!main || typeof _A()?.montar === 'function') return;
-    const nombre = _nombreAgente(id) || t('Agente');
-    const ag = (global.JarvisSidebar?.bots?.() || []).find((x) => String(x.id) === String(id));
-    const av = ag && global.JarvisAgentesAvatar?.svg ? global.JarvisAgentesAvatar.svg(ag, { size: 48, quieto: true }) : '';
-    main.innerHTML = `<div class="es">${av}<h2 class="es-title" data-i18n-skip></h2>
-      <p class="es-desc">${t('La conversación de este agente se abre acá.')}</p>
-      <div class="es-actions"><button class="btn btn--primary" type="button" data-ag-legacy>${t('Abrir conversación')}</button></div></div>`;
-    main.querySelector('.es-title').textContent = nombre;
-    main.querySelector('[data-ag-legacy]').addEventListener('click', () => _A()?.abrir?.(id));
-    if (dock) dock.innerHTML = '';
+    A.montar($('jw-agente-main'), $('jw-agente-dock'));
+    _montado = true;
   }
 
   function abrirAgente(id, opts = {}) {
@@ -146,8 +131,7 @@
       const url = urlDe('agente', id, esQa());
       if (location.pathname + location.search !== url) history.pushState({ agente: id }, '', url);
     }
-    if (typeof A?.montar === 'function') A.abrir?.(id);
-    else _placeholder(id);
+    A?.abrir?.(id);
     global.JarvisSidebar?.marcarAgente?.(id);
     if (eraProyecto) global.TerminalLayout?.setInteracting?.(false);
     _emitir();
@@ -160,7 +144,7 @@
     if (eraAgente) {
       _modo = 'proyecto';
       _crumbAg = null;
-      if (typeof _A()?.montar === 'function') _A().cerrar?.();
+      _A()?.cerrar?.();
       document.body.classList.remove('jw-modo-agente');
       const cont = $('jw-content');
       if (cont) cont.dataset.modo = 'proyecto';
@@ -203,8 +187,13 @@
     return !!D.isOpen?.();
   }
 
+  /** The agents view names where it is: «Agentes / Ana / Ajustes». The
+   *  «Agentes» segment is already the crumb's link, so it is not repeated. */
   function breadcrumb(texto) {
-    _crumbAg = texto == null ? null : String(texto);
+    if (texto == null) { _crumbAg = null; _pintarCrumb(); return; }
+    const partes = String(texto).split(' / ').map((x) => x.trim()).filter(Boolean);
+    if (partes.length > 1 && (partes[0] === t('Agentes') || partes[0] === 'Agentes')) partes.shift();
+    _crumbAg = partes.join(' / ');
     _pintarCrumb();
   }
 
@@ -218,10 +207,7 @@
     conectar(host) { _host = Object.assign({}, _host, host || {}); },
     recordarProyecto(id) { if (id != null) guardar(K_PROYECTO, id); },
     url: (modo, id) => urlDe(modo, id, esQa()),
-    refrescarCrumb() {   // the sidebar got fresh /api/bots: names (and the transitional placeholder) catch up
-      _pintarCrumb();
-      if (_modo === 'agente' && document.querySelector('#jw-agente-main [data-ag-legacy]')) _placeholder(_agente);
-    },
+    refrescarCrumb: () => _pintarCrumb(),   // the agent list changed: its name may have too
   };
 
   // The crumb's «Agentes» goes back to the agents list (the agents module may

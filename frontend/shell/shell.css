@@ -286,11 +286,6 @@ body:has(.voice-pill.dragging) .vp-grip { cursor: grabbing; }
   border-top: 1px solid var(--ob-line-1); font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
 .pal-foot .kbd { margin-right: var(--sp-1); }
 
-/* Transitional: what the shell paints in the agent host while the agents
-   module has no montar() yet (see shell/modo.js _placeholder). */
-.jw-agente-main > .es { margin: auto; }
-.jw-agente-main > .es svg { width: 48px; height: 48px; }
-
 /* Breadcrumb link «Agentes» (agent mode) */
 .jw-crumb-lnk { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
 .jw-crumb-btn:hover .jw-crumb-lnk { color: var(--ob-fg-1); }
