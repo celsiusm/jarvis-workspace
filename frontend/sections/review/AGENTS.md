@@ -1,0 +1,21 @@
+# sections/review/ — Review (dock tab)
+
+Uncommitted changes grouped by agent, the diff of the selected file, and a commit of an
+explicit selection (never `git add -A`).
+
+- **Files:** `review.js` (DOM), `review.css`, `review-grupos.js` (pure: artifacts group,
+  `+N −M` text, the group checkbox state — Node tests in `__tests__/`).
+- **Public global:** `window.JarvisReview` = `init(pid)`, `onProjectChanged(pid)`,
+  `mostrarEnPane()` (dock `onTabShown('review')`), `verArchivo(path)`.
+- **Endpoints:** `GET /api/projects/{id}/review` + `/review/by-agent` (12 s poll while
+  visible and the commit message is empty), `/review/file?path=` (Monaco diff; text
+  fallback), `POST /review/commit` (with `agente` when the selection is one agent's →
+  hunk commit), `/review/revert` (confirm + Undo toast → `/review/deshacer`), `/review/pr`.
+- **Look (2026-12):** header «Cambios» + counts (`+`/`−` are the only color) · branch +
+  last commit line · filter `.input--sm` · groups with a native `.check` (indeterminate on
+  a partial selection) · 28 px file rows (status letter, mono path, stat, open-in-editor
+  `.btn-icon--sm` on hover) · commit bar: message, discard icon, ink «Commit (n)». The
+  «updated N s ago» text lives in the refresh button's tooltip. Rows are keyboard
+  reachable (↑ ↓, Space selects, Enter opens the diff). Below 560 px (container query)
+  list and diff stack.
+- Strings use the file's `_L(es, en)` helper (no dictionary entries needed).

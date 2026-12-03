@@ -1,346 +1,174 @@
 /* ═══════════════════════════════════════════════════════════════
-   SECTION — Review Room (revisar por agente + diff + commit)
-   Prefijo: rv-  ·  tokens --ob-* (shared/tokens.css)
-   Master-detail: lista agrupada (side) + diff del archivo activo (main).
+   SECTION — Review (dock tab): changes grouped by agent + diff + commit.
+   Prefix rv- · primitives from shared/controls.css (.btn, .btn-icon,
+   .input, .check, .empty-state) · tokens only. The dock changes width →
+   container queries (stacked list/diff below 560 px).
 ═══════════════════════════════════════════════════════════════ */
 
 .rv-modal {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  border-radius: 0;
+  display: flex; flex-direction: column;
+  width: 100%; height: 100%;
   background: var(--ob-bg-1);
   overflow: hidden;
-  container-type: inline-size;   /* el dock cambia de ancho → queries por contenedor */
+  container-type: inline-size;
 }
+/* `hidden` wins over the classes' display */
+.rv-body[hidden], .rv-emptystate[hidden], .rv-diffhost[hidden], .rv-textdiff[hidden] { display: none; }
 
-/* `hidden` gana sobre los display de las clases (si no, el empty-state y el
-   cuerpo se ven a la vez). */
-.rv-body[hidden], .rv-emptystate[hidden],
-.rv-diffhost[hidden], .rv-textdiff[hidden] { display: none; }
-
-/* ── Topbar ── */
+/* ── Header ── */
 .rv-top {
-  display: flex; align-items: center; gap: 10px;
-  padding: 14px 16px 8px;
-  flex-shrink: 0;
+  display: flex; align-items: center; gap: 8px;
+  min-height: 40px; padding: 6px 8px 0 12px;
+  flex: none;
 }
-/* Minimal: título sobrio (sin cursiva ni mayúsculas mono); los números en gris. */
-.rv-titulo { font: 600 14px var(--font-ui); letter-spacing: -.005em; color: var(--ob-fg-0); }
-.rv-branch {
-  font: 500 12px var(--font-ui);
-  color: var(--ob-fg-3);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%;
-}
-.rv-branch b { color: var(--ob-accent-fg); font-weight: 600; }
+.rv-titulo { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); flex: none; }
 .rv-sum {
-  font: 500 12px var(--font-ui);
-  color: var(--ob-fg-3); white-space: nowrap;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
   font-variant-numeric: tabular-nums;
 }
-.rv-spacer { flex: 1; }
-.rv-ago {
-  font: 400 var(--text-2xs) var(--font-ui);
-  color: var(--ob-fg-4); white-space: nowrap;
+.rv-sum .mas, .rv-stat .mas { color: var(--ob-run); }
+.rv-sum .menos, .rv-stat .menos { color: var(--ob-err); }
+.rv-spacer { flex: 1 1 auto; }
+.rv-top .btn-icon[aria-busy="true"] > svg { animation: ob-spin .8s steps(8) infinite; }
+.rv-branch {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 0 12px 8px;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+  flex: none;
 }
-.rv-refresh {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; flex-shrink: 0;
-  background: none; border: none; border-radius: var(--radius-btn);
-  color: var(--ob-fg-3); cursor: pointer;
-  transition: color var(--dur-1), background var(--dur-1);
-}
-.rv-refresh:hover { color: var(--ob-fg-0); background: var(--ob-bg-3); }
+.rv-branch:empty { display: none; }
+.rv-branch > svg { width: 14px; height: 14px; flex: none; }
+.rv-branch-n { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-2); flex: none; }
+.rv-ultimo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-ultimo::before { content: '·'; margin-right: 6px; }
 
-/* ── Cuerpo (master-detail) ── */
-.rv-body { flex: 1; display: flex; min-height: 0; }
-
+/* ── Body (master-detail) ── */
+.rv-body { flex: 1 1 auto; display: flex; min-height: 0; box-shadow: inset 0 1px 0 var(--ob-line-1); }
 .rv-side {
-  width: 320px; flex-shrink: 0;
+  width: 320px; flex: none;
   display: flex; flex-direction: column; min-height: 0;
-  border-right: 1px solid var(--ob-line-1);
+  box-shadow: inset -1px 0 0 var(--ob-line-1);
 }
-.rv-search {
-  margin: 4px 10px 6px;
-  padding: 7px 10px;
-  font: 400 12.5px var(--font-ui);
-  color: var(--ob-fg-0);
-  background: var(--ob-bg-2);
-  border: 1px solid transparent;
-  border-radius: 8px;
-  outline: none;
-  transition: border-color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
-}
-.rv-search::placeholder, .rv-msg::placeholder { color: var(--ob-fg-3); }
-.rv-search:focus { background: var(--ob-bg-0); border-color: var(--ob-accent-24); }
-.rv-lista {
-  flex: 1; min-height: 0;
-  overflow-y: auto;
-  padding: 4px 8px 8px;
-}
+.rv-find { margin: 8px 8px 4px; }
+.rv-lista { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 4px 8px; }
 
-/* Grupo por agente */
-.rv-grupo { margin-bottom: 8px; }
+/* Group (agent) */
+.rv-grupo + .rv-grupo { margin-top: 4px; }
 .rv-ghead {
+  position: sticky; top: 0; z-index: 1;
   display: flex; align-items: center; gap: 8px;
-  padding: 8px 6px 4px 7px;
-  position: sticky; top: 0;
+  min-height: 32px; padding: 4px 8px;
   background: var(--ob-bg-1);
-  z-index: 1;
 }
-.rv-gsel {
-  width: 15px; height: 15px; flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  font: 700 10px var(--font-mono);
-  color: var(--ob-on-accent, #fff);
-  background: none; border: 1px solid var(--ob-line-3);
-  border-radius: 4px; cursor: pointer; padding: 0;
-}
-.rv-gsel.on { background: var(--ob-accent); border-color: var(--ob-accent); }
 .rv-gname {
-  flex: 1; min-width: 0;
-  font: 600 12px var(--font-ui);
-  text-transform: capitalize;
-  color: var(--ob-fg-1);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-2);
 }
-.rv-gcount {
-  font: 500 11.5px var(--font-ui);
-  color: var(--ob-fg-3); font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
+.rv-gcount { flex: none; font: 400 var(--text-xs)/1 var(--font-ui); color: var(--ob-fg-3); font-variant-numeric: tabular-nums; }
+.rv-grupo.gen .rv-gname { color: var(--ob-fg-3); }
+.rv-gtoggle { margin: -2px -4px -2px 0; }
 
-/* Fila de archivo */
+/* File row */
 .rv-fila {
   display: flex; align-items: center; gap: 8px;
-  padding: 6px 7px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out);
+  height: var(--h-md); padding: 0 4px 0 8px;
+  border-radius: var(--radius-sm);
+  cursor: default; outline: none;
+  transition: background-color var(--dur-1) var(--ease-out);
 }
-.rv-fila:hover { background: var(--ob-bg-3); }
-.rv-fila.activo { background: var(--ob-bg-3); }
-/* Seleccionada para commit: tinte de acento + barra izquierda. Se distingue del
-   activo (que es "el diff abierto"). */
-.rv-fila.sel { background: var(--ob-accent-08); }
-.rv-fila.activo.sel { background: var(--ob-accent-14); }
-/* Checkbox propio: el nativo se ve BLANCO sobre el tema oscuro. Mismo lenguaje
-   que el selector de grupo (.rv-gsel): borde sutil, acento sólido al marcar y
-   el tilde que aparece con un pop. */
-.rv-check {
-  appearance: none; -webkit-appearance: none;
-  flex-shrink: 0; margin: 0; cursor: pointer;
-  width: 15px; height: 15px; border-radius: 4px;
-  border: 1px solid var(--ob-line-3);
-  background: var(--ob-bg-2);
-  display: inline-grid; place-content: center;
-  transition: background var(--dur-1) var(--ease-out),
-              border-color var(--dur-1) var(--ease-out),
-              box-shadow var(--dur-1) var(--ease-out);
-}
-.rv-check:hover { border-color: var(--ob-accent-24); background: var(--ob-bg-3); }
-.rv-check::after {
-  content: "";
-  width: 7px; height: 3.5px; translate: 0 -1px;
-  border-left: 1.6px solid var(--ob-on-accent, #fff);
-  border-bottom: 1.6px solid var(--ob-on-accent, #fff);
-  transform: rotate(-45deg) scale(0);
-  transition: transform 140ms var(--ease-out);
-}
-.rv-check:checked { background: var(--ob-accent); border-color: var(--ob-accent); }
-.rv-check:checked::after { transform: rotate(-45deg) scale(1); }
-.rv-check:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ob-accent-24); }
-.rv-estado {
-  width: 12px; flex-shrink: 0; text-align: center; font: 600 11px var(--font-mono);
-}
+.rv-fila:hover { background: var(--ob-hover); }
+.rv-fila.activo { background: var(--ob-active); }
+.rv-fila.activo .rv-path { color: var(--ob-fg-0); }
+:root[data-kbd] .rv-fila:focus-visible { box-shadow: var(--focus-ring); }
+.rv-estado { width: 12px; flex: none; text-align: center; font: 600 var(--text-xs)/1 var(--font-mono); }
 .rv-estado.M { color: var(--ob-work); }
-.rv-estado.A { color: var(--ob-run); }
+.rv-estado.A, .rv-estado.U, .rv-estado.\? { color: var(--ob-run); }
 .rv-estado.D { color: var(--ob-err); }
-.rv-estado.R { color: var(--ob-accent-fg); }
-.rv-estado.U { color: var(--ob-run); }
-.rv-estado.\? { color: var(--ob-run); }
+.rv-estado.R { color: var(--ob-info); }
 .rv-path {
-  flex: 1; min-width: 0;
-  font: 400 12px var(--font-mono);
-  color: var(--ob-fg-1);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex: 1 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   direction: rtl; text-align: left;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1);
 }
-/* Otro agente también escribió en este archivo: el commit por agente lo sube
-   por hunk (solo lo de este agente); el chip avisa que el archivo es compartido. */
+/* Another agent also wrote here: the agent commit takes only this agent's hunks. */
 .rv-tambien {
-  flex-shrink: 1; min-width: 0; max-width: 40%;
-  font: 500 var(--text-2xs) var(--font-mono);
-  color: var(--ob-fg-3);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex: 0 1 auto; min-width: 0; max-width: 40%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 400 var(--text-xs)/1 var(--font-ui); color: var(--ob-fg-3);
 }
 .rv-stat {
-  font: 500 var(--text-2xs) var(--font-mono); flex-shrink: 0;
-  min-width: 44px; text-align: right; font-variant-numeric: tabular-nums;
+  flex: none; min-width: 44px; text-align: right;
+  font: 400 var(--text-xs)/1 var(--font-mono); font-variant-numeric: tabular-nums;
 }
-.rv-stat .mas   { color: var(--ob-run); }
-.rv-stat .menos { color: var(--ob-err); }
-/* Archivo/carpeta nuevo sin conteo de líneas (carpeta untracked, binario). */
-.rv-stat-nuevo { color: var(--ob-fg-3); text-transform: lowercase; }
+.rv-stat-nuevo { color: var(--ob-fg-3); font-family: var(--font-ui); }
+.rv-open { opacity: 0; }
+.rv-fila:hover .rv-open, .rv-fila:focus-within .rv-open, .rv-fila.activo .rv-open { opacity: 1; }
 
-/* Grupo «Generado por herramientas»: salida de build/estado de Jarvis. Va al
-   final, apagado y plegado por defecto — está, pero no compite con el trabajo. */
-.rv-grupo.gen { opacity: .72; }
-.rv-grupo.gen .rv-gname { color: var(--ob-fg-3); }
-.rv-grupo.gen.plegado .rv-gsel { visibility: hidden; }
-.rv-gtoggle {
-  flex-shrink: 0;
-  font: 500 11.5px var(--font-ui);
-  color: var(--ob-fg-3);
-  background: none; border: 0; border-radius: 6px;
-  padding: 2px 6px; cursor: pointer;
-}
-.rv-gtoggle:hover { color: var(--ob-fg-0); background: var(--ob-bg-3); }
-.rv-open {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 20px; height: 20px; flex-shrink: 0;
-  background: none; border: none; border-radius: 4px;
-  color: var(--ob-fg-4); cursor: pointer; padding: 0;
-}
-.rv-open:hover { color: var(--ob-accent-fg); background: var(--ob-bg-3); }
-
-/* Barra de commit (siempre visible abajo del side) */
+/* Commit bar (always visible under the list) */
 .rv-commit {
-  flex-shrink: 0;
-  display: flex; gap: 6px; align-items: center;
-  padding: 10px; border-top: 1px solid var(--ob-line-1);
+  display: flex; align-items: center; gap: 4px;
+  padding: 8px; flex: none;
+  box-shadow: inset 0 1px 0 var(--ob-line-1);
 }
-.rv-msg {
-  flex: 1; min-width: 0;
-  padding: 7px 10px;
-  font: 400 12.5px var(--font-ui);
-  color: var(--ob-fg-0);
-  background: var(--ob-bg-2);
-  border: 1px solid transparent;
-  border-radius: 8px;
-  outline: none;
-  transition: border-color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
-}
-.rv-msg:focus { background: var(--ob-bg-0); border-color: var(--ob-accent-24); }
-.rv-commitbtn {
-  flex-shrink: 0;
-  padding: 7px 12px;
-  font: 600 12px var(--font-ui);
-  color: var(--ob-on-accent, #fff);
-  background: var(--ob-accent);
-  border: none; border-radius: 8px; cursor: pointer;
-  transition: filter var(--dur-1), opacity var(--dur-1);
-}
-.rv-commitbtn:hover:not(:disabled) { filter: brightness(1.08); }
-.rv-commitbtn:disabled { opacity: .4; cursor: default; }
+.rv-msg { flex: 1 1 auto; }
+.rv-revertbtn:hover:not(:disabled) { color: var(--ob-err); background: var(--ob-err-08); }
 
-/* Descartar: secundario y discreto (es destructivo; el confirm hace el resto). */
-.rv-revertbtn {
-  flex-shrink: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: 30px;
-  color: var(--ob-fg-3);
-  background: none; border: none; border-radius: 8px; cursor: pointer;
-  transition: color var(--dur-1), background var(--dur-1), opacity var(--dur-1);
-}
-.rv-revertbtn:hover:not(:disabled) { color: var(--ob-err); background: var(--ob-bg-3); }
-.rv-revertbtn:disabled { opacity: .4; cursor: default; }
-
-/* Abrir PR: botón de texto en la barra, solo fuera de la rama base. */
-.rv-prbtn {
-  flex-shrink: 0;
-  padding: 5px 10px;
-  font: 600 var(--text-2xs) var(--font-ui);
-  color: var(--ob-fg-1);
-  background: var(--ob-bg-2);
-  border: none; border-radius: var(--radius-btn); cursor: pointer;
-  transition: color var(--dur-1), background var(--dur-1), opacity var(--dur-1);
-}
-.rv-prbtn:hover:not(:disabled) { color: var(--ob-fg-0); background: var(--ob-bg-3); }
-.rv-prbtn:disabled { opacity: .5; cursor: default; }
-.rv-prbtn[hidden] { display: none; }
-
-/* ── Panel de diff ── */
-.rv-main {
-  flex: 1; min-width: 0; min-height: 0;
-  display: flex; flex-direction: column;
-  background: var(--ob-bg-void);
-}
+/* ── Diff ── */
+.rv-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .rv-filebar {
-  flex-shrink: 0;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--ob-line-1);
-  background: var(--ob-bg-1);
-  font: 500 12px var(--font-mono);
-  color: var(--ob-fg-1);
+  flex: none;
+  min-height: 32px; padding: 6px 12px;
+  box-shadow: inset 0 -1px 0 var(--ob-line-1);
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.rv-fpath { direction: rtl; text-align: left; display: inline-block; max-width: 100%; }
-.rv-diffhost { flex: 1; min-height: 0; }
-/* En modo inline, Monaco deja el editor "original" como una tira a la izquierda
-   (su gutter) y DESPLAZA el "modified" a la derecha → hueco negro + doble
-   columna de números. Hay que ocultar el WRAPPER original entero (no sólo su
-   contenido `.original-in-monaco-diff-editor`) y anclar el modificado a la
-   izquierda, o el espacio reservado del original sigue ahí. */
+.rv-fpath { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; vertical-align: bottom; }
+.rv-diffhost { flex: 1 1 auto; min-height: 0; }
+/* Inline mode: Monaco leaves the "original" editor as a strip on the left and
+   shifts "modified" right → hide the whole original WRAPPER and pin the
+   modified one to the left. */
 .rv-diffhost .editor.original,
 .rv-diffhost .original-in-monaco-diff-editor { display: none !important; }
 .rv-diffhost .editor.modified,
 .rv-diffhost .modified-in-monaco-diff-editor { left: 0 !important; width: 100% !important; }
 .rv-textdiff {
-  flex: 1; min-height: 0;
-  overflow: auto;
-  font: 400 var(--text-sm)/1.5 var(--font-mono);
+  flex: 1 1 auto; min-height: 0; overflow: auto;
   padding: 8px 0 24px;
+  font: 400 var(--text-sm)/20px var(--font-mono);
 }
 
-/* Diff de texto (fallback) */
-.rv-linea { padding: 0 14px; white-space: pre-wrap; word-break: break-all; }
-.rv-linea.add  { background: color-mix(in oklch, var(--ob-run) 9%,  transparent); color: color-mix(in oklch, var(--ob-run) 70%, var(--ob-fg-1)); }
-.rv-linea.del  { background: color-mix(in oklch, var(--ob-err) 9%,  transparent); color: color-mix(in oklch, var(--ob-err) 70%, var(--ob-fg-1)); }
-.rv-linea.hunk {
-  color: var(--ob-info);
-  background: color-mix(in oklch, var(--ob-info) 6%, transparent);
-  padding-top: 2px; padding-bottom: 2px;
-}
-.rv-linea.meta { color: var(--ob-fg-4); }
-.rv-file-sec { margin-top: 10px; }
+/* Text diff (fallback) */
+.rv-linea { padding: 0 12px; white-space: pre-wrap; word-break: break-all; color: var(--ob-fg-1); }
+.rv-linea.add  { background: var(--ob-run-08); color: color-mix(in oklch, var(--ob-run) 70%, var(--ob-fg-1)); }
+.rv-linea.del  { background: var(--ob-err-08); color: color-mix(in oklch, var(--ob-err) 70%, var(--ob-fg-1)); }
+.rv-linea.hunk { padding-top: 2px; padding-bottom: 2px; background: var(--ob-hover); color: var(--ob-fg-3); }
+.rv-linea.meta { color: var(--ob-fg-3); }
+.rv-file-sec { margin-top: 0; }
+/* One file at a time: the path is already in .rv-filebar */
+.rv-textdiff .rv-file-head { display: none; }
 .rv-file-head {
   position: sticky; top: 0;
-  padding: 6px 14px;
+  padding: 6px 12px;
   background: var(--ob-bg-1);
-  border-top: 1px solid var(--ob-line-1);
-  border-bottom: 1px solid var(--ob-line-1);
-  font: 600 var(--text-xs) var(--font-mono);
-  color: var(--ob-fg-0);
+  box-shadow: inset 0 1px 0 var(--ob-line-1), inset 0 -1px 0 var(--ob-line-1);
+  font: 500 var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--ob-fg-0);
 }
 
 .rv-vacio {
-  margin: auto; text-align: center;
-  color: var(--ob-fg-3);
-  font: 400 var(--text-base) var(--font-ui);
-  line-height: var(--lh-base);
-  padding: 20px;
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; padding: 12px 8px;
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3);
 }
-.rv-emptystate {
-  flex: 1; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 4px;
-  text-align: center; color: var(--ob-fg-3);
-  font: 400 var(--text-base) var(--font-ui); line-height: var(--lh-base);
-}
-.rv-emptystate svg { color: var(--ob-run); margin-bottom: 8px; }
+.rv-main > .rv-diffhost > .rv-vacio, .rv-textdiff > .rv-vacio { padding: 16px 12px; }
+.rv-err { align-items: flex-start; overflow-wrap: anywhere; }
+.rv-err .dot { margin-top: 7px; }
+.rv-emptystate { flex: 1 1 auto; justify-content: center; }
 
-/* Dock angosto: apilamos (lista arriba, diff abajo). */
+/* Narrow dock: stack (list on top, diff below). */
 @container (max-width: 560px) {
   .rv-body { flex-direction: column; }
-  .rv-side {
-    width: auto; max-height: 46%; flex-shrink: 0;
-    border-right: none; border-bottom: 1px solid var(--ob-line-1);
-  }
-  .rv-branch { display: none; }
-}
-
-/* Muy angosto: la hora de actualización sobra (el botón de refrescar se salía del marco). */
-@container (max-width: 420px) {
-  .rv-ago { display: none; }
+  .rv-side { width: auto; max-height: 50%; box-shadow: inset 0 -1px 0 var(--ob-line-1); }
 }

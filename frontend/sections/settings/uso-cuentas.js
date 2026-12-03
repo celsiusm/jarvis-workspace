@@ -173,7 +173,7 @@
         const falta = faltaPara(v.reinicia, ahora);
         const tip = [etiquetaCorta(v), _t('{n}% usado').replace('{n}', p),
           falta ? _t('se reinicia en {t}').replace('{t}', falta) : ''].filter(Boolean).join(' · ');
-        return `<span class="cu-m ${nivel(v.usado)}" title="${_esc(tip)}">
+        return `<span class="cu-m ${nivel(v.usado)}" data-tip="${_esc(tip)}">
             <span class="cu-m-t"><span class="cu-m-l">${_htmlEtiqueta(v)}</span><span class="cu-m-p">${p}%</span></span>
             <span class="cu-bar" aria-hidden="true"><i style="width:${p}%"></i></span>
           </span>`;

@@ -39,3 +39,14 @@ assert.strictEqual(R.statTexto('·', '·'), null);
 assert.strictEqual(R.statTexto('-', '-'), null);          // git numstat de binarios
 assert.strictEqual(R.statTexto(undefined, undefined), null);
 console.log('review-grupos.test.js OK');
+
+// estadoGrupo: el checkbox del grupo (todos / algunos = indeterminado / ninguno).
+{
+  const sel = new Set(['a.py', 'b.md']);
+  assert.strictEqual(R.estadoGrupo(['a.py', 'b.md'], sel), 'todos');
+  assert.strictEqual(R.estadoGrupo(['a.py', 'c.js'], sel), 'algunos');
+  assert.strictEqual(R.estadoGrupo(['c.js'], sel), 'ninguno');
+  assert.strictEqual(R.estadoGrupo([], sel), 'ninguno', 'grupo vacío no queda tildado');
+  assert.strictEqual(R.estadoGrupo(['a.py'], null), 'ninguno');
+}
+console.log('review-grupos: estadoGrupo ok');

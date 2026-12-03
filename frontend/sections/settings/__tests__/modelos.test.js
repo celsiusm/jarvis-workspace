@@ -12,6 +12,11 @@ ok('estado: gratis, clave, sesión, entorno, local', () => {
   assert.strictEqual(M.estadoTexto({ tipo: 'clave', conectado: true, fuente: 'entorno' }), 'Por variable de entorno');
   assert.strictEqual(M.estadoTexto({ tipo: 'local', conectado: true, fuente: 'jarvis', modelos: ['a', 'b'] }), '2 modelos');
   assert.strictEqual(M.estadoTexto({ tipo: 'local', conectado: true, fuente: 'jarvis', modelos: [] }), 'Sin modelos elegidos');
+  // singular: «1 modelo» (en: «1 model»), never «1 modelos»
+  assert.strictEqual(M.estadoTexto({ tipo: 'compatible', conectado: true, fuente: 'jarvis', modelos: ['a'] }), '1 modelo');
+  const en = (s) => ({ '1 modelo': '1 model', '{n} modelos': '{n} models' }[s] || s);
+  assert.strictEqual(M.estadoTexto({ tipo: 'local', conectado: true, fuente: 'jarvis', modelos: ['a'] }, en), '1 model');
+  assert.strictEqual(M.estadoTexto({ tipo: 'local', conectado: true, fuente: 'jarvis', modelos: ['a', 'b', 'c'] }, en), '3 models');
   assert.strictEqual(M.estadoTexto({ tipo: 'clave', conectado: false }), '');
   assert.strictEqual(M.estadoTexto(null), '');
 });

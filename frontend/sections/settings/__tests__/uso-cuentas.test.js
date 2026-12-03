@@ -94,7 +94,7 @@ assert.ok(U.htmlVentanas({ estado: 'ok', fuente: 'sesion', ventanas }, { ahora }
 const comp = U.htmlVentanas({ estado: 'ok', ventanas }, { ahora, compacto: true });
 assert.strictEqual((comp.match(/class="cu-m /g) || []).length, 3, 'una mini-barra por ventana');
 assert.ok(comp.includes('>92%<') && comp.includes('>30%<'));
-assert.ok(comp.includes('title="Sesión 5 h · 30% usado · se reinicia en 2 h 10 min"'));
+assert.ok(comp.includes('data-tip="Sesión 5 h · 30% usado · se reinicia en 2 h 10 min"'));
 assert.ok(!comp.includes('role="meter"'), 'en la fila las barras son decorativas (el detalle tiene los meters)');
 
 // Estados sin datos: texto corto y honesto, sin barras.

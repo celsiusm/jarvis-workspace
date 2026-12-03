@@ -1,717 +1,167 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   MINIMAL (2026-10): la losa pasó de "vidrio con rim, especular y glow" a una
-   superficie CALMA — fondo liso, un solo canto de pelo, rótulos en frase normal (sin
-   mono-mayúsculas con guía), controles planos. El acento queda SOLO para lo activo.
-   No reintroducir rim/especular/glow en esta pantalla.
-   ═══════════════════════════════════════════════════════════════════════════ */
-/* ═══════════════════════════════════════════════════════════════════════════
-   JARVIS — Configuración · rediseño "Liquid Glass · Datasheet" (2026-07-19)
-   Reemplaza al rediseño "Observatorio": aquel cambió el TEMA sobre la misma
-   estructura genérica (nav + filas idénticas con toggle); esto cambia la
-   estructura. El layout lateral se queda (pedido del usuario); lo demás es
-   nuevo. Detalle de las decisiones y de lo que NO hay que reintroducir:
-   frontend/preview-settings/AGENTS.md (el prototipo aprobado).
-
-   Reglas duras que respeta este archivo:
-   · Máximo DOS capas con backdrop-filter (velo + losa). Lo de adentro es
-     faux-glass con gradientes.
-   · El vidrio ELEVA: las superficies salen del escalón de card (--ob-bg-2/3),
-     nunca de --ob-bg-void, o en los temas más oscuros queda un pozo negro.
-   · --ob-fg-4 es SOLO disabled/placeholder: ningún texto de acá baja de fg-3.
-   · Cero color hardcodeado: todo var(--ob-*) (24 temas + tinte).
+   JARVIS — Configuración (redesign 2026-12 · shared/DESIGN.md §8.7)
+   A full-screen PAGE: nav (232 px, frame color) + content (surface color,
+   centered 680 px). Built from shared/controls.css primitives: .row, .group,
+   .group-row, .switch, .seg, .btn, .btn-icon, .kbd, .dot, .spinner.
+   No gradients, glows, blur or decorative animation; tokens only.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   CONFIGURACIÓN — rediseño 2026-07 · "Liquid Glass · Datasheet"
-   Material y armazón. Los 7 dominios viven en domains.css.
-
-   Decisiones de fondo (lo que cambia respecto del diseño anterior):
-   · Una SOLA losa de vidrio (rail + cuerpo unidos por una línea de pelo),
-     no dos islas sueltas flotando.
-   · Fuera el serif italic display: la voz nueva es Inter + MONO como
-     instrumento (micro-etiquetas, teclas, valores, rutas).
-   · El cuerpo es una FICHA TÉCNICA: canaleta de etiqueta + contenido,
-     separados por líneas de pelo. Cero tarjetas anidadas, cero grid de
-     tarjetas idénticas.
-   · Vidrio líquido de verdad: refracción en los cantos (rim claro arriba,
-     oscuro abajo), especular que sigue al puntero, profundidad por sombra.
-     Máximo DOS capas con backdrop-filter (velo + losa), como manda el sistema.
-   ═══════════════════════════════════════════════════════════════════════════ */
-
-/* ─────────────────────────────────────────────────────────────
-   Escala local del componente
-   ───────────────────────────────────────────────────────────── */
 .jw-settings {
   position: fixed; inset: 0; z-index: 900;
-  display: grid; place-items: center;
-  padding: clamp(16px, calc(var(--jw-vh, 100vh) * .04), 48px) clamp(16px, calc(var(--jw-vw, 100vw) * .04), 56px);
-
-  --sx-rail: 252px;          /* ancho del rail lateral */
-  --sx-pad: 30px;            /* padding horizontal del cuerpo */
-  --sx-rim-hi: color-mix(in oklch, white 13%, transparent);
-  --sx-rim-lo: color-mix(in oklch, black 42%, transparent);
-  --sx-hair: color-mix(in oklch, var(--ob-line-2) 66%, transparent);
-  --sx-mono: 500 11px/1 var(--font-mono);
-
-  /* ── SUPERFICIES ──────────────────────────────────────────────
-     Un panel de vidrio ELEVA, no hunde. En los temas más oscuros
-     (tinta, neón, medianoche) el fondo ya está en L≈9-11%: si la losa
-     se apoyaba en --ob-bg-void quedaba un pozo negro y leer cansaba.
-     Todo sale ahora del escalón de card (--ob-bg-2 / --ob-bg-3), que en
-     los temas CLAROS se invierte solo. */
-  --sx-slab-hi: color-mix(in oklch, var(--ob-bg-2) 88%, transparent);
-  --sx-slab-lo: color-mix(in oklch, var(--ob-bg-1) 92%, transparent);
-  --sx-rail-bg: color-mix(in oklch, var(--ob-bg-0) 40%, transparent);
-  --sx-well:    color-mix(in oklch, var(--ob-fg-0) 4.5%, transparent);  /* módulo interno */
-  --sx-input:   color-mix(in oklch, var(--ob-bg-0) 55%, transparent);   /* campo hundido */
-
-  /* SIN backdrop-filter: desenfocar todo el workspace (con las terminales vivas debajo)
-     era lo que hacía caer los FPS al abrir Configuración. Un velo liso cuesta cero. */
-  background: color-mix(in oklch, var(--ob-bg-void) 72%, transparent);
-  animation: sx-veil-in 260ms var(--ease-out);
+  background: var(--ob-bg-1);
+  color: var(--ob-fg-1);
+  animation: ob-fade-in var(--dur-2) var(--ease-out);
 }
 .jw-settings[hidden] { display: none; }
-@keyframes sx-veil-in { from { opacity: 0; } }
 
-/* ═══ LOSA — capa de vidrio 2 de 2 ═══════════════════════════
-   El vidrio líquido: fondo translúcido + rim refractivo + especular. */
-.sx-slab {
-  position: relative;
+.sx {
   display: grid;
-  grid-template-columns: var(--sx-rail) 1fr;
-  width: min(1120px, 100%);
-  /* MARCO ANCLADO: la losa mide siempre lo mismo, cambie la sección que cambie.
-     (Se probó altura por contenido y saltaba entre secciones — mal.) El que
-     scrollea es el cuerpo; el rail y el alféizar quedan fijos. */
-  height: min(790px, 100%);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  isolation: isolate;
-  background: var(--ob-bg-1);
-  box-shadow: 0 0 0 1px var(--sx-hair), var(--shadow-3);
-  animation: sx-slab-in 320ms var(--ease-out) both;
-}
-@keyframes sx-slab-in {
-  from { opacity: 0; transform: translateY(14px) scale(.985); }
-}
-
-/* (sin rim ni especular: ver nota MINIMAL arriba) */
-.sx-slab::before, .sx-slab::after { content: none; }
-
-/* ═══ RAIL LATERAL ══════════════════════════════════════════ */
-.sx-rail {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
+  grid-template-columns: 232px minmax(0, 1fr);
+  height: 100%;
   min-height: 0;
-  padding: 22px 12px 14px;
-  background: var(--sx-rail-bg);
 }
 
-.sx-brand {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 0 10px 16px;
-}
-.sx-brand-t {
-  font: 600 15px/1 var(--font-ui);
-  letter-spacing: -.015em;
-  color: var(--ob-fg-0);
-}
-
-/* Buscador — campo de comando */
-.sx-find {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  margin: 0 4px 14px;
-  padding: 0 10px;
-  border-radius: 9px;
-  background: var(--ob-bg-2);
-  transition: box-shadow var(--dur-1) var(--ease-out);
-}
-.sx-find:focus-within { box-shadow: inset 0 0 0 1px var(--ob-accent-24); }
-.sx-find svg { color: var(--ob-fg-3); flex: none; }
-.sx-find input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: none;
-  color: var(--ob-fg-0);
-  font: 500 12.5px var(--font-ui);
-  outline: none;
-}
-.sx-find input::placeholder { color: var(--ob-fg-3); }
-.sx-find kbd { font: 500 11px var(--font-mono); color: var(--ob-fg-3); padding: 2px 5px; }
-.sx-find:focus-within kbd { display: none; }
-
-/* Lista de secciones */
-.sx-nav {
-  position: relative;
-  flex: 1;
+/* ── Nav column ─────────────────────────────────────────────── */
+.sx-side {
+  display: flex; flex-direction: column; gap: 8px;
   min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ob-line-2) transparent;
+  padding: 12px 8px 10px;
+  background: var(--ob-bg-0);
+  box-shadow: inset -1px 0 0 var(--ob-line-1);
 }
+.sx-back { color: var(--ob-fg-2); }
+.sx-back:hover { color: var(--ob-fg-0); }
+.sx-find { margin: 0 0 4px; }
+.sx-find .input { background: var(--ob-bg-1); }
+:root[data-mode="light"] .sx-find .input { background: var(--ob-bg-void); }
+.sx-find:focus-within > .kbd { display: none; }
+
+.sx-nav { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .sx-nav[hidden] { display: none; }
-
-.sx-nav-lbl {
-  display: block;
-  padding: 16px 10px 6px;
-  font: 500 11.5px var(--font-ui);
-  text-transform: capitalize;
+.sx-nav-t {
+  margin: 12px 8px 4px;
+  font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui);
   color: var(--ob-fg-3);
 }
-.sx-nav-lbl:first-child { padding-top: 2px; }
-
-/* El indicador LÍQUIDO: una lozenge de vidrio que se estira al viajar */
-.sx-thumb {
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  top: 0;
-  height: 40px;
-  border-radius: 9px;
-  background: var(--ob-bg-3);
-  opacity: 0;
-  transform-origin: center;
-  transition:
-    transform 340ms var(--ease-snap),
-    height 340ms var(--ease-snap),
-    opacity 160ms linear;
-  pointer-events: none;
-}
-
-.sx-item {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  height: 36px;
-  padding: 0 10px;
-  border: 0;
-  background: none;
-  border-radius: 9px;
-  color: var(--ob-fg-2);
-  font: 500 13px var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out);
-}
+.sx-nav-t:first-child { margin-top: 4px; }
+.sx-item { color: var(--ob-fg-2); }
 .sx-item:hover { color: var(--ob-fg-0); }
-.sx-item:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: -2px; }
-.sx-item svg { flex: none; color: currentColor; opacity: .8; }
-.sx-item-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* El valor vivo del dominio: se ve la config sin entrar */
-.sx-item-v {
-  flex: none;
-  max-width: 88px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font: var(--sx-mono);
-  color: var(--ob-fg-3);
-  letter-spacing: .01em;
-  transition: color var(--dur-1) var(--ease-out);
-}
-.sx-item.on { color: var(--ob-fg-0); font-weight: 600; }
-.sx-item.on svg { opacity: 1; color: var(--ob-accent-fg); }
-.sx-item.on .sx-item-v { color: var(--ob-accent-fg); }
+.sx-item[aria-current="page"] > svg { color: var(--ob-fg-0); }
 
-/* Resultados de la búsqueda profunda */
-.sx-res { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 0; }
+/* Deep-search results (replace the nav while typing) */
+.sx-res { display: flex; flex-direction: column; gap: 1px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .sx-res[hidden] { display: none; }
-.sx-res-i {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  color: var(--ob-fg-1);
-  text-align: left;
-  cursor: pointer;
-}
-.sx-res-i:hover, .sx-res-i.sel { background: color-mix(in oklch, var(--ob-accent) 14%, transparent); color: var(--ob-fg-0); }
-.sx-res-i svg { flex: none; color: var(--ob-fg-3); }
-.sx-res-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.sx-res-a { font: 500 12.5px var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sx-res-b { font: var(--sx-mono); color: var(--ob-fg-3); }
-.sx-res-none { padding: 14px 10px; font: 400 12px var(--font-ui); color: var(--ob-fg-3); }
+.sx-res-i[aria-selected="true"] { background: var(--ob-hover); }
+.sx-res-i[aria-selected="true"] .row__title { color: var(--ob-fg-0); }
+.sx-res-none { margin: 8px; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
 
-/* Versión de Jarvis al pie del rail (la pinta updater.js: JarvisUpdater.mostrarVersion).
-   «Jarvis vX.Y.Z · al día» quieto; con update, «Actualizar» es un link-botón. */
+/* Jarvis version (painted by updater.js: JarvisUpdater.mostrarVersion) */
 .sx-ver {
-  display: flex; align-items: center; gap: 6px; flex: none;
-  margin: 10px 4px 0; padding: 11px 6px 0;
-  border-top: 1px solid var(--sx-hair);
-  font: 400 11.5px var(--font-ui); color: var(--ob-fg-3);
-  white-space: nowrap; overflow: hidden;
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 8px 0;
+  box-shadow: inset 0 1px 0 var(--ob-line-1);
+  font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui);
+  color: var(--ob-fg-3);
 }
 .sx-ver[hidden] { display: none; }
-.sx-ver .jw-ver-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ob-fg-2); font-variant-numeric: tabular-nums; }
+.sx-ver .jw-ver-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .sx-ver .jw-ver-act {
-  border: 0; padding: 0; background: none;
-  font: 600 11.5px var(--font-ui); color: var(--ob-accent-fg);
-  cursor: pointer;
+  padding: 0; border: 0; background: none;
+  font: inherit; color: var(--ob-accent-fg); cursor: pointer;
 }
 .sx-ver .jw-ver-act:hover { text-decoration: underline; text-underline-offset: 2px; }
-.sx-ver .jw-ver-act:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; border-radius: 3px; }
 
-/* ═══ CUERPO ════════════════════════════════════════════════ */
-.sx-body {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-/* Alféizar: título + métrica viva del dominio + cerrar */
-.sx-sill {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex: none;
-  height: 60px;
-  padding: 0 18px 0 var(--sx-pad);
-}
-.sx-sill h1 {
+/* ── Content column ─────────────────────────────────────────── */
+.sx-main { min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.sx-page { max-width: 760px; margin: 0 auto; padding: 32px 40px 64px; }
+.sx-head { margin-bottom: 24px; }
+.sx-title {
   margin: 0;
-  font: 600 16px/1 var(--font-ui);
-  letter-spacing: -.015em;
+  font: 600 var(--text-xl)/var(--leading-xl) var(--font-ui);
+  letter-spacing: -0.01em;
   color: var(--ob-fg-0);
 }
-.sx-sill-sub {
-  flex: 1;
-  min-width: 0;
-  font: 400 12px var(--font-ui);
-  color: var(--ob-fg-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sx-x {
-  display: grid;
-  place-items: center;
-  width: 30px; height: 30px;
-  flex: none;
-  border: 0;
-  border-radius: 8px;
-  background: color-mix(in oklch, var(--ob-fg-4) 10%, transparent);
-  color: var(--ob-fg-2);
-  cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.sx-x:hover { background: color-mix(in oklch, var(--ob-err) 20%, transparent); color: var(--ob-fg-0); }
-.sx-x:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
+.sx-sub { margin: 4px 0 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+.sx-sheet { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.sx-in { animation: ob-fade-in var(--dur-2) var(--ease-out); }
 
-.sx-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ob-line-2) transparent;
+/* Memoria: a two-pane browser that fills the content area. */
+.sx-main[data-sec="memoria"] { overflow: hidden; scrollbar-gutter: auto; }
+.sx-main[data-sec="memoria"] .sx-page {
+  display: flex; flex-direction: column;
+  max-width: 1320px; height: 100%;
+  padding-bottom: 0;
 }
-.sx-scroll::-webkit-scrollbar { width: 10px; }
-.sx-scroll::-webkit-scrollbar-thumb {
-  background: var(--ob-line-2);
-  border-radius: 99px;
-  border: 3px solid transparent;
-  background-clip: content-box;
-}
+.sx-main[data-sec="memoria"] .sx-head { margin-bottom: 16px; }
+.sx-main[data-sec="memoria"] .sx-sheet { flex: 1 1 auto; min-height: 0; }
 
-/* ─────────────────────────────────────────────────────────────
-   FICHA TÉCNICA — la primitiva que reemplaza a la tarjeta.
-   Cada bloque se ANUNCIA con su banda: rótulo mono + pista, y la regla
-   corriendo hasta el canto derecho. Después el contenido ocupa TODO el
-   ancho del cuerpo. La banda se PEGA arriba al scrollear (`.fija`, la
-   marca settings.js): en cualquier punto del scroll sabés en qué parte
-   de la sección estás sin volver a subir.
+/* ── Groups (one level: title + .group of rows) ─────────────── */
+.sx-grp { min-width: 0; scroll-margin-top: 24px; }
+.sx-grp-h { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; }
+.sx-grp-h .group-title { margin: 0 0 0 2px; }
+.sx-grp-aside { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.sx-pie { margin: 8px 2px 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+.sx-row-sm { min-height: 36px; padding-top: 6px; padding-bottom: 6px; }
+.sx-row-sm .group-row__label { font-weight: 400; }
+.sx-row-wrap { flex-wrap: wrap; row-gap: 8px; }
+.sx-row-wrap .group-row__control { margin-left: auto; }
 
-   Antes había una canaleta de 132px a la izquierda con el rótulo alineado
-   a la derecha: quedaba flotando solo en una columna vacía, lejos de lo
-   que nombra, el contenido perdía 152px de ancho y encima los bloques
-   anchos YA ponían su rótulo arriba — la misma primitiva con dos formas.
-   Unificado 2026-07-22 en la forma que funcionaba.
-   ───────────────────────────────────────────────────────────── */
-/* El respiro de arriba es funcional: en reposo la primera banda arranca por
-   DEBAJO del techo del scrollport, así la repisa aparece solo cuando de verdad
-   hay contenido pasando por atrás. */
-.sx-sheet { padding: 12px var(--sx-pad) 44px; }
+/* Jump from the search: the target row (or group) flashes a faint accent
+   tint that fades out — motion that explains where you landed. */
+.group-row.sx-hit, .sx-grp.sx-hit > .group, .sx-grp.sx-hit > .ap-modos { animation: sx-hit 1.4s var(--ease-out); }
+@keyframes sx-hit { from { background-color: var(--ob-accent-14); } }
 
-.sx-blk { padding: 0 0 30px; scroll-margin-top: 52px; }
+.sx-loading, .sx-error {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; padding: 8px 2px;
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3);
+}
+.sx-empty { margin: 0; max-width: none; padding: 20px 16px; border: 1px solid var(--ob-line-1); border-radius: var(--radius-lg); }
 
-/* ═══ BANDA DE BLOQUE ═══════════════════════════════════════
-   Full-bleed (márgenes negativos): la repisa llega a los cantos del
-   cuerpo aunque el texto respete la columna de contenido. */
-.sx-blk-l {
-  position: sticky;
-  top: -1px;                     /* el píxel que deja detectar el pegado */
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 calc(var(--sx-pad) * -1) 8px;
-  padding: 10px var(--sx-pad) 8px;
-  isolation: isolate;
-}
-/* Repisa: SOLO cuando la banda queda pegada arriba. Suelta, el bloque
-   respira; pegada, el contenido no se lee a través del rótulo. */
-.sx-blk-l::before {
-  content: '';
-  position: absolute;
-  /* La repisa se estira 14px POR DEBAJO de la banda: detrás del rótulo el
-     color es macizo y el desvanecido cae fuera, así ninguna fila que pasa
-     por atrás fantasmea sobre el texto. */
-  inset: 0 0 -14px;
-  z-index: -1;
-  background: linear-gradient(180deg,
-    var(--ob-bg-2) 0%,
-    var(--ob-bg-2) 74%,
-    color-mix(in oklch, var(--ob-bg-2) 0%, transparent) 100%);
-  opacity: 0;
-  transition: opacity 200ms var(--ease-out);
-}
-.sx-blk-l.fija::before { opacity: 1; }
+/* Key chords: one .kbd per key, tight */
+.sx-chord { display: inline-flex; align-items: center; gap: 3px; }
+.sx-kbd { min-width: 28px; }
 
-.sx-blk-l b {
-  flex: none;
-  font: 600 13.5px var(--font-ui);
-  text-transform: capitalize;
-  letter-spacing: -.005em;
-  color: var(--ob-fg-0);
-}
-.sx-blk-l span {
-  min-width: 0;
-  font: 400 11.5px/1.4 var(--font-ui);
-  color: var(--ob-fg-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sx-blk-c { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+/* Keybind capture (workspace.js rewrites the .set-keybind button's innerHTML) */
+.set-keybind.capturando { border-color: var(--ob-accent); color: var(--ob-fg-0); }
+.set-keybind .settings-keybind-listening { font-weight: 500; }
+.set-keybind .settings-keybind-hint { margin-left: 6px; color: var(--ob-fg-3); font-weight: 400; }
 
-/* Fila de ajuste: texto + control. Sin caja, sin ícono decorativo. */
-.sx-set {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  min-height: 30px;
-}
-.sx-set-t { flex: 1; min-width: 0; }
-.sx-set-t b {
-  display: block;
-  font: 500 13px var(--font-ui);
-  color: var(--ob-fg-1);
-  letter-spacing: -.005em;
-}
-.sx-set-t span {
-  display: block;
-  margin-top: 3px;
-  max-width: 62ch;
-  font: 400 11.5px/1.5 var(--font-ui);
-  color: var(--ob-fg-3);
-}
-.sx-set + .sx-set { padding-top: 14px; border-top: 1px solid color-mix(in oklch, var(--ob-line-1) 70%, transparent); }
-
-/* Pulso al saltar desde la búsqueda */
-@keyframes sx-hit {
-  0%, 100% { background: transparent; }
-  22% { background: color-mix(in oklch, var(--ob-accent) 16%, transparent); }
-}
-.sx-hit {
-  animation: sx-hit 1500ms var(--ease-out);
-  border-radius: 10px;
-  box-shadow: 0 0 0 12px transparent;
-}
-
-/* ─────────────────────────────────────────────────────────────
-   CONTROLES — vocabulario único para toda la superficie
-   ───────────────────────────────────────────────────────────── */
-
-/* Interruptor */
-.sx-sw { position: relative; flex: none; width: 40px; height: 23px; cursor: pointer; }
-.sx-sw input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-.sx-sw i {
-  position: absolute;
-  inset: 0;
-  border-radius: 99px;
-  background: color-mix(in oklch, var(--ob-fg-4) 30%, transparent);
-  transition: background var(--dur-2) var(--ease-out);
-  pointer-events: none;
-}
-.sx-sw i::after {
-  content: '';
-  position: absolute;
-  top: 3px; left: 3px;
-  width: 17px; height: 17px;
-  border-radius: 99px;
-  background: color-mix(in oklch, white 94%, transparent);
-  box-shadow: 0 1px 2px oklch(0% 0 0 / .35);
-  transition: transform var(--dur-2) var(--ease-snap), width var(--dur-1) var(--ease-out);
-}
-.sx-sw input:checked + i {
-  background: var(--ob-accent);
-}
-.sx-sw input:checked + i::after { transform: translateX(17px); }
-.sx-sw input:active + i::after { width: 21px; }
-.sx-sw input:checked:active + i::after { transform: translateX(13px); }
-.sx-sw input:focus-visible + i { outline: 2px solid var(--ob-accent); outline-offset: 3px; }
-
-/* Segmentado */
-.sx-seg {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--ob-bg-2);
-}
-.sx-seg button {
-  padding: 5px 12px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  color: var(--ob-fg-3);
-  font: 500 12px var(--font-ui);
-  cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
-}
-.sx-seg button:hover { color: var(--ob-fg-1); }
-.sx-seg button.on {
-  color: var(--ob-fg-0);
-  background: var(--ob-bg-4);
-}
-.sx-seg button:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: -1px; }
-.sx-seg .n { margin-left: 6px; font: var(--sx-mono); color: var(--ob-fg-3); }
-.sx-seg button.on .n { color: var(--ob-accent-fg); }
-
-/* Botón */
-.sx-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--ob-bg-3);
-  color: var(--ob-fg-1);
-  font: 500 12px var(--font-ui);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.sx-btn:hover { background: var(--ob-bg-4); color: var(--ob-fg-0); }
-.sx-btn:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-.sx-btn[disabled] { opacity: .45; cursor: not-allowed; }
-/* `display: inline-flex` de autor le gana al [hidden]{display:none} del UA: sin
-   esta regla, un .sx-btn con hidden=true se sigue viendo (era el caso del
-   "Restablecer" de Tonalidad, visible incluso con el tinte neutro). */
-.sx-btn[hidden] { display: none; }
-.sx-btn.pri {
-  background: var(--ob-accent);
-  color: var(--ob-on-accent);
-}
-.sx-btn.pri:hover { background: color-mix(in oklch, var(--ob-accent) 88%, white); color: var(--ob-on-accent); }
-.sx-btn.gho { background: none; color: var(--ob-fg-2); }
-.sx-btn.gho:hover { background: var(--ob-bg-3); }
-.sx-btn.sm { height: 26px; padding: 0 10px; font-size: 11.5px; }
-
-/* Valor mono (teclas, rutas, números) */
-.sx-mono { font: 500 12px var(--font-mono); color: var(--ob-fg-1); letter-spacing: .01em; }
-.sx-dim  { color: var(--ob-fg-3); }
-
-/* Deslizador de precisión */
-.sx-slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; }
+/* ── Range (thumb in accent, quiet track) ────────────────────── */
+.sx-slider { display: inline-flex; align-items: center; gap: 10px; width: 220px; }
 .sx-slider input[type=range] {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 22px;
-  background: none;
-  cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+  flex: 1 1 auto; min-width: 0; height: 20px;
+  margin: 0; background: none; cursor: default;
 }
 .sx-slider input[type=range]::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 99px;
-  background: color-mix(in oklch, var(--ob-fg-4) 30%, transparent);
+  height: 4px; border-radius: var(--radius-pill);
+  background: color-mix(in oklch, var(--ob-fg-0) 16%, transparent);
 }
 .sx-slider input[type=range]::-moz-range-track {
-  height: 4px; border-radius: 99px;
-  background: color-mix(in oklch, var(--ob-fg-4) 30%, transparent);
+  height: 4px; border-radius: var(--radius-pill);
+  background: color-mix(in oklch, var(--ob-fg-0) 16%, transparent);
 }
 .sx-slider input[type=range]::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 15px; height: 15px;
-  margin-top: -5.5px;
-  border-radius: 99px;
-  background: color-mix(in oklch, white 94%, transparent);
-  box-shadow: 0 1px 3px oklch(0% 0 0 / .4);
-  transition: transform var(--dur-1) var(--ease-out);
+  width: 14px; height: 14px; margin-top: -5px;
+  border: 0; border-radius: 50%;
+  background: var(--ob-accent);
 }
 .sx-slider input[type=range]::-moz-range-thumb {
-  width: 15px; height: 15px; border: 0;
-  border-radius: 99px;
-  background: color-mix(in oklch, white 88%, transparent);
-  box-shadow: 0 1px 4px oklch(0% 0 0 / .55);
+  width: 14px; height: 14px; border: 0; border-radius: 50%;
+  background: var(--ob-accent);
 }
-.sx-slider input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); }
-.sx-slider input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--ob-accent-24); }
+:root[data-kbd] .sx-slider input[type=range]:focus-visible { outline: none; }
+:root[data-kbd] .sx-slider input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focus-ring); }
 .sx-slider output {
-  min-width: 52px;
-  text-align: right;
-  font: 500 12px var(--font-mono);
+  min-width: 40px; text-align: right;
+  font: 500 var(--text-sm)/1 var(--font-ui);
   color: var(--ob-fg-1);
   font-variant-numeric: tabular-nums;
 }
 
-/* Vacío honesto */
-.sx-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 26px;
-  border-radius: 12px;
-  background: var(--ob-bg-2);
-}
-.sx-empty b { font: 600 13px var(--font-ui); color: var(--ob-fg-1); }
-.sx-empty p { margin: 0; max-width: 58ch; font: 400 12px/1.55 var(--font-ui); color: var(--ob-fg-3); }
-
-/* Entrada del contenido al cambiar de sección */
-/* `backwards`, NO `both`: con fill forwards el bloque se queda con el
-   transform final (matrix identidad) para siempre, y un ancestro con
-   transform le rompe el `position: sticky` a la banda de adentro — la
-   banda pegada dejaba de pegarse. Backwards conserva la entrada escalonada
-   (el estado `from` durante el delay) sin retener nada al terminar. */
-.sx-in > * { animation: sx-rise 260ms var(--ease-out) backwards; }
-.sx-in > *:nth-child(1) { animation-delay: 0ms; }
-.sx-in > *:nth-child(2) { animation-delay: 35ms; }
-.sx-in > *:nth-child(3) { animation-delay: 70ms; }
-.sx-in > *:nth-child(4) { animation-delay: 100ms; }
-.sx-in > *:nth-child(n+5) { animation-delay: 125ms; }
-@keyframes sx-rise { from { opacity: 0; transform: translateY(9px); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .sx-in > *, .jw-settings, .sx-slab { animation: none !important; }
-  .sx-thumb { transition: opacity 120ms linear; }
-  .sx-slab::before { display: none; }
-  * { scroll-behavior: auto !important; }
-}
-
-/* ═══ RESPONSIVE — el rail colapsa a tira de íconos, después a barra ═══ */
-@media (max-width: 980px) {
-  .jw-settings { --sx-rail: 64px; --sx-pad: 20px; }
-  .sx-item-t, .sx-item-v, .sx-nav-lbl, .sx-brand, .sx-ver { display: none; }
-  .sx-item { justify-content: center; padding: 0; }
-  .sx-find { justify-content: center; padding: 0; }
-  .sx-find input, .sx-find kbd { display: none; }
-}
-@media (max-width: 720px) {
-  .sx-blk-l { gap: 9px; padding: 12px var(--sx-pad) 10px; }
-  .sx-blk-l::after { display: none; }   /* sin ancho de sobra, la regla es ruido */
-  .jw-settings { padding: 0; }
-  .sx-slab { height: 100%; width: 100%; border-radius: 0; }
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   LOS 7 DOMINIOS — cada uno con su propia forma.
-   Nada de esto es una tarjeta con ícono + título + texto.
-   ═══════════════════════════════════════════════════════════════════════════ */
-
-/* ─────────────────────────────────────────────────────────────
-   1 · VOZ — la tecla como objeto físico
-   ───────────────────────────────────────────────────────────── */
-.vz { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; }
-
-.vz-col { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-/* Minimal: la tecla ya no es un objeto 3D — un recuadro liso con el nombre, y se enciende al capturar. */
-.vz-key {
-  position: relative; display: grid; place-items: center; width: 120px; height: 76px;
-  border-radius: 12px; cursor: pointer; background: var(--ob-bg-2);
-  transition: background var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
-}
-.vz-key:hover { background: var(--ob-bg-3); }
-.vz-key:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ob-accent-24); }
-.vz-key kbd {
-  max-width: 100%; padding: 0 8px; font: 600 22px var(--font-mono); color: var(--ob-fg-0);
-  letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
-}
-/* «Mouse →», «Click der.»: el binding puede ser un botón, no una letra. */
-.vz-key.largo kbd { font-size: 14px; letter-spacing: 0; }
-.vz-key.capturando kbd { font-size: 12px; color: var(--ob-accent-fg); }
-.vz-key.capturando { box-shadow: inset 0 0 0 1.5px var(--ob-accent); }
-.vz-key-h { font: 400 11.5px var(--font-ui); color: var(--ob-fg-3); }
-
-.vz-txt p { margin: 0 0 6px; max-width: 60ch; font: 400 13px/1.55 var(--font-ui); color: var(--ob-fg-1); }
-.vz-txt p b { color: var(--ob-fg-0); font-weight: 600; }
-.vz-sec { color: var(--ob-fg-3) !important; font-size: 12px !important; }
-
-/* Ruta de la señal: una línea de texto, no cuatro cápsulas */
-.vz-ruta { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-.vz-nodo { font: 500 12px var(--font-ui); color: var(--ob-fg-3); }
-.vz-nodo.on { color: var(--ob-accent-fg); font-family: var(--font-mono); }
-.vz-flecha { width: auto; height: auto; background: none; }
-.vz-flecha::after { content: '›'; position: static; border: 0; color: var(--ob-fg-4); font: 400 14px var(--font-ui); }
-
-/* ─────────────────────────────────────────────────────────────
-   2 · TECLADO — mapa real
-   ───────────────────────────────────────────────────────────── */
-.kb { display: flex; flex-direction: column; gap: 6px; max-width: 760px; }
-.kb-f { display: grid; grid-template-columns: repeat(30, 1fr); gap: 6px; }
-
-.kb-k {
-  position: relative; display: grid; place-items: center; height: 36px; border: 0; border-radius: 7px;
-  background: color-mix(in oklch, var(--ob-fg-0) 3.5%, transparent);
-  color: var(--ob-fg-4); font: 500 11px var(--font-mono); cursor: default;
-  transition: color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
-}
-/* lo ocupado se ve por el color del texto y un fondo de acento muy suave */
-.kb-k.bound { cursor: pointer; color: var(--ob-fg-0); background: var(--ob-accent-14); }
-.kb-k.bound:hover { background: color-mix(in oklch, var(--ob-accent) 28%, transparent); }
-.kb-k.bound:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ob-accent-24); }
-.kb-k.cfg { box-shadow: inset 0 0 0 1px var(--ob-accent-24); }
-/* punto = necesita Ctrl */
-.kb-mod { position: absolute; top: 4px; right: 5px; width: 4px; height: 4px; border-radius: 99px; background: var(--ob-accent-fg); }
-
-.kb-cap { margin: 14px 0 0; font: 400 13px var(--font-ui); color: var(--ob-fg-2); min-height: 20px; }
-.kb-cap-k { display: inline-block; margin-right: 8px; font: 600 12px var(--font-mono); color: var(--ob-accent-fg); }
-
-.kb-bind {
-  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 11px; border: 0; border-radius: 8px;
-  background: var(--ob-bg-2); color: var(--ob-fg-3); font: 500 12px var(--font-ui); cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out);
-}
-.kb-bind kbd { font: 600 12px var(--font-mono); color: var(--ob-fg-0); }
-.kb-bind:hover { background: var(--ob-bg-3); }
-.kb-bind:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ob-accent-24); }
-.kb-bind.capturando { box-shadow: inset 0 0 0 1.5px var(--ob-accent); }
-.kb-bind.capturando kbd { color: var(--ob-accent-fg); font-size: 11px; }
-
-.kb-otros { display: flex; flex-direction: column; gap: 8px; font: 400 12.5px var(--font-ui); color: var(--ob-fg-3); }
-.kb-chip { display: inline-block; min-width: 110px; margin-right: 10px; font: 500 12px var(--font-mono); color: var(--ob-fg-1); }
-
-/* ─────────────────────────────────────────────────────────────
-   3 · APARIENCIA — Mode tiles · accent swatches · contrast · language ·
-   scale (redesign 2026-12). Rows use the shared .group / .seg primitives
-   (shared/controls.css); only the two pickers are local.
-   ───────────────────────────────────────────────────────────── */
-.ap { display: flex; flex-direction: column; gap: 24px; max-width: 680px; }
-.ap-sec { scroll-margin-top: 52px; }
-
-/* Mode: three 120×80 preview tiles (System = half light / half dark). */
+/* ── 3 · Apariencia — mode tiles + accent swatches ──────────── */
 .ap-modos { display: flex; flex-wrap: wrap; gap: 12px; }
 .ap-modo {
   display: flex; flex-direction: column; align-items: center; gap: 8px;
@@ -751,454 +201,163 @@
 .ap-prev-main b { display: block; height: 4px; width: 80%; border-radius: 2px; background: var(--pf); }
 .ap-prev-main b.w { width: 55%; }
 
-/* Accent: six 20px swatches; the selected one gets a 2px ink ring with a 2px gap. */
 .ap-acentos { display: flex; align-items: center; gap: 10px; }
 .ap-sw {
   width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
   background: var(--sw);
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12);
+  box-shadow: inset 0 0 0 1px var(--ob-line-2);
   cursor: default;
   transition: box-shadow var(--dur-1) var(--ease-out);
 }
 .ap-sw[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ob-bg-1), 0 0 0 4px var(--ob-fg-0); }
 :root[data-mode="light"] .ap-sw[aria-checked="true"] { box-shadow: 0 0 0 2px var(--ob-bg-void), 0 0 0 4px var(--ob-fg-0); }
 .ap-sw:hover:not([aria-checked="true"]) { box-shadow: 0 0 0 2px var(--ob-bg-1), 0 0 0 4px var(--ob-line-3); }
+:root[data-mode="light"] .ap-sw:hover:not([aria-checked="true"]) { box-shadow: 0 0 0 2px var(--ob-bg-void), 0 0 0 4px var(--ob-line-3); }
+.ap-esc { width: 200px; }
 
-/* Scale row: the slider needs room — stack under the text when narrow. */
-.ap-esc-row { flex-wrap: wrap; }
-.ap-esc-row .group-row__control { flex-direction: row; align-items: center; width: min(320px, 100%); }
-.ap-esc-row .sx-slider { flex: 1; }
+/* ── 4 · Cuentas y uso ──────────────────────────────────────── */
+.cu, #cta-cuerpo { display: flex; flex-direction: column; gap: 28px; }
+#cu-rot-w:empty { display: none; }
+.cu-upd { font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.btn-icon[aria-busy="true"] > svg { animation: ob-spin .8s steps(8) infinite; }
 
-/* Escala de la app — la misma regla de la tonalidad, pero graduada: los
-   extremos y el 100% rotulados bajo la pista. --esc-det (inline, lo calcula
-   settings.js) es dónde cae el 100% teniendo en cuenta el ancho del pulgar. */
-.ap-esc { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-.ap-esc-r .sx-slider { align-items: start; }
-.ap-esc-r .sx-slider output { padding-top: 4px; }
-.ap-esc-track { position: relative; display: block; min-width: 0; }
-.ap-esc-ends { position: relative; display: block; height: 13px; }
-.ap-esc-ends i {
-  position: absolute; top: 0;
-  font: 500 10px var(--font-mono); font-style: normal;
-  color: var(--ob-fg-3); font-variant-numeric: tabular-nums;
-}
-.ap-esc-ends i:nth-child(1) { left: 0; }
-.ap-esc-ends i:nth-child(2) { left: var(--esc-det, 37.5%); transform: translateX(-50%); }
-.ap-esc-ends i:nth-child(3) { right: 0; }
-.ap-esc-cap { margin: 0; max-width: 52ch; font: 400 11.5px/1.55 var(--font-ui); color: var(--ob-fg-3); }
-
-/* ─────────────────────────────────────────────────────────────
-   4 · CUENTAS Y USO — una fila plana por cuenta (cualquier CLI):
-   logo · nombre (CLI · plan) · una mini-barra por ventana · «● En uso» o
-   «Usar». La fila despliega su detalle. Minimal: filas separadas por una
-   línea de pelo, sin tarjeta; el acento SOLO marca la cuenta en uso.
-   Las barras se llenan con lo USADO: verde → ámbar (≥70%) → rojo (≥90%).
-   ───────────────────────────────────────────────────────────── */
-.cu { display: flex; flex-direction: column; }
-
-/* Barra de arriba: rotación automática · actualizado hace N s · ↻ */
-.cu-top {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
-  min-height: 46px;
-  padding: 2px 0 16px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--sx-hair);
-}
-.cu-rot { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 320px; }
-.cu-rot[hidden] { display: none; }
-.cu-rot-t { min-width: 0; }
-.cu-rot-t b { display: block; font: 600 13px var(--font-ui); color: var(--ob-fg-0); }
-.cu-rot-t span { display: block; margin-top: 2px; font: 400 11.5px/1.45 var(--font-ui); color: var(--ob-fg-3); }
-.cu-top-sp { flex: 1 1 0; }
-.cu-upd { font: 400 11.5px var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cu-ref {
-  display: grid; place-items: center;
-  width: 30px; height: 30px; flex: none;
-  border: 0; border-radius: 8px;
-  background: none; color: var(--ob-fg-2);
-  cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.cu-ref:hover { background: var(--ob-bg-3); color: var(--ob-fg-0); }
-.cu-ref:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-.cu-ref[disabled] { cursor: progress; }
-.cu-ref.girando svg { animation: cta-spin .9s linear infinite; }
-
-/* La lista: filas planas. Contenedor de consulta: la fila se reacomoda según
-   el ancho REAL del cuerpo (escala de la app, rail colapsado), no del viewport. */
-.cu-list { display: flex; flex-direction: column; container-type: inline-size; }
-.cu-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
-  border-bottom: 1px solid var(--sx-hair);
-}
-.cu-row:last-child { border-bottom: 0; }
-.cu-row.abierta { background: var(--sx-well); }
-
+.cu-row + .cu-row, .cu-aviso + .cu-row { box-shadow: inset 0 1px 0 var(--ob-line-1); }
+.cu-line { display: flex; align-items: center; min-width: 0; }
 .cu-main {
-  display: grid;
-  grid-template-columns: 24px minmax(140px, 200px) minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  padding: 12px 8px;
-  border: 0; border-radius: 10px;
-  background: none; color: inherit; font: inherit; text-align: left;
-  cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out);
+  display: grid; grid-template-columns: 24px minmax(120px, 1fr) auto;
+  align-items: center; gap: 4px 12px;
+  flex: 1 1 auto; min-width: 0; min-height: 52px;
+  padding: 8px 4px 8px 14px;
+  border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: default;
 }
-.cu-main:hover { background: color-mix(in oklch, var(--ob-fg-0) 4%, transparent); }
-.cu-main:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: -2px; }
+.cu-line { transition: background-color var(--dur-1) var(--ease-out); }
+.cu-line:hover { background: var(--ob-hover); }
 .cu-logo { display: grid; place-items: center; width: 24px; height: 24px; }
-.cu-logo svg, .cu-logo img { width: 18px; height: 18px; display: block; }
-.cu-n { min-width: 0; }
-.cu-n b {
-  display: block;
-  font: 600 13px var(--font-ui); color: var(--ob-fg-0);
+.cu-logo svg, .cu-logo img { width: 16px; height: 16px; display: block; }
+.cu-n { display: flex; flex-direction: column; min-width: 0; }
+.cu-n-t {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0);
 }
 .cu-n-s {
-  display: flex; gap: 6px; margin-top: 3px; min-width: 0;
-  font: 400 11.5px var(--font-ui); color: var(--ob-fg-3);
-  white-space: nowrap; overflow: hidden;
+  display: flex; gap: 6px; min-width: 0;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+  white-space: nowrap;
 }
 .cu-n-s > span { overflow: hidden; text-overflow: ellipsis; }
-.cu-plan { flex: none; color: var(--ob-fg-2); }
-.cu-plan::before { content: '·'; margin-right: 6px; color: var(--ob-fg-3); }
+.cu-plan::before { content: '·'; margin-right: 6px; }
+.cu-acc { display: flex; justify-content: flex-end; flex: none; min-width: 84px; padding: 0 14px 0 8px; }
+.cu-on { display: inline-flex; align-items: center; gap: 6px; font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-2); white-space: nowrap; }
 
-/* Uso compacto: una mini-barra por ventana (etiqueta corta + %) */
-.cu-vs.compacto { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 14px; min-width: 0; }
-/* La etiqueta arriba a todo el ancho («Semana Opus» entra entera); abajo la barra y el %. */
+/* Usage: compact = one mini bar per window (short label + %) */
+.cu-vs.compacto { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 16px; min-width: 0; }
 .cu-m {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-  gap: 4px 7px; width: 98px; min-width: 0;
-  font: 500 10.5px var(--font-ui); color: var(--ob-fg-3);
+  display: grid; grid-template-columns: 64px auto; align-items: center; gap: 2px 8px;
+  font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3);
 }
 .cu-m-t { display: contents; }
 .cu-m-l { grid-column: 1 / -1; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cu-m-p { grid-column: 2; grid-row: 2; color: var(--ob-fg-2); font-variant-numeric: tabular-nums; }
+.cu-m-p { grid-column: 2; grid-row: 2; color: var(--ob-fg-2); font-variant-numeric: tabular-nums; min-width: 30px; text-align: right; }
 .cu-m > .cu-bar { grid-column: 1; grid-row: 2; }
 .cu-m.critico .cu-m-p { color: var(--ob-err); }
-.cu-vs.vacio { font: 400 11.5px/1.45 var(--font-ui); color: var(--ob-fg-3); }
+.cu-vs.vacio { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
 .cu-vs.vacio.compacto { display: block; text-align: right; }
-
 .cu-bar {
-  display: block; height: 4px; border-radius: 99px; overflow: hidden;
-  background: color-mix(in oklch, var(--ob-fg-0) 10%, transparent);
+  display: block; height: 4px; min-width: 0; overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklch, var(--ob-fg-0) 12%, transparent);
 }
-.cu-bar i {
-  display: block; height: 100%; border-radius: inherit;
-  background: var(--ob-run);
-  transition: width var(--dur-2) var(--ease-out);
-}
+.cu-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ob-accent); }
 .cu-m.medio .cu-bar i, .cu-v.medio .cu-bar i { background: var(--ob-work); }
 .cu-m.critico .cu-bar i, .cu-v.critico .cu-bar i { background: var(--ob-err); }
 
-/* Columna de la acción: «● En uso» (lo único con acento) o «Usar» */
-.cu-acc { display: flex; justify-content: flex-end; min-width: 78px; padding-right: 8px; }
-.cu-on {
-  display: inline-flex; align-items: center; gap: 7px;
-  font: 600 12px var(--font-ui); color: var(--ob-accent-fg);
-  white-space: nowrap;
-}
-.cu-on i { width: 7px; height: 7px; border-radius: 99px; background: var(--ob-accent); flex: none; }
-
-/* Detalle desplegado */
+/* Detail */
 .cu-det {
-  grid-column: 1 / -1;
   display: flex; flex-direction: column; gap: 14px;
-  padding: 2px 16px 16px 46px;
+  padding: 4px 14px 16px 50px;
 }
 .cu-det > .cu-vs:not(.vacio) {
-  display: grid;
-  grid-template-columns: auto minmax(120px, 1fr) auto auto;
-  align-items: center;
-  gap: 9px 14px;
-  max-width: 680px;
+  display: grid; grid-template-columns: max-content minmax(80px, 1fr) max-content max-content;
+  align-items: center; gap: 8px 14px;
 }
 .cu-v { display: contents; }
-.cu-v-l { font: 500 12px var(--font-ui); color: var(--ob-fg-1); white-space: nowrap; }
-.cu-v .cu-bar { height: 6px; }
-.cu-v-p { font: 500 11.5px var(--font-ui); color: var(--ob-fg-1); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cu-v-l { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-1); white-space: nowrap; }
+.cu-v-p { font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-1); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cu-v.critico .cu-v-p { color: var(--ob-err); }
-.cu-v-r { font: 400 11.5px var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cu-vs-nota { grid-column: 1 / -1; margin: 0; font: 400 11px var(--font-ui); color: var(--ob-fg-3); }
-.cu-det > .cu-vs.vacio { font-size: 12px; color: var(--ob-fg-2); }
+.cu-v-r { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cu-vs-nota { grid-column: 1 / -1; margin: 0; font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
+.cu-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; align-items: center; }
+.cu-meta dt { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+.cu-meta dd { margin: 0; min-width: 0; min-height: 24px; display: flex; align-items: center; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-1); }
+.cu-meta code { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); overflow-wrap: anywhere; }
+.cu-mail { gap: 4px; }
+.cu-copy {
+  padding: 0; border: 0; background: none;
+  font: inherit; color: var(--ob-fg-1); cursor: default;
+}
+.cu-copy:hover { color: var(--ob-fg-0); text-decoration: underline; text-underline-offset: 2px; }
+.cu-dim { color: var(--ob-fg-3); }
+.cu-det-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cu-sp { flex: 1 1 auto; }
+.cu-diag {
+  margin: 0; padding: 10px 12px;
+  max-height: 220px; overflow: auto;
+  border: 1px solid var(--ob-line-1); border-radius: var(--radius);
+  background: var(--ob-bg-2);
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono);
+  color: var(--ob-fg-2);
+  white-space: pre-wrap;
+}
+.cu-diag[hidden] { display: none; }
 
-.cu-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 16px; margin: 0; align-items: baseline; }
-.cu-meta dt { font: 400 11.5px var(--font-ui); color: var(--ob-fg-3); }
-.cu-meta dt::first-letter { text-transform: uppercase; }
-.cu-meta dd { margin: 0; min-width: 0; font: 400 12px var(--font-ui); color: var(--ob-fg-1); }
-.cu-meta dd.sx-mono { font: 500 11.5px var(--font-mono); overflow-wrap: anywhere; }
-.cu-det-acc { display: flex; flex-wrap: wrap; gap: 7px; }
-.cu-det .ct-diag { margin: 0; }
-.ct-del:hover { background: var(--ob-err-08); color: var(--ob-err); }
-
-/* Sesión del CLI logueada pero sin guardar: estado = punto + texto */
+/* CLI session logged in but not saved: status = dot + text */
 .cu-aviso {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 10px 8px 10px 14px;
-  border-bottom: 1px solid var(--sx-hair);
+  min-height: 44px; padding: 8px 14px;
 }
-.cu-aviso-t { display: inline-flex; align-items: center; gap: 9px; min-width: 0; font: 500 12px var(--font-ui); color: var(--ob-fg-1); }
-.cu-aviso-t i { width: 7px; height: 7px; border-radius: 99px; background: var(--ob-work); flex: none; }
+.cu-aviso-t { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-1); }
 
-/* Conectar otra cuenta: un chip por CLI */
-.cu-chips { display: flex; flex-wrap: wrap; gap: 7px; }
-.ct-chip {
-  display: inline-flex; align-items: center; gap: 7px;
-  height: 30px; padding: 0 13px;
-  border: 0; border-radius: 99px;
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--sx-hair);
-  color: var(--ob-fg-2);
-  font: 500 12px var(--font-ui);
-  cursor: pointer;
-  max-width: 230px;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out),
-              box-shadow var(--dur-1) var(--ease-out);
-}
-.ct-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ct-chip:hover { background: color-mix(in oklch, var(--ob-fg-0) 6%, transparent); color: var(--ob-fg-0); }
-.ct-chip:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-.ct-chip .ct-cli-logo { display: grid; place-items: center; width: 15px; height: 15px; flex: none; }
-.ct-chip .ct-cli-logo svg, .ct-chip .ct-cli-logo img { width: 14px; height: 14px; display: block; }
+/* Connect another account: one button per CLI */
+.cu-clis { display: flex; flex-wrap: wrap; gap: 8px; }
+.cu-cli > svg, .cu-cli > img { width: 14px; height: 14px; }
+.cu-diag-w { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.cu-diag-w .cu-diag { align-self: stretch; }
 
-.ct-pie { margin: 12px 2px 0; font: 400 11.5px/1.55 var(--font-ui); color: var(--ob-fg-3); max-width: 70ch; }
-
-/* Logos monocromos (grok, cursor, opencode…) vienen invertidos para fondo oscuro:
-   en los temas claros se ven en su color original (como en Extensiones). */
+/* Monochrome CLI logos ship inverted for dark backgrounds */
 :root[data-mode="light"] .jw-settings .cli-logo-inv,
 :root[data-mode="light"] .cta-alta .cli-logo-inv { filter: none; }
 
-/* Angosto (por el ancho real de la lista): las barras bajan debajo del nombre */
-@container (max-width: 720px) {
-  .cu-main { grid-template-columns: 24px minmax(0, 1fr); row-gap: 10px; }
-  .cu-vs.compacto { grid-column: 2; justify-content: flex-start; }
-  .cu-vs.vacio.compacto { text-align: left; }
-  .cu-det { padding-left: 16px; }
-  .cu-det > .cu-vs:not(.vacio) { grid-template-columns: auto minmax(80px, 1fr) auto; }
-  .cu-v-r { grid-column: 1 / -1; margin-top: -4px; }
+/* Account-linking dialog (shared .dialog + a few local bits) */
+.cta-alta-title { display: flex; align-items: center; gap: 8px; }
+.cta-alta-logo { display: inline-grid; place-items: center; width: 20px; height: 20px; flex: none; }
+.cta-alta-logo svg, .cta-alta-logo img { width: 18px; height: 18px; }
+.cta-alta-body { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; }
+.cta-alta-val {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; min-height: var(--h-xl); padding: 6px 12px;
+  border: 1px solid var(--ob-line-2); border-radius: var(--radius-sm);
+  background: var(--ob-bg-2); color: var(--ob-fg-0);
+  font: inherit; text-align: left; cursor: default;
 }
+:root[data-mode="light"] .cta-alta-val { background: var(--ob-bg-void); }
+.cta-alta-val:hover { border-color: var(--ob-line-3); }
+.cta-alta-val code { font: 500 var(--text-md)/var(--leading-md) var(--font-mono); overflow-wrap: anywhere; }
+.cta-alta-codigo code { font-size: var(--text-lg); letter-spacing: .08em; }
+.cta-alta-val > svg { width: 14px; height: 14px; color: var(--ob-fg-3); flex: none; }
+.cta-alta-wait, .cta-alta-estado {
+  display: flex; align-items: center; gap: 8px; margin: 0;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+}
+.cta-alta-estado:empty { display: none; }
 
-/* ── Angosto: el teclado y el espectro se adaptan ── */
-@media (max-width: 900px) {
-  .vz { grid-template-columns: minmax(0, 1fr); }
-  .kb-k { height: 32px; font-size: 10px; }
+@media (max-width: 760px) {
+  .sx { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .sx-side { flex-direction: row; flex-wrap: wrap; align-items: center; box-shadow: inset 0 -1px 0 var(--ob-line-1); }
+  .sx-nav { flex-direction: row; flex-wrap: wrap; flex: 1 1 100%; }
+  .sx-nav-t, .sx-ver { display: none; }
+  .sx-page { padding: 20px 16px 48px; }
+  .cu-main { grid-template-columns: 24px minmax(0, 1fr); }
+  .cu-main .cu-vs { grid-column: 2; justify-content: flex-start; }
+  .cu-det { padding-left: 14px; }
 }
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   MARKUP HEREDADO QUE SE MANTIENE
-   El modal de alta de cuenta conserva su DOM: se re-viste, no se reescribe.
-   (Extensiones ya no usa el markup .ps-*: vive en extensions.js/.css.)
-   ═══════════════════════════════════════════════════════════════════════════ */
-@keyframes cta-spin { to { transform: rotate(360deg); } }
-.cta-cargando, .cta-err {
-  display: flex; align-items: center; gap: 8px;
-  font: 500 12.5px var(--font-ui); color: var(--ob-fg-3); padding: 10px 0;
-}
-.cta-err { color: var(--ob-err); }
-.cta-cargando svg { animation: cta-spin .9s linear infinite; }
-
-.cta-alta-overlay {
-  position: fixed; inset: 0; z-index: 960;
-  display: flex; align-items: center; justify-content: center; padding: 24px;
-  background: color-mix(in oklch, var(--ob-bg-void) 72%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  animation: set-velo-in 0.15s var(--ease-out, ease);
-}
-.cta-alta {
-  width: 100%; max-width: 440px;
-  background: linear-gradient(180deg, var(--ob-bg-1), var(--ob-bg-0));
-  border: 1px solid color-mix(in oklch, var(--ob-fg-1) 14%, transparent);
-  border-radius: 16px; padding: 20px 22px;
-  box-shadow: inset 0 1px 0 var(--ob-glass-hi),
-              var(--shadow-3);
-  animation: set-alta-in 0.2s var(--ease-out, ease);
-}
-@keyframes set-alta-in {
-  from { opacity: 0; transform: scale(.97) translateY(6px); }
-  to   { opacity: 1; transform: none; }
-}
-.cta-alta-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.cta-alta-head .cta-cli-logo { width: 34px; height: 34px; border-radius: 10px; }
-.cta-alta-head h3 { flex: 1; margin: 0; font: 600 15px var(--font-ui); color: var(--ob-fg-0); }
-.cta-alta-x {
-  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  width: 28px; height: 28px; border-radius: var(--radius-btn);
-  background: transparent; border: none; color: var(--ob-fg-3); cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.cta-alta-x:hover { background: var(--ob-bg-2); color: var(--ob-fg-0); }
-.cta-alta-intro { font: 500 12.5px var(--font-ui); color: var(--ob-fg-3); line-height: 1.55; margin: 0 0 16px; }
-.cta-alta-intro b { color: var(--ob-fg-1); }
-.cta-alta-intro a { color: var(--ob-accent-fg); text-decoration: none; }
-.cta-alta-intro a:hover { text-decoration: underline; }
-.cta-alta-lbl { display: block; font: 600 12px var(--font-ui); color: var(--ob-fg-1); margin-bottom: 8px; }
-.cta-alta-row { display: flex; gap: 8px; }
-.cta-alta-input {
-  flex: 1; min-width: 0; background: var(--ob-bg-void); color: var(--ob-fg-0);
-  border: 1px solid var(--ob-line-2); border-radius: var(--radius);
-  padding: 9px 12px; font: 500 13px var(--font-mono);
-  transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
-}
-.cta-alta-input:focus { outline: none; border-color: var(--ob-accent-24); box-shadow: 0 0 0 3px var(--ob-accent-08); }
-.cta-alta-wait { display: flex; align-items: center; gap: 8px; font: 500 12.5px var(--font-ui); color: var(--ob-fg-3); }
-.cta-alta-wait svg { animation: cta-spin 0.9s linear infinite; }
-/* Flujo device-code (codex --device-auth): link a la página + código a copiar. */
-.cta-alta-link {
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 9px 13px; margin-bottom: 12px; border-radius: 10px;
-  border: 1px solid var(--ob-accent-24);
-  background: var(--ob-accent-14);
-  color: var(--ob-accent-fg); font: 600 12.5px var(--font-ui); text-decoration: none;
-  transition: background var(--dur-1) var(--ease-out);
-}
-.cta-alta-link:hover { background: var(--ob-accent-24); }
-.cta-alta-codigo { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-.cta-alta-codigo-lbl {
-  font: 600 11px var(--font-ui); letter-spacing: .04em; text-transform: uppercase;
-  color: var(--ob-fg-3);
-}
-.cta-alta-codigo-val {
-  display: inline-flex; align-items: center; gap: 10px; align-self: flex-start;
-  padding: 10px 16px; border-radius: 10px;
-  border: 1px solid var(--ob-line-2); background: var(--ob-bg-void); color: var(--ob-fg-0);
-  font: 700 19px/1 var(--font-mono); letter-spacing: .12em; cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease-out);
-}
-.cta-alta-codigo-val:hover { border-color: var(--ob-accent-24); }
-.cta-alta-codigo-val.copiado { border-color: var(--ob-accent); color: var(--ob-accent-fg); }
-.cta-alta-codigo-val svg { opacity: .6; }
-/* comando del login manual (qwen/opencode): mono legible, sin tracking de código */
-.cta-alta-codigo-val.cta-alta-cmd { font: 600 14px/1.3 var(--font-mono); letter-spacing: 0; }
-/* botón "Abrir una terminal con el login" (reusa el look de .cta-alta-link en un <button>) */
-.cta-alta-term { cursor: pointer; }
-.cta-alta-term:disabled { opacity: .55; cursor: default; }
-.cta-alta-estado { margin-top: 12px; font: 500 12px var(--font-ui); color: var(--ob-fg-3); min-height: 16px; }
-.cta-alta-estado svg { vertical-align: -2px; animation: cta-spin 0.9s linear infinite; }
-.cta-alta-ok { display: inline-flex; align-items: center; gap: 6px; color: var(--ob-accent-fg); font-weight: 700; }
-.cta-alta-ok svg { animation: none; }
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   PUENTES CON EL MOTOR REAL
-   El keycap de Voz y los botones de reasignar SON .set-keybind: el motor de
-   captura de workspace.js los busca por esa clase y les reescribe el innerHTML
-   mientras captura (`.settings-keybind-listening` / `-hint`). Por eso el valor
-   va en .settings-kbd y no en un <kbd> propio.
-   ═══════════════════════════════════════════════════════════════════════════ */
-.vz-key { border: 0; font-family: inherit; }
-.vz-key .settings-kbd {
-  display: block;
-  max-width: 100%;
-  padding: 0 8px;
-  font: 600 22px var(--font-mono);
-  color: var(--ob-fg-0);
-  letter-spacing: -.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.vz-key.largo .settings-kbd { font-size: 14px; letter-spacing: 0; }
-.vz-key .settings-keybind-listening {
-  font: 600 12px var(--font-ui); color: var(--ob-accent-fg); text-align: center; padding: 0 10px;
-}
-.vz-key .settings-keybind-hint { display: block; margin-top: 5px; font: 400 11px var(--font-ui); color: var(--ob-fg-3); }
-.vz-key.capturando { box-shadow: inset 0 0 0 1.5px var(--ob-accent); }
-
-.kb-bind .settings-kbd { font: 600 12px var(--font-mono); color: var(--ob-fg-0); }
-.kb-bind .settings-keybind-listening { font: 600 11px var(--font-ui); color: var(--ob-accent-fg); }
-.kb-bind .settings-keybind-hint { font: 500 10px var(--font-mono); color: var(--ob-fg-3); margin-left: 6px; }
-.kb-bind.capturando { box-shadow: inset 0 0 0 1.5px var(--ob-accent); }
-.kb-reset {
-  display: grid; place-items: center;
-  width: 30px; height: 30px; flex: none;
-  border: 0; border-radius: 8px;
-  background: none; color: var(--ob-fg-3);
-  cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.kb-reset:hover { background: var(--ob-bg-3); color: var(--ob-fg-0); }
-.kb-reset:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ob-accent-24); }
-
-/* Cuentas: copiar el correo desde el detalle */
-.ct-copy {
-  border: 0; background: none; padding: 0;
-  font: inherit; color: var(--ob-fg-1); cursor: pointer;
-  border-bottom: 1px dashed var(--ob-line-3);
-}
-.ct-copy:hover { color: var(--ob-accent-fg); border-bottom-color: var(--ob-accent-24); }
-
-/* El correo de una cuenta arranca enmascarado; el ojo lo revela (y lo vuelve a
-   tapar). El valor sigue siendo click-para-copiar, enmascarado o no. */
-.ct-mail-dd { display: inline-flex; align-items: center; gap: 8px; }
-.ct-ojo {
-  display: grid; place-items: center;
-  width: 24px; height: 24px; flex: none;
-  border: 0; border-radius: 6px;
-  background: none; color: var(--ob-fg-3);
-  cursor: pointer;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.ct-ojo:hover { background: color-mix(in oklch, var(--ob-fg-0) 10%, transparent); color: var(--ob-fg-0); }
-.ct-ojo:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-.ct-ojo[aria-pressed="true"] { color: var(--ob-accent-fg); }
-
-/* ─────────────────────────────────────────────────────────────
-   Fondo del modo Glass (⚙ → Apariencia) — fondo-ui.js
-   ───────────────────────────────────────────────────────────── */
-.fd { display: flex; flex-direction: column; gap: 16px; }
-.fd-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.fd-top-t b { display: block; font: 600 13px var(--font-ui); color: var(--ob-fg-0); }
-.fd-top-t span { display: block; margin-top: 3px; font: 400 11.5px/1.5 var(--font-ui); color: var(--ob-fg-3); max-width: 62ch; }
-.fd-aviso {
-  margin: 0; padding: 9px 12px; border-radius: 10px;
-  font: 500 11.5px/1.5 var(--font-ui); color: var(--ob-work);
-  background: var(--ob-work-08); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-work) 30%, transparent);
-}
-
-.fd-fuentes { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
-.fd-t {
-  display: flex; flex-direction: column; gap: 7px; padding: 6px 6px 8px;
-  border: 0; border-radius: 12px; cursor: pointer; text-align: left;
-  background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent);
-  box-shadow: inset 0 0 0 1px var(--sx-hair);
-  color: var(--ob-fg-2);
-  transition: background var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out);
-}
-.fd-t:hover:not(:disabled) { background: color-mix(in oklch, var(--ob-fg-0) 10%, transparent); color: var(--ob-fg-0); }
-.fd-t:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-.fd-t:disabled { opacity: .45; cursor: not-allowed; }
-.fd-t.on { box-shadow: inset 0 0 0 2px var(--ob-accent), 0 4px 14px -8px var(--ob-accent-glow); color: var(--ob-fg-0); }
-.fd-t-p {
-  display: grid; place-items: center; overflow: hidden;
-  height: 58px; border-radius: 8px;
-  background: var(--fd-bg, var(--ob-bg-2));
-  box-shadow: inset 0 0 0 1px oklch(0% 0 0 / 0.18);
-}
-.fd-t-p img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.fd-custom.vacio .fd-t-p { background: color-mix(in oklch, var(--ob-fg-0) 6%, transparent); color: var(--ob-fg-3); box-shadow: none; outline: 1px dashed var(--ob-line-3); outline-offset: -3px; }
-.fd-t-n { font: 500 11.5px var(--font-ui); padding: 0 2px; }
-
-.fd-acc { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.fd-acc .sx-btn svg { vertical-align: -2px; }
-
-.fd-sls { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 28px; }
-.fd-sl { display: grid; grid-template-columns: 138px minmax(0, 1fr); align-items: center; gap: 12px; }
-.fd-sl-l { font: 500 11.5px var(--font-mono); color: var(--ob-fg-3); letter-spacing: .02em; }
-.fd-nota { margin: 0; font: 400 11.5px/1.55 var(--font-ui); color: var(--ob-fg-3); max-width: 70ch; }
-
-/* Listas largas: lo que está fuera de pantalla no se pinta ni se mide. */
-.ex-card, .sx-set { content-visibility: auto; contain-intrinsic-size: auto 120px; }
-
-/* Diagnóstico de cuentas: texto plano, sin caja pesada */
-.ct-diag-w { margin-top: 14px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
-.ct-diag { margin: 0; max-width: 100%; padding: 10px 12px; border-radius: 10px; background: var(--ob-bg-2); color: var(--ob-fg-2); font: 400 11.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ct-diag[hidden] { display: none; }
-
-/* Aviso de "terminé": chips de tono + volumen (Voz → Avisos) */
-.sn-tonos { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.sn-vol { width: min(260px, 100%); flex: none; }
