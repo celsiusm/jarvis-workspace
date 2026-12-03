@@ -200,7 +200,11 @@
     try { const g = localStorage.getItem(LS_LAYOUT); if (g && /^[1-4]$/.test(g)) _layoutPref = g; } catch { /* noop */ }
     try { _disp = dispositivoValido(localStorage.getItem(LS_DISP)); } catch { /* noop */ }
     _montar();
-    window.addEventListener('jarvis:lang', () => { if (_montado) { _renderTabs(); _renderLayoutBtns(); } });
+    window.addEventListener('jarvis:lang', () => {
+      if (!_montado) return;
+      _tabs.forEach((t) => { if (t.start) t.start.innerHTML = _htmlInicio(); });
+      _renderTabs(); _renderLayoutBtns();
+    });
     if (_pendienteUrl) { const u = _pendienteUrl; _pendienteUrl = null; setUrl(u); }
   }
 
@@ -305,6 +309,21 @@
     return tab;
   }
 
+  // The empty page of a tab. Built in the CURRENT language (_L), so it is
+  // repainted on 'jarvis:lang' — the DOM engine only translates ES→EN, and after
+  // a live switch back to Spanish it stayed in English.
+  function _htmlInicio() {
+    return `
+          <div class="logo">${SVG.monitor}</div>
+          <h2>${_L('Un browser de verdad', 'A real browser')}</h2>
+          <p>${_L('Escribí una URL o una búsqueda arriba. Entra cualquier sitio: X, YouTube, Google…',
+                  'Type a URL or a search above. Loads any site: X, YouTube, Google…')} <code>localhost:5173</code> ${_L('también.', 'too.')}</p>
+          <div class="br-chips">
+            <button class="br-chip" type="button" data-chip="youtube">${SVG.play} YouTube</button>
+            <button class="br-chip" type="button" data-chip="busqueda">${SVG.lupa} ${_L('Buscá en la web', 'Search the web')}</button>
+          </div>`;
+  }
+
   function _crearCelda(tab) {
     const cell = document.createElement('div');
     cell.className = 'br-cell';
@@ -317,16 +336,7 @@
       </div>
       <div class="br-body">
         <img class="br-frame" alt="" hidden>
-        <div class="br-start">
-          <div class="logo">${SVG.monitor}</div>
-          <h2>${_L('Un browser de verdad', 'A real browser')}</h2>
-          <p>${_L('Escribí una URL o una búsqueda arriba. Entra cualquier sitio: X, YouTube, Google…',
-                  'Type a URL or a search above. Loads any site: X, YouTube, Google…')} <code>localhost:5173</code> ${_L('también.', 'too.')}</p>
-          <div class="br-chips">
-            <button class="br-chip" type="button" data-chip="youtube">${SVG.play} YouTube</button>
-            <button class="br-chip" type="button" data-chip="busqueda">${SVG.lupa} ${_L('Buscá en la web', 'Search the web')}</button>
-          </div>
-        </div>
+        <div class="br-start">${_htmlInicio()}</div>
       </div>`;
     tab.cell = cell;
     tab.head = cell.querySelector('.br-pane-h');
