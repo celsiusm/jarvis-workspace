@@ -1,90 +1,69 @@
-/* «Nuevo proyecto» sencillo: buscar carpeta en tu PC o pegar un link de GitHub.
-   Superficie sólida (sin blur: debajo hay xterm vivo), solo tokens --ob-*. */
-.pn-veil { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: 24px;
-  background: color-mix(in oklch, var(--ob-bg-void) 58%, transparent); animation: pn-fade var(--dur-2) var(--ease-out); }
+/* «Nuevo proyecto»: find the folder on your PC or paste a GitHub link.
+   A §7.14 dialog: plain scrim (live xterm underneath: no blur), bg-1 panel,
+   one shadow; primitives for the input and buttons (primary = ink). */
+.pn-veil { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--sp-6);
+  background: var(--ob-overlay); animation: ob-fade-in var(--dur-2) var(--ease-out); }
 .pn-veil[hidden] { display: none; }
-@keyframes pn-fade { from { opacity: 0; } }
-.pn { position: relative; width: min(560px, calc(var(--jw-vw, 100vw) * .94)); max-height: calc(var(--jw-vh, 100vh) * .9);
-  display: flex; flex-direction: column; overflow: hidden; border-radius: 16px;
-  font: 13px/1.4 var(--font-ui); color: var(--ob-fg-1); background: var(--ob-bg-1);
-  box-shadow: 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 10%, transparent), 0 40px 90px -30px color-mix(in oklch, var(--ob-bg-void) 85%, transparent);
-  animation: pn-in 200ms var(--ease-out); }
-@keyframes pn-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+.pn { position: relative; width: min(560px, calc(var(--jw-vw, 100vw) - 32px)); max-height: calc(var(--jw-vh, 100vh) - 80px);
+  display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-xl);
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-1);
+  background: var(--ob-bg-1); box-shadow: var(--shadow-dialog); animation: ob-modal-in var(--dur-3) var(--ease-out); }
+:root[data-mode="light"] .pn { background: var(--ob-bg-2); }
 @media (prefers-reduced-motion: reduce) { .pn-veil, .pn { animation: none; } }
 .pn *, .pn *::before, .pn *::after { box-sizing: border-box; }
-.pn :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-.pn button:focus-visible, .pn input:focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
 
-.pn-h { display: flex; align-items: flex-start; gap: 12px; padding: 20px 22px 4px; }
-.pn-h h2 { margin: 0; font-size: 16px; font-weight: 650; color: var(--ob-fg-0); }
-.pn-h p { margin: 3px 0 0; font-size: 12.5px; color: var(--ob-fg-3); }
-.pn-x { margin-left: auto; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--ob-fg-3); flex: none; }
-.pn-x:hover { color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent); }
-.pn-b { display: grid; gap: 14px; padding: 14px 22px 22px; }
+.pn-h { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) 0; }
+.pn-h h2 { margin: 0; font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); color: var(--ob-fg-0); letter-spacing: -0.005em; }
+.pn-h p { margin: var(--sp-1) 0 0; color: var(--ob-fg-2); }
+.pn-x { margin-left: auto; margin-top: calc(-1 * var(--sp-1)); flex: none; }
+.pn-b { display: grid; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5) var(--sp-5); }
 .pn-b[hidden] { display: none; }
 
-/* Camino 1: carpeta de la PC */
-.pn-big { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px; border-radius: 12px; text-align: left;
-  background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 10%, transparent);
-  transition: background 120ms var(--ease-out), box-shadow 120ms var(--ease-out); }
-.pn-big:hover { background: color-mix(in oklch, var(--ob-fg-0) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-accent) 35%, transparent); }
-.pn-ic { width: 40px; height: 40px; border-radius: 10px; flex: none; display: grid; place-items: center; color: var(--ob-fg-0);
-  background: color-mix(in oklch, var(--ob-fg-0) 8%, transparent); }
+/* Way 1: a folder on your PC — one quiet row-card */
+.pn-big { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-3);
+  border: 1px solid var(--ob-line-2); border-radius: var(--radius-lg); background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: default;
+  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
+.pn-big:hover { background: var(--ob-hover); border-color: var(--ob-line-3); }
+.pn-ic { width: 36px; height: 36px; flex: none; border-radius: var(--radius); display: grid; place-items: center;
+  color: var(--ob-fg-1); background: var(--ob-hover); }
 .pn-bt { min-width: 0; }
-.pn-bt b { display: block; font-size: 14px; font-weight: 600; color: var(--ob-fg-0); }
-.pn-bt small { display: block; margin-top: 2px; font-size: 12px; color: var(--ob-fg-3); }
+.pn-bt b { display: block; font-weight: 500; color: var(--ob-fg-0); }
+.pn-bt small { display: block; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
 .pn-big > svg { margin-left: auto; color: var(--ob-fg-3); flex: none; }
-.pn-o { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ob-fg-4); }
-.pn-o::before, .pn-o::after { content: ''; flex: 1; height: 1px; background: color-mix(in oklch, var(--ob-fg-0) 8%, transparent); }
+.pn-o { display: flex; align-items: center; gap: var(--sp-3); font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-3); }
+.pn-o::before, .pn-o::after { content: ''; flex: 1; height: 1px; background: var(--ob-line-1); }
 
-/* Camino 2: link de GitHub */
-.pn-lbl { font-size: 12.5px; font-weight: 600; color: var(--ob-fg-1); margin-bottom: -6px; }
-.pn-field { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 6px 0 14px; border-radius: 10px;
-  background: color-mix(in oklch, var(--ob-fg-0) 4%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 12%, transparent); }
-.pn-field:focus-within { box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--ob-accent) 60%, transparent); }
-.pn-fic { color: var(--ob-fg-3); display: grid; place-items: center; flex: none; }
-.pn-field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none;
-  font: 13px var(--font-mono); color: var(--ob-fg-0); caret-color: var(--ob-accent-fg); }
-.pn-field input::placeholder { color: var(--ob-fg-4); }
-.pn-field input:focus-visible { outline: 0; }
-.pn .pn-clonar { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px;
-  font-weight: 600; color: var(--ob-on-accent); background: var(--ob-accent); flex: none; }
-.pn .pn-clonar:disabled { opacity: .45; cursor: default; }
-.pn-dest { margin-top: -6px; font-size: 12px; color: var(--ob-fg-3); }
+/* Way 2: a git link */
+.pn-field { display: flex; align-items: center; gap: var(--sp-2); }
+.pn-in { flex: 1; min-width: 0; }
+.pn-in .input { width: 100%; }
+.pn-dest { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
 .pn-dest[hidden] { display: none; }
-.pn-dest code { font: 12px var(--font-mono); color: var(--ob-fg-1); }
-.pn-dest button { color: var(--ob-accent-fg); font-weight: 600; }
-.pn-err { padding: 10px 12px; border-radius: 9px; font-size: 12.5px; color: var(--ob-fg-0);
-  background: color-mix(in oklch, var(--ob-err) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-err) 30%, transparent); }
+.pn-dest code { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1); }
+.pn-dest .link { background: none; border: 0; padding: 0; font: inherit; color: var(--ob-accent-fg); }
+.pn-err { padding: var(--sp-2) var(--sp-3); border-radius: var(--radius); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui);
+  color: var(--ob-err); background: var(--ob-err-08); }
 .pn-err[hidden] { display: none; }
 
-/* Explorador de Jarvis (cuando no hay diálogo del sistema) */
-.pn-fs-bar { display: flex; align-items: center; gap: 8px; }
-.pn-fs-up { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--ob-fg-2);
-  background: color-mix(in oklch, var(--ob-fg-0) 6%, transparent); flex: none; }
-.pn-fs-up:disabled { opacity: .4; cursor: default; }
-.pn-fs-ruta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--font-mono); color: var(--ob-fg-1); }
-.pn-fs-list { height: min(320px, calc(var(--jw-vh, 100vh) * .4)); overflow-y: auto; padding: 4px; border-radius: 10px;
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 9%, transparent); }
-.pn-fs-it { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; text-align: left; color: var(--ob-fg-1); }
-.pn-fs-it:hover { background: color-mix(in oklch, var(--ob-fg-0) 6%, transparent); color: var(--ob-fg-0); }
+/* Jarvis' own folder browser (when there is no OS dialog) */
+.pn-fs-bar { display: flex; align-items: center; gap: var(--sp-2); }
+.pn-fs-ruta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1); }
+.pn-fs-list { height: min(320px, calc(var(--jw-vh, 100vh) * .4)); overflow-y: auto; padding: var(--sp-1);
+  border: 1px solid var(--ob-line-1); border-radius: var(--radius); }
+.pn-fs-it { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: var(--h-lg); padding: 0 var(--sp-2);
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ob-fg-1); font: inherit; text-align: left; cursor: default; }
+.pn-fs-it:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
 .pn-fs-it svg { color: var(--ob-fg-3); flex: none; }
 .pn-fs-it span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pn-fs-it em { font: normal 500 10.5px var(--font-mono); color: var(--ob-fg-3); padding: 1px 6px; border-radius: 5px;
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 12%, transparent); }
-.pn-fs-vacio { padding: 24px 12px; text-align: center; font-size: 12.5px; color: var(--ob-fg-3); }
-.pn-fs-pie { display: flex; justify-content: flex-end; gap: 8px; }
-.pn .pn-btn { height: 34px; padding: 0 16px; border-radius: 9px; font-weight: 600; }
-.pn .pn-btn.sec { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-fg-0) 12%, transparent); }
-.pn .pn-btn.pri { color: var(--ob-on-accent); background: var(--ob-accent); }
+.pn-fs-it em { font-style: normal; }
+.pn-fs-vacio { padding: var(--sp-6) var(--sp-3); text-align: center; color: var(--ob-fg-3); }
+.pn-fs-pie { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 
-/* Esperando (diálogo del sistema abierto · clonando · abriendo) */
+/* Waiting (OS dialog open · cloning · opening) */
 .pn-espera { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 8px; padding: 24px; text-align: center; background: color-mix(in oklch, var(--ob-bg-1) 92%, transparent); }
+  gap: var(--sp-2); padding: var(--sp-6); text-align: center; background: var(--ob-bg-1); }
+:root[data-mode="light"] .pn-espera { background: var(--ob-bg-2); }
 .pn-espera[hidden] { display: none; }
-.pn-espera b { font-size: 14px; font-weight: 600; color: var(--ob-fg-0); }
-.pn-espera small { max-width: 380px; font-size: 12.5px; color: var(--ob-fg-3); }
-.pn-spin { width: 22px; height: 22px; border-radius: 50%; border: 2px solid color-mix(in oklch, var(--ob-fg-0) 15%, transparent);
-  border-top-color: var(--ob-accent-fg); animation: pn-gira .8s linear infinite; }
-@keyframes pn-gira { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .pn-spin { animation-duration: 2.4s; } }
+.pn-espera b { font-weight: 600; color: var(--ob-fg-0); }
+.pn-espera small { max-width: 380px; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }

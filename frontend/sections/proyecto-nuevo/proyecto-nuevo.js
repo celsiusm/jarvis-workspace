@@ -82,7 +82,7 @@
       <div class="pn" role="dialog" aria-modal="true" aria-labelledby="pn-tit">
         <div class="pn-h">
           <div><h2 id="pn-tit">${t('Nuevo proyecto')}</h2><p>${t('Abrí una carpeta de tu PC o traé un repo de GitHub.')}</p></div>
-          <button class="pn-x" type="button" data-pn="cerrar" title="${t('Cerrar (Esc)')}" aria-label="${t('Cerrar')}">${IC.x}</button>
+          <button class="btn-icon btn-icon--sm pn-x" type="button" data-pn="cerrar" aria-label="${t('Cerrar')}" data-tip="${t('Cerrar')}" data-tip-kbd="Esc">${IC.x}</button>
         </div>
         <div class="pn-b" data-vista="inicio">
           <button class="pn-big" type="button" data-pn="carpeta">
@@ -91,27 +91,27 @@
             ${IC.flecha}
           </button>
           <div class="pn-o">${t('o')}</div>
-          <label class="pn-lbl" for="pn-link">${t('Link de GitHub')}</label>
-          <div class="pn-field">
-            <span class="pn-fic">${IC.link}</span>
-            <input id="pn-link" type="text" spellcheck="false" autocomplete="off" placeholder="https://github.com/usuario/repo">
-            <button class="pn-clonar" type="button" data-pn="clonar" disabled>${t('Clonar')}</button>
-          </div>
+          <label class="field" for="pn-link"><span class="field__label">${t('Link de GitHub')}</span>
+            <span class="pn-field">
+              <span class="input-wrap pn-in">${IC.link}<input id="pn-link" class="input input--mono" type="text" spellcheck="false" autocomplete="off" placeholder="https://github.com/usuario/repo"></span>
+              <button class="btn btn--primary btn--lg" type="button" data-pn="clonar" disabled>${t('Clonar')}</button>
+            </span>
+          </label>
           <div class="pn-dest" hidden></div>
           <div class="pn-err" role="alert" hidden></div>
         </div>
         <div class="pn-b" data-vista="explorar" hidden>
           <div class="pn-fs-bar">
-            <button class="pn-fs-up" type="button" data-pn="subir" title="${t('Carpeta de arriba')}" aria-label="${t('Carpeta de arriba')}">${IC.arriba}</button>
+            <button class="btn-icon btn-icon--sm" type="button" data-pn="subir" aria-label="${t('Carpeta de arriba')}" data-tip="${t('Carpeta de arriba')}">${IC.arriba}</button>
             <span class="pn-fs-ruta" data-i18n-skip></span>
           </div>
           <div class="pn-fs-list" data-i18n-skip></div>
           <div class="pn-fs-pie">
-            <button class="pn-btn sec" type="button" data-pn="volver">${t('Volver')}</button>
-            <button class="pn-btn pri" type="button" data-pn="elegir">${t('Abrir esta carpeta')}</button>
+            <button class="btn btn--lg" type="button" data-pn="volver">${t('Volver')}</button>
+            <button class="btn btn--primary btn--lg" type="button" data-pn="elegir">${t('Abrir esta carpeta')}</button>
           </div>
         </div>
-        <div class="pn-espera" hidden><span class="pn-spin" aria-hidden="true"></span><b></b><small></small></div>
+        <div class="pn-espera" hidden><span class="spinner spinner--md" aria-hidden="true"></span><b></b><small></small></div>
       </div>`;
     document.body.appendChild(_el);
     _el.addEventListener('click', (e) => {
@@ -160,7 +160,7 @@
     d.hidden = !repo;
     if (repo) {
       const destino = `${_base.replace(/\/+$/, '')}/${repo}`;
-      d.innerHTML = `${esc(t('Se clona en'))} <code data-i18n-skip>${esc(_corta(destino))}</code> · <button type="button" data-pn="cambiar-base">${esc(t('cambiar'))}</button>`;
+      d.innerHTML = `${esc(t('Se clona en'))} <code data-i18n-skip>${esc(_corta(destino))}</code> · <button class="link" type="button" data-pn="cambiar-base">${esc(t('cambiar'))}</button>`;
     }
   }
   function _corta(ruta) {
@@ -231,7 +231,7 @@
       $('.pn-fs-ruta').textContent = _corta(d.path);
       $('[data-pn="subir"]').disabled = !d.parent;
       lista.innerHTML = d.dirs.length
-        ? d.dirs.map((x) => `<button class="pn-fs-it" type="button" data-pn="fs-dir" data-ruta="${esc(x.path)}">${IC.dir}<span>${esc(x.name)}</span>${x.git ? '<em>git</em>' : ''}</button>`).join('')
+        ? d.dirs.map((x) => `<button class="pn-fs-it" type="button" data-pn="fs-dir" data-ruta="${esc(x.path)}">${IC.dir}<span>${esc(x.name)}</span>${x.git ? '<em class="tag">git</em>' : ''}</button>`).join('')
         : `<div class="pn-fs-vacio">${esc(t('No hay proyectos acá. Abrí esta carpeta o subí un nivel.'))}</div>`;
     } catch (e) {
       lista.innerHTML = `<div class="pn-fs-vacio">${esc(e.message)}</div>`;
@@ -292,12 +292,14 @@
   }
 
   // ── API ───────────────────────────────────────────────────────────
-  function abrir() {
+  /** opts.modo === 'git' focuses the GitHub link field (the welcome's second button). */
+  function abrir(opts) {
     _armar();
     _error(''); _espera('');
     $('#pn-link').value = '';
     _vista('inicio');
     _el.hidden = false;
+    if (opts && opts.modo === 'git') setTimeout(() => $('#pn-link')?.focus(), 30);
     _cargarHogar().then(_syncLink);
     _capacidad();          // precarga: el click en «Buscar carpeta» responde al instante
   }
