@@ -158,7 +158,7 @@ def test_delegar_y_esperar_el_cierre(entorno):
         fila = _fila(tid)
         assert fila['origen'] == 'jarvis' and fila['tipo_ia'] == 'codex' and fila['nombre'] == 'Login'
         assert fila['tarea'].startswith('OBJETIVO: arreglar el login') and fila['orquestacion'].startswith('Ana: ')
-        assert entorno['sesiones'][0][0] == tid and entorno['sesiones'][0][2].startswith('codex')
+        assert entorno['sesiones'][0][0] == tid and entorno['sesiones'][0][2].split('; ')[-1].startswith('codex')
         ((tid_env, texto),) = entorno['enviados']
         assert tid_env == tid and 'src/login.py' in texto and f'terminal_{tid}.json' in texto   # cierre sentinel
         assert any(d['type'] == 'terminal_creada' and d['terminal']['id'] == tid for _, d in ws)
