@@ -49,7 +49,23 @@
     return lista.find((p) => _norm(p.ruta) === r) || null;
   }
 
-  const pure = { repoDeLink, nombreDeCarpeta, proyectoConRuta };
+  /** Ruta de una carpeta de esta PC pegada en el campo del link («/home/…»,
+   *  «~/…» con el home conocido, «file:///…»); null si no lo es. */
+  function rutaLocalDe(texto, home) {
+    let s = String(texto == null ? '' : texto).trim();
+    if (!s) return null;
+    if (/^file:\/\//i.test(s)) {
+      try { s = decodeURIComponent(s.replace(/^file:\/\//i, '')); } catch (_) { return null; }
+    }
+    if (s === '~' || s.startsWith('~/')) {
+      if (!home) return null;
+      s = String(home).replace(/\/+$/, '') + s.slice(1);
+    }
+    if (!s.startsWith('/')) return null;
+    return s.length > 1 ? (s.replace(/\/+$/, '') || '/') : s;
+  }
+
+  const pure = { repoDeLink, nombreDeCarpeta, proyectoConRuta, rutaLocalDe };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (typeof document === 'undefined') return;
 
@@ -154,11 +170,17 @@
   }
 
   function _syncLink() {
-    const repo = repoDeLink($('#pn-link').value);
-    $('[data-pn="clonar"]').disabled = !repo;
+    const v = $('#pn-link').value;
+    const repo = repoDeLink(v);
+    const local = repo ? null : rutaLocalDe(v, _hogar && _hogar.home);
+    const btn = $('[data-pn="clonar"]');
+    btn.disabled = !repo && !local;
+    btn.textContent = local ? t('Abrir') : t('Clonar');
     const d = $('.pn-dest');
-    d.hidden = !repo;
-    if (repo) {
+    d.hidden = !repo && !local;
+    if (local) {
+      d.textContent = t('Es una carpeta de esta PC: se abre donde está, sin copiar nada.');
+    } else if (repo) {
       const destino = `${_base.replace(/\/+$/, '')}/${repo}`;
       d.innerHTML = `${esc(t('Se clona en'))} <code data-i18n-skip>${esc(_corta(destino))}</code> · <button class="link" type="button" data-pn="cambiar-base">${esc(t('cambiar'))}</button>`;
     }
@@ -266,6 +288,8 @@
   async function _clonar() {
     const url = $('#pn-link').value.trim();
     const repo = repoDeLink(url);
+    const local = repo ? null : rutaLocalDe(url, _hogar && _hogar.home);
+    if (local && !_ocupado) { _error(''); _abrirRuta(local); return; }
     if (!repo || _ocupado) return;
     _error('');
     _espera(t('Clonando {r}…').replace('{r}', repo), t('Puede tardar si el repo es grande.'));

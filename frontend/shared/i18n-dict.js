@@ -2498,3 +2498,8 @@
     "Teléfono · 390 px": "Phone · 390 px",
   });
 })();
+
+// e2e «codigo» (2026-12): Nuevo proyecto — a local folder pasted in the link field.
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  "Es una carpeta de esta PC: se abre donde está, sin copiar nada.": "It's a folder on this PC: it opens where it is, nothing is copied.",
+});
