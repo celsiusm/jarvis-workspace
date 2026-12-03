@@ -1105,13 +1105,18 @@
   // Language switch: the page is painted with _t(), so English text is baked in
   // and the i18n engine can't turn it back to Spanish — English → Español left
   // the whole page in English. Repaint it, keeping the focus on the control.
+  // Sections with server-born text (Computadora, Modelos) re-fetch: wait until
+  // the shell told the server the new language (window._idiomaReportado).
   window.addEventListener('jarvis:lang', () => {
     if (!_abierta) return;
     const enIdioma = !!document.activeElement?.closest?.('#ap-lang');
-    const scroll = $('#sx-scroll')?.scrollTop || 0;
-    _render();
-    const sc = $('#sx-scroll'); if (sc) sc.scrollTop = scroll;
-    if (enIdioma) $('#ap-lang [aria-checked="true"]')?.focus({ preventScroll: true });
+    setTimeout(() => Promise.resolve(window._idiomaReportado).finally(() => {
+      if (!_abierta) return;
+      const scroll = $('#sx-scroll')?.scrollTop || 0;
+      _render();
+      const sc = $('#sx-scroll'); if (sc) sc.scrollTop = scroll;
+      if (enIdioma) $('#ap-lang [aria-checked="true"]')?.focus({ preventScroll: true });
+    }), 0);
   });
 
   /* ═══════════════════════════════════════════════════════════ */

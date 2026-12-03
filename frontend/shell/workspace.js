@@ -8,7 +8,9 @@ let projectId = new URLSearchParams(location.search).get('id');
 function _reportarIdioma() {
   try {
     const lang = window.JarvisI18n?.lang?.() === 'en' ? 'en' : 'es';
-    fetch('/api/system/idioma', {
+    // Exposed so a view that repaints with server-born text (Settings) can wait
+    // for the server to know the new language first.
+    window._idiomaReportado = fetch('/api/system/idioma', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lang }), keepalive: true,
     }).catch(() => {});

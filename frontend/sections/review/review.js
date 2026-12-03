@@ -572,6 +572,7 @@
   function _alCambiarIdioma() {
     const pane = _pane();
     if (!pane || !pane.querySelector('.rv-modal')) return;
+    pane.querySelector('.rv-modal').setAttribute('aria-label', _L('Revisar cambios', 'Review changes'));
     const s = $('#rv-search');
     if (s) { s.placeholder = _L('Filtrar archivos', 'Filter files'); s.setAttribute('aria-label', s.placeholder); }
     const m = $('#rv-msg');
