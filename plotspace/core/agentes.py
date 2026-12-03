@@ -295,6 +295,43 @@ def guardar_mensaje(aid, rol: str, texto: str = '', pasos=None, estado: str = 'o
         conn.close()
 
 
+def marcar_envio(aid, msg: dict) -> Optional[dict]:
+    """Una entrada que esperó en la cola se muestra donde EMPEZÓ, no donde se
+    encoló: `meta.tras` = el último mensaje que había al arrancar su turno (la
+    UI ordena por ahí). Sin eso, «tres» quedaba arriba de la respuesta a «uno».
+    Devuelve el mensaje actualizado, o None si no hizo falta moverlo."""
+    conn = get_db()
+    try:
+        r = conn.execute('SELECT MAX(id) FROM agente_mensajes WHERE agente_id=?', (int(aid),)).fetchone()
+        ultimo = (r[0] if r else 0) or 0
+        if ultimo <= int(msg['id']):
+            return None
+        meta = dict(msg.get('meta') or {})
+        meta['tras'] = int(ultimo)
+        conn.execute('UPDATE agente_mensajes SET meta=? WHERE id=?',
+                     (json.dumps(meta, ensure_ascii=False), int(msg['id'])))
+        conn.commit()
+        msg['meta'] = meta
+        fila = conn.execute('SELECT * FROM agente_mensajes WHERE id=?', (int(msg['id']),)).fetchone()
+        return _msg_dict(fila) if fila else None
+    finally:
+        conn.close()
+
+
+def borrar_mensajes(aid, ids) -> None:
+    """Borra entradas que nunca corrieron (la persona las sacó de la cola)."""
+    ids = [int(i) for i in ids or []]
+    if not ids:
+        return
+    conn = get_db()
+    try:
+        conn.execute(f"DELETE FROM agente_mensajes WHERE agente_id=? AND rol IN ('yo', 'rutina') "
+                     f"AND id IN ({', '.join('?' * len(ids))})", (int(aid), *ids))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def mensajes(aid, antes: int = None, n: int = 80) -> list:
     conn = get_db()
     try:
@@ -469,6 +506,7 @@ class Motor:
         self._tarea_ok: dict = {}       # aid -> set(categorías permitidas para este turno)
         self._esperas: dict = {}        # id de mensaje 'yo' -> Future con la respuesta (pedir_a_agente)
         self._cadena: dict = {}         # aid -> ids que lo están esperando (anti círculo)
+        self._control: dict = {}        # aid -> 'navegador'|'escritorio': espera que la persona le devuelva el control
         self.emitir = None              # async (dict) -> None; lo pone el router
         # Sigue las corridas de las rutinas (core/rutinas.py): métodos async
         # iniciar(aid, entrada) · cerrar(aid, entrada, salida) -> salida ·
@@ -504,7 +542,7 @@ class Motor:
 
     def estado(self, aid) -> str:
         aid = int(aid)
-        if any(a['agente_id'] == aid for a in self._aprob.values()):
+        if any(a['agente_id'] == aid for a in self._aprob.values()) or aid in self._control:
             return 'esperando'
         if aid in self._turnos:
             return 'trabajando'
@@ -536,7 +574,26 @@ class Motor:
 
     async def _emit_estado(self, aid):
         await self._emit({'type': 'agente_estado', 'agente_id': int(aid),
-                          'estado': self.estado(aid), 'cola': self.en_cola(aid)})
+                          'estado': self.estado(aid), 'cola': self.en_cola(aid),
+                          'control': self.control_esperado(aid)})
+
+    def control_esperado(self, aid) -> Optional[str]:
+        """'navegador' | 'escritorio' si una acción del agente espera que la persona
+        le devuelva el control de ese lado; si no, None."""
+        return self._control.get(int(aid))
+
+    async def espera_control(self, aid, fuente: str, esperando: bool, quien: str = 'persona'):
+        """Una acción del agente quedó (o dejó de estar) esperando el control que tomó
+        la persona: cuenta como «te espera» (fila ámbar, Bandeja) y el chat ofrece
+        «Devolver». Lo llaman agentes_herramientas (navegador) y agentes_escritorio."""
+        aid = int(aid)
+        if esperando:
+            self._control[aid] = fuente
+        else:
+            self._control.pop(aid, None)
+        await self._emit({'type': 'agente_control', 'agente_id': aid, 'quien': quien,
+                          'esperando': bool(esperando), 'fuente': fuente})
+        await self._emit_estado(aid)
 
     # ── enviar / parar ──
     def cola(self, aid) -> list:
@@ -554,13 +611,7 @@ class Motor:
         for m in antes:
             if m['id'] == int(mid):
                 await self._avisar('descartado', aid, m)
-        conn = get_db()
-        try:
-            conn.execute("DELETE FROM agente_mensajes WHERE id=? AND agente_id=? AND rol IN ('yo', 'rutina')",
-                         (int(mid), aid))
-            conn.commit()
-        finally:
-            conn.close()
+        borrar_mensajes(aid, [mid])
         fut = self._esperas.pop(int(mid), None)
         if fut and not fut.done():
             fut.set_result('La persona canceló el pedido.')
@@ -617,8 +668,13 @@ class Motor:
         await self._emit_estado(aid)
         return msg
 
-    async def parar(self, aid) -> bool:
-        """Corta el turno en curso y descarta lo que esperaba en la cola."""
+    async def parar(self, aid, devolver: bool = False, esperar: bool = False) -> bool:
+        """Corta el turno en curso y descarta lo que esperaba en la cola. Lo
+        descartado nunca corrió: sale del chat (`quitados`) y, con `devolver`
+        (el botón Parar), la UI le devuelve al compositor lo que escribió la persona.
+        `esperar`: vuelve recién cuando el turno cortado terminó de guardarse (su
+        mensaje «parado» y su sesión). «Borrar el chat» y «Eliminar» lo necesitan:
+        si no, el turno guardaba DESPUÉS del borrado y la sesión vieja seguía viva."""
         aid = int(aid)
         descartados = self._colas.get(aid, [])
         for m in descartados:
@@ -628,11 +684,18 @@ class Motor:
         self._colas[aid] = []
         for m in descartados:
             await self._avisar('descartado', aid, m)
-        await self._emit({'type': 'agente_cola', 'agente_id': aid, 'cola': []})
+        quitados = [m['id'] for m in descartados]
+        borrar_mensajes(aid, quitados)
+        ev = {'type': 'agente_cola', 'agente_id': aid, 'cola': []}
+        if quitados:
+            ev['quitados'] = quitados
+            ev['devolver'] = bool(devolver)
+        await self._emit(ev)
         for a in [a for a in self._aprob.values() if a['agente_id'] == aid]:
             if not a['futuro'].done():
                 a['futuro'].set_result({'decision': 'denegar', 'motivo': 'La persona paró al agente.'})
         p = self._procs.get(aid)
+        cortado = False
         if p and p.returncode is None:
             t = self._turnos.get(aid)
             if t:
@@ -641,8 +704,11 @@ class Motor:
                 p.kill()
             except ProcessLookupError:
                 pass
-            return True
-        return False
+            cortado = True
+        tarea = self._tareas.get(aid)
+        if esperar and tarea and not tarea.done() and tarea is not asyncio.current_task():
+            await asyncio.wait({tarea}, timeout=15)
+        return cortado
 
     async def cerrar_todo(self):
         for aid in list(self._procs):
@@ -652,6 +718,9 @@ class Motor:
     async def _worker(self, aid):
         while self._colas.get(aid):
             msg = self._colas[aid].pop(0)
+            movido = marcar_envio(aid, msg)
+            if movido:
+                await self._emit({'type': 'agente_mensaje_actualizado', 'agente_id': aid, 'mensaje': movido})
             await self._emit({'type': 'agente_cola', 'agente_id': aid, 'cola': self.cola(aid)})
             try:
                 await self._turno(aid, msg)
@@ -662,6 +731,7 @@ class Motor:
                 self._turnos.pop(aid, None)
                 self._procs.pop(aid, None)
                 self._tarea_ok.pop(aid, None)
+                self._control.pop(aid, None)      # un turno cortado ya no espera nada
                 await self._emit_estado(aid)
 
     async def _turno(self, aid, msg_yo: dict):
@@ -877,11 +947,11 @@ class Motor:
         cat = F.categoria(nombre)
         agente = obtener(aid) or {}
         if cat == 'escritorio' and not agente.get('computadora'):
-            return {'behavior': 'deny', 'message': 'Este agente no tiene permiso para usar la computadora de la persona.'}
+            return self._denegar(aid, nombre, 'Este agente no tiene permiso para usar la computadora de la persona.')
         if cat == 'escritorio':
             from plotspace.core.agentes_pc import computadoras
             if computadoras.pantalla.parada(aid):
-                return {'behavior': 'deny', 'message': 'La persona paró el uso de su pantalla en esta tarea.'}
+                return self._denegar(aid, nombre, 'La persona paró el uso de su pantalla en esta tarea.')
         sitio = ''
         if cat == 'navegador':
             from plotspace.core.agentes_pc import computadoras
@@ -927,7 +997,7 @@ class Motor:
             await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': aviso})
         decision = r.get('decision')
         if decision == 'denegar':
-            return {'behavior': 'deny', 'message': r.get('motivo') or 'La persona no lo permitió.'}
+            return self._denegar(aid, nombre, r.get('motivo') or 'La persona no lo permitió.')
         if decision == 'siempre':
             _guardar_permiso(aid, cat)
         elif decision == 'sitio' and sitio:
@@ -936,6 +1006,14 @@ class Motor:
             # La pantalla de la persona: UNA aprobación vale para el resto de la tarea (OpenBot).
             self._tarea_ok.setdefault(aid, set()).add(cat)
         return {'behavior': 'allow', 'updatedInput': entrada}
+
+    def _denegar(self, aid, nombre: str, mensaje: str) -> dict:
+        """La respuesta «no» para el CLI. Anota la herramienta en el turno para que
+        su paso diga «Denegado» y no «Falló» (agentes_flujo.aplicar)."""
+        t = self._turnos.get(int(aid))
+        if t is not None:
+            t.setdefault('denegados', []).append(F.herramienta_corta(nombre))
+        return {'behavior': 'deny', 'message': mensaje}
 
     def responder(self, aid, aprob_id: str, decision: str, motivo: str = '') -> bool:
         a = self._aprob.get(aprob_id)

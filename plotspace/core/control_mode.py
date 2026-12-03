@@ -147,6 +147,15 @@ def comandos_send_keys(target: str, data: bytes, chunk: int = SEND_KEYS_CHUNK):
     return cmds
 
 
+def captura_de_bloque(lineas) -> str:
+    """El cuerpo de un bloque %begin/%end de `capture-pane -p` → el MISMO texto
+    que da el comando por subprocess: cada fila termina en \n, también la
+    última (la fila vacía del cursor llega como línea vacía del bloque). Unir
+    sin el terminador final dejaba la captura con una fila menos y el seed
+    corrido un renglón (ver armar_seed)."""
+    return ''.join(f'{l}\n' for l in lineas)
+
+
 def armar_seed(captura: str, alt_on: bool, cursor_x: int, cursor_y: int,
                rows: int, modos: dict = None) -> str:
     """Replay inicial para xterm al attachear (el 'F5 restaura todo').
@@ -319,6 +328,30 @@ def debe_resembrar(salida_desde_resize: int, alt_on: bool) -> bool:
 
 # ─── Cliente de control (impuro: subprocess + event loop) ─────────────────────
 
+def descartar_capturado(cola, n_salidas):
+    """Saca de la cola del WS lo que una captura (seed) YA contiene.
+
+    `n_salidas`: cuántos chunks de salida (bytes) encolados después del drenaje
+    previo llegaron ANTES del %end de la captura — esos ya están pintados en
+    ella; lo que vino después se CONSERVA y sale detrás del seed (tirarlo todo
+    perdía las líneas que la app escribió en ese instante). None = vaciar todo
+    (camino degradado sin marca). Las secuencias sintéticas (str, sync de modos)
+    que caen dentro se descartan: el seed re-enuncia los modos. Un EOF (None)
+    encolado se conserva siempre."""
+    quitados = 0
+    while n_salidas is None or quitados < n_salidas:
+        try:
+            item = cola.get_nowait()
+        except asyncio.QueueEmpty:
+            return
+        if item is None:
+            # EOF: se re-encola y se corta (lo de atrás ya no importa).
+            cola.put_nowait(None)
+            return
+        if isinstance(item, (bytes, bytearray)):
+            quitados += 1
+
+
 class ClienteControl:
     """UN cliente `tmux -C attach` por conexión WS de terminal.
 
@@ -345,6 +378,9 @@ class ClienteControl:
         self._fd = None
         self._loop = None
         self._parser = ParserControlMode()
+        # Eventos %output despachados (contador monotónico): el seed lo usa como
+        # MARCA para saber qué parte de lo encolado ya está dentro de su captura.
+        self.salidas = 0
         self._on_output = None      # callback(bytes) — corre en el loop
         self._on_exit = None        # callback() — corre en el loop, una vez
         self._leyendo = False
@@ -402,6 +438,7 @@ class ClienteControl:
 
     def _despachar(self, ev):
         if ev[0] == 'output':
+            self.salidas += 1
             if self._on_output:
                 self._on_output(ev[2])
         elif ev[0] in ('respuesta', 'respuesta_error'):
@@ -422,7 +459,10 @@ class ClienteControl:
         # la respuesta TARDÍA del anterior.
         fut = self._esperas.popleft()
         if fut is not None and not fut.done():
-            fut.set_result(ev)
+            # La marca viaja CON la respuesta: el %output que llegue en el mismo
+            # chunk después del %end se despacha antes de que el que espera
+            # despierte, así que leer `salidas` al despertar sería tarde.
+            fut.set_result((ev, self.salidas))
 
     def espera_real(self) -> bool:
         """¿Hay algún comando_con_respuesta en vuelo? (los fire-and-forget del
@@ -430,7 +470,8 @@ class ClienteControl:
         seed/probe real, no a cada tecla.)"""
         return any(f is not None and not f.done() for f in self._esperas)
 
-    async def comando_con_respuesta(self, cmd: str, timeout: float = 5.0):
+    async def comando_con_respuesta(self, cmd: str, timeout: float = 5.0,
+                                    con_marca: bool = False):
         """Comando por el stdin del cliente -C esperando SU bloque %begin/%end.
 
         La gracia es la SERIALIZACIÓN: la respuesta viaja por el mismo stream
@@ -438,13 +479,18 @@ class ClienteControl:
         entregado cuando esto resuelve — un capture-pane por acá no puede
         perderse bytes "en vuelo" ni re-aplicarlos (la race del seed duplicado).
         Devuelve (ok, [líneas]) — el cuerpo llega con ESC/UTF-8 CRUDOS (tmux no
-        octal-escapa dentro de bloques; verificado 3.6)."""
+        octal-escapa dentro de bloques; verificado 3.6).
+
+        con_marca=True agrega un tercer valor: cuántos %output se habían
+        despachado al llegar el %end (ver `descartar_capturado`)."""
         if self._cerrado:
             raise RuntimeError(f'cliente de control cerrado ({self.session})')
         fut = self._loop.create_future()
         self._esperas.append(fut)
         self._escribir((cmd + '\n').encode())
-        ev = await asyncio.wait_for(fut, timeout)
+        ev, marca = await asyncio.wait_for(fut, timeout)
+        if con_marca:
+            return ev[0] == 'respuesta', ev[1], marca
         return ev[0] == 'respuesta', ev[1]
 
     def _terminar(self):

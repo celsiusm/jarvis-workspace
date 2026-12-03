@@ -127,7 +127,9 @@ def test_spawn_con_tarea_es_un_agente_por_action(tmp_path, monkeypatch):
          'tarea': 'hacé A'},
         {'type': 'spawn_terminal', 'name': 'B', 'ia_type': 'codex', 'tarea': 'hacé B'}]})
     res = _procesar(tmp_path, raw, [])
-    assert [t['nombre'] for t in res['created_terminals']] == ['A', 'B #2']
+    # Each agent keeps its ROLE name: "B" is unique, so no "#2" (E2E 2026-12:
+    # a three-agent plan was named "API", "UI #2", "Tests #3").
+    assert [t['nombre'] for t in res['created_terminals']] == ['A', 'B']
     assert sorted(e[1].split('\n')[0] for e in enviados) == ['hacé A', 'hacé B']
 
 
@@ -204,7 +206,23 @@ def test_procesar_task_event_persiste_y_broadcastea(tmp_path, monkeypatch):
     assert fila['motivo'] == 'falta la tabla users'
     assert broadcasts == [(1, {'type': 'task_event', 'event': 'TASK_BLOCKED',
                                'terminal_id': 41, 'terminal_nombre': 'T41',
-                               'motivo': 'falta la tabla users'})]
+                               'motivo': 'falta la tabla users', 'origen': None})]
+
+
+def test_task_event_de_un_agente_de_jarvis_lleva_el_origen(tmp_path, monkeypatch):
+    """The Jarvis chat follows up on the agents IT launched (E2E 2026-12: three
+    agents closed done/blocked and the chat that launched them said nothing —
+    its old «see the Tasks monitor» excuse is gone with the monitor)."""
+    _proyecto(tmp_path, terminales=(43,))
+    orch._registrar_origen(43, 'OBJETIVO: x', 'armá x')
+    broadcasts = []
+    from plotspace.core.events import broadcaster
+
+    async def bc(pid, data):
+        broadcasts.append((pid, data))
+    monkeypatch.setattr(broadcaster, 'broadcast', bc)
+    asyncio.run(orch.procesar_task_event_interno(43, 'TASK_DONE', 1))
+    assert broadcasts[0][1]['origen'] == 'jarvis'
 
 
 def test_procesar_task_event_sin_motivo_guarda_null(tmp_path, monkeypatch):
@@ -251,10 +269,59 @@ def test_sanitizar_basura_da_par_seguro():
 
 
 def test_comando_cli_agente():
+    # `set -m`: the CLI runs as the pane's FOREGROUND job. Without it the pane
+    # command is `bash -c "claude …; exec bash -l"` with the CLI in bash's
+    # process group, so tmux's pane_current_command says «bash» while the CLI
+    # is alive and liveness buried every idle Jarvis agent as 💀 caído (E2E
+    # 2026-12: enviar_prompt refused them all, the sidebar painted them red).
     assert orch._comando_cli_agente('claude', 'u-1') == \
-        'claude --session-id u-1 --dangerously-skip-permissions'
-    assert orch._comando_cli_agente('codex') == 'codex'
+        'set -m; claude --session-id u-1 --dangerously-skip-permissions'
+    assert orch._comando_cli_agente('codex') == 'set -m; codex'
     assert orch._comando_cli_agente('manual') is None
+
+
+def test_comando_cli_agente_deja_al_cli_en_primer_plano(tmp_path):
+    """Real tmux: while the CLI runs, the pane reports IT (not «bash»)."""
+    import os
+    import shutil
+    import subprocess
+    import time
+    import pytest
+    if not shutil.which('tmux'):
+        pytest.skip('sin tmux')
+    sock = os.path.join('/tmp', f'jv-fg-{os.getpid()}')
+    cmd = orch._comando_cli_agente('codex').replace('codex', 'sleep 30')
+    try:
+        subprocess.run(['tmux', '-S', sock, 'new-session', '-d', '-s', 'fg',
+                        f'{cmd}; exec bash -l'], check=True)
+        time.sleep(0.6)
+        r = subprocess.run(['tmux', '-S', sock, 'list-panes', '-a', '-F',
+                            '#{pane_current_command}'], capture_output=True, text=True)
+        assert r.stdout.strip() == 'sleep'
+    finally:
+        subprocess.run(['tmux', '-S', sock, 'kill-server'], capture_output=True)
+        if os.path.exists(sock):
+            os.unlink(sock)
+
+
+def test_nombre_de_agente_solo_numera_lotes():
+    # one agent per action → its role name as is (collisions: resolver_nombre_unico)
+    assert orch._nombre_deseado('Tests', count=1, i=0, count_actual=2) == 'Tests'
+    assert orch._nombre_deseado('Backend', count=1, i=0, count_actual=0) == 'Backend'
+    # a batch of N empty terminals of the same kind is numbered after the live ones
+    assert orch._nombre_deseado('Claude Code', count=2, i=0, count_actual=0) == 'Claude Code #1'
+    assert orch._nombre_deseado('Claude Code', count=2, i=1, count_actual=3) == 'Claude Code #5'
+
+
+def test_spawn_de_tres_roles_conserva_los_nombres(tmp_path, monkeypatch):
+    _proyecto(tmp_path, terminales=(7,))
+    enviados, broadcasts, sesiones = [], [], []
+    _mocks(monkeypatch, enviados, broadcasts, sesiones)
+    raw = json.dumps({'message': 'ok', 'actions': [
+        {'type': 'spawn_terminal', 'name': n, 'ia_type': 'claude', 'tarea': f'hacé {n}'}
+        for n in ('API', 'UI', 'Tests', 'T7')]})
+    res = _procesar(tmp_path, raw, [_fila(7)])
+    assert [t['nombre'] for t in res['created_terminals']] == ['API', 'UI', 'Tests', 'T7 #2']
 
 
 def test_infos_terminales_toma_la_tarea_persistida(tmp_path):

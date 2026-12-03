@@ -1580,6 +1580,7 @@ function desconectarTerminal(terminalId) {
   try { inst.ioRepintar?.disconnect(); } catch (_) {}  // observer del repintado-al-mostrar
   try { inst.moWipe?.disconnect(); }    catch (_) {}  // observer del wipe de canvas (4ta capa)
   try { inst.ws?.close(); }    catch (_) {}  // ws puede ser null si aún no se abrió (espera de layout)
+  window.TerminalRender?.apagarViewport?.(inst.term);   // sus rAF pendientes leerían un render ya destruido
   try { inst.term.dispose(); } catch (_) {}
   terminales.delete(terminalId);
 }

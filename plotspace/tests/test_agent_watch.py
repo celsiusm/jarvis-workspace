@@ -544,3 +544,57 @@ def test_stop_del_hook_suprime_el_heuristico_por_40s():
     assert aw.suprimido(7, ahora=100.0 + aw.SUPRESION_HOOK_S + 1) is False
     assert aw.suprimido(8, ahora=100.0) is False    # solo esa terminal
     aw._ultimo_hook.clear()
+
+
+# ─── Un resize NO es trabajo ─────────────────────────────────────────────────
+# Abrir el dock/editor, cambiar de disposición o volver a un proyecto cambia el
+# tamaño de TODAS sus cards: cada shell quieto redibuja el prompt (SIGWINCH) y la
+# captura cambia. Eso las marcaba «trabajando» (spinner en cada card, el proyecto
+# «trabajando» en la barra lateral, que además lo SUBÍA en la lista) sin que
+# nadie hiciera nada. Lo que cambia en la pantalla justo después de un resize es
+# la nueva línea de base, no un cambio.
+
+def test_ciclo_el_redibujo_de_un_resize_no_cuenta_como_trabajo(monkeypatch):
+    import asyncio
+    import time as _t
+    from plotspace.core import agent_watch as aw
+    aw._estados.clear(); aw._fin_pendiente.clear(); aw._ultimo_resize.clear()
+    aw._estados[1] = {'fase': 'idle', 'hash': hash('$ '), 'cambios': 0, 'quietos': 0,
+                      'nacido': _t.monotonic() - 999, 'esperando': False,
+                      'fase_desde': _t.monotonic() - 999}
+    emitidos = []
+    aw.registrar_resize(1)
+    _mock_ciclo(monkeypatch, aw, '$ \n$ ', emitidos)     # el prompt redibujado
+    asyncio.run(aw._ciclo())
+    assert aw.terminales_trabajando() == [], aw._estados[1]
+    assert aw._estados[1]['hash'] == hash('$ \n$ ')       # nueva línea de base
+    # pasada la gracia, un cambio REAL sí cuenta
+    aw._ultimo_resize[1] = _t.monotonic() - aw.RESIZE_GRACIA_S - 1
+    _mock_ciclo(monkeypatch, aw, '$ ls\nsalida', emitidos)
+    asyncio.run(aw._ciclo())
+    assert aw.terminales_trabajando() == [1]
+    aw._estados.clear(); aw._fin_pendiente.clear(); aw._ultimo_resize.clear()
+
+
+def test_ciclo_un_resize_no_cancela_un_fin_que_se_confirma(monkeypatch):
+    """Un agente que terminó y se está confirmando: si en ese momento se
+    redimensiona la card, el «terminé» igual suena (el pane cambió por el
+    resize, no porque el agente retomara)."""
+    import asyncio
+    from plotspace.core import agent_watch as aw
+    _seed_por_confirmar(aw)
+    aw._ultimo_resize.clear()
+    emitidos = []
+    _mock_ciclo(monkeypatch, aw, 'q', emitidos)          # poll 1: queda pendiente
+    asyncio.run(aw._ciclo())
+    assert 1 in aw._fin_pendiente
+    aw.registrar_resize(1)
+    _mock_ciclo(monkeypatch, aw, 'q redibujado', emitidos)
+    asyncio.run(aw._ciclo())                              # en gracia: rebase
+    assert aw._fin_pendiente[1][1] == hash('q redibujado')
+    aw._ultimo_resize.clear()
+    _mock_ciclo(monkeypatch, aw, 'q redibujado', emitidos)
+    monkeypatch.setattr(aw, 'CONFIRMACION_FIN_S', 0)
+    asyncio.run(aw._ciclo())
+    assert emitidos.count('agente_termino') == 1
+    aw._estados.clear(); aw._fin_pendiente.clear(); aw._ultimo_resize.clear()

@@ -45,8 +45,12 @@
     };
   }
 
-  /** Nombre de la terminal de instalación. */
-  function nombreTerminal(cli) { return `Instalar ${(cli && cli.nombre) || ''}`.trim(); }
+  /** Nombre de la terminal de instalación, en el idioma de la interfaz (`t`): va a
+   *  la DB y desde ahí es un dato — no lo traduce nadie después. */
+  function nombreTerminal(cli, t) {
+    const verbo = typeof t === 'function' ? t('Instalar') : 'Instalar';
+    return `${verbo} ${(cli && cli.nombre) || ''}`.trim();
+  }
 
   /** ids que estaban faltando y ahora están instalados (para avisar "listo"). */
   function recienInstalados(antes, ahora, ids) {
@@ -135,7 +139,7 @@
     try {
       res = await fetch(`/api/projects/${pid}/terminals/batch`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ terminales: [{ nombre: nombreTerminal(cli), tipo_ia: 'manual' }], instalar_cli: cli.id }),
+        body: JSON.stringify({ terminales: [{ nombre: nombreTerminal(cli, global.JarvisI18n && global.JarvisI18n.t), tipo_ia: 'manual' }], instalar_cli: cli.id }),
       });
     } catch (e) {
       _aviso(_t('No se pudo abrir la terminal de instalación: {m}').replace('{m}', e.message || ''), 'error');

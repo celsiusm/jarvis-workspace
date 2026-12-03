@@ -649,6 +649,14 @@ async def registrar_op_externa(terminal_id: int, op: str, path: str,
                                        nombre, ruta, op, path, ahora)
     if not path_norm:
         return {'estado': 'sin_path'}
+    if dueno:
+        # Autoría DURABLE para Review (la propiedad de arriba vence a los 10 min
+        # y muere con el proceso). Ver core/autoria.py.
+        try:
+            from plotspace.core import autoria
+            autoria.registrar(pid, path_norm, dueno['tid'], dueno['nombre'])
+        except Exception as e:
+            print(f'[agent-live] no pude registrar autoría: {e}')
 
     try:
         from plotspace.core import provenance
@@ -826,3 +834,11 @@ async def _ciclo():
     for pid in cambios:
         if pid in rutas:
             await _publicar(pid, rutas[pid], [r for r in rows if r['pid'] == pid])
+
+    # Libro de autoría de Review a disco, si cambió (debounce = este tick de 2 s).
+    try:
+        from plotspace.core import autoria
+        if autoria._estado['sucio']:
+            await asyncio.to_thread(autoria.guardar)
+    except Exception as e:
+        print(f'[agent-live] autoría no guardada: {e}')

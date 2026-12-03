@@ -599,7 +599,11 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
     # siempre apunta al transcript actual (claude rota el .jsonl al compactar).
     from plotspace.core.datadir import DATA_DIR as _DATA_DIR
     entorno['JARVIS_TERMINAL_ID'] = str(terminal_id)
-    entorno['JARVIS_PORT'] = os.environ.get('JARVIS_PORT', '3000')
+    # El puerto REAL (core/escucha, como lo resuelve uvicorn): con `uvicorn
+    # --port N` sin JARVIS_PORT, `jv` y los hooks de los CLIs le hablaban al
+    # 3000 — a nadie, o a OTRO Jarvis que corriera ahí.
+    from plotspace.core.escucha import host_puerto_actuales
+    entorno['JARVIS_PORT'] = host_puerto_actuales()[1]
     entorno['JARVIS_DATA_DIR'] = _DATA_DIR
 
     # Codex aislado por cuenta: TODA terminal nueva se lanza con CODEX_HOME = home
@@ -657,7 +661,16 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
         # antes del CLI → el auto-lanzamiento de codex usa el binario NATIVO de
         # Ubuntu desde el arranque, sin caer al shim de Windows. Ver [[codex-wsl-path-node]].
         # (En modo visible no hace falta: el login shell ya carga nvm en su rc.)
-        comando = f'{_prefijo_path_wsl(_nvm)}{cmd_cli}; exec bash -l'
+        #
+        # `set -m` (job control): el CLI corre como grupo de procesos en PRIMER
+        # PLANO del pane. Sin eso comparte el grupo de `bash -c`, tmux reporta
+        # «bash» como pane_current_command mientras el CLI vive, y la terminal
+        # se veía CAÍDA (💀) cada vez que el CLI estaba quieto: enviar_prompt la
+        # rechazaba, el mailbox la salteaba y la barra lateral la pintaba de rojo.
+        # Al salir el CLI el pane vuelve a decir «bash» → una caída real se sigue
+        # detectando. (El orquestador ya lo antepone: no se duplica.)
+        cli = cmd_cli[len('set -m; '):] if cmd_cli.startswith('set -m; ') else cmd_cli
+        comando = f'set -m; {_prefijo_path_wsl(_nvm)}{cli}; exec bash -l'
 
     # Acá termina la lógica de PRODUCTO y empieza el motor: le pasamos QUÉ
     # correr y él sabe CÓMO (tmux hoy, ConPTY en Windows). Las opciones
@@ -1671,6 +1684,16 @@ _RESEED_MUDO_S = 0.4
 _SYNC_MODOS_S = 1.0
 
 
+def _avisar_resize(terminal_id: int):
+    """El redibujo que provoca un resize (SIGWINCH) no es trabajo del agente:
+    agent_watch toma la pantalla nueva como línea de base unos segundos."""
+    try:
+        from plotspace.core import agent_watch
+        agent_watch.registrar_resize(terminal_id)
+    except Exception:
+        pass
+
+
 async def _sesion_control(websocket: WebSocket, terminal_id: int,
                           cols: Optional[int] = None, rows: Optional[int] = None,
                           observer: bool = False, fc: bool = False):
@@ -1687,7 +1710,9 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
       desplaza al dueño (los clientes de control conviven) ni toca el tamaño.
     """
     from plotspace.core.control_mode import (ClienteControl, armar_seed,
-                                           debe_resembrar, liberar_dueno,
+                                           captura_de_bloque,
+                                           debe_resembrar, descartar_capturado,
+                                           liberar_dueno,
                                            masa_capture, registrar_dueno,
                                            reseed_seguro, resolver_modos,
                                            seed_degradado, sincronizar_modos)
@@ -1814,13 +1839,13 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
             "'#{alternate_on}|#{cursor_x}|#{cursor_y}|#{pane_height}|"
             "#{mouse_any_flag}|#{mouse_button_flag}|#{mouse_all_flag}|"
             "#{keypad_cursor_flag}'")
-        ok2, cuerpo2 = await cliente.comando_con_respuesta(
-            f'capture-pane -p -e -t {cliente.pane} -S -{_SEED_LINEAS}')
+        ok2, cuerpo2, marca = await cliente.comando_con_respuesta(
+            f'capture-pane -p -e -t {cliente.pane} -S -{_SEED_LINEAS}', con_marca=True)
         if not ok1 or not ok2:
             raise RuntimeError(f'capture por control falló: {(cuerpo1 or cuerpo2)[:1]}')
         info = (cuerpo1[0] if cuerpo1 else '').split('|')
-        cap = '\n'.join(cuerpo2)
-        return info, cap
+        cap = captura_de_bloque(cuerpo2)
+        return info, cap, marca
 
     async def _hacer_seed(proteger: bool = False) -> bool:
         """Captura + drena la cola + siembra xterm. True si el WS sigue vivo.
@@ -1867,14 +1892,16 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
         seed_en_curso = True
         try:
             _drenar_cola()
+            base = cliente.salidas      # todo lo despachado hasta acá ya se tiró
             cliente.reanudar_lectura()
-            info, cap = [], ''
+            info, cap, marca = [], '', None
             for intento in range(2):
                 try:
-                    info, cap = await _capturar_seed_control()
+                    info, cap, marca = await _capturar_seed_control()
                 except Exception:
                     # Camino degradado: captura por subprocess (con timeout). Menos
                     # exacto (ventana de ms entre captura y drenaje) pero jamás muda.
+                    marca = None
                     try:
                         info, cap = await asyncio.to_thread(_capturar_seed_sync)
                     except Exception:
@@ -1883,10 +1910,12 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                     break
                 if intento == 0 and not cerrando:
                     await asyncio.sleep(0.3)
-            # Drenar lo encolado DURANTE la captura: con el camino serializado
-            # TODO lo anterior al %end ya está en la captura; re-aplicarlo
-            # encima del seed duplicaba el contenido.
-            _drenar_cola()
+            # Sacar de la cola lo que la captura YA contiene (llegó antes de su
+            # %end: re-aplicarlo encima del seed duplicaba el contenido) y
+            # CONSERVAR lo que llegó después — tirarlo todo perdía las líneas que
+            # la app escribió justo en ese instante (un «tick» faltante al volver
+            # a un proyecto). Sin marca (camino degradado), se vacía todo.
+            descartar_capturado(cola, None if marca is None else max(0, marca - base))
             # El decoder UTF-8 es INCREMENTAL: si el último chunk enviado dejó un
             # carácter multibyte a medias, su continuación estaba en lo que
             # acabamos de tirar — sin resetearlo, el primer byte POST-seed se
@@ -2013,6 +2042,7 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
             # Tamaño ANTES del seed: si el pane estaba en otro tamaño, la app
             # ya recibe su único SIGWINCH y el seed captura el estado final.
             cliente.resize(c_ini, r_ini)
+            _avisar_resize(terminal_id)
             await asyncio.sleep(0.15)   # deja asentar el redraw del SIGWINCH
         if not await _hacer_seed():
             return
@@ -2044,6 +2074,8 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                 cambio = (cc2, rr2) != ult_dims
                 ult_dims = (cc2, rr2)
                 cliente.resize(cc2, rr2)
+                if cambio:
+                    _avisar_resize(terminal_id)
                 # Watchdog S1: si el pane queda MUDO tras un resize que cambió
                 # medidas, re-sembrar (una app idle no redibuja en SIGWINCH y
                 # la card queda con el crop/pad negro del alt-buffer). Ráfagas

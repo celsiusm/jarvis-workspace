@@ -68,6 +68,19 @@ def _limpiar_lock(idx: str):
         pass
 
 
+_JARVIS_IDENT = {'GIT_AUTHOR_NAME': 'Jarvis', 'GIT_AUTHOR_EMAIL': 'jarvis@localhost',
+                 'GIT_COMMITTER_NAME': 'Jarvis', 'GIT_COMMITTER_EMAIL': 'jarvis@localhost'}
+
+
+def _identidad_si_falta(repo: str):
+    """La foto es un ref INTERNO, no historia de nadie: si git no sabe quién sos
+    (máquina nueva sin user.name/email), firma como Jarvis en vez de fallar —
+    sin esto el paracaídas nunca salía y «Descartar» de Review no descartaba.
+    Con identidad configurada se usa la tuya, como siempre."""
+    rc, _ = _git(repo, 'var', 'GIT_COMMITTER_IDENT')
+    return None if rc == 0 else dict(_JARVIS_IDENT)
+
+
 def snapshot_wip(repo: str, keep: int = KEEP):
     """Foto del árbol sucio a refs/jarvis/wip/<ts>. None si el árbol está limpio
     (caso normal, sin ruido) o si algo falló — y en ese caso el motivo queda en
@@ -99,7 +112,8 @@ def snapshot_wip(repo: str, keep: int = KEEP):
             if rc != 0:
                 return _fallar(f'{repo} no tiene HEAD todavía')
             rc, commit = _git(repo, 'commit-tree', tree, '-p', head,
-                              '-m', 'wip snapshot (paracaídas de Jarvis)')
+                              '-m', 'wip snapshot (paracaídas de Jarvis)',
+                              env=_identidad_si_falta(repo))
             if rc != 0:
                 return _fallar(f'commit-tree falló en {repo}')
             ts = datetime.now().strftime('%Y%m%d-%H%M%S')

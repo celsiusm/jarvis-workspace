@@ -66,14 +66,22 @@
     _byAgent = byAgent;
     _cargadoEn = Date.now();
     // Depurar la selección de paths que ya no existen.
-    const vivos = new Set((_data.archivos || []).map(a => a.path));
+    const vivos = new Set([...(_data.archivos || []), ..._entradasByAgent()].map(a => a.path));
     for (const p of [..._selected]) if (!vivos.has(p)) _selected.delete(p);
     return true;
   }
 
   // ── Datos derivados ─────────────────────────────────────────────────
+  // Every path by-agent knows (incl. the files of a new folder /review lists as «web/»).
+  const _entradasByAgent = () => [...(_byAgent?.sin_atribuir || []),
+    ...(_byAgent?.agentes || []).flatMap(g => g.archivos || [])];
+
   function _statDe(path) {
     const a = (_data?.archivos || []).find(x => x.path === path);
+    if (!a) {
+      const s = window.JarvisReviewGrupos?.statDeEntrada?.(_entradasByAgent().find(f => f.path === path));
+      if (s) return s;
+    }
     return { mas: a?.mas ?? '·', menos: a?.menos ?? '·', estado: a?.estado || 'M' };
   }
 
@@ -204,7 +212,7 @@
           `aria-current="${activo}" data-tip="${escAttr(f.path)}" data-tip-side="left">` +
           `<input type="checkbox" class="check rv-check" data-path="${escAttr(f.path)}"${marcado} aria-label="${escAttr(_L('Seleccionar', 'Select') + ' ' + f.path)}">` +
           `<span class="rv-estado ${esc(st.estado)}" aria-hidden="true">${esc(st.estado)}</span>` +
-          `<span class="rv-path">&lrm;${esc(f.path)}</span>` +
+          `<span class="rv-path">&lrm;${esc(f.path)}&lrm;</span>` +
           ((f.tambien || []).length
             ? `<span class="rv-tambien" data-tip="${escAttr(_L('Otro agente también tiene cambios sin commitear acá. El commit del grupo sube solo los de este agente.', 'Another agent also has uncommitted changes here. The group commit only takes this agent\'s.') + ' (' + f.tambien.join(', ') + ')')}">+ ${esc(f.tambien.join(', '))}</span>`
             : '') +
@@ -347,7 +355,7 @@
 
   async function _mostrarDiff(path) {
     const bar = $('.rv-filebar');
-    if (bar) bar.innerHTML = `<span class="rv-fpath">&lrm;${esc(path)}</span>`;
+    if (bar) bar.innerHTML = `<span class="rv-fpath">&lrm;${esc(path)}&lrm;</span>`;
     const host = $('#rv-diff-host');
     const text = $('.rv-textdiff');
     if (text) { text.hidden = true; text.innerHTML = ''; }
@@ -564,6 +572,7 @@
   function _alCambiarIdioma() {
     const pane = _pane();
     if (!pane || !pane.querySelector('.rv-modal')) return;
+    pane.querySelector('.rv-modal').setAttribute('aria-label', _L('Revisar cambios', 'Review changes'));
     const s = $('#rv-search');
     if (s) { s.placeholder = _L('Filtrar archivos', 'Filter files'); s.setAttribute('aria-label', s.placeholder); }
     const m = $('#rv-msg');

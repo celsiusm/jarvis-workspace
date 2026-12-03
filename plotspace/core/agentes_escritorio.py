@@ -582,7 +582,12 @@ async def llamar(agente: dict, nombre: str, args: dict) -> dict:
     aid = int(agente['id'])
     e = escritorios.de(aid)
     if nombre != 'escritorio_ver' and e.persona_tiene_control():
-        r = await e.esperar_control()
+        from plotspace.core import agentes as A
+        await A.motor.espera_control(aid, 'escritorio', True)
+        try:
+            r = await e.esperar_control()
+        finally:
+            await A.motor.espera_control(aid, 'escritorio', False, quien=e.control)
         if r['sigue']:
             return _texto('La persona tiene el control de tu escritorio virtual y no te lo devolvió. Probá más '
                           'tarde o preguntale.', True)

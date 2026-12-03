@@ -162,6 +162,7 @@
       S.main.addEventListener('keydown', _onKey);
       S.main.addEventListener('change', _onChange);
       S.main.addEventListener('toggle', _onToggle, true);
+      S.main.addEventListener('scroll', _onScroll, true);       // el scroll no burbujea
     }
     if (hostDock && hostDock !== S.dock) {
       S.dock = hostDock;
@@ -262,6 +263,7 @@
     }
     if (S.det) {
       _sincronizarNecesita(S.det);
+      S.det._sinMas = (S.det.mensajes || []).length < PAGINA_CHAT;
       S.aviso.delete(S.det.id);
       _decorar(S.det);
     }
@@ -378,12 +380,44 @@
 
   function _cercaDelFinal(el) { return el.scrollHeight - el.scrollTop - el.clientHeight < 120; }
 
+  // Chats largos: el server manda los últimos PAGINA_CHAT; al llegar arriba se piden
+  // los anteriores (?antes=) y la vista queda donde estaba.
+  const PAGINA_CHAT = 80;
+  let _cargandoViejos = false;
+  function _onScroll(e) {
+    const el = e.target;
+    if (el && el.id === 'agv-tr' && el.scrollTop < 150 && S.det && !S.det._sinMas) _masViejos();
+  }
+  async function _masViejos() {
+    const a = S.det;
+    if (!a || _cargandoViejos || a._sinMas) return;
+    const ms = a.mensajes || [];
+    const primero = ms.reduce((m, x) => (x.id > 0 && x.id < m ? x.id : m), Infinity);
+    if (!Number.isFinite(primero)) { a._sinMas = true; return; }
+    _cargandoViejos = true;
+    try {
+      const d = await _api(`/api/bots/${a.id}/mensajes?antes=${primero}&n=${PAGINA_CHAT}`);
+      if (S.det !== a) return;
+      const viejos = d.mensajes || [];
+      if (viejos.length < PAGINA_CHAT) a._sinMas = true;
+      if (!viejos.length) return;
+      const ids = new Set(ms.map((m) => m.id));
+      const tr = S.main && $('#agv-tr', S.main);
+      const desdeAbajo = tr ? tr.scrollHeight - tr.scrollTop : 0;
+      a.mensajes = viejos.filter((m) => !ids.has(m.id)).concat(a.mensajes || []);
+      _pintarTr();
+      const tr2 = S.main && $('#agv-tr', S.main);
+      if (tr2) tr2.scrollTop = tr2.scrollHeight - desdeAbajo;
+    } catch (_) { /* sin server: se reintenta al volver a subir */ } finally { _cargandoViejos = false; }
+  }
+
   function _pintarTr(abajo) {
     const a = S.det;
     const tr = S.main && $('#agv-tr', S.main), inn = S.main && $('#agv-tr-in', S.main);
     if (!a || !inn) return;
     const pegado = abajo || _cercaDelFinal(tr);
-    const its = P.items(a.mensajes || [], Date.now(), t);
+    // Lo que espera en la cola se ve en «Esperando para enviar», no en el chat.
+    const its = P.items(a.mensajes || [], Date.now(), t, { ocultar: (a.cola || []).map((c) => c.id) });
     if (!its.length && !a.turno && !(a.aprobaciones || []).length) {
       inn.innerHTML = _htmlVacioChat(a);
       return;
@@ -507,7 +541,8 @@
   function _htmlPaso(p) {
     const corre = p.estado === 'corriendo';
     const ico = PASO[p.tipo] || PASO.otro;
-    const est = corre ? '<span class="spinner"></span>' : p.estado === 'error' ? `<span class="agv-paso-e err">${esc(t('Falló'))}</span>` : `<span class="agv-paso-e">${esc(t('Hecho'))}</span>`;
+    const est = corre ? '<span class="spinner"></span>' : p.estado === 'error' ? `<span class="agv-paso-e err">${esc(t('Falló'))}</span>`
+      : p.estado === 'denegado' ? `<span class="agv-paso-e">${esc(t('Denegado'))}</span>` : `<span class="agv-paso-e">${esc(t('Hecho'))}</span>`;
     const mono = p.tipo === 'comando';
     const cuerpo = mono ? `<code data-i18n-skip>$ ${esc(p.detalle || '')}</code>`
       : `<span>${esc(t(p.titulo))}</span>${p.detalle ? `<span class="agv-paso-d" data-i18n-skip>${esc(p.detalle)}</span>` : ''}`;
@@ -536,7 +571,9 @@
     if (!turno && !aps.length) { el.innerHTML = ''; el.dataset.forma = ''; return; }
     const tr = $('#agv-tr', S.main);
     const pegado = tr && _cercaDelFinal(tr);
-    const esperando = aps.length > 0;
+    // Tomaste su navegador (o su escritorio) y una acción suya espera que se lo devuelvas.
+    const control = turno && a.espera_control ? a.espera_control : '';
+    const esperando = aps.length > 0 || !!control;
     const pasos = (turno && turno.pasos || []).filter((p) => p.tipo !== 'plan');
     if (!el.querySelector('.agv-vivo-fila')) {
       el.innerHTML = '<div class="agv-vivo-antes"></div><div class="agv-vivo-pasos"></div><div class="agv-vivo-cards"></div><div class="agv-vivo-txt"></div><div class="agv-vivo-fila"></div>';
@@ -571,14 +608,15 @@
     if (ct.dataset.h !== ht) { ct.dataset.h = ht; ct.innerHTML = ht; }
     // 4) La fila de estado (avatar + texto con brillo): se rearma sólo si cambia su forma.
     const fila = el.querySelector('.agv-vivo-fila');
-    const forma = `${esperando ? 'e' : 't'}|${pasos.length ? 1 : 0}|${S.vivoAbierto ? 1 : 0}`;
-    const etiqueta = P.etiquetaVivo(turno, Date.now(), esperando, t);
+    const forma = `${esperando ? 'e' : 't'}|${pasos.length ? 1 : 0}|${S.vivoAbierto ? 1 : 0}|${control}`;
+    const etiqueta = control && !aps.length ? P.esperaControl(control, t) : P.etiquetaVivo(turno, Date.now(), esperando, t);
     const transc = P.transcurrido(turno, Date.now());
     if (el.dataset.forma !== forma) {
       el.dataset.forma = forma;
       fila.classList.toggle('espera', esperando);
       fila.innerHTML = `<span class="agv-vivo-av">${_avatar(a, 22, esperando ? 'esperando' : 'trabajando')}</span>
         <span class="${esperando ? 'agv-vivo-l' : 'agv-brillo'}" data-i18n-skip></span><span class="agv-vivo-t"></span>
+        ${control ? `<button class="btn btn--sm" type="button" data-a="devolver-control" data-fuente="${esc(control)}">${esc(t('Devolver el control'))}</button>` : ''}
         ${pasos.length ? `<button class="btn-icon btn-icon--sm agv-vivo-tg" type="button" data-a="vivo-tg" aria-expanded="${S.vivoAbierto ? 'true' : 'false'}" aria-label="${esc(t('Ver los pasos'))}" data-tip="${esc(S.vivoAbierto ? t('Ocultar los pasos') : t('Ver los pasos'))}">${I.abajo}</button>` : ''}`;
     }
     const lab = fila.querySelector('.agv-vivo-l, .agv-brillo');
@@ -670,6 +708,17 @@
     }
   }
 
+  // Lo que se descartó de la cola al parar vuelve al compositor (o al borrador del
+  // agente si no está a la vista), sin pisar lo que ya estaba escrito.
+  function _devolverAlCompositor(a, texto) {
+    if (!a || !texto) return;
+    const ta = S.main && S.det && S.det.id === a.id ? $('#agv-ta', S.main) : null;
+    const previo = ta ? ta.value : (S.borradores[a.id] || '');
+    const nuevo = previo.trim() ? `${previo.replace(/\s*$/, '')}\n\n${texto}` : texto;
+    S.borradores[a.id] = nuevo;
+    if (ta) { ta.value = nuevo; _autoAlto(ta); _pintarBoton(); }
+  }
+
   // ── Dock: los detalles del agente ───────────────────────────────
   function _pintarDock() {
     const el = S.dock;
@@ -756,14 +805,20 @@
   // Los modelos que la persona PUEDE usar, por compañía: su suscripción de Claude
   // (motor Claude Code) y lo que OpenCode ve con lo conectado en ⚙ → Modelos.
   // Elegir un modelo elige también el motor (data-cli).
+  // La lista vale 10 min (como el caché del server) o hasta que la persona conecta o
+  // quita una compañía en ⚙ → Modelos (evento `jw-modelos`): mientras se renueva se
+  // sigue viendo la anterior.
+  const MODELOS_VALEN_MS = 10 * 60 * 1000;
   async function _cargarModelos(refrescar) {
     const c = S.modelos;
-    if (c && (c.estado === 'cargando' || (c.estado === 'ok' && !refrescar))) return;
-    S.modelos = { estado: 'cargando', grupos: (c && c.grupos) || [], error: null };
+    if (c && (c.estado === 'cargando' || (c.estado === 'ok' && !refrescar && !c.viejo && Date.now() - (c.ts || 0) < MODELOS_VALEN_MS))) return;
+    S.modelos = { estado: 'cargando', grupos: (c && c.grupos) || [], error: null, opencode: c ? c.opencode : true };
     setTimeout(_repintarModelos, 0);
     try {
       const d = await _api(`/api/bots/modelos/todos${refrescar ? '?refrescar=1' : ''}`);
-      S.modelos = { estado: 'ok', grupos: d.grupos || [], error: d.error, opencode: d.opencode !== false };
+      S.modelos = { estado: 'ok', grupos: d.grupos || [], error: d.error, opencode: d.opencode !== false, ts: Date.now() };
+      // OpenCode todavía está listando (la primera vez tarda): Claude ya se ve; se vuelve a pedir solo.
+      if (d.error === 'cargando') { S.modelos.viejo = true; setTimeout(() => { if (document.querySelector('.ag-mod')) _cargarModelos(); }, 4000); }
     } catch (e) {
       S.modelos = { estado: 'error', grupos: [], error: e.message };
     }
@@ -809,6 +864,13 @@
     h += grupos.map((g) => `<div class="ag-mod-g"><span data-i18n-skip>${esc(g.nombre)}</span><i>${esc(t(VIA[g.via] || ''))}</i></div>`
       + g.modelos.slice(0, 120).map((m) => fila(g.cli, m.id, m.nombre, m.nota, m.gratis, g.cli === cli && m.id === sel)).join('')).join('');
     if (!grupos.length) h += `<p class="ag-mod-msg">${esc(q ? t('Ningún modelo coincide.') : t('Todavía no hay modelos: conectá una compañía.'))}</p>`;
+    // OpenCode no contestó (la primera vez puede tardar): decirlo, no esconder sus modelos en silencio.
+    const ocBuscando = c.error === 'cargando' || (c.estado === 'cargando' && c.grupos.length);
+    if (!q && ocBuscando && c.opencode !== false && !c.grupos.some((g) => g.cli === 'opencode')) {
+      h += `<p class="ag-mod-msg"><span class="spinner"></span>${esc(t('Buscando los modelos de OpenCode…'))}</p>`;
+    } else if (!q && c.estado === 'ok' && c.error && c.opencode !== false && !c.grupos.some((g) => g.cli === 'opencode')) {
+      h += `<p class="ag-mod-msg">${esc(c.error === 'timeout' ? t('OpenCode tardó demasiado en listar sus modelos.') : t('No pude leer los modelos de OpenCode.'))} <button class="link" type="button" data-a="reintentar-modelos">${esc(t('Reintentar'))}</button></p>`;
+    }
     if (c.opencode === false && !q) {
       h += `<p class="ag-mod-msg">${esc(t('Los modelos gratis y los de otras compañías corren con OpenCode, que no está instalado.'))} <button class="link" type="button" data-a="instalar-motor" data-v="opencode">${esc(t('Instalar OpenCode'))}</button></p>`;
     }
@@ -936,6 +998,7 @@
       const i = S.agentes.findIndex((x) => x.id === a.id);
       if (i >= 0) Object.assign(S.agentes[i], nuevo);
       _avisarShell('agente', a.id);
+      _pintarDock();              // los detalles (avatar, nombre, modelo) no quedan viejos al lado de los ajustes
       return nuevo;
     } catch (e) {
       _toast(e.message, 'error');
@@ -947,6 +1010,7 @@
   function nuevo() {
     init();
     if (!UI().dialogo) return;
+    _cargarModelos();                 // «Más opciones» suele abrirse enseguida: que la lista ya venga
     if (!S.opciones) _api('/api/bots/opciones').then((o) => { S.opciones = o; }).catch(() => {});
     const n = S.agentes.length;
     const st = { color: AV.COLORES[(n * 5 + 1) % 12], forma: AV.FORMAS[(n * 7) % 12], mas: false, cli: 'claude', modelo: 'sonnet', equipo: [], inst: '', proy: '' };
@@ -1121,6 +1185,9 @@
       case 'adjuntar': S.main && $('#agv-file', S.main)?.click(); break;
       case 'vivo-tg': S.vivoAbierto = !S.vivoAbierto; _pintarVivo(); break;
       case 'ver-pc': if (det && PC()) PC().ver(det); break;
+      case 'devolver-control':
+        if (det) _api(`/api/bots/${det.id}/control`, { method: 'POST', body: { accion: 'devolver', fuente: b.dataset.fuente || 'navegador' } }).catch((err) => _toast(err.message, 'error'));
+        break;
       case 'recibo': if (det && PC()) PC().recibo(det.id, b.dataset.turno); break;
       case 'cuentas': global.JarvisSettings?.open?.('cuentas'); break;
       case 'abrir-computadora': global.JarvisSettings?.open?.('computadora'); break;
@@ -1316,6 +1383,12 @@
         if (m.rol === 'aviso' && me.tipo === 'accion_necesaria' && !me.resuelta) _necesita(id, m.id, true);
         if (det) {
           _reemplazarMensaje(det, m);
+          // Encolado mientras trabaja: va directo a «Esperando para enviar» (el
+          // `agente_cola` que sigue trae la cola real).
+          if (me.en_cola && !(det.cola || []).some((c) => c.id === m.id)) {
+            det.cola = (det.cola || []).concat([{ id: m.id, texto: String(m.texto || '').slice(0, 300), rol: m.rol, rutina: me.rutina }]);
+            if (chat) _pintarCola();
+          }
           if (chat) { _pintarTr(m.rol === 'yo'); if (m.rol !== 'yo' && m.rol !== 'rutina') _marcarLeido(id, true); }
           if (S.tabPanel === 'actividad') _pintarDockPronto();
         }
@@ -1351,15 +1424,22 @@
           if (m) { m.meta = Object.assign({}, m.meta, { recibo: d.turno, recibo_acciones: d.acciones }); if (chat) _pintarTr(); }
         }
         break;
-      case 'agente_estado':
+      case 'agente_estado': {
+        const ag = _ag(id);
+        const antes = ag ? ag.espera_control : null;
+        if (ag) { ag.estado_vivo = d.estado; ag.espera_control = d.control || null; }
         if (det) {
           if (d.estado === 'trabajando' && det.estado_vivo !== 'trabajando') det._desde = Date.now() / 1000;
-          det.estado_vivo = d.estado; det.en_cola = d.cola;
+          det.estado_vivo = d.estado; det.en_cola = d.cola; det.espera_control = d.control || null;
           if (chat) _pintarVivo();
           _pintarBoton(); _pintarDockPronto();
         }
+        if (d.control && d.control !== antes && !_viendo(id) && ag) {
+          _toast(`${ag.nombre}: ${P.esperaControl(d.control, t)}`, 'warning', 10000, { accion: { texto: t('Ver'), alHacer: () => _irA(id) } });
+        }
         _listaPronto();
         break;
+      }
       case 'agente_aprobacion':
         if (det) { det.aprobaciones = (det.aprobaciones || []).filter((x) => x.id !== d.aprobacion.id).concat([d.aprobacion]); if (chat) _pintarVivo(); }
         if (!_viendo(id)) _avisarAprobacion(id, d.aprobacion);
@@ -1371,9 +1451,17 @@
         break;
       case 'agente_cola':
         if (det) {
+          const antes = (det.cola || []).map((c) => c.id).join(',');
           det.cola = d.cola || [];
-          if (d.quitado) det.mensajes = (det.mensajes || []).filter((m) => m.id !== d.quitado);
-          if (chat) { _pintarCola(); if (d.quitado) _pintarTr(); }
+          const quitados = new Set([].concat(d.quitado != null ? [d.quitado] : [], d.quitados || []));
+          if (quitados.size) {
+            // Parar devuelve al compositor lo que la persona escribió y nunca se envió.
+            const propios = (det.mensajes || []).filter((m) => quitados.has(m.id) && m.rol === 'yo' && !(m.meta || {}).de);
+            det.mensajes = (det.mensajes || []).filter((m) => !quitados.has(m.id));
+            if (d.devolver && propios.length) _devolverAlCompositor(det, propios.map((m) => m.texto).join('\n\n'));
+          }
+          // Algo entró o salió de la cola: el chat lo muestra (o deja de) en su lugar.
+          if (chat) { _pintarCola(); if (quitados.size || antes !== det.cola.map((c) => c.id).join(',')) _pintarTr(); }
         }
         break;
       case 'agente_memoria':
@@ -1452,6 +1540,8 @@
     S.iniciado = true;
     S.tabPanel = _leer(LS_TAB, 'actividad') === 'memoria' ? 'memoria' : 'actividad';
     document.addEventListener('keydown', _onKeyDoc);
+    // ⚙ → Modelos conectó o quitó una compañía: la próxima vez se vuelve a pedir la lista.
+    global.addEventListener('jw-modelos', () => { if (S.modelos && S.modelos.estado !== 'cargando') S.modelos.viejo = true; });
     // Contexto para los módulos de rutinas y computadora.
     const ctx = {
       api: _api, t, avatar: _avatar, irA: _irA, agente: _ag, det: () => S.det, toast: _toast,

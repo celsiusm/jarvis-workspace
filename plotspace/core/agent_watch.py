@@ -439,6 +439,31 @@ def confirmar_fin(pendiente, hash_actual, ahora: float, confirmacion_s: float = 
     return 'esperar'
 
 
+# ─── Un resize NO es trabajo ───────────────────────────────────────────────────
+# Abrir el dock/editor, cambiar la disposición o volver a un proyecto cambia el
+# tamaño de las cards: cada shell/TUI quieto redibuja (SIGWINCH) y la captura
+# cambia sin que el agente haga nada. Sin esto, todas se marcaban «trabajando»
+# un rato (spinner en cada card, el proyecto «trabajando» en la barra lateral —
+# que encima lo subía en la lista). Lo que se ve justo después de un resize es la
+# nueva línea de base, no un cambio.
+
+RESIZE_GRACIA_S = 3.0
+_ultimo_resize: dict = {}   # terminal_id → time.monotonic() del último resize
+
+
+def registrar_resize(terminal_id: int, ts: float = None):
+    """El attach redimensionó el pane (lo llama el WS de la terminal)."""
+    _ultimo_resize[terminal_id] = time.monotonic() if ts is None else ts
+
+
+def en_gracia_resize(terminal_id: int, ahora: float = None) -> bool:
+    ts = _ultimo_resize.get(terminal_id)
+    if ts is None:
+        return False
+    ahora = time.monotonic() if ahora is None else ahora
+    return (ahora - ts) < RESIZE_GRACIA_S
+
+
 # ─── Supresión: el cierre del protocolo (sentinel) ya sonó ─────────────────────
 
 _ultimo_keyword: dict = {}  # terminal_id → time.monotonic() del último TASK_*
@@ -713,6 +738,7 @@ async def _ciclo():
             _fin_pendiente.pop(tid, None)       # fin a confirmar de una terminal muerta
             _rotacion_terminal.pop(tid, None)   # cooldown de rotación por terminal
             _descarte_logueado.pop(tid, None)   # dedupe del audit de descartes
+            _ultimo_resize.pop(tid, None)       # gracia de resize de una terminal muerta
             # _limite_cuenta NO se purga acá: está keyado por account_id (no por
             # terminal) y se auto-expira por LIMITE_CUENTA_TTL_S.
 
@@ -732,6 +758,14 @@ async def _ciclo():
         # barato (un regex sobre la cola) cuando no hay firma de límite.
         await _quizas_rotar(row, texto)
         st = _estados.get(tid) or estado_inicial(ts=time.monotonic())
+        if en_gracia_resize(tid):
+            # Recién redimensionada: la pantalla nueva es la línea de base (ni
+            # cambio ni quietud — la fase queda como estaba). Un «terminé» que se
+            # estaba confirmando sigue, contra la pantalla redibujada.
+            _estados[tid] = dict(st, hash=hash(texto))
+            if tid in _fin_pendiente:
+                _fin_pendiente[tid] = (_fin_pendiente[tid][0], hash(texto))
+            continue
         nuevo, evento = transicionar(st, hash(texto))
         # Sello de cuándo entró a la fase ACTUAL ("lleva N min trabajando"). transicionar es pura (no ve el reloj),
         # así que el timestamp se pone acá, en la capa impura.

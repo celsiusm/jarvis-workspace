@@ -27,11 +27,12 @@
     return !!binding && binding.type === 'mouse' && Number(binding.value) === Number(button);
   }
 
-  // Qué mostrar al CARGAR el workspace. La modal tapaba las terminales antes de
-  // verlas (aunque no fueras a usar la voz): ahora sale un aviso liviano UNA vez
-  // y la modal aparece recién al usar la voz (iniciarGrabacion → abrir()).
-  function introAlCargar({ groq, introVisto }) {
-    return (!groq && !introVisto) ? 'aviso' : null;
+  // Qué mostrar al CARGAR el workspace: NADA. Primero fue la modal (tapaba las
+  // terminales) y después un aviso «hace falta una clave de Groq» que salía como
+  // publicidad a quien nunca iba a dictar. La guía aparece SÓLO cuando la persona
+  // usa la tecla de voz sin tener la voz lista (iniciarGrabacion → abrir()).
+  function introAlCargar() {
+    return null;
   }
 
   const api = { CLAVE_URL, clavePareceGroq, siguientePaso, LS_TECLA, MOUSE_BOTONES, chipSeleccionado, introAlCargar };
@@ -214,11 +215,7 @@
       const d = await r.json();
       _groq = !!d.groq;
     } catch (_) { return; }
-    let introVisto = false;
-    try { introVisto = localStorage.getItem(LS_INTRO) === '1'; } catch (_) {}
-    if (introAlCargar({ groq: _groq, introVisto }) !== 'aviso') return;
-    try { localStorage.setItem(LS_INTRO, '1'); } catch (_) {}
-    global.toast?.(_t('Para dictar por voz hace falta una clave gratuita de Groq: mantené la tecla de voz y te guío.'), 'info', 7000);
+    // Sin aviso al cargar (introAlCargar): la guía sale al usar la voz.
   }
 
   function abrir() {

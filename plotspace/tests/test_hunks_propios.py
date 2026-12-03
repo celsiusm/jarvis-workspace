@@ -189,10 +189,11 @@ def test_parche_filtrado_aplica_en_git_real(tmp_path):
 
 
 def test_ediciones_ADYACENTES_no_se_parten(tmp_path):
-    """LÍMITE CONOCIDO Y DELIBERADO: git funde en UN solo hunk los cambios de
-    líneas contiguas, así que si dos agentes editan líneas pegadas no hay forma
-    de separarlos por hunk. Ahí NO se stagea nada: mejor pedirle al agente que
-    lo resuelva con el dueño que llevarse el cambio del otro en el commit.
+    """git funde en UN solo hunk los cambios de líneas contiguas. Se parte SOLO
+    con evidencia de cada línea (lo que cada agente reemplazó Y escribió: ver
+    test_hunks_adyacentes.py). Acá las líneas viejas no tienen dueño conocido,
+    así que NO se stagea nada: mejor pedirle al agente que lo resuelva con el
+    dueño que llevarse el cambio del otro en el commit.
 
     (El caller avisa de estos hunks en vez de tragárselos en silencio.)"""
     git, f = _repo(tmp_path, 'a\n  const scrollbar = true;\n'

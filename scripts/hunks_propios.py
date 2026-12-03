@@ -107,14 +107,114 @@ def hunk_es_mio(hunk, fragmentos_mios, fragmentos_ajenos=()) -> bool:
         return False
     if any(_aparece(l, fragmentos_ajenos) for l in candidatas):
         return False                            # ambiguous or outright someone else's
+    # A removed line that only someone else touched is THEIR deletion glued to
+    # my addition (adjacent lines -> one hunk): taking the hunk whole would
+    # commit their deletion under my name. (A removed line I also touched —
+    # I replaced text another agent wrote earlier — is still mine.)
+    if any(_aparece(l, fragmentos_ajenos) and not _aparece(l, fragmentos_mios)
+           for l in quitadas):
+        return False
     return any(_aparece(l, fragmentos_mios) for l in candidatas)
+
+
+# ─── Mixed hunks: two agents on ADJACENT lines ───────────────────────────────
+#
+# git merges changes on contiguous lines into ONE -U0 hunk, so with two agents
+# editing neighbouring lines neither could commit by hunk. A -U0 hunk is a
+# block replacement (old lines -> new lines); when the provenance proves that
+# the block is "mine, then theirs" (or the reverse) at exactly ONE cut point,
+# that cut gives two independent sub-hunks and mine can be staged alone.
+# Every significant line must have evidence for exactly one side (mine XOR
+# someone else's) and the cut must be UNIQUE: a trivial line ('}', blank) on
+# the boundary could belong to either side -> two valid cuts -> not split.
+
+_RE_CABECERA_HUNK = re.compile(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$')
+
+
+def _clase(linea, fragmentos_mios, fragmentos_ajenos):
+    mio = _aparece(linea, fragmentos_mios)
+    ajeno = _aparece(linea, fragmentos_ajenos)
+    if mio and not ajeno:
+        return 'mio'
+    if ajeno and not mio:
+        return 'ajeno'
+    return None                       # both or neither: no evidence
+
+
+def _rango(inicio, n):
+    """-U0 header range: a block of n lines starting at `inicio`; an empty
+    block is written as "after line inicio-1" with count 0."""
+    return f'{inicio},{n}' if n else f'{inicio - 1},0'
+
+
+def partir_hunk_mixto(hunk, fragmentos_mios, fragmentos_ajenos=()):
+    """My sub-hunk of a mixed -U0 hunk (text, applicable alone with
+    --unidiff-zero), or None when it cannot be split SAFELY."""
+    lineas = (hunk or '').split('\n')
+    m = _RE_CABECERA_HUNK.match(lineas[0])
+    if not m:
+        return None
+    cuerpo = [l for l in lineas[1:] if l != '']
+    if any(l.startswith('\\') for l in cuerpo):
+        return None                   # "\ No newline at end of file": not worth the risk
+    viejas = [l[1:] for l in cuerpo if l.startswith('-')]
+    nuevas = [l[1:] for l in cuerpo if l.startswith('+')]
+    # A -U0 hunk is all removals, then all additions (no context lines).
+    if cuerpo != ['-' + l for l in viejas] + ['+' + l for l in nuevas]:
+        return None
+    a, b = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
+    c, d = int(m.group(3)), int(m.group(4) if m.group(4) is not None else 1)
+    if b != len(viejas) or d != len(nuevas):
+        return None
+    if b == 0:
+        a += 1                        # pure insertion: "-a,0" means after line a
+    if d == 0:
+        c += 1
+
+    def clases(lineas_):
+        return [_clase(l, fragmentos_mios, fragmentos_ajenos) if _significativa(l) else '-'
+                for l in lineas_]
+    cv, cn = clases(viejas), clases(nuevas)
+    if None in cv or None in cn:
+        return None                   # a significant line nobody (or everybody) owns
+
+    def lado(cls):
+        sig = {x for x in cls if x != '-'}
+        return sig.pop() if len(sig) == 1 else None
+
+    cortes = []
+    for i in range(b + 1):
+        for j in range(d + 1):
+            if (i, j) in ((0, 0), (b, d)):
+                continue
+            l1, l2 = lado(cv[:i] + cn[:j]), lado(cv[i:] + cn[j:])
+            if l1 and l2 and l1 != l2:
+                cortes.append((i, j, l1))
+    if len(cortes) != 1:
+        return None
+    i, j, l1 = cortes[0]
+    if l1 == 'mio':
+        va, vn, ia, ic = viejas[:i], nuevas[:j], a, c
+    else:
+        va, vn, ia, ic = viejas[i:], nuevas[j:], a + i, c + j
+    cab = f'@@ -{_rango(ia, len(va))} +{_rango(ic, len(vn))} @@{m.group(5)}'
+    return '\n'.join([cab] + ['-' + l for l in va] + ['+' + l for l in vn]) + '\n'
 
 
 def filtrar_parche(diff_texto, fragmentos_mios, fragmentos_ajenos=()):
     """Patch applicable with `git apply --cached --unidiff-zero` containing
-    ONLY my hunks, or None if there are none."""
+    ONLY my hunks, or None if there are none. A hunk where my change and
+    someone else's are glued (adjacent lines) contributes only my part when
+    partir_hunk_mixto can prove the split."""
     cabecera, hunks = partir_diff(diff_texto)
-    mios = [h for h in hunks if hunk_es_mio(h, fragmentos_mios, fragmentos_ajenos)]
+    mios = []
+    for h in hunks:
+        if hunk_es_mio(h, fragmentos_mios, fragmentos_ajenos):
+            mios.append(h)
+            continue
+        sub = partir_hunk_mixto(h, fragmentos_mios, fragmentos_ajenos)
+        if sub:
+            mios.append(sub)
     if not mios:
         return None
     parche = cabecera + ''.join(mios)

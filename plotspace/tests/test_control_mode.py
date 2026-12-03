@@ -707,3 +707,116 @@ def test_comando_con_respuesta_integracion_tmux_real():
         asyncio.run(escenario())
     finally:
         sp.run(['tmux', 'kill-session', '-t', SES], capture_output=True)
+
+
+# ─── seed sin perder salida: la marca del %end ───────────────────────────────
+
+def test_respuesta_con_marca_cuenta_las_salidas_anteriores_al_end():
+    """La captura del seed tiene que saber CUÁNTO output ya está adentro: el que
+    llegó ANTES de su %end. Un %output que viaja en el mismo chunk DESPUÉS del
+    %end se encola antes de que la corrutina del seed despierte — si el seed lo
+    tira con el resto, ese output se PIERDE (el «tick 530» que faltaba al volver
+    a un proyecto con un agente escribiendo)."""
+    import asyncio
+
+    async def escenario():
+        c = _cliente_sin_proc()
+        c._loop = asyncio.get_running_loop()
+        c._despachar(('output', '%1', b'a'))
+        c._despachar(('output', '%1', b'b'))
+        t = asyncio.create_task(c.comando_con_respuesta('capture-pane -p', con_marca=True))
+        await asyncio.sleep(0)
+        c._despachar(('output', '%1', b'c'))          # antes del %end: en la captura
+        c._despachar(('respuesta', ['cap']))
+        c._despachar(('output', '%1', b'd'))          # después: NO está en la captura
+        ok, cuerpo, marca = await t
+        assert ok is True and cuerpo == ['cap']
+        assert marca == 3 and c.salidas == 4
+        # sin con_marca la firma de siempre
+        t2 = asyncio.create_task(c.comando_con_respuesta('display -p x'))
+        await asyncio.sleep(0)
+        c._despachar(('respuesta', ['x']))
+        assert await t2 == (True, ['x'])
+
+    asyncio.run(escenario())
+
+
+def test_descartar_capturado_conserva_lo_que_llego_despues_del_end():
+    import asyncio
+    from plotspace.core.control_mode import descartar_capturado
+
+    async def escenario():
+        cola = asyncio.Queue()
+        for item in (b'c1', '\x1b[?1h', b'c2', b'post1', b'post2'):
+            cola.put_nowait(item)
+        descartar_capturado(cola, 2)          # c1 y c2 están en la captura
+        assert [cola.get_nowait() for _ in range(cola.qsize())] == [b'post1', b'post2']
+
+        # None = todo (camino degradado sin marca); un EOF encolado se conserva
+        for item in (b'x', None):
+            cola.put_nowait(item)
+        descartar_capturado(cola, None)
+        assert cola.qsize() == 1 and cola.get_nowait() is None
+
+        # marca más grande que lo encolado: vacía sin colgarse
+        cola.put_nowait(b'y')
+        descartar_capturado(cola, 5)
+        assert cola.empty()
+
+    asyncio.run(escenario())
+
+
+def test_captura_de_bloque_conserva_el_fin_de_linea_de_la_ultima_fila():
+    """`capture-pane -p` termina CADA fila en \\n (también la fila vacía donde
+    espera el cursor). Por el stream de control esa fila llega como una línea
+    vacía del bloque; unir con '\\n' sin el terminador final dejaba la captura
+    con UNA fila menos y el seed pintaba todo un renglón más abajo que tmux: el
+    CUP del cursor caía SOBRE la última línea con texto → la siguiente salida
+    la pisaba (una línea perdida en cada re-attach) y el eco del shell
+    aparecía en el renglón de arriba («rpython3 …»)."""
+    from plotspace.core.control_mode import armar_seed, captura_de_bloque
+
+    stdout = 'tick 1\ntick 2\n\n'               # lo que da capture-pane por subprocess
+    lineas = ['tick 1', 'tick 2', '']            # el mismo capture como cuerpo de bloque
+    assert captura_de_bloque(lineas) == stdout
+    assert captura_de_bloque([]) == ''
+    # el cursor (fila 2, la vacía) queda DEBAJO de «tick 2», no encima
+    seed = armar_seed(captura_de_bloque(lineas), False, 0, 2, 3)
+    assert seed == 'tick 1\r\ntick 2\r\n\x1b[3;1H' + seed.split('\x1b[3;1H', 1)[1]
+
+
+def test_seed_por_control_igual_al_de_subprocess_tmux_real():
+    """Las dos vías del seed (stream de control y subprocess) deben dar la MISMA
+    captura: con el pane lleno y el cursor en la última fila."""
+    import asyncio
+    import shutil
+    import subprocess as sp
+    if not shutil.which('tmux'):
+        import pytest
+        pytest.skip('sin tmux en el entorno')
+    from plotspace.core.control_mode import ClienteControl, captura_de_bloque
+
+    SES = 'pytest_cm_seed'
+    sp.run(['tmux', 'kill-session', '-t', f'={SES}'], capture_output=True)
+    r = sp.run(['tmux', 'new-session', '-d', '-s', SES, '-x', '40', '-y', '6',
+                'sh -c "seq 1 30; sleep 60"'], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+    async def escenario():
+        for _ in range(100):
+            if '30' in sp.run(['tmux', 'capture-pane', '-p', '-t', f'={SES}:'],
+                              capture_output=True, text=True).stdout:
+                break
+            await asyncio.sleep(0.05)
+        por_stdout = sp.run(['tmux', 'capture-pane', '-p', '-e', '-t', f'={SES}:', '-S', '-50'],
+                            capture_output=True, text=True).stdout
+        c = ClienteControl(SES)
+        c.iniciar(on_output=lambda b: None, on_exit=lambda: None)
+        ok, cuerpo = await c.comando_con_respuesta(f'capture-pane -p -e -t ={SES}: -S -50')
+        await c.cerrar()
+        assert ok and captura_de_bloque(cuerpo) == por_stdout
+
+    try:
+        asyncio.run(escenario())
+    finally:
+        sp.run(['tmux', 'kill-session', '-t', f'={SES}'], capture_output=True)

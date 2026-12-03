@@ -25,4 +25,16 @@ assert.strictEqual(P.proyectoConRuta(lista, '/home/u/a/').id, 1);
 assert.strictEqual(P.proyectoConRuta(lista, '/home/u/c'), null);
 assert.strictEqual(P.proyectoConRuta(null, '/x'), null);
 
+// Una carpeta de la PC pegada en el campo del link: se abre donde está (antes el
+// botón quedaba apagado sin decir por qué).
+assert.strictEqual(P.rutaLocalDe('/home/u/code/app/'), '/home/u/code/app');
+assert.strictEqual(P.rutaLocalDe('  /srv/repo.git '), '/srv/repo.git');
+assert.strictEqual(P.rutaLocalDe('~/code/app', '/home/u'), '/home/u/code/app');
+assert.strictEqual(P.rutaLocalDe('~', '/home/u/'), '/home/u');
+assert.strictEqual(P.rutaLocalDe('~/x', ''), null, 'sin saber el home no se adivina');
+assert.strictEqual(P.rutaLocalDe('file:///tmp/mi%20app'), '/tmp/mi app');
+assert.strictEqual(P.rutaLocalDe('/'), '/');
+for (const no of ['', null, 'https://github.com/a/b', 'git@github.com:a/b.git', 'mi-app', 'C:\\x', 'file://%E0%A4%A'])
+  assert.strictEqual(P.rutaLocalDe(no, '/home/u'), null, String(no));
+
 console.log('proyecto-nuevo: ok');

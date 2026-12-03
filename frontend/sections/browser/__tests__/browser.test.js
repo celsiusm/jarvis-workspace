@@ -108,3 +108,14 @@ console.log('browser layout: OK');
   assert.strictEqual(P.dispositivoValido(null), 'escritorio');
 }
 console.log('browser devices: OK');
+
+// favicons: a public site's comes from the icon service; a LOCAL address
+// (localhost, 127.x, LAN IPs, intranet names) never leaves the machine — asking
+// DuckDuckGo for «localhost:5802.ico» leaked the port and failed every time.
+{
+  assert.strictEqual(P.faviconSrc('https://github.com/x'), 'https://icons.duckduckgo.com/ip3/github.com.ico');
+  for (const u of ['http://localhost:5802/', 'http://127.0.0.1:8000', 'http://192.168.1.20:3000/',
+                   'http://10.0.0.5/', 'http://[::1]:5173/', 'http://mi-pc:8080/', 'http://nas.local/', 'nada'])
+    assert.strictEqual(P.faviconSrc(u), null, u);
+}
+console.log('browser favicons: OK');

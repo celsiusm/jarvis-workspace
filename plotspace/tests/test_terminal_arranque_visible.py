@@ -107,8 +107,10 @@ def _crear_con_mocks(tipo_ia, launch_cmd, env_flag=None):
 def test_claude_visible_shell_pelado_y_tipeo_corto():
     calls = _crear_con_mocks('claude', 'claude --session-id abc-123')
     ns = [c for c in calls if c[:2] == ['tmux', 'new-session']][0]
-    # El pane nace SIN programa: ningún argumento lleva el comando del CLI
-    assert not any('claude' in a for a in ns), ns
+    # El pane nace SIN programa: ningún argumento lleva el comando del CLI.
+    # (Los `-e CLAVE=valor` del entorno no cuentan: una ruta como
+    # `JARVIS_DATA_DIR=…/.claude/worktrees/…/data` no es el CLI.)
+    assert not any('claude' in a for a in ns if '=' not in a), ns
     assert not any('exec bash -l' in a for a in ns), ns
     # ...y el CLI se tipea corto, literal (-l --) + Enter aparte
     sk = [c for c in calls if c[:2] == ['tmux', 'send-keys']]

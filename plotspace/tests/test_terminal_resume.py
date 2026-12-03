@@ -135,7 +135,7 @@ def test_cli_arranca_como_programa_del_pane_sin_eco():
     como programa del pane, NO se tipea → cero eco en la terminal."""
     cmd = "claude --session-id abc-123"
     ns = _argv_new_session(999, launch_auto=cmd)
-    assert ns[-1] == f"{cmd}; exec bash -l", f"el CLI no se lanzó como programa del pane. Argv: {ns}"
+    assert ns[-1] == f"set -m; {cmd}; exec bash -l", f"el CLI no se lanzó como programa del pane. Argv: {ns}"
 
 
 def test_comando_explicito_gana_sobre_autocomputado():
@@ -144,7 +144,41 @@ def test_comando_explicito_gana_sobre_autocomputado():
     explicito = "claude --session-id z9 --dangerously-skip-permissions"
     ns = _argv_new_session(999, comando_cli=explicito,
                            launch_auto="claude")
-    assert ns[-1] == f"{explicito}; exec bash -l", f"el explícito no ganó. Argv: {ns}"
+    assert ns[-1] == f"set -m; {explicito}; exec bash -l", f"el explícito no ganó. Argv: {ns}"
+
+
+def test_job_control_una_sola_vez_aunque_el_comando_ya_lo_traiga():
+    """El orquestador ya manda `set -m; <cli>` (commit 1ca25c9): no se duplica."""
+    ns = _argv_new_session(999, comando_cli="set -m; codex", launch_auto="claude")
+    assert ns[-1] == "set -m; codex; exec bash -l", ns
+
+
+def test_programa_del_pane_queda_en_primer_plano_tmux_real():
+    """Reanudaciones, TERMINALES_ARRANQUE=limpio y qwen corren `bash -c "<cli>;
+    exec bash -l"`. Sin job control el CLI compartía el grupo de procesos de bash:
+    tmux decía «bash» mientras el CLI vivía y la terminal se veía CAÍDA (💀) cada
+    vez que el CLI estaba quieto — enviar_prompt la rechazaba, el mailbox la
+    salteaba y la barra lateral la pintaba de rojo. Con `set -m` el pane reporta
+    el CLI."""
+    import os
+    import shutil
+    import subprocess
+    import time
+    import pytest
+    if not shutil.which('tmux'):
+        pytest.skip('sin tmux')
+    ns = _argv_new_session(999, launch_auto="sleep 30")
+    sock = os.path.join('/tmp', f'jv-setm-{os.getpid()}')
+    try:
+        subprocess.run(['tmux', '-S', sock, 'new-session', '-d', '-s', 'fg', ns[-1]], check=True)
+        time.sleep(0.6)
+        r = subprocess.run(['tmux', '-S', sock, 'list-panes', '-a', '-F',
+                            '#{pane_current_command}'], capture_output=True, text=True)
+        assert r.stdout.strip() == 'sleep', r.stdout
+    finally:
+        subprocess.run(['tmux', '-S', sock, 'kill-server'], capture_output=True)
+        if os.path.exists(sock):
+            os.unlink(sock)
 
 
 def test_terminal_sin_cli_queda_shell_pelado():

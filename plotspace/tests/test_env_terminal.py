@@ -180,3 +180,18 @@ def test_crear_sesion_quita_lo_heredado_del_server_tmux():
     ns = _new_session_con_global('PATH=/usr/bin\nCLAUDE_CODE_CHILD_SESSION=1\nNO_COLOR=1\n')
     assert ns[-7:] == ['env', '-u', 'CLAUDE_CODE_CHILD_SESSION', '-u', 'NO_COLOR',
                        '/bin/bash', '-l'], ns
+
+
+@pytest.mark.usefixtures('motor_tmux')
+def test_el_pane_recibe_el_puerto_real_de_jarvis(monkeypatch):
+    """`jv` y los hooks de los CLIs leen JARVIS_PORT del pane para hablarle a
+    Jarvis. Con `uvicorn --port 5831` sin JARVIS_PORT el pane recibía 3000:
+    `jv estado` → «Connection refused» (reproducido en sandbox), o peor, los
+    hooks escribiendo en OTRO Jarvis que corriera en el 3000."""
+    monkeypatch.delenv('JARVIS_PORT', raising=False)
+    monkeypatch.delenv('JARVIS_BIND_HOST', raising=False)
+    import sys
+    monkeypatch.setattr(sys, 'argv', ['/v/lib/uvicorn/__main__.py', 'plotspace.main:app',
+                                     '--host', '127.0.0.1', '--port', '5831'])
+    ns = _new_session_con_global('PATH=/usr/bin\n')
+    assert 'JARVIS_PORT=5831' in ns, ns

@@ -119,8 +119,16 @@ class TerminalBackend(ABC):
         """Texto visible del pane. `lineas` = cuántas de scrollback hacia
         atrás; None = solo la pantalla. None de retorno = no se pudo."""
 
+    def capturar_varios(self, terminal_ids, lineas: Optional[int] = None,
+                        unir: bool = False) -> Dict[int, Optional[str]]:
+        """Varias pantallas de UNA vez (sincrónico: va en un thread). Mismo
+        texto que `capturar_async` por terminal (`unir` = tmux -J, igual que allá). Una terminal que falta en el
+        resultado (o en None) no se pudo leer en el lote: quien llama la
+        captura sola. Default: {} = el motor no sabe hacerlo en lote."""
+        return {}
+
     async def capturar_async(self, terminal_id: int,
-                             lineas: Optional[int] = None) -> str:
+                             lineas: Optional[int] = None, unir: bool = False) -> str:
         """Igual que `capturar`, para los POLLERS (agent_watch 1s, agent_live y
         dev_detect 2s). Existe aparte porque esos corren en el event loop y no
         pueden pagar un `subprocess.run` sincrónico por terminal por tick.
@@ -130,6 +138,10 @@ class TerminalBackend(ABC):
         conectado. La conciencia ambiental del enjambre (los sonidos, el aura,
         la detección de dev servers) tiene que funcionar con el browser cerrado
         — así que la pantalla la sirve quien SIEMPRE lee la PTY: tmux.
+
+        `unir=True`: las líneas que el ANCHO del pane partió vuelven enteras
+        (tmux `-J`) — lo que leen la Bandeja, la detección de dev servers y el
+        contexto del orquestador es texto, no la grilla de la card.
 
         Default: envolver la versión sincrónica en un thread. Los motores que
         tienen una vía async nativa la pisan."""
@@ -191,6 +203,10 @@ class TerminalBackend(ABC):
 # ══════════════════════════════════════════════════════════════════════════
 #  tmux
 # ══════════════════════════════════════════════════════════════════════════
+
+# Edad máxima de la foto `list-panes` para las lecturas de títulos/comandos
+# (ver TmuxBackend.titulos_vivos). Igual al tick de agent_watch.
+EDAD_FOTO_LECTURAS = 1.0
 
 # Guard de proceso: lo global del server tmux se aplica una vez, no una por
 # terminal (los 11 `set -g` del estilo, repetidos por terminal, eran ruido).
@@ -294,6 +310,7 @@ class TmuxBackend(TerminalBackend):
             print(f'[tmux] Error creando sesión {nombre}: {(r.stderr or "").strip()}')
             return False
 
+        self._foto = None          # la foto cacheada no tiene esta sesión
         self.sanear_sesion(nombre)
         self.preparar_servidor()
         print(f'[tmux] Sesión {nombre} creada en {espec.cwd}')
@@ -308,6 +325,7 @@ class TmuxBackend(TerminalBackend):
         except Exception as e:
             print(f'[tmux] kill-session {session}: excepción {e}')
             return False
+        self._foto = None              # la foto cacheada todavía la tiene viva
         if r.returncode != 0 and 'find' not in (r.stderr or ''):
             print(f'[tmux] kill-session {session} rc={r.returncode}: {(r.stderr or "").strip()}')
         # Verificar el kill: si "no falló" pero la sesión sigue viva (tmux
@@ -361,13 +379,15 @@ class TmuxBackend(TerminalBackend):
         return r.stdout if r.returncode == 0 else None
 
     async def capturar_async(self, terminal_id: int,
-                             lineas: Optional[int] = None) -> str:
+                             lineas: Optional[int] = None, unir: bool = False) -> str:
         """Vía async nativa para los pollers. Es la ÚNICA excepción a la regla
         de `subprocess.run` para tmux (ver CLAUDE.md): `capture-pane` produce
         salida y termina, así que no cuelga como los comandos de control — y
         acá el beneficio es real, son ~3N capturas por segundo que no deben
         pasar por un thread cada una."""
         argv = ['tmux', 'capture-pane', '-t', self._pane_exacto(terminal_id), '-p']
+        if unir:
+            argv.append('-J')          # une las líneas partidas por el ancho del pane
         if lineas == TODO_EL_SCROLLBACK:
             argv += ['-S', '-']
         elif lineas:
@@ -388,6 +408,63 @@ class TmuxBackend(TerminalBackend):
             return ''               # tmux colgado: no acumular procesos/FDs en el poller
         return out.decode(errors='replace') if proc.returncode == 0 else ''
 
+    def capturar_varios(self, terminal_ids, lineas: Optional[int] = None,
+                        unir: bool = False) -> Dict[int, Optional[str]]:
+        """UN proceso `tmux` para N capturas: `display-message` con un marcador
+        aleatorio antes de cada `capture-pane`, todo en una secuencia `;`. Cada
+        cliente tmux cuesta ~2,7 ms de CPU solo en conectarse: con 6 agentes
+        trabajando, agent_watch gastaba 18 ms de CPU por segundo en capturas
+        sueltas; en lote, 3 ms. El texto de cada pane es EXACTAMENTE el de
+        `capturar_async` (bytes decodificados con errors='replace'), así la
+        máquina de estados de agent_watch no ve un cambio falso al alternar.
+
+        tmux corta la secuencia en el primer comando que falla (sesión muerta):
+        lo leído antes vale, esa terminal queda en None y el resto se reintenta
+        en otro lote (como mucho una vuelta por sesión muerta)."""
+        import secrets
+        pendientes = [int(t) for t in dict.fromkeys(terminal_ids)]
+        out: Dict[int, Optional[str]] = {}
+        rango = []
+        if lineas == TODO_EL_SCROLLBACK:
+            rango = ['-S', '-']
+        elif lineas:
+            rango = ['-S', f'-{lineas}']
+        while pendientes:
+            nonce = secrets.token_hex(8)
+            marcas = [f'@@jarvis-lote-{nonce} {tid}@@\n'.encode() for tid in pendientes]
+            argv = ['tmux']
+            for i, tid in enumerate(pendientes):
+                if i:
+                    argv.append(';')
+                argv += ['display-message', '-p', marcas[i][:-1].decode(), ';',
+                         'capture-pane', '-t', self._pane_exacto(tid), '-p',
+                         *(['-J'] if unir else []), *rango]
+            try:
+                r = subprocess.run(argv, capture_output=True, timeout=3.0)
+            except Exception:
+                return out                   # tmux colgado: el resto, de a uno
+            datos = r.stdout or b''
+            inicios = []
+            desde = 0
+            for marca in marcas:
+                pos = datos.find(marca, desde)
+                if pos < 0:
+                    break
+                inicios.append(pos)
+                desde = pos + len(marca)
+            completos = len(inicios) if r.returncode == 0 else len(inicios) - 1
+            for i in range(max(0, completos)):
+                ini = inicios[i] + len(marcas[i])
+                fin = inicios[i + 1] if i + 1 < len(inicios) else len(datos)
+                out[pendientes[i]] = datos[ini:fin].decode(errors='replace')
+            if r.returncode == 0 or not inicios:
+                break
+            # La que cortó la secuencia (su marcador salió, su captura no) no
+            # se pudo leer; las que no llegaron a correr van en otra vuelta.
+            out[pendientes[len(inicios) - 1]] = None
+            pendientes = pendientes[len(inicios):]
+        return out
+
     def listar_sesiones(self) -> Set[str]:
         try:
             r = subprocess.run(
@@ -398,12 +475,16 @@ class TmuxBackend(TerminalBackend):
             return set()
         return set(r.stdout.splitlines()) if r.returncode == 0 else set()
 
-    def comandos_vivos(self) -> Optional[Dict[str, str]]:
-        foto = self._foto_panes()
+    # Títulos y comandos los leen la UI (terminal-titles y /api/agentes, polleados
+    # cada ~3-4 s POR PESTAÑA) y el liveness: una foto de < 1 s (agent_watch la
+    # refresca cada segundo) es la misma respuesta sin forkear. Antes cada poll
+    # tiraba su propio `list-panes -a`: con 3 pestañas, 2,5 forks/s en vez de 1.
+    def comandos_vivos(self, max_edad: float = EDAD_FOTO_LECTURAS) -> Optional[Dict[str, str]]:
+        foto = self._foto_panes(max_edad)
         return None if foto is None else {s: v['comando'] for s, v in foto.items()}
 
-    def titulos_vivos(self) -> Dict[str, str]:
-        foto = self._foto_panes()
+    def titulos_vivos(self, max_edad: float = EDAD_FOTO_LECTURAS) -> Dict[str, str]:
+        foto = self._foto_panes(max_edad)
         return {} if foto is None else {s: v['titulo'] for s, v in foto.items()}
 
     def actividad_panes(self, max_edad: float = 0.0) -> Optional[Dict[str, int]]:
@@ -545,6 +626,7 @@ class TmuxBackend(TerminalBackend):
         reconcile). Target exacto, mismo motivo que `_target_exacto`."""
         subprocess.run(['tmux', 'kill-session', '-t', f'={nombre}'],
                        capture_output=True, timeout=TIMEOUT_CONTROL)
+        self._foto = None
 
     # ── plomería ─────────────────────────────────────────────────────────
     @staticmethod

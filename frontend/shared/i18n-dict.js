@@ -1080,7 +1080,6 @@
     // ── Liquid Glass + pliegue de CLIs + aviso de voz (2026-09) ──
     "Material de vidrio translúcido en barras, paneles, modales y botones. Apagado: superficies sólidas.": "Translucent glass material on bars, panels, dialogs and buttons. Off: solid surfaces.",
     "Ocultar los que faltan instalar": "Hide the ones not installed",
-    "Para dictar por voz hace falta una clave gratuita de Groq: mantené la tecla de voz y te guío.": "Voice dictation needs a free Groq key: hold your voice key and I'll walk you through it.",
     // ── Estudio de extensiones (skills multi-IA, plugins, marketplace) ──
     "Estudio de extensiones": "Extensions studio",
     "Mapa de lectores": "Readers map",
@@ -2498,4 +2497,43 @@
     "Tablet · 768 px": "Tablet · 768 px",
     "Teléfono · 390 px": "Phone · 390 px",
   });
+  // E2E campaign — persistent Agents (queue, denials, control wait, models)
+  window.JarvisI18n.agregar({
+    "Denegado": "Denied",
+    "Espera que le devuelvas el navegador": "Waiting for you to hand back the browser",
+    "Espera que le devuelvas su escritorio": "Waiting for you to hand back its desktop",
+    "Devolver el control": "Hand back control",
+    "Buscando los modelos de OpenCode…": "Looking for OpenCode's models…",
+    "OpenCode tardó demasiado en listar sus modelos.": "OpenCode took too long to list its models.",
+    "No pude leer los modelos de OpenCode.": "Couldn't read OpenCode's models.",
+    "No disponible": "Not available",
+    "Silenciada hasta las {x}": "Muted until {x}",
+  });
 })();
+
+// ── E2E «ajustes» (2026-12): Settings, Memory, Jarvis chat, cross-cutting UX ──
+window.JarvisI18n && window.JarvisI18n.agregar({
+  "{k} ya se usa. Probá otra tecla.": "{k} is already taken. Try another key.",
+  "Esa tecla se usa para escribir. Probá Alt, Ctrl o una tecla de función.": "That key is for typing. Try Alt, Ctrl or a function key.",
+  "archivo de instrucciones": "instructions file",
+  "archivos de instrucciones": "instructions files",
+  "Categoría": "Category",
+  "Automática (por los tags)": "Automatic (from the tags)",
+  "autor: usuario · estado: vigente": "author: user · state: current",
+  "Sesión vencida — volvé a iniciar sesión": "Session expired — sign in again",
+  // Literals passed to t() that the dictionary didn't have (static scan of frontend/)
+  "Pensando…": "Thinking…",
+  "Conectar {cli}": "Connect {cli}",
+  "Conversaciones": "Conversations",
+  "revisar": "check it",
+  "nunca": "never",
+  // The Jarvis chat follows up on its own agents' closures
+  "{n} terminó su tarea.": "{n} finished its task.",
+  "{n} se trabó: {m}": "{n} got stuck: {m}",
+  "{n} tuvo un error: {m}": "{n} hit an error: {m}",
+});
+
+// e2e «codigo» (2026-12): Nuevo proyecto — a local folder pasted in the link field.
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  "Es una carpeta de esta PC: se abre donde está, sin copiar nada.": "It's a folder on this PC: it opens where it is, nothing is copied.",
+});

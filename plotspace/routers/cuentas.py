@@ -209,8 +209,18 @@ async def iniciar_login(body: IniciarLogin):
     # (+ el device-code si el CLI usa device-auth, p.ej. codex).
     url, paste, codigo = await cli_login.iniciar(tipo)
     if not url:
-        raise HTTPException(status_code=502,
-                            detail="No se pudo obtener la página de login del CLI")
+        # The usual reason on a fresh machine: the CLI isn't installed — say
+        # THAT (it used to be «couldn't get the login page» either way).
+        from plotspace.core import clis
+        from plotspace.core.idioma_ui import L
+        cli = next((c for c in await asyncio.to_thread(clis.detectar) if c.get('id') == tipo), None)
+        if cli and cli.get('instalado') is False:
+            n = cli.get('nombre') or tipo
+            raise HTTPException(status_code=409, detail=L(
+                f"{n} no está instalado: instalalo desde «Nuevo agente» (Ctrl+\\) y volvé a intentar.",
+                f"{n} isn't installed: install it from «New agent» (Ctrl+\\) and try again."))
+        raise HTTPException(status_code=502, detail=L(
+            "No se pudo obtener la página de login del CLI", "Couldn't get the CLI's login page"))
     _watchers[tipo] = asyncio.create_task(
         _watch_y_emitir(tipo, conocidos, email_previo, huella_previa, body.label))
     return {"ok": True, "tipo": tipo, "url": url, "paste": paste, "codigo": codigo,

@@ -41,6 +41,9 @@ assert.strictEqual(I.estadoFila(cursor, { hayProyecto: false }).accionable, fals
 // ── nombre de la terminal ──
 assert.strictEqual(I.nombreTerminal(falta()), 'Instalar Claude Code');
 assert.strictEqual(I.nombreTerminal(null), 'Instalar');
+// in the UI language: the name goes to the DB (it's data from then on), so it's
+// translated when the terminal is created — English UI → «Install Claude Code»
+assert.strictEqual(I.nombreTerminal(falta(), (s) => (s === 'Instalar' ? 'Install' : s)), 'Install Claude Code');
 
 // ── recienInstalados: avisa solo lo que PASÓ de faltar a estar ──
 const antes = [{ id: 'claude', instalado: false }, { id: 'codex', instalado: false }, { id: 'qwen', instalado: true }];

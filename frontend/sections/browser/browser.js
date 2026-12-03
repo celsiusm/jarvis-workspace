@@ -74,9 +74,15 @@
     } catch { /* origin raro */ }
     return u.toString();
   }
+  // A LOCAL address never goes to the icon service (it can't see it anyway, and
+  // the request would leak the host:port): loopback, IPs, intranet names, .local.
   function faviconSrc(url) {
-    try { return `https://icons.duckduckgo.com/ip3/${new URL(url).host}.ico`; }
-    catch { return null; }
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    const h = u.hostname.toLowerCase();
+    if (!h || !h.includes('.') || h.endsWith('.local') || h.endsWith('.localhost')
+        || /^[\d.]+$/.test(h) || h.startsWith('[')) return null;
+    return `https://icons.duckduckgo.com/ip3/${u.host}.ico`;
   }
   // ── Paneles divididos (puro) ─────────────────────────────────────
   // El server no baja de 240×160 por sesión: una celda menor se vería estirada. Por
@@ -194,7 +200,11 @@
     try { const g = localStorage.getItem(LS_LAYOUT); if (g && /^[1-4]$/.test(g)) _layoutPref = g; } catch { /* noop */ }
     try { _disp = dispositivoValido(localStorage.getItem(LS_DISP)); } catch { /* noop */ }
     _montar();
-    window.addEventListener('jarvis:lang', () => { if (_montado) { _renderTabs(); _renderLayoutBtns(); } });
+    window.addEventListener('jarvis:lang', () => {
+      if (!_montado) return;
+      _tabs.forEach((t) => { if (t.start) t.start.innerHTML = _htmlInicio(); });
+      _renderTabs(); _renderLayoutBtns();
+    });
     if (_pendienteUrl) { const u = _pendienteUrl; _pendienteUrl = null; setUrl(u); }
   }
 
@@ -299,6 +309,21 @@
     return tab;
   }
 
+  // The empty page of a tab. Built in the CURRENT language (_L), so it is
+  // repainted on 'jarvis:lang' — the DOM engine only translates ES→EN, and after
+  // a live switch back to Spanish it stayed in English.
+  function _htmlInicio() {
+    return `
+          <div class="logo">${SVG.monitor}</div>
+          <h2>${_L('Un browser de verdad', 'A real browser')}</h2>
+          <p>${_L('Escribí una URL o una búsqueda arriba. Entra cualquier sitio: X, YouTube, Google…',
+                  'Type a URL or a search above. Loads any site: X, YouTube, Google…')} <code>localhost:5173</code> ${_L('también.', 'too.')}</p>
+          <div class="br-chips">
+            <button class="br-chip" type="button" data-chip="youtube">${SVG.play} YouTube</button>
+            <button class="br-chip" type="button" data-chip="busqueda">${SVG.lupa} ${_L('Buscá en la web', 'Search the web')}</button>
+          </div>`;
+  }
+
   function _crearCelda(tab) {
     const cell = document.createElement('div');
     cell.className = 'br-cell';
@@ -311,16 +336,7 @@
       </div>
       <div class="br-body">
         <img class="br-frame" alt="" hidden>
-        <div class="br-start">
-          <div class="logo">${SVG.monitor}</div>
-          <h2>${_L('Un browser de verdad', 'A real browser')}</h2>
-          <p>${_L('Escribí una URL o una búsqueda arriba. Entra cualquier sitio: X, YouTube, Google…',
-                  'Type a URL or a search above. Loads any site: X, YouTube, Google…')} <code>localhost:5173</code> ${_L('también.', 'too.')}</p>
-          <div class="br-chips">
-            <button class="br-chip" type="button" data-chip="youtube">${SVG.play} YouTube</button>
-            <button class="br-chip" type="button" data-chip="busqueda">${SVG.lupa} ${_L('Buscá en la web', 'Search the web')}</button>
-          </div>
-        </div>
+        <div class="br-start">${_htmlInicio()}</div>
       </div>`;
     tab.cell = cell;
     tab.head = cell.querySelector('.br-pane-h');
@@ -405,6 +421,10 @@
     });
     _renderLayoutBtns();
     _renderTabs();
+    // The cells changed size but the grid didn't (2 → 4 panes keeps its box): the
+    // ResizeObserver stays quiet, so each remote page is resized from here —
+    // otherwise it kept the old viewport and the frame was drawn squashed.
+    _programarResize();
   }
 
   function _renderLayoutBtns() {

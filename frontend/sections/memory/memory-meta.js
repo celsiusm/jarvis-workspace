@@ -141,10 +141,18 @@
     return Object.keys(m).filter(s => m[s].includes(k)).sort();
   }
 
+  // Kinds that INFORM but are not a problem: an orphan (no [[link]] in or out)
+  // is the normal shape of a note — the protocol asks for ONE short note, never
+  // for links. Their chip still filters the list; they don't dent the score
+  // nor paint a warning dot on the row.
+  const INFORMATIVOS = new Set(['huerfanas']);
+  const esProblema = (k) => !INFORMATIVOS.has(k);
+
   // Pulso de salud: % de memorias sin ningún problema del linter.
   function puntajeSalud(salud, total) {
     if (!total) return null;
-    const conProblemas = Object.keys(marcasSalud(salud)).length;
+    const marcas = marcasSalud(salud);
+    const conProblemas = Object.keys(marcas).filter(s => marcas[s].some(esProblema)).length;
     const sanas = Math.max(0, total - conProblemas);
     return { pct: Math.round(sanas / total * 100), sanas: sanas, conProblemas: conProblemas };
   }
@@ -245,7 +253,7 @@
   }
 
   const api = { problemasSalud, slugDeLink, CATEGORIAS, categoria, contarCategorias, estadoDe, esLeccion,
-    filtrar, contarEstados, conexiones, marcasSalud, slugsDe, puntajeSalud, fechaRelativa, escHTML, markdown };
+    filtrar, contarEstados, conexiones, marcasSalud, slugsDe, puntajeSalud, esProblema, fechaRelativa, escHTML, markdown };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.JarvisMemoryMeta = api;
 

@@ -163,6 +163,20 @@ async def editar(rid: str, datos: dict = Body(...)):
     return R.dto(r)
 
 
+@router.post('/api/rutinas/{rid}/silenciar')
+async def silenciar(rid: str, datos: dict = Body(default={})):
+    """«Silenciar 1 h»: pausa la vigilancia y el server la reanuda sola al vencer."""
+    r = _rutina(rid)
+    try:
+        r = R.silenciar(rid, (datos or {}).get('minutos', 60))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    await R.emitir_cambio(r['agente_id'])
+    return R.dto(r)
+
+
 @router.delete('/api/rutinas/{rid}')
 async def borrar(rid: str):
     r = _rutina(rid)

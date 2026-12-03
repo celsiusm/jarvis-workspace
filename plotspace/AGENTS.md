@@ -40,6 +40,13 @@ plotspace/
 │   │                # shared memory: zero-API recall (BM25) · health + auto-archive · categories · seed · repo scan
 │   ├── database.py  # SQLite WAL (DB_PATH → data/jarvis.db), get_db(), init_db(), purgar_task_events()
 │   ├── events.py    # EventBroadcaster (WebSocket per project_id), singleton `broadcaster`
+│   ├── autoria.py   # Review's DURABLE authorship of uncommitted changes (data/review-autoria.json):
+│   │                # agent_live's ownership expires in 10 min and dies on restart; review/by-agent
+│   │                # adds this one so agents keep their groups. Pruned by Review (committed = gone)
+│   ├── escucha.py   # host/port THIS server listens on, resolved like uvicorn (LAST --host, UVICORN_HOST):
+│   │                # the token gate, the panes' JARVIS_PORT (jv + CLI hooks) and dev_detect read it
+│   ├── pane_capture.py # shared pane capture; captures requested together go out in ONE tmux process
+│   │                # (TmuxBackend.capturar_varios, byte-identical to the single capture)
 │   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH) + es_ruta_webhook
 │                    #   (POST /hooks/{token} is EXEMPT from token+Host on purpose: the URL token is the credential)
 ├── routers/         # one router per area (18): orchestrator, terminals, agentes, rutinas,
@@ -73,6 +80,21 @@ plotspace/
   `agentes_computadora.con_recibo` (receipts). Xvfb/xdotool/import/notify-send/powershell are blocking:
   `subprocess.run` inside `asyncio.to_thread`, Popen only for long-lived processes (Xvfb, openbox, apps).
 
+## Terminals: attach, capture, liveness (rules)
+- **Seed of an attach** (`terminals._sesion_control` + `core/control_mode`): a control-mode capture is a
+  `%begin/%end` block — turn it into text with `captura_de_bloque` (every row ends in `\n`, the empty cursor
+  row too; a plain `'\n'.join` drops a row and the seed lands one line off). After the capture, drop from the
+  WS queue only what came before its `%end` (`comando_con_respuesta(..., con_marca=True)` +
+  `descartar_capturado`): output in the same chunk after `%end` must still be sent.
+- **Pane text for pollers** (`pane_capture`) is captured with `-J` (`capturar_async(unir=True)`): wrapped
+  lines come back whole (Bandeja questions, URLs, limits). The seed keeps the raw grid (no `-J`).
+- **Resize ≠ work:** every WS resize/attach calls `agent_watch.registrar_resize`; for `RESIZE_GRACIA_S` the
+  pane's new screen is the baseline (no «trabajando», a pending «terminé» re-bases).
+- **Pane programs run with job control:** `set -m; <cli>; exec bash -l` (resumes, `limpio`, qwen, Jarvis
+  agents) — without it tmux reports `bash` and an idle CLI looks crashed.
+- `wip_snapshots` signs its internal commit as Jarvis when git has no identity (new machines); Review's
+  commit unstages what it staged if git refuses the commit.
+
 ## Verification
 `python3 -c "import plotspace.main"` + run the suite: `python -m pytest`
 (or `for t in plotspace/tests/test_*.py; do python3 "$t"; done`).
@@ -81,6 +103,15 @@ plotspace/
 - A routine run is ALWAYS enqueued through `agentes.motor.enviar(..., rol='rutina', meta={fuente, ejecucion_id, …})` —
   never run a turn on the side. The person's messages jump ahead of queued automated entries; nothing interrupts
   the running turn. Missed runs are `saltada`, never replayed.
+- Queue order in the chat: when the worker pops an entry that waited, `agentes.marcar_envio` stamps
+  `meta.tras` (the last message id at that moment) and emits `agente_mensaje_actualizado`; the UI orders by it
+  and hides ids still in `cola`. Stop (`motor.parar(aid, devolver=True)`) DELETES the entries that never ran and
+  emits `agente_cola` with `quitados` + `devolver` (the UI hands the person's text back to the composer).
+- An acting tool waiting for the person to hand back the browser/desktop goes through `motor.espera_control(aid,
+  fuente, esperando)`: the agent's `estado` is `esperando` and `agente_estado` carries `control` (fila ámbar,
+  Bandeja, «Devolver el control»). A denied tool is noted in `turno['denegados']` → its step is `denegado`.
+- «Silenciar 1 h» is server-side: `POST /api/rutinas/{rid}/silenciar {minutos}` pauses it with
+  `cursor.silencio_hasta`; `vigilancias.tick` → `rutinas.reanudar_silenciadas` resumes it; DTO `silenciada_hasta`.
 - Third-party text (webhook body, mail, page) reaches the agent wrapped as DATA (`<webhook-payload>`,
   `<correos-nuevos>`, `<cambio-de-pagina>`, closing tags escaped) and those turns force approval for acting tools
   (`turno['terceros']`); approvals in unattended turns expire after 30 min (`EXPIRA_DESATENDIDO_S`).

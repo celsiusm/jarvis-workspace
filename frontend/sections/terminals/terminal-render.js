@@ -228,7 +228,34 @@
     return mo;
   }
 
-  const api = { STARVE_MS, pintarYa, blindarRenderStarvation,
+  /**
+   * Deja en no-op los callbacks de rAF del Viewport de xterm 5.3 que dispose()
+   * NO cancela (el syncScrollArea agendado por su constructor y el _innerRefresh
+   * de cada _refresh). Sin esto, una terminal desmontada antes de que corran
+   * (cambio de proyecto rápido) tira «Cannot read properties of undefined
+   * (reading 'dimensions')» al leer su RenderService ya destruido. Los closures
+   * llaman `this.syncScrollArea()`/`this._innerRefresh()` por propiedad, así que
+   * pisar esas propiedades en la instancia los apaga. Llamar justo ANTES de
+   * term.dispose(). Nunca tira (otro xterm sin estos internals = no-op).
+   */
+  function apagarViewport(term) {
+    try {
+      const vp = term && term._core && term._core.viewport;
+      if (!vp) return;
+      const id = vp._refreshAnimationFrame;
+      if (id != null) {
+        const w = (term._core._coreBrowserService && term._core._coreBrowserService.window) || global;
+        try { w.cancelAnimationFrame(id); } catch (_) {}
+        vp._refreshAnimationFrame = null;
+      }
+      const nada = () => {};
+      vp.syncScrollArea = nada;
+      vp._refresh = nada;
+      vp._innerRefresh = nada;
+    } catch (_) { /* internals distintos: nada que apagar */ }
+  }
+
+  const api = { STARVE_MS, pintarYa, blindarRenderStarvation, apagarViewport,
                 debeRepintarAlMostrar, repintarAlMostrar, blindarContextoCanvas,
                 blindarWipeCanvas };
   global.TerminalRender = Object.assign(global.TerminalRender || {}, api);

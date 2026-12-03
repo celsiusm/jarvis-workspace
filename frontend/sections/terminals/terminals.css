@@ -152,19 +152,24 @@
 .term-conectando .skeleton:nth-child(3) { width: 30%; }
 
 /* Reconnect overlay inside the card */
+/* It sits on the terminal canvas (graphite in BOTH modes; white with «Terminal
+   clara»): text and lines derive from --ob-term-fg, not the UI's --ob-fg-* —
+   in light mode those are dark and the text vanished on graphite. */
 .term-reconnect { position: absolute; inset: 0; z-index: 4;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2);
   background: color-mix(in oklch, var(--ob-bg-terminal) 88%, transparent);
-  color: var(--ob-fg-2); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui);
+  color: color-mix(in oklch, var(--ob-term-fg) 78%, transparent); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui);
   animation: ob-fade-in var(--dur-2) var(--ease-out); }
 .term-reconnect svg { color: var(--ob-work); }
-.term-reconnect-txt { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
-.term-reconnect-txt b { font-weight: 500; color: var(--ob-fg-1); }
-.term-reconnect-txt span { font-size: var(--text-xs); color: var(--ob-fg-3); }
+.term-reconnect-txt { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center;
+  max-width: 100%; padding: 0 var(--sp-3); box-sizing: border-box; overflow-wrap: anywhere; }
+.term-reconnect-txt b { font-weight: 500; color: var(--ob-term-fg); }
+.term-reconnect-txt span { font-size: var(--text-xs); color: color-mix(in oklch, var(--ob-term-fg) 68%, transparent); }
 .term-reconnect-btn { display: inline-flex; align-items: center; gap: var(--sp-1_5); height: var(--h-sm); margin-top: var(--sp-1);
-  padding: 0 var(--sp-2); border: 1px solid var(--ob-line-2); border-radius: var(--radius-sm); background: transparent;
-  color: var(--ob-fg-1); font: 500 var(--text-sm)/1 var(--font-ui); cursor: default; }
-.term-reconnect-btn:hover { background: var(--ob-hover); border-color: var(--ob-line-3); color: var(--ob-fg-0); }
+  padding: 0 var(--sp-2); border: 1px solid color-mix(in oklch, var(--ob-term-fg) 28%, transparent); border-radius: var(--radius-sm); background: transparent;
+  color: var(--ob-term-fg); font: 500 var(--text-sm)/1 var(--font-ui); cursor: default; }
+.term-reconnect-btn:hover { background: color-mix(in oklch, var(--ob-term-fg) 10%, transparent);
+  border-color: color-mix(in oklch, var(--ob-term-fg) 45%, transparent); }
 
 /* File drop on a terminal: a hairline frame + a centred card. No blur. */
 .terminal-body.drag-over { box-shadow: inset 0 0 0 1px var(--ob-accent); }

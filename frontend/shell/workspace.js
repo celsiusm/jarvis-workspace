@@ -8,7 +8,9 @@ let projectId = new URLSearchParams(location.search).get('id');
 function _reportarIdioma() {
   try {
     const lang = window.JarvisI18n?.lang?.() === 'en' ? 'en' : 'es';
-    fetch('/api/system/idioma', {
+    // Exposed so a view that repaints with server-born text (Settings) can wait
+    // for the server to know the new language first.
+    window._idiomaReportado = fetch('/api/system/idioma', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ lang }), keepalive: true,
     }).catch(() => {});
@@ -204,6 +206,27 @@ let ttsActivo     = false;
 // deslizante — window.JarvisSlideEditor; el Monaco del dock se retiró.)
 
 const chatSesiones = {};
+// The Jarvis chat survives a reload: each project's thread lives in localStorage
+// (last 60 messages, text capped) and comes back on load — the history the
+// orchestrator gets as context comes back with it.
+const _CHAT_LS = (pid) => `jarvis.chat.${pid}`;
+function _sesionChat(pid) {
+  if (!chatSesiones[pid]) {
+    let s = [];
+    try {
+      const v = JSON.parse(localStorage.getItem(_CHAT_LS(pid)) || '[]');
+      if (Array.isArray(v)) s = v.filter((m) => m && typeof m.rol === 'string' && typeof m.texto === 'string');
+    } catch (_) {}
+    chatSesiones[pid] = s;
+  }
+  return chatSesiones[pid];
+}
+function _guardarChat(pid) {
+  try {
+    const s = (chatSesiones[pid] || []).slice(-60).map((m) => ({ rol: m.rol, texto: String(m.texto || '').slice(0, 8000) }));
+    localStorage.setItem(_CHAT_LS(pid), JSON.stringify(s));
+  } catch (_) {}
+}
 
 // mapeo recording→listening para el panel que maneja voz distinto
 const _SPHERE_MAP = { wake: 'idle', idle: 'idle', recording: 'listening', processing: 'processing', responding: 'responding' };
@@ -398,8 +421,8 @@ function setEstado(estado) {
 // ─── Chat — delega al OrchestratorPanel ──────────────────────────
 
 function agregarMensajeChat(rol, texto, extras) {
-  if (!chatSesiones[projectId]) chatSesiones[projectId] = [];
-  chatSesiones[projectId].push({ rol, texto });
+  _sesionChat(projectId).push({ rol, texto });
+  _guardarChat(projectId);
   _renderMensaje(rol, texto, extras);
 }
 
@@ -510,7 +533,17 @@ function conectarEventosWs() {
     }
 
     if (data.type === 'task_event') {
-      // Silenciado en el chat — el progreso se ve en el monitor de Tasks.
+      // The Jarvis chat follows up on the agents IT launched (origen 'jarvis'):
+      // one line per closure, with the reason when it got stuck. (It used to stay
+      // silent «because the Tasks monitor shows it» — that monitor is gone.)
+      if (data.origen === 'jarvis' && data.terminal_id != null) {
+        const n = data.terminal_nombre || `#${data.terminal_id}`;
+        const m = String(data.motivo || '').trim() || '—';
+        const plantilla = data.event === 'TASK_DONE' ? '{n} terminó su tarea.'
+          : data.event === 'TASK_BLOCKED' ? '{n} se trabó: {m}' : '{n} tuvo un error: {m}';
+        agregarMensajeChat('jarvis', _sbT(plantilla).replace('{n}', () => n).replace('{m}', () => m));
+        window.JarvisDock?.notify?.('jarvis', 1);
+      }
       // Sonido de notificación: el agente avisa que terminó (o que necesita atención).
       if (data.event === 'TASK_DONE') _sonarFinDedup(data.terminal_id);
       else sonarEventoTarea(data.event);
@@ -836,7 +869,7 @@ window.JarvisSonido = {
 function _restaurarChat() {
   const p = _panel();
   if (!p) return;
-  const sesion = chatSesiones[projectId];
+  const sesion = _sesionChat(projectId);
   if (sesion?.length > 0) {
     p.setMessages(sesion.map((m, i) => ({
       id:        `restore-${projectId}-${i}`,
@@ -2008,11 +2041,21 @@ window.addEventListener('jarvis:lang', () => renderSidebar());
 //  terminal, el modal era redundante.)
 
 
+// A modal dialog (shared/ui.js dialogo/confirmar/pedirTexto, the account and
+// voice setup dialogs) is open: the workspace shortcuts stand down.
+function _hayDialogo() { return !!document.querySelector('.dialog-scrim'); }
+
 // Shortcuts globales: ⌘P panel · ⌘K palette · ⌘. code ⇄ agents · ⌘, settings ·
 // ⌘1-9 = jump al N-ésimo. CAPTURE so ⌘P wins over the native print dialog.
 document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
   if (!mod) return;
+  // Rebinding a shortcut (Settings → Teclado): the chord belongs to the capture,
+  // which refuses the taken ones — Ctrl+K used to open the palette instead.
+  // A modal dialog is modal for the keyboard too: Ctrl+. used to stack a second
+  // «Nuevo agente» dialog and Ctrl+, opened Settings under it (Esc then did nothing).
+  if (_capturando) return;
+  if (_hayDialogo()) { if (e.key === 'p' || e.key === 'P') e.preventDefault(); return; }   // no print dialog either
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
     // From anywhere but Monaco: a text field has no use for ⌘. / ⌘, and the agent
     // chat focuses its composer on open — guarding fields left you stuck in agent mode.
@@ -2859,6 +2902,8 @@ function _detectarRutasEnTexto(texto) {
   let m;
   while ((m = re.exec(texto)) !== null) {
     const p = m[1].trim();
+    // «/status», «/clear»: a chat command, not a file (it cost a 404 per send).
+    if (/^\/[A-Za-z][\w-]*$/.test(p)) continue;
     if (p.length > 3 && !p.endsWith('/')) rutas.add(p);
   }
   return [...rutas].slice(0, 5);
@@ -2893,7 +2938,7 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
 
   // Turnos PREVIOS del thread (capturados ANTES de pushear el mensaje actual):
   // le dan memoria conversacional al orquestador. El server sanea y capea igual.
-  const historial = (chatSesiones[pid] || []).slice(-12).map(m => ({
+  const historial = _sesionChat(pid).slice(-12).map(m => ({
     role: m.rol === 'jarvis' ? 'assistant' : 'user',
     content: String(m.texto || '').slice(0, 4000),
   }));
@@ -2942,7 +2987,7 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
       console.warn('[orch] streaming no disponible → fallback /chat:', errStream?.message || errStream);
       data = await _chatNoStream(body);
       if (pid === projectId) agregarMensajeChat('jarvis', data.response);
-      else { (chatSesiones[pid] ||= []).push({ rol: 'jarvis', texto: data.response }); }
+      else { _sesionChat(pid).push({ rol: 'jarvis', texto: data.response }); _guardarChat(pid); }
     }
 
     if (data?.error_codigo && pid === projectId) _accionErrorChat(data.error_codigo);
@@ -3067,7 +3112,8 @@ async function _chatStream(body, pid, signal) {
              created_terminals: [], closed_all: false };
   }
   mostrar(done.response || acumulado);   // texto final autoritativo
-  (chatSesiones[pid] ||= []).push({ rol: 'jarvis', texto: done.response || acumulado });
+  _sesionChat(pid).push({ rol: 'jarvis', texto: done.response || acumulado });
+  _guardarChat(pid);
   return done;
 }
 
@@ -3570,6 +3616,7 @@ window.JarvisNuevoAgente = _abrirQuickPicker;
 // onPress de CONTROLS sea real y no engañe a futuros mantenedores.
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+  if (_capturando || _hayDialogo()) return;   // capturing the chord / a modal dialog owns the keys
   const binding = _controlBindings['quick-terminal'];
   if (!binding || binding.type !== 'key' || e.code !== binding.value) return;
   // Guard puro (testeado en Node): bloquea en campos de texto reales pero NO en
@@ -3654,6 +3701,7 @@ window.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
   if (!(e.key === 'b' || e.key === 'B' || e.code === 'KeyB')) return;
+  if (_hayDialogo()) return;
   // TEXTAREA incluye el xterm-helper-textarea: con foco en una terminal el
   // atajo NO togglea (el usuario puede estar en nano/htop usando Ctrl+B).
   const tag = document.activeElement?.tagName;
@@ -3720,7 +3768,8 @@ window._orchOnHeaderAction = async (action) => {
 
 function nuevaConversacion() {
   window.jarvisPanel?.clearMessages?.();
-  if (chatSesiones[projectId]) chatSesiones[projectId] = [];
+  chatSesiones[projectId] = [];
+  _guardarChat(projectId);
   agregarMensajeChat('jarvis', '¿Qué hacemos, señor?');
 }
 
@@ -4804,7 +4853,19 @@ function _iniciarCaptura(id) {
     if (e.key === 'Escape') { _cancelarCaptura(); cleanup(); return; }
     e.preventDefault();
     e.stopPropagation();
-    if (!e.code || e.code === 'Unidentified') return;
+    // Pure decision (shell/ptt-captura.js): the Ctrl of «Ctrl + Y» is not the
+    // key; a chord the workspace already uses or a key you type with is refused
+    // with the reason, and the capture keeps listening.
+    const d = window.PttCaptura?.decisionTecla?.({ code: e.code, modo: ctrl.mode })
+      ?? { accion: (!e.code || e.code === 'Unidentified') ? 'esperar' : 'bindear' };
+    if (d.accion === 'esperar') return;
+    if (d.accion === 'rechazar') {
+      const _t = window.JarvisI18n?.t || ((s) => s);
+      toast(d.motivo === 'ocupado'
+        ? _t('{k} ya se usa. Probá otra tecla.').replace('{k}', d.atajo)
+        : _t('Esa tecla se usa para escribir. Probá Alt, Ctrl o una tecla de función.'), 'warning', 4000);
+      return;
+    }
     _controlBindings[id] = { type: 'key', value: e.code };
     _guardarBinding(id, _controlBindings[id]);
     _detenerCaptura();

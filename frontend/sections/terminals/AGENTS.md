@@ -21,6 +21,13 @@ Rendering of the terminals (xterm.js) + dashboard-like layout engine.
       that ALWAYS fills the container. On add/remove it re-tiles in a balanced
       grid (`cols=ceil(√N)`, last row stretches; max 9). Resize = panel divider
       (the neighbor shrinks/grows, doesn't move). Drag = swaps cells.
+    - **No room → temporary arrangement** (`ajusteEstrecho`, pure + tested): while any
+      card of the person's layout would be under `ESTRECHO_W` (180 px; xterm <20 cols is
+      unusable) — many terminals + editor/dock, small window, 150% scale — `render()`
+      shows the fewest balanced rows where every card fits (height floor `ESTRECHO_H`
+      = chrome + 5 rows), same reading order. Never persisted; walls and drag are off
+      while it shows; the saved layout returns when there is room. The grid lays out as
+      soon as it is measurable (> 0), not from a cell's minimum.
   - `quick-picker.js` — «Nuevo agente» (`.qp-overlay`). Exposes
     `window.QuickPicker` with `abrir()`, `cerrar()`, `init()`. Opens with Ctrl+\\
     (binding `jarvis.control.quick-terminal`), the sidebar and the empty-project
