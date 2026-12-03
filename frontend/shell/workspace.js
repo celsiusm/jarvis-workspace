@@ -147,9 +147,6 @@ let _micVozTs = 0;              // performance.now() del último frame CON voz (
 let _tailT = null;              // timer único de la cola post-soltar (el tope)
 let _tailIntervalo = null;      // checker del cierre temprano por silencio
 let _tailCerrar = null;         // frena la cola YA (la usan un hold nuevo / el discard)
-// Timing del dictado (release → texto listo): va al dictado-log para medir la
-// latencia REAL con el mic del usuario.
-let _dictadoT0 = 0;
 // Transcripción TEMPRANA: el fetch a /transcribe arranca apenas cierra la cola
 // (audio completo), antes de que procesarAudio lo espere. {gen, promesa} o null.
 let _precisoFetch = null;
@@ -970,7 +967,6 @@ async function inicializar() {
       _micSoltado = true;
       const recVivo = mediaRecorder && mediaRecorder.state !== 'inactive';
       const gen = _micGen;
-      _dictadoT0 = performance.now();   // arranca el reloj release→texto (dictado-log)
       // Sin recorder vivo (mic caído sin revivir / hold abortado a medio init):
       // no hay cola posible. Si quedó audio capturado DE ESTA generación
       // (segmentos pre-corte incluidos), se procesa igual — mejor un dictado
@@ -2454,7 +2450,6 @@ async function iniciarGrabacion() {
     return;
   }
   _micSoltado = false;
-  _dictadoT0 = 0;        // reloj release→texto fresco: un commit sin release loguea ms=null, no horas
   _recRevividas = 0;
   _segmentosPrevios = [];   // segmentos de un dictado anterior no viajan a éste
   // Si la COLA del dictado ANTERIOR sigue abierta, cerrala YA (commitea ese
@@ -2757,17 +2752,6 @@ async function procesarAudio(gen = _micGen) {
     const fuente = serverTexto ? (serverMotor || 'servidor') : 'vacio';
     // Post-corrección de jerga sobre el texto final del server.
     let text = _corregirJerga(serverTexto);
-
-    // Registro LOCAL del dictado (data/dictados.log, gitignored): qué salió,
-    // por qué motor y CUÁNTO tardó (release→texto, ms) — la materia prima para
-    // afinar el corrector y la latencia con datos REALES.
-    try {
-      const ms = _dictadoT0 ? Math.round(performance.now() - _dictadoT0) : null;
-      fetch('/api/voice/dictado-log', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ texto: text, fuente, conf: null, diag: diagMic, ms }),
-      }).catch(() => {});
-    } catch {}
 
     if (!text) {
       // Si la captura estuvo mal, el aviso útil es el del MIC, no "no te entendí".
@@ -3429,8 +3413,8 @@ function cerrarTodasLasTerminales() {
 // tmux). Mientras hay título, .t-name lo muestra tal cual; cuando la CLI no
 // publica nada (shell pelado) vuelve el nombre de la DB. En ambos casos es de
 // SOLO LECTURA y el hover (title) muestra el texto completo. Sin IA, sin "…".
-// Con la UI en inglés el título se muestra TRADUCIDO (JarvisTitulosI18n:
-// Google gratis + cache; el pane sigue intacto y en es no se toca nada).
+// El título va TAL CUAL lo escribe el agente (no se manda a traducir: era
+// mandar a Google lo que hace cada agente, solo para una línea de estado).
 async function _actualizarTitulosVivos() {
   // Sin proyecto, pestaña oculta o sin terminales: no gastar un fetch que no
   // tiene nada que actualizar (el camino rápido lo cubre _pingTitulos por WS).
@@ -3449,9 +3433,8 @@ async function _actualizarTitulosVivos() {
     const el = document.getElementById(`name-${tid}`);
     if (!el || document.activeElement === el) continue;  // no pisar edición en curso
     if (titulo) {
-      const visible = window.JarvisTitulosI18n ? JarvisTitulosI18n.mostrar(titulo) : titulo;
-      if (el.textContent !== visible) el.textContent = visible;
-      el.title = visible;                // hover = título vivo completo
+      if (el.textContent !== titulo) el.textContent = titulo;
+      el.title = titulo;                 // hover = título vivo completo
       el.classList.add('t-name-live');
     } else if (el.classList.contains('t-name-live')) {
       // El agente dejó de publicar título → restaurar el nombre real de la DB.
@@ -3460,9 +3443,6 @@ async function _actualizarTitulosVivos() {
       el.title = el.textContent;         // hover = nombre completo
     }
   }
-  // Con lang=en, traducir en background lo que falte (gratis + cacheado;
-  // single-flight) y repintar vía el ping debounced. En es: no-op total.
-  window.JarvisTitulosI18n?.pedir(Object.values(data.titles || {}), _pingTitulos);
   // Estado 'trabajando' EN VIVO (nivel): el brillo Liquid Glass del chrome se
   // anima SOLO en las que trabajan. Este poll repara lo que el WS
   // agente_trabajando (edge-triggered) no cubre — p.ej. las que YA venían
@@ -3475,9 +3455,6 @@ async function _actualizarTitulosVivos() {
 // Poll de red de seguridad (cross-evento), pero el feedback rápido lo da _pingTitulos()
 // disparado por los eventos WS de actividad del agente (abajo). Sin esperar hasta 5s.
 setInterval(_actualizarTitulosVivos, 3000);
-// Cambio de idioma en ⚙ → repintar los títulos YA en el idioma nuevo (sin
-// esperar al poll); el pedir() del update traduce lo que falte si pasó a en.
-window.addEventListener('jarvis:lang', () => _pingTitulos());
 let _titDeb = 0;
 // Cada actividad de agente (los 3 call sites son los handlers agente_*) refresca
 // títulos Y reconcilia el anillo del orbe → reparación rápida del proyecto activo

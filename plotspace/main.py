@@ -300,80 +300,24 @@ async def _startup():
     from plotspace.core.terminal_snapshot import poller_snapshots
     _bg_tasks.append(asyncio.create_task(poller_snapshots()))
 
-    # 14. Diagnóstico de boot (deep work del freeze de scroll post-update,
-    #     2026-07-11): los primeros 40s muestrea cada 200ms el LAG del event
-    #     loop (drift de un sleep corto — si el loop se clava, la rueda de las
-    #     terminales se clava con él) + loadavg + CPU ocupada (/proc/stat), y
-    #     escribe UNA línea JSON a data/diag_boot.jsonl al terminar. Se alinea
-    #     por timestamps con el informe del browser (data/diag_update.jsonl).
-    #     Costo: 40s de sleeps cortos y una escritura; nada en régimen.
-    async def _diag_boot():
-        import json as _json
-        import time
-        from plotspace.core.datadir import ruta_data
-        t0 = time.time()
-        muestras = []
-
-        def _cpu():
-            try:
-                with open('/proc/stat') as f:
-                    p = f.readline().split()[1:8]
-                v = [int(x) for x in p]
-                return sum(v), v[3]   # total, idle
-            except Exception:
-                return None, None
-
-        tot0, idle0 = _cpu()
-        try:
-            while time.time() - t0 < 40:
-                ini = time.perf_counter()
-                await asyncio.sleep(0.2)
-                lag = (time.perf_counter() - ini - 0.2) * 1000
-                tot1, idle1 = _cpu()
-                busy = None
-                if tot0 is not None and tot1 is not None and tot1 > tot0:
-                    busy = round(100 * (1 - (idle1 - idle0) / (tot1 - tot0)))
-                tot0, idle0 = tot1, idle1
-                try:
-                    with open('/proc/loadavg') as f:
-                        load = float(f.read().split()[0])
-                except Exception:
-                    load = None
-                muestras.append({'t': round((time.time() - t0) * 1000),
-                                 'lag': round(lag), 'cpu': busy, 'load': load})
-            linea = _json.dumps({'boot_ts': t0, 'muestras': muestras})
-
-            def _append():
-                path = ruta_data('diag_boot.jsonl')
-                try:
-                    if os.path.getsize(path) > 5 * 1024 * 1024:
-                        os.replace(path, path + '.1')
-                except OSError:
-                    pass
-                with open(path, 'a', encoding='utf-8') as f:
-                    f.write(linea + '\n')
-            await asyncio.to_thread(_append)
-        except Exception as e:
-            print(f'[diag-boot] sampler cayó: {e}')
-    _bg_tasks.append(asyncio.create_task(_diag_boot()))
-
-    # 15. Cazador de STALLS del event loop (deep work 2026-07-11, 2ª vuelta):
+    # 14. Cazador de STALLS del event loop (deep work 2026-07-11, 2ª vuelta):
     #     la telemetría del update real probó un bloqueo SÍNCRONO de ~4.0s del
     #     loop (lag=3980ms, CPU 28% → algo ESPERÓ un lock/IO en el thread del
     #     loop, alineado 1:1 con la ventana muda del scroll del usuario). Este
     #     latido re-arma un timer de faulthandler cada 0.5s; si el loop no late
     #     por ≥2s, el timer vence y vuelca el STACK de TODOS los threads a
     #     data/diag_stall.log — el stack del MainThread firma al culpable con
-    #     archivo:línea. Siempre activo: costo = re-armar un timer C 2×/s.
+    #     archivo:línea. OPT-IN (JARVIS_DIAG_STALL=on) desde 2026-12: es una
+    #     herramienta de diagnóstico, no algo para correr siempre.
     async def _cazador_stalls():
         import faulthandler
         import time
         from plotspace.core.datadir import ruta_data
-        # JARVIS_DIAG_STALL=off lo apaga. La suite de tests lo apaga: el watchdog
-        # de faulthandler vuelca los stacks de TODOS los threads SIN el GIL, y con
-        # un test lento (loop quieto ≥2s) se pisa con threads que mutan frames →
-        # segfault nativo intermitente (exit 139) a mitad del pytest, en el CI.
-        if os.environ.get('JARVIS_DIAG_STALL', 'on').lower() == 'off':
+        # Apagado salvo JARVIS_DIAG_STALL=on. (La suite de tests lo fuerza off: el
+        # watchdog de faulthandler vuelca los stacks de TODOS los threads SIN el
+        # GIL, y con un test lento se pisa con threads que mutan frames →
+        # segfault nativo intermitente.)
+        if os.environ.get('JARVIS_DIAG_STALL', 'off').lower() != 'on':
             return
         try:
             f = open(ruta_data('diag_stall.log'), 'a')

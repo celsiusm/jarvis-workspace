@@ -1377,36 +1377,9 @@ def listar_terminales(project_id: int):
         conn.close()
 
 
-# (El endpoint GET /api/terminals/{id}/history —capture-pane completo con
-#  scrollback para el modal de Historial de terminal— se removió el 2026-07-05
-#  junto con esa feature del frontend: ya se copia y scrollea directo en la
-#  terminal. El snapshot VISIBLE del pane sigue vivo en _snapshot_pane, abajo.)
-
-
-def _snapshot_pane(terminal_id: int) -> list:
-    """Pantalla VISIBLE de tmux fila por fila (`capture-pane -p`, sin `-J` ni
-    `-S`): lo que tmux DIBUJA en el pane, el grid tal cual. Es la "verdad" contra
-    la que el cliente compara el buffer de xterm para diagnosticar garble. Sync
-    (lo threadpolea el endpoint). Devuelve [] si el motor no responde."""
-    pantalla = motor_terminales().capturar(terminal_id)
-    return pantalla.splitlines() if pantalla is not None else []
-
-
-@router.get("/api/terminals/{terminal_id}/snapshot")
-async def obtener_snapshot(terminal_id: int):
-    """Grid visible de tmux (fila por fila) para diagnóstico de garble: el cliente
-    lo compara contra el buffer de xterm. Si difieren con tmux limpio, el daño
-    está en el render del browser. Ver terminal-diagnostico.js / _snapshot_pane."""
-    if not _sesion_tmux_existe(terminal_id):
-        raise HTTPException(status_code=404, detail="Sesión tmux no existe")
-    lineas = await asyncio.to_thread(_snapshot_pane, terminal_id)
-    return {'lineas': lineas}
-
-
 async def teardown_terminal(terminal_id: int):
-    """Desmonta una terminal viva: termina el proceso de attach y mata la
-    sesión tmux. NO toca la DB (el caller decide el activa=0). Reutilizable
-    desde el orquestador (close_terminal/close_all), que antes solo marcaba
+    """Desmonta una terminal viva: mata la sesión tmux. NO toca la DB (el
+    caller decide el activa=0). Reutilizable desde el orquestador (close_terminal/close_all), que antes solo marcaba
     activa=0 y dejaba al agente tmux corriendo eterno."""
     try:
         from plotspace.core import atencion

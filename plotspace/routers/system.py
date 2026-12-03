@@ -840,35 +840,6 @@ async def presence():
     return await asyncio.to_thread(_payload_presence)
 
 
-@router.post("/diag-update")
-async def diag_update(payload: dict):
-    """Recibe el informe del diagnóstico post-update del browser (ver
-    frontend/shell/diag-update.js — deep work del freeze de scroll 2026-07-11)
-    y lo appendea a data/diag_update.jsonl con el timestamp del server, para
-    alinear la línea de tiempo del cliente con la del boot (diag_boot.jsonl).
-    Best-effort: una línea JSON por update aplicado."""
-    import json as _json
-    from plotspace.core.datadir import ruta_data
-    try:
-        path = ruta_data('diag_update.jsonl')
-        # Rotación bruta: no acumular sin techo (cada informe pesa ~50-100KB).
-        try:
-            if os.path.getsize(path) > 5 * 1024 * 1024:
-                os.replace(path, path + '.1')
-        except OSError:
-            pass
-        linea = _json.dumps({'server_ts': time.time(), **(payload or {})},
-                            ensure_ascii=False)
-
-        def _append():
-            with open(path, 'a', encoding='utf-8') as f:
-                f.write(linea + '\n')
-        await asyncio.to_thread(_append)
-    except Exception as e:
-        print(f'[diag-update] no pude persistir el informe: {e}')
-    return {'ok': True}
-
-
 @router.post("/restart")
 def restart():
     """Aplica la actualización: canary de arranque → bump de versión → re-exec.

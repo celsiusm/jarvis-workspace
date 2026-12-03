@@ -2,14 +2,12 @@ import asyncio
 import base64
 import contextlib
 import gc
-import json
 import os
 import shutil
 import tempfile
 import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -466,51 +464,6 @@ class TranslateRequest(BaseModel):
     text: str | None = None
     texts: list[str] | None = None
     sl: str | None = None
-
-
-class DictadoLogRequest(BaseModel):
-    texto: str = ""
-    fuente: str = ""            # 'sr' | 'whisper' | 'preciso' — quién produjo el texto
-    conf: float | None = None   # confianza reportada por el SR (null si no la dio)
-    diag: str | None = None     # diagnóstico de captura ('bajo'/'saturado'/'bluetooth')
-    ms: int | None = None       # latencia release→texto medida por el front (tuning real)
-
-
-# Registro LOCAL de dictados: qué texto salió, por qué fuente y con qué
-# confianza — la materia prima para afinar el corrector de jerga con errores
-# REALES del usuario ("esto dicté, esto escribió"). Vive en data/ (gitignored),
-# rotación simple por tamaño: histórico corto alcanza para diagnosticar.
-_DICTADOS_LOG = os.path.join("data", "dictados.log")
-_DICTADOS_MAX_BYTES = 2 * 1024 * 1024
-
-
-def _escribir_dictado_log(linea: str, path: str | None = None) -> None:
-    path = path or _DICTADOS_LOG
-    try:
-        if os.path.getsize(path) > _DICTADOS_MAX_BYTES:
-            os.remove(path)
-    except OSError:
-        pass
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(linea + "\n")
-
-
-@router.post("/dictado-log")
-async def dictado_log(req: DictadoLogRequest):
-    """Anota un dictado en data/dictados.log (JSON-lines). Best-effort: jamás
-    le devuelve un error al cliente — es telemetría local, no camino crítico."""
-    try:
-        _escribir_dictado_log(json.dumps({
-            "ts": datetime.now().isoformat(timespec="seconds"),
-            "fuente": (req.fuente or "")[:16],
-            "conf": req.conf,
-            "diag": (req.diag or None),
-            "ms": req.ms,
-            "texto": (req.texto or "")[:500],
-        }, ensure_ascii=False))
-    except Exception as e:
-        print(f"[voice] dictado-log: {e}")
-    return {"ok": True}
 
 
 # ─── Traducción de TEXTO (rápida) ───────────────────────────────────────────────
