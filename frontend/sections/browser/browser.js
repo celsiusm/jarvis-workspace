@@ -411,6 +411,10 @@
     });
     _renderLayoutBtns();
     _renderTabs();
+    // The cells changed size but the grid didn't (2 → 4 panes keeps its box): the
+    // ResizeObserver stays quiet, so each remote page is resized from here —
+    // otherwise it kept the old viewport and the frame was drawn squashed.
+    _programarResize();
   }
 
   function _renderLayoutBtns() {
