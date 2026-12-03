@@ -275,7 +275,7 @@ def init_db():
             cli           TEXT    NOT NULL DEFAULT 'claude',
             modelo        TEXT    NOT NULL DEFAULT 'sonnet',
             color         TEXT    NOT NULL DEFAULT 'violeta',
-            forma         TEXT    NOT NULL DEFAULT 'gota',
+            forma         TEXT    NOT NULL DEFAULT 'circulo',
             project_id    INTEGER,
             carpeta       TEXT    NOT NULL DEFAULT '',
             permisos      TEXT    NOT NULL DEFAULT '{}',

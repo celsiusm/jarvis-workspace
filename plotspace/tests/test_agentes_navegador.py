@@ -50,6 +50,9 @@ def servidor(monkeypatch, tmp_path):
     if not os.environ.get('JARVIS_CHROMIUM') and os.path.exists('/opt/pw-browsers/chromium'):
         monkeypatch.setenv('JARVIS_CHROMIUM', '/opt/pw-browsers/chromium')   # la del contenedor
     monkeypatch.setattr(PC, 'ruta_data', lambda *p: str(tmp_path.joinpath(*p)))
+    # Cada test corre en su propio event loop: el driver de Playwright de otro test no sirve.
+    from plotspace.core import remote_browser as rb
+    monkeypatch.setattr(rb, '_pool', rb._Pool())
     yield f'http://127.0.0.1:{puerto}/'
     httpd.shutdown()
 
@@ -83,6 +86,29 @@ def test_navegador_del_agente_de_punta_a_punta(servidor):
             await nav.dejar_de_mirar(cola)
         finally:
             await nav.cerrar()
+    asyncio.run(correr())
+
+
+def test_perfil_tomado_por_un_chromium_huerfano(servidor):
+    """Tras un re-exec el Chromium viejo queda vivo con el perfil: el nuevo lo cierra y arranca."""
+    async def correr():
+        viejo = PC.NavegadorAgente(9)
+        try:
+            await viejo.asegurar()
+        except Exception as e:
+            pytest.skip(f'Chromium no disponible: {e}')
+        nuevo = PC.NavegadorAgente(9)          # mismo agente, mismo perfil, otro «Jarvis»
+        try:
+            await nuevo.asegurar()
+            assert nuevo.abierto
+            r = await nuevo.abrir(servidor)
+            assert 'Prueba' in r
+        finally:
+            await nuevo.cerrar()
+            try:
+                await viejo.cerrar()
+            except Exception:
+                pass
     asyncio.run(correr())
 
 

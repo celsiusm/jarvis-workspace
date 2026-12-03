@@ -331,6 +331,16 @@ def test_pc_puras():
     assert 'CopyFromScreen' in PC.script_captura() and '1280' in PC.script_captura()
 
 
+def test_huerfanos_por_perfil(tmp_path):
+    perfil = str(tmp_path / 'agentes' / '3' / 'navegador')
+    procs = [(10, ['chrome', f'--user-data-dir={perfil}', '--headless']),
+             (11, ['chrome', f'--user-data-dir={perfil}-otro']),
+             (12, ['python', 'x.py']),
+             (13, ['chrome', '--type=renderer', f'--user-data-dir={perfil}'])]
+    assert PC.procesos_con_perfil(perfil, procs) == [10, 13]
+    assert PC.matar_huerfanos(str(tmp_path / 'nadie')) == 0
+
+
 def test_backend_pantalla(monkeypatch):
     monkeypatch.setenv('JARVIS_AGENTES_PANTALLA', 'off')
     assert PC.backend_pantalla() is None

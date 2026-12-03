@@ -272,6 +272,52 @@ def backend_pantalla() -> Optional[str]:
     return None
 
 
+def procesos_con_perfil(perfil: str, procesos) -> list:
+    """PIDs cuyo argv usa EXACTAMENTE ese --user-data-dir (puro: `procesos` es
+    [(pid, [argv…])]). Sólo Chromium de un agente de Jarvis: el perfil vive en
+    data/agentes/<id>/navegador, nadie más lo usa."""
+    flag = f'--user-data-dir={os.path.realpath(perfil)}'
+    alt = f'--user-data-dir={perfil}'
+    return [pid for pid, argv in procesos if any(a in (flag, alt) for a in argv)]
+
+
+def _procesos() -> list:
+    out = []
+    if os.path.isdir('/proc'):
+        for d in os.listdir('/proc'):
+            if not d.isdigit():
+                continue
+            try:
+                with open(f'/proc/{d}/cmdline', 'rb') as f:
+                    out.append((int(d), [a.decode('utf-8', 'replace') for a in f.read().split(b'\0') if a]))
+            except OSError:
+                continue
+        return out
+    try:
+        import psutil
+        for p in psutil.process_iter(['pid', 'cmdline']):
+            out.append((p.info['pid'], p.info['cmdline'] or []))
+    except Exception:
+        pass
+    return out
+
+
+def matar_huerfanos(perfil: str) -> int:
+    """Mata los Chromium que retienen ese perfil (huérfanos de un Jarvis
+    anterior). Devuelve cuántos mató."""
+    import signal
+    n = 0
+    for pid in procesos_con_perfil(perfil, _procesos()):
+        if pid == os.getpid():
+            continue
+        try:
+            os.kill(pid, signal.SIGKILL)
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
 # ─── Pantalla (impura) ────────────────────────────────────────────────────────
 
 class Pantalla:
@@ -391,6 +437,22 @@ class NavegadorAgente:
     async def asegurar(self):
         if self.abierto:
             return
+        async with self.lock:            # dos llamadas a la vez no abren dos Chromium
+            if self.abierto:
+                return
+            try:
+                await self._lanzar()
+            except Exception as e:
+                # Un Chromium HUÉRFANO de un Jarvis anterior (re-exec de «Actualizar»,
+                # un kill) sigue con el perfil tomado: se cierra y se reintenta.
+                if 'ProcessSingleton' not in str(e) and 'already in use' not in str(e):
+                    raise
+                if not await asyncio.to_thread(matar_huerfanos, self.dir_perfil):
+                    raise
+                await asyncio.sleep(0.5)
+                await self._lanzar()
+
+    async def _lanzar(self):
         from plotspace.core import remote_browser as rb
         os.makedirs(self.dir_perfil, exist_ok=True)
         pw = await rb._pool.playwright()

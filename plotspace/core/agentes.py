@@ -37,9 +37,11 @@ from plotspace.core.database import get_db
 
 # ─── Identidad ────────────────────────────────────────────────────────────────
 # Doce colores (como los avatares de OpenBot) y las formas del avatar vivo.
-COLORES = ('violeta', 'indigo', 'azul', 'cian', 'turquesa', 'verde',
-           'lima', 'amarillo', 'naranja', 'coral', 'rosa', 'grafito')
-FORMAS = ('gota', 'cuadro', 'antena', 'nube', 'pildora', 'flor')
+# (Los mismos que pinta frontend/sections/agentes/agentes-avatar.js.)
+COLORES = ('violeta', 'azul', 'turquesa', 'verde', 'amarillo', 'ambar',
+           'naranja', 'rojo', 'rosa', 'marron', 'grafito', 'gris')
+FORMAS = ('circulo', 'canto', 'cuadro', 'rombo', 'nube', 'estrella', 'gota', 'poroto',
+          'triangulo', 'flor', 'sol', 'mancha', 'antena')
 CLIS = ('claude',)
 MODELOS = {'claude': ('sonnet', 'opus', 'haiku')}
 MAX_NOMBRE = 40
@@ -148,8 +150,8 @@ def crear(datos: dict) -> dict:
     conn = get_db()
     try:
         n = conn.execute('SELECT COUNT(*) FROM agentes').fetchone()[0]
-        v.setdefault('color', COLORES[n % len(COLORES)])
-        v.setdefault('forma', FORMAS[n % len(FORMAS)])
+        v.setdefault('color', COLORES[(n * 5) % len(COLORES)])
+        v.setdefault('forma', FORMAS[(n * 7) % (len(FORMAS) - 1)])   # la antena se elige a mano
         v.setdefault('permisos', json.dumps(F.PERMISOS_DEFECTO))
         if not v.get('carpeta') and not v.get('project_id'):
             v['carpeta'] = carpeta_defecto(nombre)
