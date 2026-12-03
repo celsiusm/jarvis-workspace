@@ -178,3 +178,29 @@ def test_primera_foto_al_minuto_de_arrancar(monkeypatch):
         pass
     assert esperas[0] <= 60, esperas
     assert fotos == [1], 'la primera foto tiene que salir antes del ciclo de 30 min'
+
+
+def test_sin_identidad_de_git_igual_saca_la_foto(monkeypatch):
+    """En una máquina nueva git no sabe quién sos (sin user.name/email): el
+    commit-tree de la foto fallaba, el paracaídas del janitor nunca salía y
+    «Descartar» de Review se negaba a descartar («no pude guardar una copia»).
+    La foto es un ref interno de Jarvis: firma como Jarvis si no hay identidad."""
+    with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as home:
+        _repo(d)
+        subprocess.run(['git', 'config', '--unset', 'user.email'], cwd=d, check=True)
+        subprocess.run(['git', 'config', '--unset', 'user.name'], cwd=d, check=True)
+        monkeypatch.setenv('HOME', home)
+        monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
+        monkeypatch.setenv('XDG_CONFIG_HOME', home)
+        for var in ('GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME',
+                    'GIT_COMMITTER_EMAIL', 'EMAIL'):
+            monkeypatch.delenv(var, raising=False)
+        monkeypatch.setenv('GIT_CONFIG_GLOBAL', os.path.join(home, 'nada'))
+        with open(os.path.join(d, 'a.txt'), 'w') as f:
+            f.write('cambio sin commitear\n')
+        ref = snapshot_wip(d)
+        assert ref and ref.startswith('refs/jarvis/wip/'), ref
+        rc, contenido = _git(d, 'show', f'{ref}:a.txt')
+        assert rc == 0 and contenido == 'cambio sin commitear'
+        # la identidad del repo NO se tocó (la de la persona sigue sin configurar)
+        assert subprocess.run(['git', 'config', 'user.email'], cwd=d).returncode != 0
