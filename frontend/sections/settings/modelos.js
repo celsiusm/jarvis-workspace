@@ -22,7 +22,8 @@
     if (!p.conectado) return '';
     if (p.tipo === 'local' || p.tipo === 'compatible') {
       const n = (p.modelos || []).length;
-      return n ? t('{n} modelos').replace('{n}', n) : t('Sin modelos elegidos');
+      if (!n) return t('Sin modelos elegidos');
+      return n === 1 ? t('1 modelo') : t('{n} modelos').replace('{n}', n);
     }
     if (p.fuente === 'jarvis' && p.pista) return t('Clave {x}').replace('{x}', p.pista);
     return t(FUENTE[p.fuente] || 'Conectada');
@@ -66,11 +67,8 @@
     return d;
   };
   const _aviso = (m, tipo) => { try { global.toast?.(m, tipo || 'info'); } catch (_) {} };
-  const SV = (p, n = 16) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
-  const I = {
-    ext: SV('<path d="M7 17 17 7M8 7h9v9"/>', 13),
-    chev: SV('<path d="m9 6 6 6-6 6"/>', 15),
-  };
+  const _ic = (n, s = 14) => (typeof global.icon === 'function' ? global.icon(n, s) : '');
+  const CHEV = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 
   function _fila(p) {
     const est = estadoTexto(p, _t);
@@ -79,10 +77,10 @@
     return `<div class="mdl-fila${abierto ? ' abierta' : ''}${p.conectado ? ' on' : ''}" data-id="${esc(p.id)}">
       <button class="mdl-cab" type="button" data-m="abrir" aria-expanded="${abierto}">
         <span class="mdl-mono" aria-hidden="true">${esc(monograma(p.nombre))}</span>
-        <span class="mdl-tx"><b data-i18n-skip>${esc(p.nombre)}</b><i>${esc(_t(p.nota || ''))}</i></span>
-        ${local && !p.conectado ? `<span class="mdl-chip">${esc(_t('Detectado'))}</span>` : ''}
-        ${est ? `<span class="mdl-est"><i class="mdl-dot"></i>${esc(est)}</span>` : `<span class="mdl-con">${esc(_t('Conectar'))}</span>`}
-        <span class="mdl-chev">${I.chev}</span>
+        <span class="mdl-tx"><span class="mdl-n" data-i18n-skip>${esc(p.nombre)}</span><span class="mdl-d">${esc(_t(p.nota || ''))}</span></span>
+        ${local && !p.conectado ? `<span class="tag">${esc(_t('Detectado'))}</span>` : ''}
+        ${est ? `<span class="mdl-est"><span class="dot dot--run"></span>${esc(est)}</span>` : `<span class="mdl-con">${esc(_t('Conectar'))}</span>`}
+        <span class="mdl-chev">${CHEV}</span>
       </button>
       ${abierto ? `<div class="mdl-panel">${_panel(p)}</div>` : ''}
     </div>`;
@@ -91,32 +89,32 @@
   function _panel(p) {
     const formas = formasDe(p);
     const f = _forma[p.id] && formas.includes(_forma[p.id]) ? _forma[p.id] : formas[0];
-    const tabs = formas.length > 1 ? `<div class="mdl-tabs" role="tablist">${formas.map((x) => `<button type="button" role="tab" data-m="forma" data-v="${x}" class="${x === f ? 'on' : ''}">${esc(_t(ETIQUETA_FORMA[x]))}</button>`).join('')}</div>` : '';
+    const tabs = formas.length > 1 ? `<div class="seg mdl-tabs" role="tablist">${formas.map((x) => `<button type="button" role="tab" data-m="forma" data-v="${x}" aria-selected="${x === f}">${esc(_t(ETIQUETA_FORMA[x]))}</button>`).join('')}</div>` : '';
     let cuerpo = '';
     if (f === 'suscripcion') {
       cuerpo = `<p class="mdl-nota">${esc(_t('Tus agentes usan Claude Opus, Sonnet y Haiku con la cuenta activa de Claude Code, sin costo de API. Las cuentas se conectan en «Cuentas y uso».'))}</p>
-        <div class="mdl-acc"><button class="mdl-btn" type="button" data-m="ir-cuentas">${esc(_t('Abrir Cuentas y uso'))}</button></div>`;
+        <div class="mdl-acc"><button class="btn btn--sm" type="button" data-m="ir-cuentas">${esc(_t('Abrir Cuentas y uso'))}</button></div>`;
     } else if (f === 'login') {
       const hay = !!_ctx.proyecto?.();
       cuerpo = `<p class="mdl-nota">${esc(p.sesion ? _t('Ya iniciaste sesión: sus modelos están disponibles.') : _t('Se abre una terminal con «opencode auth login». Elegí la compañía, iniciá sesión en el navegador y volvé acá.'))}</p>
-        <div class="mdl-acc">${hay ? `<button class="mdl-btn pri" type="button" data-m="login">${esc(_t('Iniciar sesión'))}</button>` : `<code class="mdl-cmd">opencode auth login</code>`}
-          <button class="mdl-btn" type="button" data-m="recargar">${esc(_t('Ya inicié sesión'))}</button></div>`;
+        <div class="mdl-acc">${hay ? `<button class="btn btn--sm btn--primary" type="button" data-m="login">${esc(_t('Iniciar sesión'))}</button>` : `<code class="mdl-cmd">opencode auth login</code>`}
+          <button class="btn btn--sm" type="button" data-m="recargar">${esc(_t('Ya inicié sesión'))}</button></div>`;
     } else if (f === 'url') {
       const mods = _modelosProbados[p.id] || _locales[p.id] || p.modelos || [];
       const elegidos = new Set(p.modelos && p.modelos.length ? p.modelos : mods);
-      cuerpo = `${p.tipo === 'compatible' || p.id === 'nuevo' ? `<label class="mdl-campo"><span>${esc(_t('Nombre'))}</span><input class="mdl-in" data-c="nombre" value="${esc(p.id === 'nuevo' ? '' : p.nombre)}" maxlength="40" placeholder="${esc(_t('Mi servidor'))}"></label>` : ''}
-        <label class="mdl-campo"><span>${esc(_t('Dirección'))}</span><input class="mdl-in mono" data-c="base_url" value="${esc(p.base_url || '')}" spellcheck="false" placeholder="http://127.0.0.1:8000/v1"></label>
-        ${p.tipo === 'compatible' || p.id === 'nuevo' ? `<label class="mdl-campo"><span>${esc(_t('Clave (opcional)'))}</span><input class="mdl-in mono" data-c="clave" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(p.pista || '')}"></label>` : ''}
-        ${mods.length ? `<div class="mdl-mods">${mods.map((m) => `<label><input type="checkbox" data-mod="${esc(m)}" ${elegidos.has(m) ? 'checked' : ''}><span data-i18n-skip>${esc(m)}</span></label>`).join('')}</div>` : `<p class="mdl-nota">${esc(_t('Buscá los modelos que tiene y elegí cuáles usar.'))}</p>`}
-        <div class="mdl-acc"><button class="mdl-btn" type="button" data-m="buscar">${esc(_t('Buscar modelos'))}</button>
-          <button class="mdl-btn pri" type="button" data-m="guardar-url" ${mods.length ? '' : 'disabled'}>${esc(_t('Guardar'))}</button>
-          ${quitable(p) ? `<button class="mdl-btn ghost" type="button" data-m="quitar">${esc(_t('Quitar'))}</button>` : ''}</div>`;
+      cuerpo = `${p.tipo === 'compatible' || p.id === 'nuevo' ? `<label class="field"><span class="field__label">${esc(_t('Nombre'))}</span><input class="input input--sm mdl-in" data-c="nombre" value="${esc(p.id === 'nuevo' ? '' : p.nombre)}" maxlength="40" placeholder="${esc(_t('Mi servidor'))}"></label>` : ''}
+        <label class="field"><span class="field__label">${esc(_t('Dirección'))}</span><input class="input input--sm input--mono mdl-in" data-c="base_url" value="${esc(p.base_url || '')}" spellcheck="false" placeholder="http://127.0.0.1:8000/v1"></label>
+        ${p.tipo === 'compatible' || p.id === 'nuevo' ? `<label class="field"><span class="field__label">${esc(_t('Clave (opcional)'))}</span><input class="input input--sm input--mono mdl-in" data-c="clave" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(p.pista || '')}"></label>` : ''}
+        ${mods.length ? `<div class="mdl-mods">${mods.map((m) => `<label><input type="checkbox" class="check" data-mod="${esc(m)}" ${elegidos.has(m) ? 'checked' : ''}><span data-i18n-skip>${esc(m)}</span></label>`).join('')}</div>` : `<p class="mdl-nota">${esc(_t('Buscá los modelos que tiene y elegí cuáles usar.'))}</p>`}
+        <div class="mdl-acc"><button class="btn btn--sm" type="button" data-m="buscar">${esc(_t('Buscar modelos'))}</button>
+          <button class="btn btn--sm btn--primary" type="button" data-m="guardar-url" ${mods.length ? '' : 'disabled'}>${esc(_t('Guardar'))}</button>
+          ${quitable(p) ? `<button class="btn btn--sm btn--ghost" type="button" data-m="quitar">${esc(_t('Quitar'))}</button>` : ''}</div>`;
     } else {
-      cuerpo = `<div class="mdl-clave"><input class="mdl-in mono" data-c="clave" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(p.pista ? _t('Reemplazar la clave {x}').replace('{x}', p.pista) : _t('Pegá tu clave'))}">
-          <button class="mdl-btn pri" type="button" data-m="guardar-clave">${esc(_t('Guardar'))}</button></div>
-        <div class="mdl-acc">${p.url_clave ? `<a class="mdl-lnk" href="${esc(p.url_clave)}" target="_blank" rel="noopener noreferrer">${esc(_t('Conseguir una clave'))} ${I.ext}</a>` : ''}
-          ${p.conectado && p.probable ? `<button class="mdl-btn" type="button" data-m="probar">${esc(_t('Probar'))}</button>` : ''}
-          ${quitable(p) ? `<button class="mdl-btn ghost" type="button" data-m="quitar">${esc(_t('Quitar'))}</button>` : ''}</div>
+      cuerpo = `<div class="mdl-clave"><input class="input input--sm input--mono mdl-in" data-c="clave" type="password" autocomplete="off" spellcheck="false" aria-label="${esc(_t('Clave de API'))}" placeholder="${esc(p.pista ? _t('Reemplazar la clave {x}').replace('{x}', p.pista) : _t('Pegá tu clave'))}">
+          <button class="btn btn--sm btn--primary" type="button" data-m="guardar-clave">${esc(_t('Guardar'))}</button></div>
+        <div class="mdl-acc">${p.url_clave ? `<a class="link mdl-lnk" href="${esc(p.url_clave)}" target="_blank" rel="noopener noreferrer">${esc(_t('Conseguir una clave'))} ${_ic('external-link', 12)}</a>` : ''}
+          ${p.conectado && p.probable ? `<button class="btn btn--sm" type="button" data-m="probar">${esc(_t('Probar'))}</button>` : ''}
+          ${quitable(p) ? `<button class="btn btn--sm btn--ghost" type="button" data-m="quitar">${esc(_t('Quitar'))}</button>` : ''}</div>
         <p class="mdl-nota">${esc(p.fuente === 'entorno' ? _t('Ya llega por una variable de entorno; si guardás una acá, Jarvis usa la tuya.') : _t('Se guarda sólo en esta máquina y nunca vuelve al navegador.'))}</p>`;
     }
     return tabs + `<div class="mdl-cuerpo">${cuerpo}<p class="mdl-res" role="status"></p></div>`;
@@ -124,17 +122,17 @@
 
   function _pintar() {
     if (!_sheet) return;
-    if (!_datos) { _sheet.innerHTML = `<div class="mdl-cargando">${esc(_t('Cargando…'))}</div>`; return; }
+    if (!_datos) { _sheet.innerHTML = `<p class="mdl-cargando"><span class="spinner"></span>${esc(_t('Cargando…'))}</p>`; return; }
     const { conectadas, disponibles } = separar(_datos.proveedores);
     const sinOc = _datos.opencode === false;
     const nuevo = { id: 'nuevo', nombre: _t('Otro servicio compatible con OpenAI'), tipo: 'compatible', formas: ['url'],
                     nota: _t('vLLM, LiteLLM, una API propia…'), base_url: '' };
     _sheet.innerHTML = `<div class="mdl">
-      ${sinOc ? `<div class="mdl-aviso"><span>${esc(_t('Los modelos gratis y los de otras compañías corren con OpenCode, que no está instalado.'))}</span><button class="mdl-btn pri" type="button" data-m="instalar-oc">${esc(_t('Instalar OpenCode'))}</button></div>` : ''}
-      <h3 class="mdl-h">${esc(_t('Conectadas'))}</h3>
-      <div class="mdl-lista">${conectadas.map(_fila).join('')}</div>
-      <h3 class="mdl-h">${esc(_t('Conectar otra'))}</h3>
-      <div class="mdl-lista">${disponibles.map(_fila).join('')}${_fila(nuevo)}</div>
+      ${sinOc ? `<div class="mdl-aviso"><span class="dot dot--work"></span><span class="mdl-aviso-t">${esc(_t('Los modelos gratis y los de otras compañías corren con OpenCode, que no está instalado.'))}</span><button class="btn btn--sm btn--primary" type="button" data-m="instalar-oc">${esc(_t('Instalar OpenCode'))}</button></div>` : ''}
+      ${conectadas.length ? `<section class="mdl-sec"><h3 class="group-title">${esc(_t('Conectadas'))}</h3>
+      <div class="group mdl-lista">${conectadas.map(_fila).join('')}</div></section>` : ''}
+      <section class="mdl-sec"><h3 class="group-title">${esc(_t('Conectar otra'))}</h3>
+      <div class="group mdl-lista">${disponibles.map(_fila).join('')}${_fila(nuevo)}</div></section>
     </div>`;
   }
 
@@ -143,7 +141,7 @@
       _datos = await _api(`/api/bots/proveedores${detectar ? '?detectar=1' : ''}`);
       if (_datos.locales) _locales = _datos.locales;
     } catch (e) {
-      if (_sheet) _sheet.innerHTML = `<p class="mdl-nota">${esc(_t('No se pudieron cargar las compañías.'))} ${esc(e.message)}</p>`;
+      if (_sheet) _sheet.innerHTML = `<p class="mdl-cargando"><span class="dot dot--err"></span>${esc(_t('No se pudieron cargar las compañías.'))} ${esc(e.message)}</p>`;
       return;
     }
     _pintar();

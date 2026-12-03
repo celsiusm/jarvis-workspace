@@ -51,25 +51,6 @@ t('sinArchivos: las IAs del catálogo que no aparecen', () => {
   assert.deepStrictEqual(faltan.map(h => h.id), ['gemini', 'cursor']);
 });
 
-const MK = [
-  { full_id: 'a@m', nombre: 'Alpha', descripcion: 'lint', marketplace: 'm', source: 'official', instalado: true },
-  { full_id: 'b@m', nombre: 'Beta', descripcion: 'docs', marketplace: 'm', source: 'external', instalado: false },
-  { full_id: 'c@m', nombre: 'Gamma', descripcion: 'tests', marketplace: 'm', source: 'official', instalado: false },
-];
-
-t('filtrarMarket por origen y texto', () => {
-  assert.strictEqual(X.filtrarMarket(MK).length, 3);
-  assert.deepStrictEqual(X.filtrarMarket(MK, { origen: 'oficial' }).map(p => p.nombre), ['Alpha', 'Gamma']);
-  assert.deepStrictEqual(X.filtrarMarket(MK, { origen: 'externo' }).map(p => p.nombre), ['Beta']);
-  assert.deepStrictEqual(X.filtrarMarket(MK, { origen: 'instalados' }).map(p => p.nombre), ['Alpha']);
-  assert.deepStrictEqual(X.filtrarMarket(MK, { q: 'test' }).map(p => p.nombre), ['Gamma']);
-});
-
-t('contarMarket', () => {
-  assert.deepStrictEqual(X.contarMarket(MK), { todos: 3, oficial: 2, externo: 1, instalados: 1 });
-  assert.deepStrictEqual(X.contarMarket([]), { todos: 0, oficial: 0, externo: 0, instalados: 0 });
-});
-
 t('etiquetaCuenta: singular/plural para el encabezado de cada IA', () => {
   assert.strictEqual(X.etiquetaCuenta('rules', 1), 'regla');
   assert.strictEqual(X.etiquetaCuenta('rules', 3), 'reglas');
@@ -77,47 +58,14 @@ t('etiquetaCuenta: singular/plural para el encabezado de cada IA', () => {
   assert.strictEqual(X.etiquetaCuenta('raro', 2), 'raro');
 });
 
-t('cmdInstalar arma el comando de Claude Code', () => {
-  assert.strictEqual(X.cmdInstalar({ full_id: 'superpowers@claude-plugins-official' }),
-    '/plugin install superpowers@claude-plugins-official');
-});
-
-t('nombreSkillValido = mismo contrato que el backend', () => {
-  assert.ok(X.nombreSkillValido('deploy-a_prod2'));
-  assert.ok(!X.nombreSkillValido(''));
-  assert.ok(!X.nombreSkillValido('con espacio'));
-  assert.ok(!X.nombreSkillValido('../x'));
-  assert.ok(!X.nombreSkillValido('ñandú'));
-});
-
-t('plantillaSkill + sincronizarNombre siguen al nombre mientras no se toque', () => {
-  let c = X.plantillaSkill('');
-  assert.ok(c.startsWith('---\nname: \ndescription: \n---'));
-  c = X.sincronizarNombre(c, '', 'dep');
-  assert.ok(/^name: dep$/m.test(c) && /^# dep$/m.test(c));
-  c = X.sincronizarNombre(c, 'dep', 'deploy');
-  assert.ok(/^name: deploy$/m.test(c) && /^# deploy$/m.test(c));
-  // si el usuario editó el name a mano, no se pisa
-  const manual = c.replace('name: deploy', 'name: otra-cosa');
-  assert.strictEqual(X.sincronizarNombre(manual, 'deploy', 'deploy2'), manual);
-});
-
-t('nombreSkillDeItem: solo skills de Claude del proyecto son editables', () => {
-  assert.strictEqual(X.nombreSkillDeItem(ITEMS[0]), 'deploy');
-  assert.strictEqual(X.nombreSkillDeItem(ITEMS[1]), null);   // ~/ usuario
-  assert.strictEqual(X.nombreSkillDeItem(ITEMS[2]), null);   // AGENTS.md
-  assert.strictEqual(X.nombreSkillDeItem(null), null);
-});
-
-t('hueDePlugin cae en un token (sin plugin-icons cargado → acc)', () => {
-  assert.strictEqual(X.hueDePlugin({ full_id: 'x@y', nombre: 'X' }), 'acc');
-  const vals = new Set(Object.values(X.HUE_POR_TONO));
-  for (const v of vals) assert.ok(['acc', 'info', 'run', 'work', 'err'].includes(v));
+t('the module is read-only: no install/create/edit helpers are exported', () => {
+  for (const k of ['filtrarMarket', 'contarMarket', 'cmdInstalar', 'nombreSkillValido', 'plantillaSkill',
+    'sincronizarNombre', 'nombreSkillDeItem', 'hueDePlugin']) assert.strictEqual(X[k], undefined, k);
 });
 
 t('KINDS cubre todos los tipos del backend', () => {
   for (const k of ['skill', 'command', 'agent', 'rules', 'instructions', 'config']) {
-    assert.ok(X.KINDS[k] && X.KINDS[k].label && X.KINDS[k].icon, k);
+    assert.ok(X.KINDS[k] && X.KINDS[k].label && X.KINDS[k].uno && X.KINDS[k].varios, k);
   }
 });
 

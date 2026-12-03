@@ -1,61 +1,69 @@
-/* JARVIS — ⚙ → Modelos (sections/settings/modelos.js): compañías de IA conectables.
-   Lista plana, una fila por compañía; el panel de conexión se abre debajo de la fila. */
-.mdl { display: grid; gap: 6px; max-width: 760px; }
-.mdl-h { margin: 18px 0 4px; font-size: 12.5px; font-weight: 600; color: var(--ob-fg-3); }
-.mdl-h:first-child, .mdl-aviso + .mdl-h { margin-top: 0; }
-.mdl-lista { display: grid; }
-.mdl-fila { border-top: 1px solid var(--ob-line-1); }
-.mdl-fila:first-child { border-top: 0; }
-.mdl-cab { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 8px 6px; text-align: left;
-  background: none; border: 0; color: inherit; font: inherit; cursor: pointer; border-radius: 10px; }
-.mdl-cab:hover { background: color-mix(in oklch, var(--ob-fg-0) 4%, transparent); }
-.mdl-mono { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 12.5px; font-weight: 650;
-  letter-spacing: .02em; color: var(--ob-fg-1); background: color-mix(in oklch, var(--ob-fg-0) 7%, transparent); }
-.mdl-fila.on .mdl-mono { color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 11%, transparent); }
-.mdl-tx { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.mdl-tx b { font-weight: 600; font-size: 14.5px; color: var(--ob-fg-0); }
-.mdl-tx i { font-style: normal; font-size: 12.5px; color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mdl-est { flex: none; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ob-fg-2); }
-.mdl-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ob-run); }
-.mdl-con { flex: none; font-size: 13px; font-weight: 600; color: var(--ob-fg-1); }
-.mdl-chip { flex: none; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 9px; color: var(--ob-run);
-  background: color-mix(in oklch, var(--ob-run) 14%, transparent); }
-.mdl-chev { flex: none; color: var(--ob-fg-4); display: grid; transition: transform .16s ease; }
+/* JARVIS — ⚙ → Modelos (sections/settings/modelos.js): connectable AI companies.
+   Two shared .group lists (connected · connect another); the connect panel
+   opens under its row. Primitives from shared/controls.css; tokens only. */
+.mdl { display: flex; flex-direction: column; gap: 28px; }
+.mdl-sec { min-width: 0; }
+.mdl-fila + .mdl-fila { box-shadow: inset 0 1px 0 var(--ob-line-1); }
+.mdl-cab {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 52px; padding: 8px 14px;
+  border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: default;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+.mdl-cab:hover { background: var(--ob-hover); }
+.mdl-mono {
+  flex: none; display: grid; place-items: center;
+  width: 24px; height: 24px; border-radius: var(--radius-sm);
+  background: var(--ob-hover);
+  font: 600 var(--text-2xs)/1 var(--font-ui);
+  color: var(--ob-fg-2);
+}
+.mdl-fila.on .mdl-mono { color: var(--ob-fg-0); background: var(--ob-active); }
+.mdl-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.mdl-n { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); }
+.mdl-d {
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mdl-est { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-2); }
+.mdl-con { flex: none; font: 500 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-2); }
+.mdl-cab:hover .mdl-con { color: var(--ob-fg-0); }
+.mdl-chev { flex: none; display: grid; color: var(--ob-fg-3); transition: transform var(--dur-2) var(--ease-out); }
 .mdl-fila.abierta .mdl-chev { transform: rotate(90deg); }
-.mdl-panel { padding: 2px 6px 16px 52px; display: grid; gap: 10px; }
-.mdl-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; justify-self: start;
-  background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); }
-.mdl-tabs button { border: 0; background: none; color: var(--ob-fg-2); font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 7px; cursor: pointer; }
-.mdl-tabs button.on { color: var(--ob-fg-0); background: var(--ob-bg-3); font-weight: 600; }
-.mdl-cuerpo { display: grid; gap: 10px; }
-.mdl-nota { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ob-fg-3); }
+
+.mdl-panel { display: flex; flex-direction: column; gap: 12px; padding: 2px 14px 16px 50px; }
+.mdl-tabs { align-self: flex-start; }
+.mdl-cuerpo { display: flex; flex-direction: column; gap: 12px; }
+.mdl-nota { margin: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
 .mdl-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mdl-clave { display: flex; gap: 8px; }
-.mdl-campo { display: grid; gap: 5px; font-size: 12.5px; color: var(--ob-fg-3); }
-.mdl-in { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 9px; border: 0; outline: 0; font: 13.5px var(--font-ui);
-  color: var(--ob-fg-0); background: var(--ob-bg-0); box-shadow: inset 0 0 0 1px var(--ob-line-2); }
-.mdl-in.mono { font-family: var(--font-mono); font-size: 12.5px; }
-.mdl-in:focus { box-shadow: inset 0 0 0 1.5px var(--ob-fg-3); }
-.mdl-btn { height: 34px; padding: 0 14px; border-radius: 9px; border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
-  color: var(--ob-fg-1); background: none; box-shadow: inset 0 0 0 1px var(--ob-line-2); white-space: nowrap; }
-.mdl-btn:hover { color: var(--ob-fg-0); background: color-mix(in oklch, var(--ob-fg-0) 5%, transparent); }
-.mdl-btn.pri { color: var(--ob-bg-0); background: var(--ob-fg-0); box-shadow: none; }
-.mdl-btn.pri:hover { background: var(--ob-fg-1); }
-.mdl-btn.ghost { box-shadow: none; color: var(--ob-fg-3); }
-.mdl-btn:disabled { opacity: .45; cursor: default; }
-.mdl-lnk { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ob-fg-1); text-decoration: none; margin-right: 6px; }
-.mdl-lnk:hover { color: var(--ob-fg-0); text-decoration: underline; }
-.mdl-cmd { font: 12.5px var(--font-mono); padding: 6px 10px; border-radius: 8px; color: var(--ob-fg-1); background: var(--ob-bg-0);
-  box-shadow: inset 0 0 0 1px var(--ob-line-2); user-select: all; }
-.mdl-mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow-y: auto; }
-.mdl-mods label { display: flex; align-items: center; gap: 8px; min-height: 28px; font: 12.5px var(--font-mono); color: var(--ob-fg-1); }
-.mdl-mods input { accent-color: var(--ob-fg-0); }
-.mdl-res { margin: 0; min-height: 0; font-size: 12.5px; color: var(--ob-fg-3); }
+.mdl-lnk { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; font: 500 var(--text-sm)/1 var(--font-ui); }
+.mdl-lnk > svg { width: 12px; height: 12px; }
+.mdl-cmd {
+  padding: 4px 8px; border-radius: var(--radius-xs);
+  background: var(--ob-hover); color: var(--ob-fg-1);
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono);
+  user-select: all;
+}
+.mdl-mods {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 12px;
+  max-height: 220px; overflow-y: auto;
+}
+.mdl-mods label {
+  display: flex; align-items: center; gap: 8px; min-height: 28px;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1);
+}
+.mdl-res { margin: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
 .mdl-res:empty { display: none; }
 .mdl-res[data-tipo="err"] { color: var(--ob-err); }
 .mdl-res[data-tipo="ok"] { color: var(--ob-run); }
-.mdl-aviso { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; font-size: 13px; color: var(--ob-fg-1);
-  background: color-mix(in oklch, var(--ob-work) 10%, transparent); }
-.mdl-aviso span { flex: 1; }
-.mdl-cargando { padding: 20px 6px; color: var(--ob-fg-3); font-size: 13px; }
-@container (max-width: 560px) { .mdl-panel { padding-left: 6px; } .mdl-tx i { white-space: normal; } }
+.mdl-aviso {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--ob-line-1); border-radius: var(--radius-lg);
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-1);
+}
+.mdl-aviso-t { flex: 1 1 auto; min-width: 0; }
+.mdl-cargando { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 2px; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+@container (max-width: 560px) { .mdl-panel { padding-left: 14px; } .mdl-d { white-space: normal; } }
