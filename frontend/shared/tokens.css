@@ -47,6 +47,25 @@
        url("/static/vendor/fonts/jetbrains-mono/jetbrains-mono-wght.woff2") format("woff2");
 }
 
+/* DEPRECATED (one release): sections not yet restyled still ask for
+   `italic … var(--font-display)` (the removed serif). This family maps BOTH
+   styles to the upright Inter files, so those titles render as plain Inter
+   instead of a synthesized fake italic. New code: var(--font-ui), 600. */
+@font-face {
+  font-family: "Jarvis Display";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Jarvis Display";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
 
@@ -301,7 +320,7 @@
   --ob-magenta: var(--ob-fg-3);             /* was a hot pink; now a muted content grey (Cline tint) */
   --ob-accent-glow: transparent;            /* glows are gone */
   --ob-bevel-accent: transparent;           /* bevels are gone (a color token: `none` would break shadows) */
-  --font-display: var(--font-ui);           /* no serif display face */
+  --font-display: "Jarvis Display", var(--font-ui);   /* no serif: upright Inter even when asked italic */
   --ls-wide: 0; --ls-caps: 0;               /* no letter-spaced caps */
   --radius-btn: var(--radius-sm);
   --shadow-1: 0 0 #0000; --shadow-2: var(--shadow-pop); --shadow-3: var(--shadow-dialog);

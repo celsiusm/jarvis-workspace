@@ -19,8 +19,8 @@
        files every screen needs so text and the terminal cells measure right. -->
   <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/jetbrains-mono/jetbrains-mono-wght.woff2" crossorigin>
-  <link rel="stylesheet" href="/static/shared/tokens.css?v=30">
-  <link rel="stylesheet" href="/static/shared/base.css?v=163">
+  <link rel="stylesheet" href="/static/shared/tokens.css?v=31">
+  <link rel="stylesheet" href="/static/shared/base.css?v=164">
   <!-- Primitives (.btn, .btn-icon, .input, .seg, .switch, tabs, .row, badge, menu,
        popover, tooltip, toast, dialog): after base.css, before every section. -->
   <link rel="stylesheet" href="/static/shared/controls.css?v=2">
@@ -198,7 +198,7 @@
                de cards. El CTA de terminal conserva su id (#terminals-empty-cta →
                _abrirQuickPicker); las otras cards se cablean en workspace.js. -->
           <div class="terminals-empty" id="terminals-empty">
-            <div class="tea-mark" aria-hidden="true"><img src="/static/shared/icons/jarvis-mark.png?v=1" alt=""></div>
+            <div class="tea-mark" aria-hidden="true"><svg viewBox="78 128 362 256" fill="none" style="display:block;width:44px;height:100%;margin:0 auto;color:var(--ob-fg-3)"><path d="M108.88 140.51Q161.99 190.18 215 226.68L215 285.32Q161.99 321.82 108.88 371.49Q104.95 375.17 99.57 374.99Q94.18 374.81 90.51 370.88Q87.57 367.74 87.08 363.46Q74.92 256 87.08 148.54Q87.69 143.19 91.9 139.83Q96.11 136.48 101.46 137.08Q105.74 137.57 108.88 140.51ZM403.12 140.51Q406.26 137.57 410.54 137.08Q415.89 136.48 420.1 139.83Q424.31 143.19 424.92 148.54Q437.08 256 424.92 363.46Q424.43 367.74 421.49 370.88Q417.82 374.81 412.43 374.99Q407.05 375.17 403.12 371.49Q350.01 321.82 297 285.32L297 226.68Q350.01 190.18 403.12 140.51ZM249 194L263 194C275.15 194 285 203.85 285 216L285 296C285 308.15 275.15 318 263 318L249 318C236.85 318 227 308.15 227 296L227 216C227 203.85 236.85 194 249 194Z" fill="currentColor"/></svg></div>
             <h3 class="tea-title">¿Qué construimos hoy?</h3>
             <p class="tea-sub">Este proyecto todavía no tiene terminales — agregá la primera para arrancar.</p>
             <div class="tea-launch">
@@ -241,7 +241,7 @@
           </div>
           <!-- Bienvenida sin workspace (solo bootstrap ?launcher=nuevo sin id) -->
           <div class="jw-welcome oculto" id="jw-welcome">
-            <div class="tea-mark jww-mark" aria-hidden="true"><img src="/static/shared/icons/jarvis-mark.png?v=1" alt=""></div>
+            <div class="tea-mark jww-mark" aria-hidden="true"><svg viewBox="78 128 362 256" fill="none" style="display:block;width:44px;height:100%;margin:0 auto;color:var(--ob-fg-3)"><path d="M108.88 140.51Q161.99 190.18 215 226.68L215 285.32Q161.99 321.82 108.88 371.49Q104.95 375.17 99.57 374.99Q94.18 374.81 90.51 370.88Q87.57 367.74 87.08 363.46Q74.92 256 87.08 148.54Q87.69 143.19 91.9 139.83Q96.11 136.48 101.46 137.08Q105.74 137.57 108.88 140.51ZM403.12 140.51Q406.26 137.57 410.54 137.08Q415.89 136.48 420.1 139.83Q424.31 143.19 424.92 148.54Q437.08 256 424.92 363.46Q424.43 367.74 421.49 370.88Q417.82 374.81 412.43 374.99Q407.05 375.17 403.12 371.49Q350.01 321.82 297 285.32L297 226.68Q350.01 190.18 403.12 140.51ZM249 194L263 194C275.15 194 285 203.85 285 216L285 296C285 308.15 275.15 318 263 318L249 318C236.85 318 227 308.15 227 296L227 216C227 203.85 236.85 194 249 194Z" fill="currentColor"/></svg></div>
             <h2 class="jww-title">Construí lo que sigue.</h2>
             <p class="tea-sub">Jarvis orquesta agentes de IA en paralelo sobre tu código.<br>Todo empieza con un workspace.</p>
             <button class="jww-cta" id="jw-welcome-cta" type="button">
