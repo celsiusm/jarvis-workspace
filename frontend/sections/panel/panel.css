@@ -18,12 +18,7 @@ body { background: var(--ob-bg-void); } /* override intencional del body bg de b
   left: 0; top: 0;
   width: var(--jw-strip-w);
   height: var(--jw-vh, 100vh);
-  /* Obsidian Glass (2026-07-02): aurora de acento arriba, sobre el gradiente.
-     Sigue al tema vía --ob-accent-14; estático (sin animación — regla xterm). */
-  background:
-    radial-gradient(150% 130px at 18% -30px, color-mix(in oklch, var(--ob-accent) 17%, transparent), transparent 72%),
-    radial-gradient(120% 90px at 95% -20px, color-mix(in oklch, var(--ob-info) 10%, transparent), transparent 70%),
-    linear-gradient(180deg, var(--ob-bg-1), var(--ob-bg-0) 46%);
+  background: var(--ob-bg-0);   /* the frame: flat, neutral (redesign 2026-12 — no accent aurora) */
   display: flex;
   flex-direction: column;
   z-index: 100;
@@ -34,13 +29,11 @@ body { background: var(--ob-bg-void); } /* override intencional del body bg de b
      reflow continuo del mosaico xterm → lag y parpadeos. Un solo relayout, sin
      transición. Lo que SÍ transiciona son cosas baratas (la puerta, el crumb). */
 }
-/* Hairline luminosa: reemplaza al border-right — brillo de acento que decae */
+/* Right hairline (flat, no accent glow). */
 .jw-strip::after {
   content: '';
   position: absolute; right: 0; top: 0; bottom: 0; width: 1px;
-  background: linear-gradient(180deg,
-    color-mix(in oklch, var(--ob-accent) 45%, var(--ob-line-2)) 0%,
-    var(--ob-line-1) 30%, var(--ob-line-1) 100%);
+  background: var(--ob-line-1);
   pointer-events: none;
 }
 /* ── Modo riel (franja colapsada a 58px de cuadraditos) ──────────
@@ -92,14 +85,7 @@ body.jw-rail .jw-door .jw-door-fill { opacity: 0; }
   position: absolute; left: 0; right: 0; bottom: -1px;
   height: 1px; overflow: hidden; pointer-events: none;
 }
-.jw-seam i {
-  position: absolute; top: 0; bottom: 0; width: 220px; left: -220px;
-  background: linear-gradient(90deg, transparent,
-    var(--ob-accent-glow) 40%,
-    color-mix(in oklch, var(--ob-accent-fg) 55%, transparent) 50%,
-    var(--ob-accent-glow) 60%, transparent);
-  animation: jw-seam 13s var(--ease-in-out) infinite;
-}
+.jw-seam i { display: none; }   /* (the accent pulse along the bar was removed 2026-12) */
 @keyframes jw-seam {
   0%, 55%   { transform: translateX(0); }
   85%, 100% { transform: translateX(calc(var(--jw-vw, 100vw) + 220px)); }
@@ -447,11 +433,11 @@ body.jw-rail .jw-up-face b { display: none; }
   padding: 8px 10px;
   font: 700 12px var(--font-ui);
   color: var(--ob-fg-0);
-  background: linear-gradient(180deg, var(--ob-accent-14), var(--ob-bg-2));
-  border: 1px solid var(--ob-accent-08);
+  background: var(--ob-bg-2);
+  border: 1px solid var(--ob-line-2);
   transition: background 140ms ease;
 }
-#jw-loop-banner:hover .jw-lb-in { background: linear-gradient(180deg, var(--ob-accent-08), var(--ob-bg-2)); }
+#jw-loop-banner:hover .jw-lb-in { background: var(--ob-bg-3); }
 .jw-lb-ic { font-size: 13px; line-height: 1; }
 
 /* ── Tooltip flotante del riel (fixed → nunca lo recorta la franja) ── */
@@ -477,22 +463,17 @@ body.jw-rail .jw-up-face b { display: none; }
   position: relative;
   width: min(440px, calc(var(--jw-vw, 100vw) * .92));
   max-height: calc(var(--jw-vh, 100vh) * .84); overflow: auto;
-  background:
-    radial-gradient(420px 150px at 50% -40%, var(--ob-accent-14), transparent 70%),
-    linear-gradient(180deg, var(--ob-bg-2), var(--ob-bg-1) 38%);
-  border: 1px solid var(--ob-line-1);
+  background: var(--ob-bg-1);
+  border: 0;
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-3), 0 0 0 1px var(--ob-accent-14);
+  box-shadow: var(--shadow-dialog);
   padding: 24px 24px 20px;
   font-family: var(--font-ui);
   color: var(--ob-fg-1);
   text-align: left;
   animation: jw-up-rise 360ms cubic-bezier(.2,.8,.2,1) both;
 }
-.jw-up-card::before {                /* hairline de luz en el borde superior */
-  content: ""; position: absolute; top: 0; left: 24px; right: 24px; height: 1px;
-  background: linear-gradient(90deg, transparent, var(--ob-accent-glow), transparent);
-}
+.jw-up-card::before { content: none; }
 .jw-up-card.actualizando { text-align: center; }
 .jw-up-card.actualizando::before { display: none; }
 
@@ -501,9 +482,9 @@ body.jw-rail .jw-up-face b { display: none; }
 .jw-up-medal {
   width: 44px; height: 44px; flex-shrink: 0; border-radius: var(--radius-lg);
   display: grid; place-items: center; font-size: 21px;
-  background: radial-gradient(120% 120% at 30% 20%, var(--ob-accent-24), var(--ob-accent-08));
-  border: 1px solid var(--ob-accent-24);
-  box-shadow: 0 6px 18px -8px var(--ob-accent-glow), inset 0 1px 0 color-mix(in oklch, #fff 14%, transparent);
+  background: var(--ob-hover);
+  border: 1px solid var(--ob-line-2);
+  box-shadow: none;
 }
 .jw-up-meta { flex: 1; min-width: 0; }
 .jw-up-eyebrow { font-size: 9.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--ob-accent-fg); margin-bottom: 3px; }
@@ -560,7 +541,7 @@ body.jw-rail .jw-up-face b { display: none; }
   pointer-events: auto;
   width: min(340px, calc(var(--jw-vw, 100vw) * .86));
   padding: 14px 20px 13px;
-  box-shadow: var(--shadow-3), 0 0 0 1px var(--ob-accent-14);
+  box-shadow: var(--shadow-pop);
 }
 .jw-up-caida .jw-up-head { font-size: 14px; }
 .jw-up-btn-ghost, .jw-up-btn-go {
@@ -569,12 +550,12 @@ body.jw-rail .jw-up-face b { display: none; }
 }
 .jw-up-btn-ghost { background: transparent; color: var(--ob-fg-2); border-color: var(--ob-line-1); }
 .jw-up-btn-ghost:hover { background: var(--ob-bg-3); color: var(--ob-fg-0); }
-.jw-up-btn-go {
-  color: var(--ob-accent-fg, #fff);
-  background: linear-gradient(180deg, var(--ob-accent), var(--ob-accent-dim));
-  box-shadow: 0 10px 26px -10px var(--ob-accent-glow), inset 0 1px 0 color-mix(in oklch, #fff 22%, transparent);
+.jw-up-btn-go {   /* primary = ink (redesign 2026-12) */
+  color: var(--ob-bg-0);
+  background: var(--ob-fg-0);
+  box-shadow: none;
 }
-.jw-up-btn-go:hover { filter: brightness(1.07); transform: translateY(-1px); }
+.jw-up-btn-go:hover { background: color-mix(in oklch, var(--ob-fg-0) 88%, var(--ob-bg-0)); }
 
 /* Spinner del estado "actualizando" */
 .jw-up-spinner {

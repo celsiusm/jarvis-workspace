@@ -102,7 +102,8 @@
   --ob-work-08:     color-mix(in oklch, var(--ob-work) 12%, transparent);
   --ob-err-08:      color-mix(in oklch, var(--ob-err)  12%, transparent);
   --ob-info-08:     color-mix(in oklch, var(--ob-info) 12%, transparent);
-  --ob-on-err:      #ffffff;  /* text on a solid --ob-err fill (destructive confirm) */
+  --ob-err-solid:   #cc3f37;  /* destructive primary fill (white text 4.8:1) */
+  --ob-on-err:      #ffffff;  /* text on --ob-err-solid */
 
   /* ═══ TERMINAL PALETTE (read by sections/terminals/terminal.js) ═══
      Fixed: it does NOT follow the accent (ANSI colors keep their meaning)
@@ -231,6 +232,7 @@
   --ob-work:        #b45309;
   --ob-err:         #dc2626;
   --ob-info:        #0369a1;
+  --ob-err-solid:   #dc2626;
   --ob-run-08:      color-mix(in oklch, var(--ob-run)  10%, transparent);
   --ob-work-08:     color-mix(in oklch, var(--ob-work) 10%, transparent);
   --ob-err-08:      color-mix(in oklch, var(--ob-err)  10%, transparent);

@@ -730,9 +730,9 @@
         </div>
         <div class="group-row__control">${control}</div>
       </div>`;
-    const seg = (id, aria, opciones, actual) => `
-      <div class="seg" id="${id}" role="radiogroup" aria-label="${esc(_t(aria))}">
-        ${opciones.map(([v, l]) => `<button type="button" role="radio" data-v="${esc(v)}" aria-checked="${v === actual}">${esc(_t(l))}</button>`).join('')}
+    const seg = (id, aria, opciones, actual, nativo) => `
+      <div class="seg" id="${id}" role="radiogroup" aria-label="${esc(_t(aria))}"${nativo ? ' data-i18n-skip' : ''}>
+        ${opciones.map(([v, l]) => `<button type="button" role="radio" data-op="${esc(v)}" aria-checked="${v === actual}">${esc(_t(l))}</button>`).join('')}
       </div>`;
 
     b.innerHTML = `
@@ -758,7 +758,7 @@
             ${fila('Contraste', 'Contraste', 'Más contraste en el texto secundario y los bordes.',
               seg('ap-contraste', 'Contraste', (T.CONTRASTES || ['std', 'high']).map((c) => [c, _nombreAp('contraste', c)]), ap.contraste))}
             ${fila('Idioma de la interfaz', 'Idioma', 'Toda la interfaz, al instante.',
-              seg('ap-lang', 'Idioma', [['es', 'Español'], ['en', 'English']], idioma))}
+              seg('ap-lang', 'Idioma', [['es', 'Español'], ['en', 'English']], idioma, true))}
             <div class="group-row ap-esc-row" data-key="Escala de la app">
               <div class="group-row__text">
                 <span class="group-row__label">${esc(_t('Escala de la app'))}</span>
@@ -805,8 +805,9 @@
     };
     radios('#ap-modos', 'modo', (modo) => { T.aplicar?.({ modo }); _pintarValores(); });
     radios('#ap-acentos', 'acento', (acento) => T.aplicar?.({ acento }));
-    radios('#ap-contraste', 'v', (contraste) => T.aplicar?.({ contraste }));
-    radios('#ap-lang', 'v', (l) => window.JarvisI18n?.setLang?.(l));
+    // (data-op, not data-v: _pintarValores() writes into every [data-v] of the rail)
+    radios('#ap-contraste', 'op', (contraste) => T.aplicar?.({ contraste }));
+    radios('#ap-lang', 'op', (l) => window.JarvisI18n?.setLang?.(l));
 
     // ── App scale ──
     // Applied on RELEASE (change), not on every input: the zoom changes the

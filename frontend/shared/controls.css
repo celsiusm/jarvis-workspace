@@ -59,10 +59,11 @@
   background: var(--ob-err-08); border-color: color-mix(in oklch, var(--ob-err) 55%, transparent); color: var(--ob-err);
 }
 /* Destructive confirm only (inside a dialog). */
-.btn--danger.btn--primary { background: var(--ob-err); border-color: transparent; color: var(--ob-on-err); }
+.btn--danger.btn--primary { background: var(--ob-err-solid); border-color: transparent; color: var(--ob-on-err); }
 .btn--danger.btn--primary:hover:not(:disabled):not([aria-disabled="true"]) {
-  background: color-mix(in oklch, var(--ob-err) 90%, black); color: var(--ob-on-err);
+  background: color-mix(in oklch, var(--ob-err-solid) 90%, black); color: var(--ob-on-err);
 }
+.btn--danger.btn--primary:active:not(:disabled):not([aria-disabled="true"]) { background: color-mix(in oklch, var(--ob-err-solid) 82%, black); }
 
 .btn--sm { --btn-h: var(--h-sm); --btn-px: 8px; --btn-gap: 4px; font-size: var(--text-sm); }
 .btn--sm > svg { width: 14px; height: 14px; }
@@ -134,13 +135,15 @@
 .input--mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 
 /* Search: wrapper with a leading 14px icon and an optional trailing kbd. */
-.input-wrap { position: relative; display: block; min-width: 0; }
+/* Flex + abspos children without top: their static position is the cross-axis
+   center, so icon and kbd stay centered on the input even if the wrap stretches. */
+.input-wrap { position: relative; display: flex; align-items: center; min-width: 0; }
 .input-wrap > svg {
-  position: absolute; left: 10px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%);
+  position: absolute; left: 10px; width: 14px; height: 14px; z-index: 1;
   color: var(--ob-fg-3); pointer-events: none;
 }
 .input-wrap > .input { padding-left: 30px; }
-.input-wrap > .kbd { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.input-wrap > .kbd { position: absolute; right: 7px; z-index: 1; pointer-events: none; }
 .input-wrap > .kbd ~ .input, .input-wrap > .input:has(~ .kbd) { padding-right: 36px; }
 
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
