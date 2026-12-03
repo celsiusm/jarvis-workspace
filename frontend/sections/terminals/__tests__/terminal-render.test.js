@@ -413,4 +413,30 @@ MOFake.instancias = [];
   delete global.MutationObserver;
 }
 
+// ── apagarViewport: el rAF del Viewport de xterm 5.3 que sobrevive al dispose ──
+// El constructor del Viewport agenda un rAF (syncScrollArea) y cada _refresh otro
+// (_innerRefresh) que dispose() NO cancela: si la terminal se desmonta antes de
+// que corran (cambio de proyecto rápido), el callback lee el RenderService ya
+// destruido → «Cannot read properties of undefined (reading 'dimensions')» como
+// error no atrapado. apagarViewport deja esos callbacks en no-op ANTES del dispose.
+{
+  const w = ventanaFake();
+  let explotó = 0;
+  const vp = {
+    _refreshAnimationFrame: null,
+    syncScrollArea() { this._refresh(); },
+    _refresh() { this._refreshAnimationFrame = w.requestAnimationFrame(() => this._innerRefresh()); },
+    _innerRefresh() { explotó++; },
+  };
+  w.requestAnimationFrame(() => vp.syncScrollArea());   // el del constructor
+  vp._refresh();                                          // uno de un refresh
+  Render.apagarViewport({ _core: { viewport: vp, _coreBrowserService: { window: w } } });
+  w.servirRaf();                                         // el browser sirve el frame
+  assert.strictEqual(explotó, 0);
+  assert.strictEqual(vp._refreshAnimationFrame, null);
+  // sin internals (otro xterm): no tira
+  Render.apagarViewport({});
+  Render.apagarViewport(null);
+}
+
 console.log('terminal-render.test.js OK');
