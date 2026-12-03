@@ -981,7 +981,11 @@
     const _gridH = () => (_gridEl ? _gridEl.clientHeight : 0);
     // El grid arranca con .oculto (display:none → 0×0). Sin medida no se puede
     // derivar el mosaico; el observer re-llama a render() al volverse medible.
-    const _ready = () => _gridW() >= MIN_W && _gridH() >= MIN_H;
+    // OJO: «medible» es > 0, no ≥ el mínimo de una celda. Con el piso en MIN_W
+    // (160), un grid VISIBLE pero angosto (escala 150% + dock + editor: 131 px)
+    // dejaba las cards con las posiciones de cuando era ancho → se salían del
+    // grid y quedaban tapadas. Angosto se reacomoda (ajusteEstrecho); oculto no.
+    const _ready = () => _gridW() > 0 && _gridH() > 0;
 
     function _ensureGridObserver() {
       if (_gridObs || !_gridEl || typeof ResizeObserver === 'undefined') return;

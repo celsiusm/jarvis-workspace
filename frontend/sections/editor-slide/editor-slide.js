@@ -400,7 +400,7 @@
     st.innerHTML = `<span class="ed-crumb" title="${esc(path)}">${crumb}</span><span class="sp"></span>`
       + (dirty ? `<span class="dirty">${esc(_t('sin guardar'))}</span><button class="ed-save" type="button" title="${esc(_t('Guardar (Ctrl+S)'))}">${esc(_t('Guardar'))}</button>` : '')
       + (cambiadas ? `<span class="ed-chg" title="${esc(_t('Líneas cambiadas desde el último commit'))}">+${cambiadas}</span>` : '')
-      + `<span class="ed-pos"></span><span>${esc(lang)}</span>${ramaHTML}`;
+      + `<span class="ed-pos"></span><span class="ed-lang">${esc(lang)}</span>${ramaHTML}`;
     if (dirty) st.querySelector('.ed-save')?.addEventListener('click', () => _guardar(state.active));
     data._pos?.();
   }

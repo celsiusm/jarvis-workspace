@@ -139,7 +139,11 @@
 .jw-ed .ed-empty-txt span{ font: 400 var(--text-base)/var(--leading-base) var(--ed-ui); color: var(--ob-fg-3); }
 
 /* ── pie mínimo: ruta · sin guardar · +N · Ln/Col · lenguaje · rama ── */
-.jw-ed .ed-status{ height: 24px; flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-2) 0 var(--sp-3); white-space: nowrap;
+/* The footer degrades with the panel's width (container query on .jw-ed): first
+   the branch goes, then the language, then the +N — never spills (150% scale +
+   dock open left ~320 px and the row overflowed 20–30 px). */
+.jw-ed{ container-type: inline-size; container-name: jw-ed; }
+.jw-ed .ed-status{ height: 24px; flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-2) 0 var(--sp-3); white-space: nowrap; overflow: hidden;
   border-top: 1px solid var(--ob-line-1); background: var(--ob-bg-1);
   font: 400 11.5px/16px var(--ed-mono); color: var(--ob-fg-3); }
 .jw-ed .ed-crumb{ display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -152,6 +156,11 @@
 .jw-ed .ed-rama svg{ width: 12px; height: 12px; }
 .jw-ed .ed-status .dirty{ color: var(--ob-work); }
 .jw-ed .ed-status .dirty::before{ content: '●'; margin-right: 5px; }   /* el ● va por CSS → el texto es traducible */
+.jw-ed .ed-status > *{ flex: none; }
+.jw-ed .ed-status > .ed-crumb{ flex: 0 1 auto; }
+@container jw-ed (max-width: 440px){ .jw-ed .ed-rama{ display: none; } }
+@container jw-ed (max-width: 380px){ .jw-ed .ed-lang{ display: none; } .jw-ed .ed-status{ gap: var(--sp-2); } }
+@container jw-ed (max-width: 330px){ .jw-ed .ed-chg, .jw-ed .ed-status .dirty{ display: none; } }
 /* Save = the view's one primary action: ink */
 .jw-ed .ed-save{ display: inline-flex; align-items: center; height: 18px; padding: 0 var(--sp-2); border-radius: var(--radius-xs); border: 0; cursor: default;
   font: 500 var(--text-xs)/1 var(--ed-ui); color: var(--ob-bg-0); background: var(--ob-fg-0); }
