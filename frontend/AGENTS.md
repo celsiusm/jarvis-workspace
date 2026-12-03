@@ -18,7 +18,8 @@ frontend/
 │   └── __tests__/themes.test.js  # Node suite for pure theme logic
 └── sections/
     ├── home/           # landing (home.js + home.css)
-    ├── sidebar/        # left sidebar: nav, Bandeja/Agentes/Actividad flyouts, Recientes, account footer (sidebar.js + sidebar-pure.js)
+    ├── sidebar/        # left sidebar: nav, Bandeja/Actividad flyouts, Recientes, account footer (sidebar.js + sidebar-pure.js)
+    ├── agentes/        # «Agentes»: persistent agents — list, chat, approvals, their browser live (agentes.js + agentes-pure.js + agentes-avatar.js)
     ├── terminals/      # terminal grid (terminal.js, terminal-layout.js) + «Nuevo agente» (quick-picker.js)
     ├── proyecto-nuevo/ # «Nuevo proyecto»: folder on your PC or GitHub link
     ├── panel/          # right dock (panel.js) + «Actualizar Jarvis» (updater.js)

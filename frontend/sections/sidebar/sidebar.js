@@ -25,7 +25,6 @@
     check: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
     x: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     enviar: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>',
-    monitor: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
     cuentas: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M21 3l-7 7M8 21H3v-5M3 21l7-7"/></svg>',
     uso: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
     descargar: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>',
@@ -38,7 +37,7 @@
   let _actividad = [];          // GET /api/actividad
   let _atencionRaw = {};        // {pid: [avisos]} (lo pasa workspace.js)
   let _review = { git: false, n: 0 };
-  let _fly = null;              // 'bandeja' | 'agentes' | 'actividad' | null
+  let _fly = null;              // 'bandeja' | 'actividad' | null
   let _flyEl = null, _popEl = null;
   let _filtro = _leer(LS_FILTRO, 'todo');
   let _vistos = _leer(LS_VISTOS, {});
@@ -95,9 +94,7 @@
     el.textContent = n > 99 ? '99+' : String(n || '');
   }
   function _pintarBadges() {
-    const nAg = _agentes.filter((a) => !P.esShell(a.tipo_ia)).length;
-    const elAg = $('sb2-n-agentes');
-    if (elAg) elAg.textContent = nAg ? String(nAg) : '';
+    // (#sb2-n-agentes lo pinta la sección «Agentes»: cuenta los agentes persistentes.)
     _badge($('sb2-n-bandeja'), P.contarAtencion(_agentes, _vistos));
     _badge($('sb2-n-review'), _review && _review.git ? (_review.n | 0) : 0);
   }
@@ -245,7 +242,6 @@
     const foco = document.activeElement && _flyEl.contains(document.activeElement) && document.activeElement.classList.contains('sbf-resp-in')
       ? { tid: document.activeElement.dataset.tid, val: document.activeElement.value } : null;
     if (_fly === 'bandeja') _flyEl.innerHTML = _htmlBandeja();
-    else if (_fly === 'agentes') _flyEl.innerHTML = _htmlAgentes();
     else if (_fly === 'actividad') _flyEl.innerHTML = _htmlActividad();
     if (foco) {   // el poll no se come lo que estabas escribiendo
       const inp = _flyEl.querySelector(`.sbf-resp-in[data-tid="${CSS.escape(foco.tid)}"]`);
@@ -276,30 +272,6 @@
       </div>`;
     }).join('') : _vacio('Nada pendiente — tus agentes no te necesitan ahora.');
     return _cabecera('Bandeja', extra) + `<div class="sbf-body">${cuerpo}</div>`;
-  }
-
-  function _htmlAgentes() {
-    const ia = _agentes.filter((a) => !P.esShell(a.tipo_ia));
-    const r = P.resumenEstados(ia);
-    const partes = [];
-    if (r.trabajando) partes.push(t('{n} trabajando').replace('{n}', r.trabajando));
-    if (r.esperando) partes.push(t('{n} esperan').replace('{n}', r.esperando));
-    if (r.problemas) partes.push(t('{n} con problemas').replace('{n}', r.problemas));
-    const extra = `<button class="sbf-lnk" type="button" data-sbf="monitor">${IC.monitor}<span>${esc(t('Monitor'))}</span></button>`;
-    const grupos = P.porProyecto(ia, global.JarvisProyectos?.() || []);
-    const cuerpo = grupos.length ? grupos.map((g) => `
-      <div class="sbf-g">
-        <button class="sbf-gh" type="button" data-sbf="proyecto" data-pid="${esc(g.project_id)}"><b data-i18n-skip>${esc(g.proyecto)}</b><span>${g.agentes.length}</span></button>
-        ${g.agentes.map((a) => `
-          <button class="sbf-ag" type="button" data-sbf="ir" data-pid="${esc(a.project_id)}" data-tid="${esc(a.id)}">
-            <span class="sb2-ring ${P.anilloDe(a)}" aria-hidden="true"></span>
-            ${global.cliLogo ? global.cliLogo(a.tipo_ia, 14) : ''}
-            <span class="sbf-ag-t"><b data-i18n-skip>${esc(a.nombre)}</b><i data-i18n-skip>${esc(P.lineaAgente(a, t))}</i></span>
-          </button>`).join('')}
-      </div>`).join('') : _vacio('No hay agentes abiertos. Creá uno con «Nuevo agente».');
-    return _cabecera('Agentes', extra)
-      + (partes.length ? `<div class="sbf-res">${esc(partes.join(' · '))}</div>` : '')
-      + `<div class="sbf-body">${cuerpo}</div>`;
   }
 
   const _NOMBRES_FILTRO = { todo: 'Todo', agentes: 'Agentes', commits: 'Commits', cuentas: 'Cuentas' };
@@ -353,7 +325,6 @@
       _guardar(LS_VISTOS, _vistos);
       _pintarBadges(); _pintarFly();
     } else if (a === 'cuentas') { cerrar(); global.JarvisSettings?.open?.('cuentas'); }
-    else if (a === 'monitor') { cerrar(); global.JarvisDock?.open?.('tasks'); }
     else if (a === 'filtro') { _filtro = b.dataset.filtro; _guardar(LS_FILTRO, _filtro); _pintarFly(); }
     else if (a === 'evento') {
       const tid = b.dataset.tid, pid = b.dataset.pid;
@@ -373,6 +344,12 @@
   // ── Navegación ───────────────────────────────────────────────────
   function _onNav(cual) {
     if (cual === 'nuevo') { cerrar(); global.JarvisNuevoAgente?.(); return; }
+    if (cual === 'agentes') {
+      cerrar();
+      const A = global.JarvisAgentes;
+      if (A?.estaAbierto?.()) A.cerrar(); else A?.abrir?.();
+      return;
+    }
     if (cual === 'jarvis' || cual === 'review') {
       cerrar();
       const tab = cual;

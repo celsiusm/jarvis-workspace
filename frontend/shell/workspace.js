@@ -456,6 +456,8 @@ function conectarEventosWs() {
   eventsWs.onmessage = e => {
     let data;
     try { data = JSON.parse(e.data); } catch { return; }
+    // Agentes persistentes (sección «Agentes»): sus eventos son sólo de ella.
+    if (window.JarvisAgentes?.TIPOS_WS?.has(data.type)) { window.JarvisAgentes.evento(data); return; }
 
     // FE Watch — UN solo camino de reload autorizado (pedido del usuario 2026-07-03):
     // - 'hola' trae el boot_id del server; si cambió desde que cargó la página,
@@ -1008,6 +1010,10 @@ async function inicializar() {
     if (window.JarvisDock?.isOpen?.()) _onDockTabShown(window.JarvisDock.activeTab());
     document.getElementById('jw-gear')?.addEventListener('click', () => window.JarvisSettings?.open());
     window.JarvisGroqSetup?.init?.();
+    window.JarvisAgentes?.init?.();
+    // ?agente=<id> (o ?agente=) abre la sección «Agentes» en ese agente.
+    const _qAgente = new URLSearchParams(location.search).get('agente');
+    if (_qAgente !== null) window.JarvisAgentes?.abrir?.(_qAgente || undefined);
     // Adopta logins nativos (Grok, etc.) aunque nunca se tocó ⚙ → Cuentas.
     fetch('/api/cuentas', { credentials: 'same-origin' }).catch(() => {});
 
