@@ -2014,11 +2014,10 @@ document.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
   if (!mod) return;
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
-    // Fine from a terminal too (xterm's helper textarea); never from Monaco or a real field.
+    // From anywhere but Monaco: a text field has no use for ⌘. / ⌘, and the agent
+    // chat focuses its composer on open — guarding fields left you stuck in agent mode.
     const ae = document.activeElement;
-    const enTerminal = ae?.classList?.contains('xterm-helper-textarea');
-    const tag = ae?.tagName;
-    if (ae?.closest?.('.monaco-editor') || ((tag === 'INPUT' || tag === 'TEXTAREA' || ae?.isContentEditable) && !enTerminal)) return;
+    if (ae?.closest?.('.monaco-editor')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.key === '.' || e.code === 'Period') window.JarvisShell?.alternar?.();
@@ -2044,12 +2043,11 @@ document.addEventListener('keydown', (e) => {
     if (k === 't' && !_editando) { e.preventDefault(); abrirLauncher(); return; }
   }
   if ((e.key === 'k' || e.key === 'K') && !e.shiftKey && !e.altKey) {
-    // In Monaco (Ctrl+K chords) and in real text fields (chat, dialogs) Ctrl+K
-    // is theirs. The terminal (xterm's helper textarea) DOES take it: stop it
-    // here so ^K never reaches the PTY.
+    // Monaco keeps its Ctrl+K chords. Everywhere else — terminals (stopped here so
+    // ^K never reaches the PTY), the agent and Jarvis composers, Settings — it opens
+    // the palette, like Slack/Linear: no text field here uses Ctrl+K itself.
     const ae = document.activeElement;
-    const enTerminal = ae?.classList?.contains('xterm-helper-textarea');
-    if (ae?.closest?.('.monaco-editor') || (_editando && !enTerminal && !ae?.closest?.('.pal'))) return;
+    if (ae?.closest?.('.monaco-editor')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (window.JarvisPaleta?.abierta?.()) window.JarvisPaleta.cerrar(); else window.JarvisPaleta?.abrir?.();
