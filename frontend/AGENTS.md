@@ -5,7 +5,6 @@ everything of a section lives in its folder, with its `.js` and `.css` together.
 
 ```
 frontend/
-├── index.html          # home, served on GET /
 ├── shell/              # workspace shell (NOT a section)
 │   ├── workspace.html  # served on GET /workspace
 │   └── workspace.js    # "glue": boots everything, WebSockets, navigation, TTS
@@ -17,7 +16,6 @@ frontend/
 │   ├── base.css        # reset, base layout + shell/terminal styles
 │   └── __tests__/themes.test.js  # Node suite for pure theme logic
 └── sections/
-    ├── home/           # landing (home.js + home.css)
     ├── sidebar/        # left sidebar: nav, Bandeja/Actividad flyouts, Recientes, account footer (sidebar.js + sidebar-pure.js)
     ├── agentes/        # «Agentes»: persistent agents — list, chat, approvals, their browser live (agentes.js + agentes-pure.js + agentes-avatar.js)
     ├── terminals/      # terminal grid (terminal.js, terminal-layout.js) + «Nuevo agente» (quick-picker.js)
@@ -32,7 +30,9 @@ frontend/
 ## Serving (important)
 All of `frontend/` is mounted at `/static`. A section is served under
 `/static/sections/<name>/<file>`. When you change JS or CSS, **bump the `?v=N`**
-of its `<link>`/`<script>` in `shell/workspace.html` (or `index.html` for home).
+of its `<link>`/`<script>` in `shell/workspace.html`. There is no separate home page: `GET /`
+redirects to the last opened project's workspace, or to `/workspace?launcher=nuevo` (welcome +
+«Nuevo proyecto») when there are none (`plotspace/main.py` `destino_inicio`).
 
 ## Custom background (Glass mode)
 

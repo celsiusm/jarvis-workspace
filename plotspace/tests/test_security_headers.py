@@ -36,7 +36,10 @@ def _assert_headers(r):
 
 def test_headers_en_html_home():
     client = _client()
-    _assert_headers(client.get('/'))
+    r = client.get('/', follow_redirects=False)      # / redirige al workspace
+    assert r.status_code == 307
+    _assert_headers(r)
+    _assert_headers(client.get('/workspace'))
 
 
 def test_headers_en_health_ruta_abierta():
@@ -67,7 +70,7 @@ def test_headers_en_static():
 def test_html_pages_son_no_cache():
     client = _client()
     cookie = {}
-    for ruta in ('/', '/workspace'):
+    for ruta in ('/workspace',):
         r = client.get(ruta, headers=cookie)
         assert r.status_code == 200, f'{ruta} → {r.status_code}'
         assert r.headers.get('cache-control') == 'no-cache', \

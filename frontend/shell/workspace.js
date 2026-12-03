@@ -1081,7 +1081,8 @@ async function inicializar() {
   } catch (err) {
     console.error('Error inicializando workspace:', err);
     toast('No se pudo cargar el proyecto.', 'error');
-    location.href = '/';
+    // `/` lleva al último proyecto abierto: si ES este, sería un bucle.
+    location.href = `/?evitar=${encodeURIComponent(projectId || '')}`;
   }
 }
 

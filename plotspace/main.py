@@ -409,7 +409,7 @@ SECURITY_HEADERS = {
 # cambió). Así un F5 SIEMPRE trae el HTML actual y, con él, los scripts actuales.
 # Solo el DOCUMENTO lleva no-cache: los .js/.css versionados con ?v= siguen
 # cacheándose fuerte (la URL cambia cuando cambia el contenido).
-_HTML_PAGES = {'/', '/workspace'}
+_HTML_PAGES = {'/workspace'}
 
 
 # Tope de tamaño de request (256 MB). Cubre uploads/zip; el editor y la API real
@@ -553,9 +553,41 @@ async def auth_login_url():
 FRONTEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'frontend')
 
 
+def destino_inicio(proyectos, evitar=None) -> str:
+    """A dónde lleva `/`: el workspace del último proyecto abierto (no
+    archivado), o el arranque «Nuevo proyecto» si no hay ninguno. Pura:
+    `proyectos` = [{id, seccion, ultimo_acceso}]. `evitar` = un id que no se
+    pudo cargar (el workspace vuelve con `/?evitar=<id>`): sin esto, un
+    proyecto roto que es el último abierto sería un bucle de redirects.
+    (La home con la grilla de proyectos se eliminó en 2026-12: la barra lateral
+    ya los lista.)"""
+    vivos = [p for p in (proyectos or [])
+             if (p.get('seccion') or 'active') != 'archived'
+             and str(p.get('id')) != str(evitar)]
+    if not vivos:
+        return '/workspace?launcher=nuevo'
+    ultimo = max(vivos, key=lambda p: (p.get('ultimo_acceso') or '', p.get('id') or 0))
+    return f"/workspace?id={ultimo['id']}"
+
+
+def _proyectos_para_inicio() -> list:
+    from plotspace.core.database import get_db
+    conn = get_db()
+    try:
+        return [dict(r) for r in conn.execute(
+            'SELECT id, seccion, ultimo_acceso FROM projects').fetchall()]
+    finally:
+        conn.close()
+
+
 @app.get("/")
-async def pagina_home():
-    return FileResponse(os.path.join(FRONTEND, 'index.html'))
+async def pagina_home(evitar: str = ''):
+    try:
+        proyectos = await asyncio.to_thread(_proyectos_para_inicio)
+    except Exception as e:
+        print(f'[inicio] no pude leer los proyectos: {e}')
+        proyectos = []
+    return RedirectResponse(destino_inicio(proyectos, evitar or None), status_code=307)
 
 
 @app.get("/workspace")

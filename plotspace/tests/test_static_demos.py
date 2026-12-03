@@ -21,11 +21,18 @@ def test_static_monta_con_html_true():
 
 
 def test_static_directorio_sirve_index():
+    import shutil
     fresh_db()
     import plotspace.main as main
     client = TestClient(main.app)
-    # frontend/ tiene index.html en la raíz → /static/ debe servirlo (200),
-    # igual que cualquier /static/<demo>/ con su index.html adentro.
-    r = client.get('/static/')
-    assert r.status_code == 200
-    assert 'text/html' in r.headers.get('content-type', '')
+    # Un demo de agente: /static/<dir>/ (sin index.html en la URL) sirve su index.html.
+    demo = os.path.join(main.FRONTEND, '_test-demo-static')
+    os.makedirs(demo, exist_ok=True)
+    try:
+        with open(os.path.join(demo, 'index.html'), 'w', encoding='utf-8') as f:
+            f.write('<h1>demo</h1>')
+        r = client.get('/static/_test-demo-static/')
+        assert r.status_code == 200
+        assert 'text/html' in r.headers.get('content-type', '')
+    finally:
+        shutil.rmtree(demo, ignore_errors=True)

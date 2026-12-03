@@ -3,7 +3,7 @@
    icon()      → SVG stroke 1.5px (mata los emojis-como-ícono)
    toast()     → notificación glass (reemplaza alert())
    confirmar() → Promise<bool> con modal glass (reemplaza confirm())
-   Cargado por index.html y workspace.html ANTES de los JS de sección.
+   Cargado por workspace.html ANTES de los JS de sección.
 ═══════════════════════════════════════════════════════════════ */
 (function () {
   'use strict';
