@@ -192,6 +192,10 @@ class TerminalBackend(ABC):
 #  tmux
 # ══════════════════════════════════════════════════════════════════════════
 
+# Edad máxima de la foto `list-panes` para las lecturas de títulos/comandos
+# (ver TmuxBackend.titulos_vivos). Igual al tick de agent_watch.
+EDAD_FOTO_LECTURAS = 1.0
+
 # Guard de proceso: lo global del server tmux se aplica una vez, no una por
 # terminal (los 11 `set -g` del estilo, repetidos por terminal, eran ruido).
 _ESTILO_OBSIDIAN_APLICADO = False
@@ -294,6 +298,7 @@ class TmuxBackend(TerminalBackend):
             print(f'[tmux] Error creando sesión {nombre}: {(r.stderr or "").strip()}')
             return False
 
+        self._foto = None          # la foto cacheada no tiene esta sesión
         self.sanear_sesion(nombre)
         self.preparar_servidor()
         print(f'[tmux] Sesión {nombre} creada en {espec.cwd}')
@@ -308,6 +313,7 @@ class TmuxBackend(TerminalBackend):
         except Exception as e:
             print(f'[tmux] kill-session {session}: excepción {e}')
             return False
+        self._foto = None              # la foto cacheada todavía la tiene viva
         if r.returncode != 0 and 'find' not in (r.stderr or ''):
             print(f'[tmux] kill-session {session} rc={r.returncode}: {(r.stderr or "").strip()}')
         # Verificar el kill: si "no falló" pero la sesión sigue viva (tmux
@@ -398,12 +404,16 @@ class TmuxBackend(TerminalBackend):
             return set()
         return set(r.stdout.splitlines()) if r.returncode == 0 else set()
 
-    def comandos_vivos(self) -> Optional[Dict[str, str]]:
-        foto = self._foto_panes()
+    # Títulos y comandos los leen la UI (terminal-titles y /api/agentes, polleados
+    # cada ~3-4 s POR PESTAÑA) y el liveness: una foto de < 1 s (agent_watch la
+    # refresca cada segundo) es la misma respuesta sin forkear. Antes cada poll
+    # tiraba su propio `list-panes -a`: con 3 pestañas, 2,5 forks/s en vez de 1.
+    def comandos_vivos(self, max_edad: float = EDAD_FOTO_LECTURAS) -> Optional[Dict[str, str]]:
+        foto = self._foto_panes(max_edad)
         return None if foto is None else {s: v['comando'] for s, v in foto.items()}
 
-    def titulos_vivos(self) -> Dict[str, str]:
-        foto = self._foto_panes()
+    def titulos_vivos(self, max_edad: float = EDAD_FOTO_LECTURAS) -> Dict[str, str]:
+        foto = self._foto_panes(max_edad)
         return {} if foto is None else {s: v['titulo'] for s, v in foto.items()}
 
     def actividad_panes(self, max_edad: float = 0.0) -> Optional[Dict[str, int]]:
@@ -545,6 +555,7 @@ class TmuxBackend(TerminalBackend):
         reconcile). Target exacto, mismo motivo que `_target_exacto`."""
         subprocess.run(['tmux', 'kill-session', '-t', f'={nombre}'],
                        capture_output=True, timeout=TIMEOUT_CONTROL)
+        self._foto = None
 
     # ── plomería ─────────────────────────────────────────────────────────
     @staticmethod
