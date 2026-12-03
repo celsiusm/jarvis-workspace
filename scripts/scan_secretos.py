@@ -116,6 +116,16 @@ def valores_locales(raiz):
                 vals.append(('conexion-correo', v))
     except OSError:
         pass
+    # API keys of the AI companies connected in ⚙ → Modelos (data/proveedores.json,
+    # plotspace/core/proveedores.py): {"<company>": {"clave": "...", ...}}.
+    try:
+        prov = json.load(open(os.path.join(raiz, 'data', 'proveedores.json'), encoding='utf-8'))
+        for pid, g in (prov.items() if isinstance(prov, dict) else []):
+            v = (g or {}).get('clave') if isinstance(g, dict) else None
+            if isinstance(v, str) and len(v) >= 8:
+                vals.append((f'proveedor-{pid}', v))
+    except (OSError, ValueError):
+        pass
     return vals
 
 

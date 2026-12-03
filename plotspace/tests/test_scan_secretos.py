@@ -243,3 +243,20 @@ def test_cli_ignora_lineas_quitadas_del_diff():
     assert _cli(f'+  const END_TOKEN = {valor};\n').returncode == 1
     # a private-key header line ('-----BEGIN') is never mistaken for a removal
     assert _cli('-----' + 'BEGIN RSA PRIVATE' + ' KEY\n').returncode == 1
+
+
+def test_valores_locales_lee_claves_de_companias_conectadas(tmp_path):
+    """⚙ → Modelos guarda las claves de las compañías en data/proveedores.json:
+    el escáner las conoce por valor (una pegada por error en un archivo trackeado
+    frena el commit). Lo local/compatible sin clave no aporta nada."""
+    import json as _json
+    (tmp_path / 'data').mkdir()
+    clave = 'sk-' + 'prov' + 'Z' * 24
+    (tmp_path / 'data' / 'proveedores.json').write_text(_json.dumps({
+        'openai': {'clave': clave, 'ts': 1},
+        'ollama': {'base_url': 'http://127.0.0.1:11434/v1', 'modelos': ['llama3.2']},
+        'xai': {'clave': 'corta'},
+    }))
+    vals = dict(scan.valores_locales(str(tmp_path)))
+    assert vals.get('proveedor-openai') == clave
+    assert 'proveedor-ollama' not in vals and 'proveedor-xai' not in vals
