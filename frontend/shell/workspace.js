@@ -535,6 +535,15 @@ function conectarEventosWs() {
         // Aura de notificación (si la card no es la activa)
         window.TerminalAura?.notificar?.(data.event, data.terminal_id);
       }
+    } else if (data.type === 'terminal_creada') {
+      // Una terminal nacida fuera del chat de Jarvis (un Agente le pasó una
+      // tarea, core/agentes_delegar): su card aparece ya, sin F5.
+      const t = data.terminal;
+      if (t && String(data.project_id) === String(projectId)
+          && !document.getElementById(`terminal-card-${t.id}`)) {
+        agregarTarjetaTerminal(t);
+        actualizarVista();
+      }
     } else if (data.type === 'projects_update') {
       // La lista de proyectos cambió en el server (creado por CLI/API/otro
       // cliente/el orquestador): refrescar el sidebar en vivo, sin F5.

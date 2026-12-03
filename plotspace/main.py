@@ -584,6 +584,8 @@ app.include_router(fondo.router)    # /api/fondo: imagen de fondo del modo Glass
 app.include_router(browser.router)  # /ws/browser: Browser server-side (Chromium + screencast)
 app.include_router(agentes.router)  # /api/bots + /ws/bots: Agentes persistentes (chat, computadora, MCP)
 app.include_router(rutinas.router)  # /api/bots/{id}/rutinas, /api/rutinas, /api/correo, POST /hooks/{token}
+from plotspace.routers import agentes_computadora  # noqa: E402
+app.include_router(agentes_computadora.router)  # /api/computadora + escritorio virtual, recibos, delegaciones
 
 # ─── Host / Origin (anti DNS-rebinding y CSRF). No hay token de acceso. ──────
 

@@ -166,8 +166,8 @@ def _fila(row) -> dict:
 def _ruta_proyecto(conn, pid) -> Optional[str]:
     if not pid:
         return None
-    r = conn.execute('SELECT path FROM projects WHERE id=?', (pid,)).fetchone()
-    return r['path'] if r else None
+    r = conn.execute('SELECT ruta FROM projects WHERE id=?', (pid,)).fetchone()
+    return r['ruta'] if r else None
 
 
 def directorio_de(agente: dict, conn=None) -> str:
@@ -220,8 +220,8 @@ def obtener(aid) -> Optional[dict]:
         d['directorio'] = directorio_de(d, conn)
         d['proyecto'] = None
         if d.get('project_id'):
-            p = conn.execute('SELECT name FROM projects WHERE id=?', (d['project_id'],)).fetchone()
-            d['proyecto'] = p['name'] if p else None
+            p = conn.execute('SELECT nombre FROM projects WHERE id=?', (d['project_id'],)).fetchone()
+            d['proyecto'] = p['nombre'] if p else None
         return d
     finally:
         conn.close()
@@ -373,19 +373,22 @@ def sistema_de(agente: dict, directorio: str, otros: list = None, equipo: list =
     """Lo que el agente sabe de sí mismo (va con --append-system-prompt en Claude,
     como archivo de `instructions` en OpenCode). `equipo` = [{nombre, motor, modelo}]
     de los agentes que orquesta."""
+    from plotspace.core import agentes_computadora as C
     partes = [
         f'Sos «{agente["nombre"]}», un agente persistente de Jarvis Workspace. '
         f'Trabajás en la carpeta {directorio}. La persona te habla por chat: '
         'respondé breve, claro y en su idioma; contá qué hiciste y dónde quedó.',
-        'Tenés un navegador propio que persiste (tus sesiones iniciadas quedan): usá las '
-        'herramientas navegador_* de Jarvis (abrir, ver, click, escribir, tecla, scroll). '
-        'Mirá la página con navegador_ver antes de hacer clic. La persona puede ver tu '
-        'navegador en vivo y tomar el control; si te dice que lo tomó, esperá.',
     ]
-    if agente.get('computadora'):
+    if C.parte_activa('navegador'):
+        partes.append('Tenés un navegador propio que persiste (tus sesiones iniciadas quedan): usá las '
+                      'herramientas navegador_* de Jarvis (abrir, ver, click, escribir, tecla, scroll). '
+                      'Mirá la página con navegador_ver antes de hacer clic. La persona puede ver tu '
+                      'navegador en vivo y tomar el control; si te dice que lo tomó, esperá.')
+    if agente.get('computadora') and C.parte_activa('pantalla'):
         partes.append('También podés usar la computadora de la persona con las herramientas '
                       'pantalla_* (ver, click, escribir, tecla, scroll). Usala solo cuando la '
                       'tarea lo necesite y mirá la pantalla antes de cada clic.')
+    partes += C.parrafos_sistema(agente)
     partes.append('Si la persona te pide que recuerdes algo, guardalo con la herramienta recordar '
                   '(y borralo con olvidar). Para pedirle algo a otro agente usá pedir_a_agente.')
     partes.append('Si la persona te pide algo recurrente o «avisame cuando…», creá una rutina con '
@@ -875,6 +878,10 @@ class Motor:
         agente = obtener(aid) or {}
         if cat == 'escritorio' and not agente.get('computadora'):
             return {'behavior': 'deny', 'message': 'Este agente no tiene permiso para usar la computadora de la persona.'}
+        if cat == 'escritorio':
+            from plotspace.core.agentes_pc import computadoras
+            if computadoras.pantalla.parada(aid):
+                return {'behavior': 'deny', 'message': 'La persona paró el uso de su pantalla en esta tarea.'}
         sitio = ''
         if cat == 'navegador':
             from plotspace.core.agentes_pc import computadoras
@@ -925,7 +932,8 @@ class Motor:
             _guardar_permiso(aid, cat)
         elif decision == 'sitio' and sitio:
             _guardar_sitio(aid, sitio)
-        elif decision == 'tarea':
+        elif decision == 'tarea' or cat == 'escritorio':
+            # La pantalla de la persona: UNA aprobación vale para el resto de la tarea (OpenBot).
             self._tarea_ok.setdefault(aid, set()).add(cat)
         return {'behavior': 'allow', 'updatedInput': entrada}
 
