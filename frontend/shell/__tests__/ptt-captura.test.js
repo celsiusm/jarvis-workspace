@@ -52,3 +52,36 @@ assert.strictEqual(PttCaptura.debeTragar({ button: 4, capturado: false }), true)
 assert.strictEqual(PttCaptura.debeTragar({ button: 1, capturado: false }), false);
 
 console.log('✓ ptt-captura: decisiones de captura de binding del mouse');
+
+// ── 7. Keys: the capture must not save a binding that breaks something ──
+// E2E 2026-12: pressing Ctrl+Y to rebind «Nueva terminal rápida» (Ctrl + key)
+// saved «ControlLeft» (the first keydown) and the shortcut died; pressing K
+// made it Ctrl+K and the palette stopped opening.
+const tecla = (code, modo) => PttCaptura.decisionTecla({ code, modo });
+// press (Ctrl + key): a modifier alone is the start of the chord → keep listening
+for (const code of ['ControlLeft', 'ControlRight', 'ShiftLeft', 'AltLeft', 'MetaLeft', 'AltGraph']) {
+  assert.deepStrictEqual(tecla(code, 'press'), { accion: 'esperar' }, code);
+}
+assert.deepStrictEqual(tecla('KeyY', 'press'), { accion: 'bindear' });
+assert.deepStrictEqual(tecla('Backslash', 'press'), { accion: 'bindear' }, 'the default stays valid');
+assert.deepStrictEqual(tecla('F9', 'press'), { accion: 'bindear' });
+// press: the workspace's own Ctrl shortcuts and the editing ones are taken
+for (const [code, k] of [['KeyK', 'Ctrl K'], ['KeyB', 'Ctrl B'], ['KeyT', 'Ctrl T'], ['Period', 'Ctrl .'],
+  ['Comma', 'Ctrl ,'], ['KeyP', 'Ctrl P'], ['KeyJ', 'Ctrl J'], ['KeyE', 'Ctrl E'], ['Digit3', 'Ctrl 3'],
+  ['KeyC', 'Ctrl C'], ['KeyV', 'Ctrl V'], ['KeyX', 'Ctrl X'], ['KeyZ', 'Ctrl Z'], ['KeyA', 'Ctrl A'],
+  ['KeyW', 'Ctrl W'], ['KeyR', 'Ctrl R']]) {
+  assert.deepStrictEqual(tecla(code, 'press'), { accion: 'rechazar', motivo: 'ocupado', atajo: k }, code);
+}
+// hold (voice key): modifiers and function keys are fine…
+for (const code of ['AltLeft', 'AltRight', 'ControlRight', 'F8', 'CapsLock', 'ScrollLock', 'Pause', 'Insert', 'NumpadAdd']) {
+  assert.deepStrictEqual(tecla(code, 'hold'), { accion: 'bindear' }, code);
+}
+// …a key you type with would start dictation while you write
+for (const code of ['KeyA', 'Digit1', 'Space', 'Enter', 'Tab', 'Backspace', 'Comma', 'Slash', 'ArrowUp', 'Minus']) {
+  assert.deepStrictEqual(tecla(code, 'hold'), { accion: 'rechazar', motivo: 'escritura' }, code);
+}
+// no code (dead key / IME) → keep listening
+assert.deepStrictEqual(tecla('', 'hold'), { accion: 'esperar' });
+assert.deepStrictEqual(tecla('Unidentified', 'press'), { accion: 'esperar' });
+
+console.log('✓ ptt-captura: decisiones de captura de teclas (modificadores, atajos ocupados, teclas de escritura)');

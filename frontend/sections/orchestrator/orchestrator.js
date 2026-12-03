@@ -285,7 +285,7 @@ class OrchestratorPanel {
     if (!this.$messages) return;
     if (!this.$messages.querySelector('.orch-typing')) this._showTyping();
     const linea = this.$messages.querySelector('.orch-typing .orch-typing-status');
-    if (linea) linea.textContent = texto || 'Pensando…';
+    if (linea) linea.textContent = texto || _orchT('Pensando…');   // the row is data-i18n-skip
   }
 
   /* ── Menu triggers ─────────────────────────────────────────── */
@@ -358,10 +358,10 @@ class OrchestratorPanel {
       this.onHeaderAction('new-thread');
       return;
     }
-    // The rest is inserted as text and sent to the backend
-    this.$textarea.value = `/${val} `;
-    this._autosize();
-    this._updateSendBtn();
+    // The rest go to Jarvis as the message. They take no arguments, so picking
+    // one sends it (it used to be typed into the box and wait for another Enter).
+    this.$textarea.value = `/${val}`;
+    this._send();
     this.$textarea.focus();
   }
 
@@ -571,7 +571,10 @@ class OrchestratorPanel {
     if (!m || m.role !== 'jarvis') return false;
     if (String(m.id || '').startsWith('welcome')) return true;
     const c = (m.content || '').trim().replace(/\s+/g, ' ');
-    return c === '¿Qué hacemos, señor?' || c === 'What shall we build, sir?';
+    // Compared with the dictionary's CURRENT English: the hardcoded «What shall we
+    // build, sir?» went stale and «Nueva conversación» drew the greeting inside
+    // the thread, above the first turn (E2E 2026-12).
+    return c === '¿Qué hacemos, señor?' || c === _orchT('¿Qué hacemos, señor?');
   }
   _isHeroState() {
     if (this.messages.length === 0) return true;

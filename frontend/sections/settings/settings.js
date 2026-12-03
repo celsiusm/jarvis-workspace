@@ -164,6 +164,7 @@
     push('voz', 'Notificaciones del navegador', 'sistema permiso avisos push notifications alerts');
     push('voz', 'Sonido al terminar una tarea', 'acorde agente espera aviso sound chime');
     push('voz', 'Tono del aviso', 'acorde campana ding digital suave tone');
+    push('voz', 'Volumen del aviso', 'volumen sonido fuerte bajo volume sound loud quiet');
     push('atajos', 'Atajos del workspace', 'teclado ctrl esc teclas keyboard shortcuts keys');
     push('apariencia', 'Modo', 'tema sistema claro oscuro theme system light dark mode');
     push('apariencia', 'Color de acento', 'acento color azul cielo turquesa verde naranja mono accent blue sky teal green orange');
@@ -811,7 +812,7 @@
                   aria-expanded="${abierta}" aria-controls="cu-det-${a.id}">
             <span class="cu-logo">${_logo(c.tipo)}</span>
             <span class="cu-n">
-              <span class="cu-n-t" data-i18n-skip>${esc(a.label || _t('Sin nombre'))}</span>
+              <span class="cu-n-t" data-i18n-skip>${esc(a.label || (a.email && (_verMail ? a.email : _mask(a.email))) || _t('Sin nombre'))}</span>
               <span class="cu-n-s"><span>${esc(c.label)}</span>${plan ? `<span class="cu-plan">${esc(plan)}</span>` : ''}</span>
             </span>
             ${U ? U.htmlVentanas(uso, { compacto: true }) : ''}
@@ -1101,6 +1102,23 @@
     }
     window.JarvisMemory.montar(b, { projectId: _projectId });
   }
+
+  // Language switch: the page is painted with _t(), so English text is baked in
+  // and the i18n engine can't turn it back to Spanish — English → Español left
+  // the whole page in English. Repaint it, keeping the focus on the control.
+  // Sections with server-born text (Computadora, Modelos) re-fetch: wait until
+  // the shell told the server the new language (window._idiomaReportado).
+  window.addEventListener('jarvis:lang', () => {
+    if (!_abierta) return;
+    const enIdioma = !!document.activeElement?.closest?.('#ap-lang');
+    setTimeout(() => Promise.resolve(window._idiomaReportado).finally(() => {
+      if (!_abierta) return;
+      const scroll = $('#sx-scroll')?.scrollTop || 0;
+      _render();
+      const sc = $('#sx-scroll'); if (sc) sc.scrollTop = scroll;
+      if (enIdioma) $('#ap-lang [aria-checked="true"]')?.focus({ preventScroll: true });
+    }), 0);
+  });
 
   /* ═══════════════════════════════════════════════════════════ */
   window.JarvisSettings = {

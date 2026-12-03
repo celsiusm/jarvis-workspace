@@ -10,6 +10,14 @@
    app is a tool, not a web page) except on links.
 ═══════════════════════════════════════════════════════════════ */
 
+/* The `hidden` attribute always wins over a primitive's own display (the UA's
+   [hidden] rule loses to `.btn { display: inline-flex }`): Review's «Abrir PR»
+   showed on main, where a PR makes no sense. No per-section patch needed. */
+:is(.btn, .btn-icon, .input, .textarea, .input-wrap, .field, .seg, .switch, .check,
+    .radio, .tabs, .tab, .row, .group, .group-row, .badge, .tag, .kbd, .dot)[hidden] {
+  display: none !important;
+}
+
 /* ── 1 · Button ───────────────────────────────────────────────── */
 .btn {
   --btn-h: var(--h-md);
@@ -178,7 +186,9 @@
 .seg > :is(button, [role="radio"], [role="tab"]):hover { color: var(--ob-fg-0); }
 .seg > :is(button, [role="radio"], [role="tab"]) > svg { width: 14px; height: 14px; }
 .seg > :is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], .on) {
-  background: var(--ob-bg-2);
+  /* bg-4, not bg-2: on dark the track (bg-1 + hover) is LIGHTER than bg-2, so the
+     selected item looked recessed and the choice was hard to see. */
+  background: var(--ob-bg-4);
   color: var(--ob-fg-0);
   box-shadow: var(--shadow-seg);
 }

@@ -248,6 +248,7 @@ class MemoriaCreate(BaseModel):
     titulo: str
     contenido: str = ''
     tags: list[str] = []
+    categoria: str = ''      # the one picked in the composer; '' = inferred from the tags
 
 
 class MemoriaUpdate(BaseModel):
@@ -359,7 +360,8 @@ async def crear_memoria(project_id: int, datos: MemoriaCreate):
     tags = ', '.join(lista_tags)
     # Contrato de admisión (scripts/guard_memoria.py): categoria + resumen +
     # actualizado + estado — sin eso el pre-commit bloquea la memoria.
-    categoria = mcat.clasificar(lista_tags, slug)
+    elegida = (datos.categoria or '').strip().lower()
+    categoria = elegida if mcat.es_valida(elegida) else mcat.clasificar(lista_tags, slug)
     # Sin tags el guard también la rechaza (`tags:` vacío): la categoría
     # inferida sirve de tag mínimo.
     if not lista_tags and categoria:

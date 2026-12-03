@@ -56,6 +56,9 @@ t('etiquetaCuenta: singular/plural para el encabezado de cada IA', () => {
   assert.strictEqual(X.etiquetaCuenta('rules', 3), 'reglas');
   assert.strictEqual(X.etiquetaCuenta('command', 2), 'comandos');
   assert.strictEqual(X.etiquetaCuenta('raro', 2), 'raro');
+  // A CLAUDE.md is ONE file of instructions: «1 instrucciones» / «1 instructions» read broken.
+  assert.strictEqual(X.etiquetaCuenta('instructions', 1), 'archivo de instrucciones');
+  assert.strictEqual(X.etiquetaCuenta('instructions', 2), 'archivos de instrucciones');
 });
 
 t('the module is read-only: no install/create/edit helpers are exported', () => {

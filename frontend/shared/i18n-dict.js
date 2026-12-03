@@ -2510,3 +2510,25 @@
     "Silenciada hasta las {x}": "Muted until {x}",
   });
 })();
+
+// ── E2E «ajustes» (2026-12): Settings, Memory, Jarvis chat, cross-cutting UX ──
+window.JarvisI18n && window.JarvisI18n.agregar({
+  "{k} ya se usa. Probá otra tecla.": "{k} is already taken. Try another key.",
+  "Esa tecla se usa para escribir. Probá Alt, Ctrl o una tecla de función.": "That key is for typing. Try Alt, Ctrl or a function key.",
+  "archivo de instrucciones": "instructions file",
+  "archivos de instrucciones": "instructions files",
+  "Categoría": "Category",
+  "Automática (por los tags)": "Automatic (from the tags)",
+  "autor: usuario · estado: vigente": "author: user · state: current",
+  "Sesión vencida — volvé a iniciar sesión": "Session expired — sign in again",
+  // Literals passed to t() that the dictionary didn't have (static scan of frontend/)
+  "Pensando…": "Thinking…",
+  "Conectar {cli}": "Connect {cli}",
+  "Conversaciones": "Conversations",
+  "revisar": "check it",
+  "nunca": "never",
+  // The Jarvis chat follows up on its own agents' closures
+  "{n} terminó su tarea.": "{n} finished its task.",
+  "{n} se trabó: {m}": "{n} got stuck: {m}",
+  "{n} tuvo un error: {m}": "{n} hit an error: {m}",
+});

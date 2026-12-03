@@ -50,3 +50,15 @@ console.log('review-grupos.test.js OK');
   assert.strictEqual(R.estadoGrupo(['a.py'], null), 'ninguno');
 }
 console.log('review-grupos: estadoGrupo ok');
+
+// statDeEntrada: a file /review only knows as its new FOLDER («web/») comes from
+// /review/by-agent alone — it showed «M» with no numbers (E2E 2026-12).
+{
+  const diff = 'diff --git a/web/index.html b/web/index.html\nnew file mode 100644\n--- /dev/null\n+++ b/web/index.html\n@@ -0,0 +1,3 @@\n+<!doctype html>\n+<title>x</title>\n+<h1>x</h1>\n';
+  assert.deepStrictEqual(R.statDeEntrada({ status: '??', diff }), { mas: 3, menos: 0, estado: 'A' });
+  assert.deepStrictEqual(R.statDeEntrada({ status: 'M', diff: '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n' }),
+    { mas: 1, menos: 1, estado: 'M' });
+  assert.deepStrictEqual(R.statDeEntrada({ status: 'R100', diff: '' }), { mas: 0, menos: 0, estado: 'R' });
+  assert.strictEqual(R.statDeEntrada(null), null);
+}
+console.log('review-grupos: statDeEntrada ok');
