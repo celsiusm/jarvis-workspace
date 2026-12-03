@@ -164,6 +164,7 @@
     push('voz', 'Notificaciones del navegador', 'sistema permiso avisos push notifications alerts');
     push('voz', 'Sonido al terminar una tarea', 'acorde agente espera aviso sound chime');
     push('voz', 'Tono del aviso', 'acorde campana ding digital suave tone');
+    push('voz', 'Volumen del aviso', 'volumen sonido fuerte bajo volume sound loud quiet');
     push('atajos', 'Atajos del workspace', 'teclado ctrl esc teclas keyboard shortcuts keys');
     push('apariencia', 'Modo', 'tema sistema claro oscuro theme system light dark mode');
     push('apariencia', 'Color de acento', 'acento color azul cielo turquesa verde naranja mono accent blue sky teal green orange');
