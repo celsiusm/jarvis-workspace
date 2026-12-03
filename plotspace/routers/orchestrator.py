@@ -1434,6 +1434,15 @@ def _nombre_terminal(terminal_id: int) -> str:
         conn.close()
 
 
+def _origen_terminal(terminal_id: int):
+    conn = get_db()
+    try:
+        row = conn.execute('SELECT origen FROM terminals WHERE id = ?', (terminal_id,)).fetchone()
+        return (row['origen'] or None) if row else None
+    finally:
+        conn.close()
+
+
 def _insertar_task_event(terminal_id: int, event: str, project_id: int,
                          motivo: str = '') -> None:
     conn = get_db()
@@ -1462,12 +1471,19 @@ async def procesar_task_event_interno(terminal_id: int, event: str, project_id: 
         term_nombre = await asyncio.to_thread(_nombre_terminal, terminal_id)
     except Exception:
         term_nombre = f'Terminal #{terminal_id}'
+    try:
+        origen = await asyncio.to_thread(_origen_terminal, terminal_id)
+    except Exception:
+        origen = None
     await broadcaster.broadcast(project_id, {
         "type":            "task_event",
         "event":           event,
         "terminal_id":     terminal_id,
         "terminal_nombre": term_nombre,
         "motivo":          (motivo or '')[:300],
+        # 'jarvis' = launched (or re-tasked) from the Jarvis chat: the chat
+        # follows up on its own agents' closures.
+        "origen":          origen,
     })
 
 

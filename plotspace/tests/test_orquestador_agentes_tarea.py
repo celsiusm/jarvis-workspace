@@ -206,7 +206,23 @@ def test_procesar_task_event_persiste_y_broadcastea(tmp_path, monkeypatch):
     assert fila['motivo'] == 'falta la tabla users'
     assert broadcasts == [(1, {'type': 'task_event', 'event': 'TASK_BLOCKED',
                                'terminal_id': 41, 'terminal_nombre': 'T41',
-                               'motivo': 'falta la tabla users'})]
+                               'motivo': 'falta la tabla users', 'origen': None})]
+
+
+def test_task_event_de_un_agente_de_jarvis_lleva_el_origen(tmp_path, monkeypatch):
+    """The Jarvis chat follows up on the agents IT launched (E2E 2026-12: three
+    agents closed done/blocked and the chat that launched them said nothing —
+    its old «see the Tasks monitor» excuse is gone with the monitor)."""
+    _proyecto(tmp_path, terminales=(43,))
+    orch._registrar_origen(43, 'OBJETIVO: x', 'armá x')
+    broadcasts = []
+    from plotspace.core.events import broadcaster
+
+    async def bc(pid, data):
+        broadcasts.append((pid, data))
+    monkeypatch.setattr(broadcaster, 'broadcast', bc)
+    asyncio.run(orch.procesar_task_event_interno(43, 'TASK_DONE', 1))
+    assert broadcasts[0][1]['origen'] == 'jarvis'
 
 
 def test_procesar_task_event_sin_motivo_guarda_null(tmp_path, monkeypatch):

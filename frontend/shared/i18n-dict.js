@@ -2515,4 +2515,8 @@ window.JarvisI18n && window.JarvisI18n.agregar({
   "Conversaciones": "Conversations",
   "revisar": "check it",
   "nunca": "never",
+  // The Jarvis chat follows up on its own agents' closures
+  "{n} terminó su tarea.": "{n} finished its task.",
+  "{n} se trabó: {m}": "{n} got stuck: {m}",
+  "{n} tuvo un error: {m}": "{n} hit an error: {m}",
 });

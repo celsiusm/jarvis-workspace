@@ -571,7 +571,10 @@ class OrchestratorPanel {
     if (!m || m.role !== 'jarvis') return false;
     if (String(m.id || '').startsWith('welcome')) return true;
     const c = (m.content || '').trim().replace(/\s+/g, ' ');
-    return c === '¿Qué hacemos, señor?' || c === 'What shall we build, sir?';
+    // Compared with the dictionary's CURRENT English: the hardcoded «What shall we
+    // build, sir?» went stale and «Nueva conversación» drew the greeting inside
+    // the thread, above the first turn (E2E 2026-12).
+    return c === '¿Qué hacemos, señor?' || c === _orchT('¿Qué hacemos, señor?');
   }
   _isHeroState() {
     if (this.messages.length === 0) return true;

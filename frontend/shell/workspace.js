@@ -512,7 +512,17 @@ function conectarEventosWs() {
     }
 
     if (data.type === 'task_event') {
-      // Silenciado en el chat — el progreso se ve en el monitor de Tasks.
+      // The Jarvis chat follows up on the agents IT launched (origen 'jarvis'):
+      // one line per closure, with the reason when it got stuck. (It used to stay
+      // silent «because the Tasks monitor shows it» — that monitor is gone.)
+      if (data.origen === 'jarvis' && data.terminal_id != null) {
+        const n = data.terminal_nombre || `#${data.terminal_id}`;
+        const m = String(data.motivo || '').trim() || '—';
+        const plantilla = data.event === 'TASK_DONE' ? '{n} terminó su tarea.'
+          : data.event === 'TASK_BLOCKED' ? '{n} se trabó: {m}' : '{n} tuvo un error: {m}';
+        agregarMensajeChat('jarvis', _sbT(plantilla).replace('{n}', () => n).replace('{m}', () => m));
+        window.JarvisDock?.notify?.('jarvis', 1);
+      }
       // Sonido de notificación: el agente avisa que terminó (o que necesita atención).
       if (data.event === 'TASK_DONE') _sonarFinDedup(data.terminal_id);
       else sonarEventoTarea(data.event);
