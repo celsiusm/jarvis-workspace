@@ -50,19 +50,18 @@ assert.deepStrictEqual(p, [
   { k: 'huerfanas', n: 1 },
 ]);
 
-// ── problemasSalud: chequeos nuevos (contrato, choques, cuarentena, guard) ──
+// ── problemasSalud: chequeos de coherencia (contrato, choques, cuarentena) ──
 const p2 = M.problemasSalud({
   contrato: [{ slug: 'a', faltas: ['sin-tags'] }],
   choques: [{ a: 'x', b: 'y' }],
   cuarentena: ['vieja1', 'vieja2'],
-  candidatas_guard: [{ slug: 'l', veces: 4 }],
+  candidatas_guard: [{ slug: 'l', veces: 4 }],   // backend viejo: se ignora
 });
 assert.deepStrictEqual(p2, [
   { k: 'contrato', n: 1 },
   { k: 'choques', n: 1 },
   { k: 'cuarentena', n: 2 },
-  { k: 'guard', n: 1 },
-], 'los 4 chequeos nuevos entran al strip');
+], 'los chequeos de coherencia entran al strip');
 
 // ── categoriasSalud: filas con problemas, ordenadas ──
 const cs = M.categoriasSalud({
@@ -77,36 +76,17 @@ assert.strictEqual(cs[0].problemas, 3);   // 1 roto + 2 huérfanas
 
 console.log('ok  memory-meta (badges, subLinea, problemasSalud, categoriasSalud)');
 
-// ── problemasSalud: v3 (duplicados + candidatas a global) ──
+// ── problemasSalud: duplicados (las candidatas a global ya no existen) ──
 const p3 = M.problemasSalud({
   duplicados: [{ a: 'x', b: 'y', similitud: 0.7 }],
   candidatas_global: [{ slug: 'gotcha-wsl', motivo: 'leccion-de-entorno' }],
 });
 assert.deepStrictEqual(p3, [
   { k: 'duplicados', n: 1 },
-  { k: 'global', n: 1 },
-], 'duplicados y candidatas a global entran al strip');
+], 'duplicados entran al strip; global ya no');
+assert.strictEqual(M.estadoLecciones, undefined, 'el loop de lecciones se eliminó');
 
-// ── estadoLecciones: línea compacta del loop de lecciones ──
-const l1 = M.estadoLecciones({ lecciones: {
-  activo: true, api_ok: true, senales_pendientes: 3, umbral: 6,
-  lecciones_memoria: 12, archivo_destilado: false,
-}});
-assert.ok(l1.texto.includes('12'), 'cuenta las lecciones cargadas');
-assert.ok(l1.texto.includes('3/6'), 'muestra señales pendientes vs umbral');
-assert.strictEqual(l1.alerta, false);
-
-const l2 = M.estadoLecciones({ lecciones: {
-  activo: true, api_ok: false, senales_pendientes: 8, umbral: 6,
-  lecciones_memoria: 0, archivo_destilado: false,
-}});
-assert.strictEqual(l2.alerta, true, 'señales sobre el umbral SIN api = alerta');
-assert.ok(l2.texto.toLowerCase().includes('sin api'), 'dice por qué no destila');
-
-assert.strictEqual(M.estadoLecciones({}), null, 'sin bloque lecciones → null');
-assert.strictEqual(M.estadoLecciones({ lecciones: {} }), null, 'bloque vacío → null');
-
-console.log('ok  memory-meta v3 (duplicados, global, estadoLecciones)');
+console.log('ok  memory-meta v3 (duplicados)');
 
 // ── altimetro: ¿el recall rinde? (inyectadas vs leídas, 7 días) ──
 const a1 = M.altimetro({ altimetro: {

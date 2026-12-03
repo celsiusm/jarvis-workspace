@@ -5,7 +5,6 @@ everything of a section lives in its folder, with its `.js` and `.css` together.
 
 ```
 frontend/
-├── index.html          # home, served on GET /
 ├── shell/              # workspace shell (NOT a section)
 │   ├── workspace.html  # served on GET /workspace
 │   └── workspace.js    # "glue": boots everything, WebSockets, navigation, TTS
@@ -23,7 +22,6 @@ frontend/
 │   ├── fonts/          # Inter Variable (opsz) + JetBrains Mono Variable, SIL OFL (license files inside)
 │   └── xterm/
 └── sections/
-    ├── home/           # landing (home.js + home.css)
     ├── sidebar/        # left sidebar: nav, Bandeja/Actividad flyouts, Recientes, account footer (sidebar.js + sidebar-pure.js)
     ├── agentes/        # «Agentes»: persistent agents — list, chat, approvals, their browser live (agentes.js + agentes-pure.js + agentes-avatar.js)
     ├── terminals/      # terminal grid (terminal.js, terminal-layout.js) + «Nuevo agente» (quick-picker.js)
@@ -32,14 +30,15 @@ frontend/
     ├── files/          # dock tab «Archivos» (files.js — tree with git marks)
     ├── editor-slide/   # code editor docked right of the terminals (editor-slide.js)
     ├── orchestrator/   # orchestrator panel (orchestrator.js + .css)
-    ├── review/ tasks/ memory/ settings/ browser/ preview/ radio/
-    └── mobile-preview/ # Expo preview in a phone frame
+    └── review/ memory/ settings/ browser/ preview/
 ```
 
 ## Serving (important)
 All of `frontend/` is mounted at `/static`. A section is served under
 `/static/sections/<name>/<file>`. When you change JS or CSS, **bump the `?v=N`**
-of its `<link>`/`<script>` in `shell/workspace.html` (or `index.html` for home).
+of its `<link>`/`<script>` in `shell/workspace.html`. There is no separate home page: `GET /`
+redirects to the last opened project's workspace, or to `/workspace?launcher=nuevo` (welcome +
+«Nuevo proyecto») when there are none (`plotspace/main.py` `destino_inicio`).
 
 ## Design system (MANDATORY) — `shared/DESIGN.md`
 
@@ -106,7 +105,8 @@ Every new visible text needs its entry — with English on, nothing may stay in 
   sent to the backend. There, call `JarvisI18n.t('frase {x}').replace('{x}', v)`.
 - Text born on the SERVER and shown as-is (chat notices, orchestrator
   reply) is localized there with `plotspace.core.idioma_ui.L(es, en)`; the frontend
-  reports the UI language via presence and each chat request. Plain error `detail`s
+  reports the UI language (`POST /api/system/idioma` on boot and on
+  `jarvis:lang`, + each chat request). Plain error `detail`s
   just need a dict entry.
 
 ## Rules

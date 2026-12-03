@@ -19,11 +19,9 @@ Invariantes que fijan el fix:
 1. _FlujoWS: pendiente >= high frena; un ack que baja a <= low reanuda;
    sobre-ack (UTF-16 units del browser >= codepoints de Python) clampa en 0.
 2. fc inactivo (cliente legacy sin &fc=1 en la URL del WS): jamás frena.
-3. leer() end-to-end (pipe real): con fc activo el stream se FRENA en el
-   watermark, el ack del browser lo reanuda y el EOF sigue cerrando con 4000.
-4. ws_terminal acepta el query param fc (wiring FastAPI).
-5. {'type':'refresh'} del browser → tmux refresh-client (auto-sanación al
-   volver visible la pestaña: repinta TODO sin F5).
+3. ws_terminal acepta el query param fc (wiring FastAPI).
+(Los end-to-end sobre el PTY del motor classic se fueron con él, 2026-12; el
+motor control-mode tiene los suyos.)
 """
 import os
 import sys
@@ -31,11 +29,8 @@ import sys
 import pytest
 import asyncio
 import inspect
-from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-
-from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 import plotspace.routers.terminals as term
 
@@ -43,80 +38,6 @@ import plotspace.routers.terminals as term
 # termhost, así que hay que pedir ese motor explícitamente (ver conftest).
 pytestmark = pytest.mark.usefixtures('motor_tmux')
 
-
-
-# ─── helpers ──────────────────────────────────────────────────────────────────
-
-class FakeWSFlujo:
-    """WebSocket falso con cola de mensajes entrantes (acks/refresh) y registro
-    de lo enviado. close() desbloquea receive_json como en starlette."""
-    def __init__(self):
-        self.client_state = WebSocketState.CONNECTED
-        self.close_code = None
-        self.recibido = []
-        self._cola = asyncio.Queue()
-
-    def encolar(self, msg):
-        self._cola.put_nowait(msg)
-
-    async def receive_json(self):
-        msg = await self._cola.get()
-        if msg is None:
-            raise WebSocketDisconnect(1000)
-        return msg
-
-    async def close(self, code=1000, reason=None):
-        self.close_code = code
-        self.client_state = WebSocketState.DISCONNECTED
-        self._cola.put_nowait(None)
-
-    async def send_text(self, txt):
-        self.recibido.append(txt)
-
-
-class FakePty:
-    def __init__(self, fd):
-        self.fd = fd
-    def write(self, data): pass
-    def setwinsize(self, rows, cols): pass
-    def terminate(self, force=False): pass
-
-
-def _correr_sesion_fc(ws, fd, escenario, fc=True, high=300, low=100):
-    """Corre _sesion_tmux (ptyprocess/subprocess mockeados, watermarks chicos)
-    y ejecuta `escenario(ws)` (corutina) en paralelo. Devuelve el mock de
-    subprocess.run para asseverar sobre los comandos tmux."""
-    fake_mod = mock.Mock()
-    fake_mod.PtyProcess.spawn.return_value = FakePty(fd)
-    # list-clients devuelve un tty fake (sino _refresh_clientes_sesion no refresca);
-    # el resto de los comandos tmux devuelven vacío.
-    def _fake_run(args, **kw):
-        a = list(args)
-        if 'list-clients' in a:
-            return mock.Mock(returncode=0, stdout='/dev/pts/fake\n', stderr='')
-        return mock.Mock(returncode=0, stdout='', stderr='')
-    run_mock = mock.Mock(side_effect=_fake_run)
-
-    async def go():
-        with mock.patch.dict(sys.modules, {'ptyprocess': fake_mod}), \
-             mock.patch.object(term.subprocess, 'run', run_mock), \
-             mock.patch.object(term, 'FC_HIGH', high), \
-             mock.patch.object(term, 'FC_LOW', low), \
-             mock.patch.object(term, 'FC_HIGH_VISIBLE', high), \
-             mock.patch.object(term, 'FC_LOW_VISIBLE', low):
-            tarea = asyncio.create_task(term._sesion_tmux(
-                ws, 998, '/tmp', '/tmp/test_term_fc.log',
-                cols=100, rows=30, observer=False, fc=fc,
-            ))
-            await asyncio.sleep(0.05)
-            await escenario(ws)
-            await asyncio.wait_for(tarea, timeout=5)
-    asyncio.run(go())
-    return run_mock
-
-
-def _total_recibido(ws):
-    return sum(len(t) for t in ws.recibido)
 
 
 # ─── 1/2: la clase _FlujoWS ───────────────────────────────────────────────────
@@ -203,127 +124,11 @@ def test_flujo_high_low_explicitos_ignoran_visibilidad():
     assert f.high == 300 and f.low == 100
 
 
-def test_visible_message_amplia_el_watermark_en_la_sesion():
-    """{'type':'visible','v':true} del browser ensancha el watermark de la sesión:
-    un backlog que CON la pestaña oculta frenaría, con la visible fluye."""
-    r, w = os.pipe()
-    ws = FakeWSFlujo()
-
-    async def escenario(ws):
-        ws.encolar({'type': 'visible', 'v': True})     # el browser dice "estoy visible"
-        await asyncio.sleep(0.05)
-        os.write(w, b'a' * 400)                          # 400 > 300 (oculto) pero < 10000 (visible)
-        await asyncio.sleep(0.15)
-        assert _total_recibido(ws) == 400, \
-            "con la pestaña visible el watermark amplio no frenó: el eco fluye bajo flood"
-        os.close(w)
-
-    fake_mod = mock.Mock()
-    fake_mod.PtyProcess.spawn.return_value = FakePty(r)
-    run_mock = mock.Mock(return_value=mock.Mock(returncode=0, stdout='', stderr=''))
-
-    async def go():
-        with mock.patch.dict(sys.modules, {'ptyprocess': fake_mod}), \
-             mock.patch.object(term.subprocess, 'run', run_mock), \
-             mock.patch.object(term, 'FC_HIGH', 300), \
-             mock.patch.object(term, 'FC_LOW', 100), \
-             mock.patch.object(term, 'FC_HIGH_VISIBLE', 10000), \
-             mock.patch.object(term, 'FC_LOW_VISIBLE', 5000):
-            tarea = asyncio.create_task(term._sesion_tmux(
-                ws, 996, '/tmp', '/tmp/test_term_vis.log',
-                cols=100, rows=30, observer=False, fc=True,
-            ))
-            await asyncio.sleep(0.05)
-            await escenario(ws)
-            await asyncio.wait_for(tarea, timeout=5)
-    try:
-        asyncio.run(go())
-    finally:
-        try: os.close(r)
-        except OSError: pass
-
-
-# ─── 3: leer() end-to-end — frena en el watermark, el ack reanuda ────────────
-
-def test_leer_frena_en_watermark_y_ack_reanuda():
-    r, w = os.pipe()
-    ws = FakeWSFlujo()
-
-    async def escenario(ws):
-        os.write(w, b'a' * 200)
-        await asyncio.sleep(0.1)
-        assert _total_recibido(ws) == 200          # 200 < 300: fluye
-        os.write(w, b'b' * 200)
-        await asyncio.sleep(0.1)
-        assert _total_recibido(ws) == 400          # 400 >= 300: frenado
-        os.write(w, b'c' * 200)
-        await asyncio.sleep(0.2)
-        assert _total_recibido(ws) == 400, \
-            "leer() siguió leyendo con el watermark cruzado (sin backpressure)"
-        ws.encolar({'type': 'ack', 'bytes': 400})  # el browser procesó todo
-        await asyncio.sleep(0.2)
-        assert _total_recibido(ws) == 600, \
-            "el ack no reanudó la lectura del PTY"
-        os.close(w)                                # EOF → cierra el WS
-
-    try:
-        _correr_sesion_fc(ws, r, escenario)
-        assert ws.close_code == 4000               # el contrato EOF sigue vivo
-    finally:
-        try: os.close(r)
-        except OSError: pass
-
-
-def test_leer_sin_fc_no_frena():
-    """fc=False (legacy): el stream nunca se detiene aunque nadie ackee."""
-    r, w = os.pipe()
-    ws = FakeWSFlujo()
-
-    async def escenario(ws):
-        for ch in (b'a', b'b', b'c'):
-            os.write(w, ch * 200)
-            await asyncio.sleep(0.08)
-        assert _total_recibido(ws) == 600
-        os.close(w)
-
-    try:
-        _correr_sesion_fc(ws, r, escenario, fc=False)
-        assert ws.close_code == 4000
-    finally:
-        try: os.close(r)
-        except OSError: pass
-
-
 # ─── 4: wiring del endpoint ──────────────────────────────────────────────────
 
 def test_ws_terminal_acepta_query_param_fc():
     params = inspect.signature(term.ws_terminal).parameters
     assert 'fc' in params, "ws_terminal debe aceptar el query param fc"
-
-
-# ─── 5: refresh a pedido (auto-sanación al volver visible) ───────────────────
-
-def test_refresh_dispara_refresh_client():
-    r, w = os.pipe()
-    ws = FakeWSFlujo()
-
-    def _refreshes(run_mock):
-        return [c for c in run_mock.call_args_list
-                if c.args and 'refresh-client' in c.args[0]]
-
-    async def escenario(ws):
-        ws.encolar({'type': 'refresh'})
-        await asyncio.sleep(0.15)
-        os.close(w)
-
-    try:
-        run_mock = _correr_sesion_fc(ws, r, escenario)
-        # 1 refresh-client del attach + 1 del mensaje {'type':'refresh'}
-        assert len(_refreshes(run_mock)) >= 2, \
-            f"el refresh del browser no llegó a tmux: {run_mock.call_args_list}"
-    finally:
-        try: os.close(r)
-        except OSError: pass
 
 
 if __name__ == "__main__":
@@ -334,9 +139,5 @@ if __name__ == "__main__":
     test_flujo_default_es_visible()
     test_flujo_set_visible_reevalua_el_gate()
     test_flujo_high_low_explicitos_ignoran_visibilidad()
-    test_visible_message_amplia_el_watermark_en_la_sesion()
-    test_leer_frena_en_watermark_y_ack_reanuda()
-    test_leer_sin_fc_no_frena()
     test_ws_terminal_acepta_query_param_fc()
-    test_refresh_dispara_refresh_client()
     print("OK")

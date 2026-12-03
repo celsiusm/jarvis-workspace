@@ -47,37 +47,6 @@ def get_live(project_id: int):
 VENTANA_SOBRESCRITURA_S = 900     # 15 min
 
 
-@router.get("/swarm/grupos/{project_id}")
-def swarm_grupos(project_id: int):
-    """Qué terminales están trabajando sobre la MISMA superficie, ahora.
-
-    Lo consume el ícono de cada card (¿estoy enredado con alguien?) y la lista
-    del overlay. Si tres agentes convergen en un archivo, devuelve UN grupo de
-    tres — no tres pares."""
-    from plotspace.core import swarm_grupos
-    grupos = swarm_grupos.detectar_grupos(provenance.ediciones(pid=project_id))
-    con_alerta = {c['tid'] for c in provenance.colisiones(pid=project_id)} | \
-                 {c['contra_tid'] for c in provenance.colisiones(pid=project_id)}
-    for g in grupos:
-        # 🔵 convergencia (informativo) vs 🔴 colisión (alerta real). Prender la
-        # alarma por compartir archivo sería el ruido que ya sabemos que se
-        # termina ignorando.
-        g['estado'] = 'colision' if any(m['tid'] in con_alerta
-                                        for m in g['miembros']) else 'convergencia'
-    return {'grupos': grupos}
-
-
-@router.get("/swarm/grupo/{project_id}/{grupo_id}")
-def swarm_grupo_detalle(project_id: int, grupo_id: str):
-    """Todo lo del overlay: quién es quién, la superficie compartida, la línea
-    de tiempo entrelazada, la conversación entre ellos y las colisiones."""
-    from plotspace.core import swarm_grupos
-    d = swarm_grupos.detalle(project_id, grupo_id)
-    if not d:
-        raise HTTPException(status_code=404, detail="Ese grupo ya no existe")
-    return d
-
-
 class MensajeSwarm(BaseModel):
     terminal_id: int
     para: str
@@ -126,7 +95,6 @@ def swarm_fragmentos(terminal_id: int):
     sin commitear del otro que vive en el mismo archivo. Con esto el filtro se
     hace con datos (quién escribió qué) y no con heurísticas de número de línea
     — que ya se llevaron puesta una función ajena."""
-    import asyncio as _asyncio     # noqa: F401  (import local, patrón del módulo)
     row = agent_live._row_terminal(terminal_id)
     if not row:
         return {'mios': {}, 'ajenos': {}, 'archivos': []}
@@ -160,33 +128,6 @@ def swarm_briefing(terminal_id: int, solo_si_cambio: bool = False):
     endpoint cuelga del prompt de un agente y un error acá le arruinaría el turno."""
     from plotspace.core import briefing
     return briefing.briefing_para(terminal_id, solo_si_cambio=solo_si_cambio)
-
-
-@router.get("/swarm/salud")
-def swarm_salud():
-    """¿La provenance está viva? Responde sin adivinar: cuántas ediciones
-    reales entraron, de cuántos agentes, y si el CLI mandó algún payload con
-    formato desconocido (la señal de que hay que actualizar el normalizador).
-
-    `hook_instalado` mira el settings.json de verdad: un hook desinstalado a
-    mano deja todo el subsistema ciego y hasta ahora no había forma de saberlo."""
-    import os
-    from plotspace.core import hooks_cli
-    s = provenance.salud()
-    instalado = False
-    try:
-        import json as _json
-        p = os.path.join(os.path.expanduser('~'), '.claude', 'settings.json')
-        with open(p, encoding='utf-8') as f:
-            hooks = (_json.load(f) or {}).get('hooks') or {}
-        instalado = all(
-            any(hooks_cli.NOMBRE_SCRIPT in (h.get('command') or '')
-                for g in (hooks.get(ev) or []) for h in (g.get('hooks') or []))
-            for ev, _ in hooks_cli._EVENTOS)
-    except Exception:
-        pass
-    s['hook_instalado'] = instalado
-    return s
 
 
 class HookOp(BaseModel):
@@ -316,11 +257,6 @@ async def swarm_op(body: HookOp):
     except Exception as e:
         print(f'[swarm] chequeo de colisión falló: {e}')
 
-    # Grupos en vivo: si esta edición cambió quién está enredado con quién, el
-    # ícono de las cards tiene que reaccionar YA, no en el próximo poll.
-    if pid is not None:
-        await _publicar_grupos(pid)
-
     # Briefing de PIGGYBACK: los CLIs sin hook de prompt (Antigravity, opencode)
     # no tienen otro canal para enterarse del enjambre. Viaja acá, pegado al
     # resultado de su propia herramienta, y SOLO cuando el estado cambió — el
@@ -344,42 +280,14 @@ async def swarm_op(body: HookOp):
             'briefing': brief}
 
 
-_grupos_previos: dict = {}      # pid → firma del último set publicado
-
-
-async def _publicar_grupos(pid):
-    """Emite `swarm_grupos` solo cuando el set de grupos CAMBIÓ (alta, baja o
-    cambio de estado). Sin el dedup, cada edición sería un broadcast."""
-    try:
-        from plotspace.core import swarm_grupos as sg
-        from plotspace.core.events import broadcaster
-        grupos = sg.detectar_grupos(provenance.ediciones(pid=pid))
-        con_alerta = set()
-        for c in provenance.colisiones(pid=pid):
-            con_alerta.update({c['tid'], c['contra_tid']})
-        for g in grupos:
-            g['estado'] = 'colision' if any(m['tid'] in con_alerta
-                                            for m in g['miembros']) else 'convergencia'
-        firma = tuple(sorted((g['id'], g['estado']) for g in grupos))
-        if _grupos_previos.get(pid) == firma:
-            return
-        _grupos_previos[pid] = firma
-        await broadcaster.broadcast(pid, {'type': 'swarm_grupos', 'grupos': grupos})
-    except Exception as e:
-        print(f'[swarm] no pude publicar grupos: {e}')
-
-
 async def _avisar_colision(pid, tid, avisos):
-    """Deja constancia de la colisión para el humano: actividad de Agents Live
-    + evento WS. El agente ya se entera por la respuesta del hook."""
-    from plotspace.core.events import broadcaster
+    """Deja constancia de la colisión: actividad de Agents Live (LIVE.md) +
+    log. El agente ya se entera por la respuesta del hook."""
     for c in avisos:
         agent_live._registrar_actividad(
             pid, f"⚠ colisión: `{c['simbolo']}` lo usa {c['nombre']} "
                  f"en {c['path']}", 'alerta')
-    # Nombre del ACTOR (el que borró): lo lleva el evento para que la animación
-    # del Swarm le diga a la víctima QUIÉN le rompió el símbolo. Defensivo: si no
-    # se puede resolver, queda '' (el front cae a "Otro agente").
+    # Nombre del ACTOR (el que borró). Defensivo: si no se puede resolver, ''.
     try:
         nombre = (agent_live._row_terminal(tid) or {}).get('tnombre', '')
     except Exception:
@@ -389,12 +297,6 @@ async def _avisar_colision(pid, tid, avisos):
     try:
         provenance.registrar_colision(pid, tid, nombre,
                                       avisos[0].get('path', ''), avisos)
-    except Exception:
-        pass
-    try:
-        await broadcaster.broadcast(pid, {
-            'type': 'colision_funcional', 'terminal_id': tid,
-            'terminal_nombre': nombre, 'colisiones': avisos})
     except Exception:
         pass
     try:
@@ -442,8 +344,8 @@ async def swarm_check(body: HookOp):
                         f"editó hace ~{hace_min} min. Si tu copia es anterior a ese "
                         f"cambio, se pierde sin dejar rastro. Volvé a leer el archivo "
                         f"y editá SOLO tu zona con Edit; si de verdad necesitás "
-                        f"reescribirlo entero, avisale a {otro['nombre']} por "
-                        f".jarvis/MAILBOX.md primero.")}
+                        f"reescribirlo entero, avisale a {otro['nombre']} con "
+                        f"`.jarvis/jv msg` primero.")}
 
             # 2. Territorio ajeno: borrar/renombrar un símbolo de otro, o
             #    escribir dentro de una ruta que otro reclamó explícitamente.
@@ -480,10 +382,3 @@ async def swarm_claim(body: ReclamoSwarm):
     r = territorio.reclamar(row['pid'], body.terminal_id, row['tnombre'],
                             body.patrones)
     return {'ok': True, **r}
-
-
-@router.get("/swarm/territorio/{project_id}")
-def swarm_territorio(project_id: int):
-    """Quién tiene reclamado qué, ahora. Lo consume el panel y `jv estado`."""
-    from plotspace.core import territorio
-    return {'reclamos': territorio.reclamos(project_id)}

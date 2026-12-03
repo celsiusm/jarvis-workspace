@@ -8,7 +8,8 @@
 //   · Tres vistas: Skills e instrucciones (GLOBAL, todas las IAs) · Plugins y
 //     Marketplace (conceptos SOLO de Claude Code, marcados como tales).
 //   · Un cajón lateral para ver/editar una skill, leer la regla de otra IA o
-//     instalar un plugin del marketplace.
+//     instalar un plugin del marketplace. (El interruptor de plugins "por
+//     proyecto" —solo anotaba texto en el CLAUDE.md— se eliminó en 2026-12.)
 // Backend: /api/plugins/* + /api/projects/{id}/skills-md* (Claude) y
 // /api/projects/{id}/skills/detectadas (core/skills_ia.py, multi-IA).
 //
@@ -159,7 +160,7 @@
   const S = {
     root: null, pid: null, hooks: {},
     vista: 'skills', ia: 'todas', q: '', origen: 'todos', pag: PAG_MARKET,
-    plugins: null, activos: new Set(), det: null, market: null,
+    plugins: null, det: null, market: null,
     err: { plugins: '', det: '', market: '' },
     drawer: null, gen: 0,
   };
@@ -181,7 +182,7 @@
     desmontar();
     S.root = el; S.pid = opts.projectId ?? null; S.hooks = opts;
     S.vista = opts.vista || 'skills'; S.ia = 'todas'; S.q = ''; S.origen = 'todos'; S.pag = PAG_MARKET;
-    S.plugins = null; S.activos = new Set(); S.det = null; S.market = null;
+    S.plugins = null; S.det = null; S.market = null;
     S.err = { plugins: '', det: '', market: '' };
     const gen = ++S.gen;
 
@@ -204,7 +205,6 @@
       </div>`;
     const ex = el.querySelector('.ex');
     ex.addEventListener('click', _onClick);
-    ex.addEventListener('change', _onChange);
     ex.addEventListener('input', _onInput);
     ex.addEventListener('keydown', _onKeyLocal);
     document.addEventListener('keydown', _onKeyDoc, true);
@@ -258,19 +258,15 @@
 
   async function _cargarPlugins(gen) {
     try {
-      const [inst, act] = await Promise.all([
-        _json('/api/plugins/instalados'),
-        _json(`/api/projects/${S.pid}/plugins/activos`),
-      ]);
+      const inst = await _json('/api/plugins/instalados');
       if (gen !== S.gen) return;
       S.plugins = inst || [];
-      S.activos = new Set(act?.activos || []);
       S.err.plugins = '';
     } catch (e) {
       if (gen !== S.gen) return;
       S.plugins = S.plugins || []; S.err.plugins = e.message;
     }
-    _avisarActivos();
+    _avisarInstalados();
     _pintar();
   }
 
@@ -299,8 +295,9 @@
     if (S.vista === 'market') _pintarVista();
   }
 
-  function _avisarActivos() {
-    try { S.hooks.onActivos?.(S.activos.size); } catch {}
+  // El badge de ⚙ cuenta los plugins INSTALADOS (el gancho conserva su nombre).
+  function _avisarInstalados() {
+    try { S.hooks.onActivos?.((S.plugins || []).length); } catch {}
   }
 
   /* ═══ PINTADO ═══════════════════════════════════════════════ */
@@ -351,7 +348,7 @@
         <div class="ex-stats">
           ${stat(det ? nSkillsClaude : null, 'de Claude', '')}
           ${stat(det ? otras : null, 'de otras IAs', '')}
-          ${stat(nPlug == null ? null : `${S.activos.size}/${nPlug}`, 'plugins activos', '')}
+          ${stat(nPlug == null ? null : nPlug, 'plugins instalados', '')}
         </div>
       </div>
       <div class="ex-readers" role="group" aria-label="${esc(_t('Filtrar por IA'))}">
@@ -485,8 +482,8 @@
     const intro = `
       <div class="ex-note">
         ${typeof global.cliLogo === 'function' ? global.cliLogo('claude', 16) : ''}
-        <p><b>${esc(_t('Plugins de Claude Code.'))}</b> ${esc(_t('Se instalan una vez en tu usuario y se activan por proyecto: los activos se anotan en el CLAUDE.md del repo.'))}</p>
-        <span class="ex-note-n"><b>${S.activos.size}</b> / ${S.plugins.length} ${esc(_t('activos'))}</span>
+        <p><b>${esc(_t('Plugins de Claude Code.'))}</b> ${esc(_t('Se instalan una vez en tu usuario y se prenden o apagan con /plugin en Claude Code.'))}</p>
+        <span class="ex-note-n"><b>${S.plugins.length}</b> ${esc(_t('instalados'))}</span>
       </div>`;
     if (!S.plugins.length) {
       v.innerHTML = intro + `<div class="ex-void"><b>${esc(_t('Todavía no instalaste plugins'))}</b>
@@ -507,9 +504,8 @@
   }
 
   function _plugHTML(p) {
-    const on = S.activos.has(p.full_id);
     return `
-      <div class="ex-plug${on ? ' on' : ''}" data-full="${esc(p.full_id)}" title="${esc(p.full_id)}">
+      <div class="ex-plug" data-full="${esc(p.full_id)}" title="${esc(p.full_id)}">
         ${_glifo(p)}
         <div class="ex-plug-b">
           <div class="ex-plug-n"><b>${esc(p.nombre)}</b>
@@ -517,11 +513,6 @@
 </div>
           <p lang="en">${esc(p.descripcion || p.full_id)}</p>
         </div>
-        <span class="ex-plug-st">${on ? esc(_t('Activo aquí')) : esc(_t('Inactivo'))}</span>
-        <label class="sx-sw" title="${esc(on ? _t('Desactivar para este proyecto') : _t('Activar para este proyecto'))}">
-          <input type="checkbox" data-full-id="${esc(p.full_id)}" ${on ? 'checked' : ''}
-                 aria-label="${esc(_t('Activo en este proyecto') + ': ' + p.nombre)}"><i></i>
-        </label>
       </div>`;
   }
 
@@ -552,13 +543,9 @@
   }
 
   function _mkHTML(p) {
-    const on = S.activos.has(p.full_id);
-    const estado = p.instalado ? (on ? 'activo' : 'instalado') : 'libre';
-    const accion = {
-      libre:     `<button type="button" class="sx-btn sm" data-act="instalar" data-full="${esc(p.full_id)}">${ic('download', 13)} ${esc(_t('Instalar'))}</button>`,
-      instalado: `<button type="button" class="sx-btn sm pri" data-act="activar" data-full="${esc(p.full_id)}">${ic('zap', 13)} ${esc(_t('Activar aquí'))}</button>`,
-      activo:    `<span class="ex-on">${ic('check', 13)} ${esc(_t('Activo'))}</span>`,
-    }[estado];
+    const estado = p.instalado ? 'instalado' : 'libre';
+    const accion = p.instalado ? ''
+      : `<button type="button" class="sx-btn sm" data-act="instalar" data-full="${esc(p.full_id)}">${ic('download', 13)} ${esc(_t('Instalar'))}</button>`;
     return `
       <article class="ex-mk ${estado}" data-full="${esc(p.full_id)}">
         <header>${_glifo(p)}<b>${esc(p.nombre)}</b>
@@ -595,7 +582,6 @@
       case 'nueva-skill': _drawerSkill(null); break;
       case 'abrir': _abrirItem(b.dataset.path, b.dataset.alc); break;
       case 'instalar': _drawerInstalar(S.market?.find(p => p.full_id === b.dataset.full)); break;
-      case 'activar': _toggle(b.dataset.full, true); break;
       case 'recargar-det': S.det = null; _pintarVista(); _cargarDetectadas(); break;
       case 'recargar-plug': S.plugins = null; _pintarVista(); _cargarPlugins(S.gen); break;
       case 'recargar-market': S.market = null; _pintarVista(); break;
@@ -605,11 +591,6 @@
       case 'copiar': _copiar(b); break;
       case 'editor': _abrirEnEditor(b.dataset.path); break;
     }
-  }
-
-  function _onChange(e) {
-    const cb = e.target.closest('input[data-full-id]');
-    if (cb) _toggle(cb.dataset.fullId, cb.checked, cb);
   }
 
   let _qTimer = 0;
@@ -647,25 +628,6 @@
     if (document.querySelector('.ob-confirm-overlay')) return;
     e.preventDefault(); e.stopPropagation();
     _cerrarDrawer();
-  }
-
-  /* ── Plugins: toggle reconciliado con el server ── */
-  async function _toggle(fullId, quiere, cb) {
-    try {
-      const d = await _json(`/api/projects/${S.pid}/plugins/toggle`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plugin_id: fullId, activo: quiere }),
-      });
-      const real = !!d.activo;                 // verdad del server, nunca asumir
-      if (real) S.activos.add(fullId); else S.activos.delete(fullId);
-      if (cb && cb.checked !== real) cb.checked = real;
-      global.toast?.(real ? _t('Plugin activado para este proyecto') : _t('Plugin desactivado'), real ? 'success' : 'info', 2200);
-    } catch (err) {
-      if (cb) cb.checked = !quiere;
-      global.toast?.(`${_t('Error')}: ${err.message}`, 'error');
-    }
-    _avisarActivos();
-    _pintarHero(); _pintarNav(); _pintarVista();
   }
 
   /* ═══ CAJÓN ═════════════════════════════════════════════════ */
@@ -874,8 +836,6 @@
               <button type="button" class="sx-btn sm pri" data-act="copiar" data-cmd="${esc(cmd)}" autofocus>${ic('copy', 13)} ${esc(_t('Copiar'))}</button></div></li>
           <li><b>${esc(_t('Pegalo en una terminal de Claude Code'))}</b>
             <span>${esc(_t('Claude lo descarga e instala en tu usuario (~/.claude/plugins).'))}</span></li>
-          <li><b>${esc(_t('Activalo en este proyecto'))}</b>
-            <span>${esc(_t('Volvé a Plugins y prendé su interruptor: queda anotado en el CLAUDE.md.'))}</span></li>
         </ol>
       </div>
       <footer class="ex-d-f">

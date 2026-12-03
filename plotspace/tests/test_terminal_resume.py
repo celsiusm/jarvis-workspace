@@ -118,7 +118,6 @@ def _argv_new_session(term_id, comando_cli=None, launch_auto=None):
     with mock.patch.object(term, "_sesion_tmux_existe", return_value=False), \
          mock.patch.object(_tb.TmuxBackend, "existe", return_value=False), \
          mock.patch.object(term.os.path, "isdir", return_value=True), \
-         mock.patch.object(term, "_instalar_bindings_copy_mode"), \
          mock.patch.object(term, "_launch_command_de_terminal", return_value=launch_auto), \
          mock.patch.object(term, "_nvm_bin_dir", return_value=None), \
          mock.patch.object(term.subprocess, "run") as m:

@@ -233,3 +233,13 @@ def test_cli_con_secreto_exit_1_y_enmascarado():
     r = _cli(f'+ ANTHROPIC_API_KEY = "{falso}"\n')
     assert r.returncode == 1
     assert falso not in r.stdout + r.stderr
+
+
+def test_cli_ignora_lineas_quitadas_del_diff():
+    """Removing code can't leak: a '-' line of the diff is not scanned (it
+    blocked deletion-only commits). The same line ADDED still blocks."""
+    valor = "'" + 'a' * 30 + "'"
+    assert _cli(f'-  const END_TOKEN = {valor};\n').returncode == 0
+    assert _cli(f'+  const END_TOKEN = {valor};\n').returncode == 1
+    # a private-key header line ('-----BEGIN') is never mistaken for a removal
+    assert _cli('-----' + 'BEGIN RSA PRIVATE' + ' KEY\n').returncode == 1

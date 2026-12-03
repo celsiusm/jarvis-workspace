@@ -1,7 +1,7 @@
 """El git de FONDO de Jarvis no puede tomar `.git/index.lock`.
 
 `git status` refresca el índice y, si puede, lo reescribe tomando
-`index.lock` un instante. Jarvis lo corre solo (STATE.md cada 10 s, Review,
+`index.lock` un instante. Jarvis lo corre solo (Review,
 herencia, contexto del orquestador, fotos WIP…): si eso coincide con el
 `git add`/`git commit` de un agente, el commit del agente FALLA con
 "index.lock exists". `--no-optional-locks` (git ≥ 2.15) hace que estos
@@ -36,13 +36,6 @@ def _con_captura(monkeypatch, modulo):
         run=cap, TimeoutExpired=subprocess.TimeoutExpired, PIPE=subprocess.PIPE,
         CompletedProcess=subprocess.CompletedProcess))
     return cap
-
-
-def test_state_md_run_git(monkeypatch):
-    import plotspace.main as main
-    cap = _con_captura(monkeypatch, main)
-    asyncio.run(main._run_git('/tmp', 'status', '--porcelain'))
-    _assert_flag(cap)
 
 
 def test_system_git(monkeypatch):

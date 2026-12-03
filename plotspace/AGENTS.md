@@ -8,9 +8,12 @@ plotspace/
 │                    #   python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000
 ├── core/         # database, events, auth, ssrf, mantenimiento,
 │                 # agent_live, agent_watch, dev_detect, fe_watch, mailbox,
-│                 # puertos, web_search (Radio's YouTube), stt_proc (STT worker in its own
+│                 # puertos, stt_proc (STT worker in its own
 │                 # process — NEVER load ML models in-proc: the GIL freezes the loop)
 │   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…)
+│   ├── protocolo_proyecto.py # the ONE generated block in each project's CLAUDE.md/AGENTS.md
+│   │                # (text: protocolos/jarvis.md — memory, jv, ports, task closure); strips the
+│   │                # six old blocks (SKILLS/MEMORY/MAILBOX/PUERTOS/LIVE/LECCIONES) idempotently
 │   ├── agentes.py   # persistent Agents: identity, chat, FIFO queue, turns (claude or opencode), approvals, team
 │   ├── agentes_motores.py # the engines: claude / opencode argv+env+inline config, model list, LectorOpenCode (pure)
 │   ├── proveedores.py # AI companies the person connects (keys 0600, OpenCode sessions, local, compatible) → env/config per turn
@@ -39,8 +42,8 @@ plotspace/
 │                    #   (POST /hooks/{token} is EXEMPT from token+Host on purpose: the URL token is the credential)
 ├── routers/         # one router per section (20): orchestrator, terminals, agentes, rutinas,
 │   │                # projects, projects_files, plugins, voice, workspace,
-│   │                # mobile_preview, memory, tasks, browser, radio,
-│   │                # review, live, system, cuentas, fs
+│   │                # memory, tasks (/api/agentes + /api/actividad for the sidebar), browser,
+│   │                # review, live, system, cuentas, fs, rutinas, agentes_computadora
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
 │   ├── rutinas.py        # /api/bots/{id}/rutinas|vigilancias, /api/rutinas/*, /api/correo/*, POST /hooks/{token}

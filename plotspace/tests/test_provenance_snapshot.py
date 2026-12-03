@@ -45,27 +45,6 @@ def test_las_ediciones_sobreviven_al_reinicio(tmp_path):
     assert vueltas[0]['op'] == 'write'
 
 
-def test_el_grupo_se_rearma_despues_del_reinicio(tmp_path):
-    """La prueba de verdad: el ícono de la card sale de detectar_grupos()."""
-    from plotspace.core import swarm_grupos
-    ruta = tmp_path / 'prov.json'
-    provenance.reset()
-    ahora = time.time()
-    _edicion(400, 'frontend/settings.js', ahora - 120)
-    _edicion(401, 'frontend/settings.js', ahora - 90, nombre='Claude Code #2')
-    assert len(swarm_grupos.detectar_grupos(provenance.ediciones(pid=7))) == 1
-
-    provenance.guardar_snapshot(str(ruta))
-    provenance.reset()
-    assert swarm_grupos.detectar_grupos(provenance.ediciones(pid=7)) == [], \
-        'sin snapshot, el enjambre queda ciego (el bug)'
-
-    provenance.cargar_snapshot(str(ruta))
-    grupos = swarm_grupos.detectar_grupos(provenance.ediciones(pid=7))
-    assert len(grupos) == 1, 'el vínculo vuelve solo al arrancar'
-    assert [m['tid'] for m in grupos[0]['miembros']] == [400, 401]
-
-
 def test_las_colisiones_tambien_sobreviven(tmp_path):
     ruta = tmp_path / 'prov.json'
     provenance.reset()

@@ -285,8 +285,8 @@ def texto_aviso_colision(colisiones) -> str:
     for c in colisiones:
         lineas.append(f"  · `{c['simbolo']}` lo usa {c['nombre']} en "
                       f"`{c['path']}`")
-    lineas.append('Si fue a propósito, avisale por .jarvis/MAILBOX.md AHORA '
-                  '(antes de que se entere rompiéndose). Si no, revertí esa '
+    lineas.append('Si fue a propósito, avisale con `.jarvis/jv msg "<agente>" "…"` '
+                  'AHORA (antes de que se entere rompiéndose). Si no, revertí esa '
                   'parte o adaptá su uso.')
     return '\n'.join(lineas)
 

@@ -34,7 +34,7 @@
   }
 
   // Contadores no-cero del endpoint /memory/salud → [{k, n}] para el strip.
-  // Incluye los chequeos de las capas de coherencia y endurecimiento.
+  // Incluye los chequeos de la capa de coherencia.
   function problemasSalud(salud) {
     if (!salud) return [];
     const out = [];
@@ -45,32 +45,8 @@
     push('contrato', (salud.contrato || []).length);
     push('choques', (salud.choques || []).length);
     push('cuarentena', (salud.cuarentena || []).length);
-    push('guard', (salud.candidatas_guard || []).length);
     push('duplicados', (salud.duplicados || []).length);
-    push('global', (salud.candidatas_global || []).length);
     return out;
-  }
-
-  // Línea compacta del loop de lecciones (o null si el backend no lo trae):
-  // cuántas reglas están siempre-cargadas y si el destilador API está trabado
-  // (señales sobre el umbral sin API key = alerta — nada de degradar en silencio).
-  function estadoLecciones(salud) {
-    const l = (salud && salud.lecciones) || null;
-    if (!l || !Object.keys(l).length) return null;
-    const partes = [];
-    partes.push(_t('{n} lecciones cargadas').replace('{n}', l.lecciones_memoria || 0));
-    const sen = l.senales_pendientes || 0;
-    const umb = l.umbral || 0;
-    let alerta = false;
-    if (!l.activo) {
-      partes.push(_t('destilador OFF'));
-    } else if (!l.api_ok && sen >= umb && umb > 0) {
-      partes.push(_t('destilador trabado: {n}/{m} señales, sin API key').replace('{n}', sen).replace('{m}', umb));
-      alerta = true;
-    } else {
-      partes.push(_t('destilador: {n}/{m} señales').replace('{n}', sen).replace('{m}', umb));
-    }
-    return { texto: partes.join(' · '), alerta: alerta };
   }
 
   // Salud desglosada por categoría → filas SOLO de las que tienen problemas,
@@ -116,7 +92,7 @@
     { id: 'ui',         nombre: 'UI · Workspace',      hue: 290 },
     { id: 'swarm',      nombre: 'Backend & Swarm',     hue: 155 },
     { id: 'diseno',     nombre: 'Diseño & Craft',      hue: 330 },
-    { id: 'preview',    nombre: 'Web Preview & Radio', hue: 255 },
+    { id: 'preview',    nombre: 'Web Preview', hue: 255 },
     { id: 'cuentas',    nombre: 'Cuentas & CLIs',      hue: 88 },
     { id: 'voz',        nombre: 'Voz & Audio',         hue: 22 },
     { id: 'desktop',    nombre: 'Desktop',             hue: 122 },
@@ -395,7 +371,7 @@
     return s.slice(0, 64) || 'memoria';
   }
 
-  const api = { badges, subLinea, problemasSalud, categoriasSalud, estadoLecciones, altimetro,
+  const api = { badges, subLinea, problemasSalud, categoriasSalud, altimetro,
     slugDeLink, textoPlano, CATEGORIAS, categoria, contarCategorias, estadoDe, esLeccion, filtrar, contarEstados,
     conexiones, grados, marcasSalud, slugsDe, puntajeSalud, fechaRelativa, haceCorto,
     resultadoUso, escHTML, markdown, resumenCategorias, recientes };

@@ -58,7 +58,6 @@ def _mocks(monkeypatch, enviados, broadcasts, sesiones):
 
     monkeypatch.setattr(orch, 'send_to_agent', falso_send)
     monkeypatch.setattr(orch, '_esperar_agente_listo', listo)
-    monkeypatch.setattr(orch, '_actualizar_state_md', nada)
     monkeypatch.setattr(term, '_crear_sesion_tmux', crear_sesion)
     monkeypatch.setattr(term, '_preparar_proyecto', nada)
     monkeypatch.setattr(broadcaster, 'broadcast', bc)

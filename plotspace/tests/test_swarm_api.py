@@ -327,62 +327,6 @@ def test_op_NO_auto_reclama_el_archivo(cliente):
     assert territorio.duenio(7, 'compartido.js') is None
 
 
-def test_territorio_lista_los_reclamos(cliente):
-    from plotspace.core import territorio
-    territorio.reclamar(7, 396, 'Otro', ['x.js'])
-    d = cliente.get('/api/swarm/territorio/7').json()
-    assert d['reclamos'][0]['patron'] == 'x.js'
-
-
-# ─── Grupos del enjambre (panel de visibilidad) ──────────────────────────────
-
-def test_grupos_vacio_sin_solapamiento(cliente):
-    provenance.registrar(7, 396, 'A', 'a.js', 'write', despues='x')
-    provenance.registrar(7, 397, 'B', 'b.js', 'write', despues='y')
-    assert cliente.get('/api/swarm/grupos/7').json()['grupos'] == []
-
-
-def test_grupos_detecta_convergencia(cliente):
-    provenance.registrar(7, 396, 'A', 'builder.js', 'write', despues='uno')
-    provenance.registrar(7, 397, 'B', 'builder.js', 'write', despues='dos')
-    g = cliente.get('/api/swarm/grupos/7').json()['grupos']
-    assert len(g) == 1
-    assert g[0]['estado'] == 'convergencia'      # informativo, NO alarma
-    assert len(g[0]['miembros']) == 2
-
-
-def test_grupo_de_TRES_agentes(cliente):
-    for tid, n in ((395, 'A'), (396, 'B'), (397, 'C')):
-        provenance.registrar(7, tid, n, 'builder.js', 'write', despues=f'de {n}')
-    g = cliente.get('/api/swarm/grupos/7').json()['grupos']
-    assert len(g) == 1 and len(g[0]['miembros']) == 3
-
-
-def test_grupo_pasa_a_colision_cuando_hay_una(cliente):
-    provenance.registrar(7, 396, 'A', 'builder.js', 'write', despues='uno')
-    provenance.registrar(7, 397, 'B', 'builder.js', 'write', despues='dos')
-    provenance.registrar_colision(7, 397, 'B', 'builder.js',
-                                  [{'simbolo': 'x', 'tid': 396, 'nombre': 'A',
-                                    'path': 'builder.js'}])
-    assert cliente.get('/api/swarm/grupos/7').json()['grupos'][0]['estado'] == 'colision'
-
-
-def test_detalle_del_grupo_trae_todo_lo_del_overlay(cliente):
-    provenance.registrar(7, 396, 'A', 'builder.js', 'write', despues='function unaCosa(){}')
-    provenance.registrar(7, 397, 'B', 'builder.js', 'write', despues='otra cosa acá')
-    gid = cliente.get('/api/swarm/grupos/7').json()['grupos'][0]['id']
-    d = cliente.get(f'/api/swarm/grupo/7/{gid}').json()
-    for clave in ('miembros', 'archivos', 'simbolos', 'agentes', 'timeline',
-                  'colisiones', 'mensajes'):
-        assert clave in d, clave
-    assert len(d['timeline']) == 2
-    assert {a['nombre'] for a in d['agentes']} == {'A', 'B'}
-
-
-def test_detalle_de_grupo_inexistente_es_404(cliente):
-    assert cliente.get('/api/swarm/grupo/7/gNOPE').status_code == 404
-
-
 # ─── Colisión por funcionalidad (Fase 2), sobre el mismo POST /op ────────────
 
 def test_op_que_borra_simbolo_ajeno_devuelve_aviso(cliente):
@@ -399,19 +343,12 @@ def test_op_que_borra_simbolo_ajeno_devuelve_aviso(cliente):
     assert body['avisos'], 'la colisión tenía que detectarse'
     assert body['avisos'][0]['simbolo'] == 'bw-cfg-uso-top'
     assert 'Claude Code #1' in body['aviso_texto']
-    assert 'MAILBOX' in body['aviso_texto']
+    assert 'jv msg' in body['aviso_texto']
 
 
-def test_colision_funcional_nombra_al_actor(cliente, monkeypatch):
-    """El evento WS de colisión lleva el NOMBRE del actor — la animación del
-    Swarm necesita decirle a la víctima QUIÉN le borró el símbolo."""
-    from plotspace.core.events import broadcaster
-    capturados = []
-
-    async def _cap(pid, ev):
-        capturados.append(ev)
-    monkeypatch.setattr(broadcaster, 'broadcast', _cap)
-
+def test_colision_funcional_queda_registrada_con_el_actor(cliente):
+    """La colisión queda en el libro de provenance con el NOMBRE del actor
+    (quién borró el símbolo) y contra quién chocó."""
     provenance.registrar(7, 396, 'Claude Code #1', 'builder.js', 'write',
                          despues="$('.bw-cfg-uso-top span').textContent = t")
     cliente.post('/api/swarm/op', json={
@@ -419,10 +356,11 @@ def test_colision_funcional_nombra_al_actor(cliente, monkeypatch):
         'tool_input': {'file_path': 'index.html',
                        'old_string': '<div class="bw-cfg-uso-top"><span>3</span></div>',
                        'new_string': ''}})
-    cf = [e for e in capturados if e.get('type') == 'colision_funcional']
-    assert cf, 'se emitió el evento de colisión'
-    assert cf[0]['terminal_nombre'] == 'Claude Code #2', 'el evento nombra al actor'
-    assert cf[0]['colisiones'][0]['simbolo'] == 'bw-cfg-uso-top'
+    cols = provenance.colisiones(pid=7)
+    assert cols, 'la colisión quedó registrada'
+    assert cols[0]['nombre'] == 'Claude Code #2', 'nombra al actor'
+    assert cols[0]['simbolo'] == 'bw-cfg-uso-top'
+    assert cols[0]['contra_nombre'] == 'Claude Code #1'
 
 
 def test_op_con_colision_incrementa_el_contador_de_salud(cliente):

@@ -173,7 +173,7 @@ def test_primera_foto_al_minuto_de_arrancar(monkeypatch):
     monkeypatch.setattr(wip_snapshots, 'snapshots_todos', lambda: fotos.append(1) or {'fotos': 0, 'fallos': 0})
     monkeypatch.setattr(mantenimiento.asyncio, 'sleep', _sleep)
     try:
-        asyncio.run(mantenimiento.poller_purga_logs())
+        asyncio.run(mantenimiento.poller_janitor())
     except asyncio.CancelledError:
         pass
     assert esperas[0] <= 60, esperas

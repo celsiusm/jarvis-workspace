@@ -71,7 +71,6 @@ def test_endpoint_lista_solo_localhost_sin_terminales(monkeypatch):
     s = d['servers'][0]
     assert s['url'] == 'http://localhost:5173/'
     assert s['terminal_nombre'] == 'Backend'
-    assert s['propio'] is False
 
 
 def test_endpoint_sin_localhost_devuelve_vacio_aunque_haya_agentes(monkeypatch):

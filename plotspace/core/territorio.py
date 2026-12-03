@@ -135,7 +135,7 @@ def chequear(pid, tid, path, antes='', despues='', ahora=None):
         if r.get('explicito') and _cubre_ruta(pat, path):
             return {'motivo': (
                 f"`{path}` es territorio de {r['nombre']}, que lo reclamó "
-                f"explícitamente. Pedile por .jarvis/MAILBOX.md antes de tocarlo "
+                f"explícitamente. Pedíselo con `.jarvis/jv ask \"{r['nombre']}\" \"…\"` antes de tocarlo "
                 f"(o esperá: el reclamo vence solo)."), 'dueno': r['nombre'],
                 'patron': pat}
 
@@ -147,8 +147,8 @@ def chequear(pid, tid, path, antes='', despues='', ahora=None):
             if pat in perdidos:
                 return {'motivo': (
                     f"Estás por borrar o renombrar `{pat}`, que es de "
-                    f"{r['nombre']}. Si de verdad tiene que irse, avisale por "
-                    f".jarvis/MAILBOX.md y que lo adapte él — si lo sacás ahora, "
+                    f"{r['nombre']}. Si de verdad tiene que irse, avisale con "
+                    f"`.jarvis/jv msg \"{r['nombre']}\" \"…\"` y que lo adapte él — si lo sacás ahora, "
                     f"su código se rompe sin que se entere."),
                     'dueno': r['nombre'], 'patron': pat}
     return None

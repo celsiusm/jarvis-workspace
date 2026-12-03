@@ -4,7 +4,8 @@ NO la corre pytest (sin prefijo test_): necesita un server VIVO y un browser rea
 Uso (contra un server EFÍMERO aislado, jamás contra el :3000 del usuario):
   1. Worktree limpio + data/ fresca:  rm -rf <WT>/data && mkdir <WT>/data
   2. cd <WT> && venv/bin/python -m uvicorn plotspace.main:app --port 5731 --loop asyncio
-  3. JARVIS_QA_DIR=<WT> venv/bin/python plotspace/tests/e2e/bateria_terminales.py
+  3. venv/bin/python plotspace/tests/e2e/bateria_terminales.py   (WT = este checkout;
+     JARVIS_QA_DIR lo pisa, JARVIS_QA_CHROMIUM elige otro chromium)
   4. Limpiar: matar el server, tmux kill-session de las jarvis_<n> de QA, restaurar <WT>.
 Requiere Playwright + chromium (receta WSL: LD_LIBRARY_PATH a las libs NSS extraídas,
 ver la memoria playwright-chromium-mismatch). Regla: TODO cambio a terminal*.js /
@@ -18,8 +19,9 @@ import requests
 from playwright.async_api import async_playwright
 
 BASE = os.environ.get('JARVIS_QA_BASE', 'http://127.0.0.1:5731')
-WT = os.environ.get('JARVIS_QA_DIR', '/home/user/jarvis/.claude/worktrees/terminales-un-emulador')
-CHROMIUM = os.path.expanduser('~/.cache/ms-playwright/chromium-1148/chrome-linux/chrome')
+WT = os.environ.get('JARVIS_QA_DIR') or os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__)))))
+CHROMIUM = os.environ.get('JARVIS_QA_CHROMIUM') or None   # None = el de Playwright
 
 R = {}
 MARK = f'RUN{os.getpid()}'   # marker único por corrida: re-runs contra un pane sucio no false-fallan

@@ -191,10 +191,9 @@ def test_el_prompt_del_orquestador_lleva_el_contexto_completo(tmp_path, monkeypa
     async def falso(tid, ttl=0):
         return '❯ ¿Sobrescribo el archivo? (y/n)\n'
     monkeypatch.setattr(pane_capture, 'capturar', falso)
-    monkeypatch.setattr(orch, 'ORQUESTADOR_MOTOR', 'suscripcion')
     monkeypatch.setattr(orch, '_guard_cli', lambda: None)
     req = orch.ChatRequest(project_id=1, message='revisá main.py')
-    _, _, mensajes, _ = asyncio.run(orch._preparar_contexto_chat(req))
+    _, _, mensajes = asyncio.run(orch._preparar_contexto_chat(req))
     txt = mensajes[-1]['content']
     assert '[Estado actual]' in txt and '¿Sobrescribo el archivo?' in txt
     assert '[Proyecto]' in txt and '[Guía del proyecto]' in txt
@@ -218,7 +217,6 @@ def test_stream_sse_emite_contexto_progreso_reinicio_y_done(tmp_path, monkeypatc
     async def pane(tid, ttl=0):
         return ''
     monkeypatch.setattr(pane_capture, 'capturar', pane)
-    monkeypatch.setattr(orch, 'ORQUESTADOR_MOTOR', 'suscripcion')
     monkeypatch.setattr(orch, '_guard_cli', lambda: None)
 
     async def falso_stream(*a, **k):

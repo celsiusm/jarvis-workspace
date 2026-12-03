@@ -117,13 +117,6 @@ const ES_OBSERVADOR = new URLSearchParams(location.search).has('qa');
   }, 2500);
 })();
 
-// Modo medición de latencia: con ?lat=1 en la URL del workspace, cada terminal
-// muestra un badge con el round-trip REAL del eco (tecla → eco en pantalla) en
-// el browser del usuario — el número que ninguna verificación headless puede
-// dar. Es la herramienta que vuelve medible el lag (deja de ser "se siente
-// lento" y pasa a "p50 220ms"). Apagado por default (no molesta en uso normal).
-const ES_LAT = new URLSearchParams(location.search).get('lat') === '1';  // badge OFF por default; ?lat=1 lo muestra (diagnóstico)
-
 // Eco local predictivo: con ?echo=1 la tecla se pinta al instante (0ms, local),
 // sin esperar el round-trip — y se reconcilia con el eco real del server. OFF por
 // default: con el flag apagado el camino del tipeo no cambia en NADA. Se auto-
@@ -370,7 +363,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // a la vez (spinners de Claude Code × 9) el navegador se arrastra.
   // WebGL/Canvas pintan en GPU/bitmap: órdenes de magnitud más rápido.
   // Debe cargarse DESPUÉS de term.open().
-  let _rendererActivo = 'dom';   // 'webgl' | 'canvas' | 'dom' — dato clave del diagnóstico de garble
+  let _rendererActivo = 'dom';   // 'webgl' | 'canvas' | 'dom'
   // Renderer: CANVAS (2D) por DEFAULT, NO WebGL. Cada WebGL abre 1 contexto y el
   // browser topea ~16: con varias terminales + un preview/Web-Builder con WebGL
   // (Three.js) se agotan → el browser DROPEA los contextos más viejos = las
@@ -538,11 +531,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // ya. Arranca muy atrás para no tratar el primer output del attach como eco.
   let _ultimoInput = -1e9;
 
-  // Medidor de latencia de eco (round-trip real de lo que tipeás). Vive en el
-  // scope de la terminal: sobrevive a reconexiones del WS y acumula muestras.
-  // marcarInput() en onData, marcarOutput() en el primer dato que vuelve.
-  const _medidor = (window.TerminalLatencia)
-    ? window.TerminalLatencia.crearMedidor({ ventana: 50 }) : null;
   // Eco local a 0ms. DOS técnicas según el tipo de terminal:
   //  - Shell (tipo 'manual'): se escribe el char al buffer de xterm (eco lineal;
   //    coincide con el eco real → se saltea). Anda perfecto.
@@ -601,76 +589,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       else if (_eco.pendientesN() > 0) _armarVencimientoEco();   // quedan teclas jóvenes por confirmar
     }, _eco.esperaMs + 20);
   };
-  let _latBadge = null;
-  function _pintarLatBadge() {
-    if (!ES_LAT || !_medidor) return;
-    const s = _medidor.stats();
-    if (s.n === 0) return;
-    if (!_latBadge) {
-      _latBadge = document.createElement('div');
-      _latBadge.className = 't-lat-badge';
-      _latBadge.style.cssText =
-        'position:absolute;bottom:4px;right:6px;z-index:6;pointer-events:none;' +
-        'font:11px/1.4 ui-monospace,monospace;padding:1px 6px;border-radius:6px;' +
-        'background:rgba(0,0,0,.62);color:#cdeacd;letter-spacing:.2px;' +
-        'box-shadow:0 1px 4px rgba(0,0,0,.4)';
-      const host = container.querySelector('.terminal-body') || container;
-      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-      host.appendChild(_latBadge);
-    }
-    // Color por umbral perceptual: <16ms imperceptible, <50 bien, <120 tolerable, peor = rojo.
-    const c = s.ultima < 16 ? '#9ff7a6' : s.ultima < 50 ? '#cdeacd'
-            : s.ultima < 120 ? '#f2d98c' : '#f4a3a3';
-    _latBadge.style.color = c;
-    _latBadge.textContent = `eco ${s.ultima}ms · p50 ${s.p50} · p90 ${s.p90}`;
-  }
-
-  // Captura de diagnóstico de GARBLE (atajo Ctrl+Shift+G): junta lo que xterm
-  // MUESTRA, lo que tmux DIBUJA y el renderer activo, los compara y descarga un
-  // JSON. Es para cazar el garble con evidencia en la GPU real del usuario —
-  // cuando lo veas, apretá el atajo y mandame el archivo. No lo cura, lo retrata.
-  async function _capturarGarble() {
-    try {
-      const buf = term.buffer.active;
-      const xtermLineas = [];
-      for (let y = 0; y < term.rows; y++) {
-        const ln = buf.getLine(buf.viewportY + y);
-        xtermLineas.push(ln ? ln.translateToString(true) : '');
-      }
-      let tmuxLineas = [];
-      try {
-        const resp = await fetch(`/api/terminals/${terminalId}/snapshot`);
-        if (resp.ok) tmuxLineas = (await resp.json()).lineas || [];
-      } catch (_) {}
-      const cmp = window.TerminalDiagnostico
-        ? window.TerminalDiagnostico.compararGrid(xtermLineas, tmuxLineas)
-        : { iguales: null, diferencias: [] };
-      const reporte = {
-        capturado: new Date().toISOString(),
-        terminalId, renderer: _rendererActivo,
-        cols: term.cols, rows: term.rows, viewportY: buf.viewportY,
-        garble: cmp.iguales === false,
-        filasRotas: cmp.diferencias.length,
-        diferencias: cmp.diferencias,
-        xterm: xtermLineas, tmux: tmuxLineas,
-        userAgent: navigator.userAgent,
-      };
-      const blob = new Blob([JSON.stringify(reporte, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `garble-term${terminalId}-${Date.now()}.json`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (_) {} }, 1000);
-      const msg = cmp.iguales === false
-        ? _termT('Garble capturado: {n} fila(s) rotas · renderer {r}').replace('{n}', cmp.diferencias.length).replace('{r}', _rendererActivo)
-        : _termT('Sin garble ahora (xterm == tmux) · renderer {r}').replace('{r}', _rendererActivo);
-      if (window.toast) window.toast(msg); else console.log('[garble]', msg);
-    } catch (err) {
-      console.error('[garble] captura falló', err);
-      if (window.toast) window.toast('No se pudo capturar el diagnóstico');
-    }
-  }
-
   // ── Gesto Ctrl+A: seleccionar el input tipeado → copiar o borrar ─────────
   // inputSel != null ⇔ la selección visible la armó Ctrl+A (no el mouse).
   // Con eso armado: Ctrl+C copia el texto limpio, Backspace/Supr borra todo,
@@ -804,12 +722,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       }
       if (e.code === 'KeyV' || e.key === 'V' || e.key === 'v') {
         _pasteDesdeClipboard(ws, term);
-        e.preventDefault();
-        return false;
-      }
-      if (e.code === 'KeyG' || e.key === 'G' || e.key === 'g') {
-        // Diagnóstico de garble: retrata xterm vs tmux + renderer y lo descarga.
-        _capturarGarble();
         e.preventDefault();
         return false;
       }
@@ -1429,9 +1341,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     };
     let _resynced = false;
     ws.onmessage = e => {
-      // Señal para el diagnóstico post-update (shell/diag-update.js): bytes que
-      // LLEGAN de las terminales, independiente del pintado. Costo: una suma.
-      if (window._jarvisDiagRx != null) window._jarvisDiagRx += (e.data && e.data.length) || 0;
       _quitarSkeleton();
       // Re-sync de tamaño UNA vez al primer dato: si _fitYAbrir agotó sus reintentos y
       // abrió el WS con el default 80×24 (renderer no midió a tiempo), para cuando llega
@@ -1449,9 +1358,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
         setTimeout(() => { if (terminales.get(terminalId) === instancia && ws.readyState === WebSocket.OPEN) _autoIntento = 0; }, 5000);
         requestAnimationFrame(() => { try { refitTerminal(terminalId, true); } catch (_) {} });
       }
-      // Medición: el PRIMER dato que vuelve tras una tecla es su eco → round-trip.
-      // (marcarOutput ignora el output sin tecla previa: el flood del agente no cuenta.)
-      if (_medidor) { const ms = _medidor.marcarOutput(performance.now()); if (ms != null) _pintarLatBadge(); }
       let datos = e.data;
       if (_eco) {
         // Shell: saltar los bytes ya pintados por el eco local (evita el doble char).
@@ -1587,7 +1493,6 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       // Marca el instante del tecleo: el eco que vuelve enseguida se vuelca sin
       // esperar el frame de rAF (ver _agendarFlush / decidirDrenado).
       _ultimoInput = performance.now();
-      if (_medidor) _medidor.marcarInput(_ultimoInput);
       // Eco local: el char imprimible aparece YA (0ms) en shells — se escribe al
       // buffer y se saltea cuando vuelve el eco real del server. PERO una tecla NO
       // imprimible (flechas ↑/↓, enter, backspace, ctrl, tab, secuencias/paste)

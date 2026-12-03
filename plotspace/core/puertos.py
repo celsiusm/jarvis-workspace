@@ -1,48 +1,14 @@
-# JARVIS — Protocolo de puertos para agentes.
-# Regla del workspace inyectada en el CLAUDE.md de cada proyecto (mismo
-# patrón de markers idempotente que mailbox/memoria): el puerto 3000 es
-# de Jarvis Workspace y NINGÚN agente puede levantar nada ahí; antes de
-# levantar cualquier servidor hay que mirar qué puertos ya están ocupados.
+# JARVIS — Puertos: matar el server de un puerto con guardas (el ✕ del menú de
+# localhost). La REGLA de puertos para los agentes (3000 es de Jarvis, chequear
+# antes de servir) va en el bloque único de core/protocolo_proyecto.py.
 
 import os
 import re
 import signal
 import subprocess
-from plotspace import protocolos
 
 # Puerto de Jarvis Workspace: jamás se mata (rompería el dashboard que orquesta).
 PUERTO_JARVIS = 3000
-
-PROTOCOLO_MARKER_START = '<!-- JARVIS_PUERTOS_START -->'
-PROTOCOLO_MARKER_END   = '<!-- JARVIS_PUERTOS_END -->'
-
-# El TEXTO vive en `plotspace/protocolos/puertos.md` — ver ese paquete.
-PROTOCOLO = protocolos.leer('puertos')
-
-
-def asegurar_protocolo_puertos(project_path: str):
-    """Inyecta/actualiza el protocolo de puertos en el CLAUDE.md del
-    proyecto (mismo patrón de markers que skills/memoria/mailbox).
-    Idempotente: re-genera el bloque entre markers en cada llamada."""
-    claude_md = os.path.join(project_path, 'CLAUDE.md')
-    try:
-        contenido = ''
-        if os.path.exists(claude_md):
-            with open(claude_md, encoding='utf-8') as f:
-                contenido = f.read()
-        if PROTOCOLO_MARKER_START in contenido:
-            inicio = contenido.index(PROTOCOLO_MARKER_START)
-            fin    = contenido.index(PROTOCOLO_MARKER_END) + len(PROTOCOLO_MARKER_END)
-            nuevo  = contenido[:inicio] + PROTOCOLO + contenido[fin:]
-        else:
-            sep   = '' if (not contenido or contenido.endswith('\n\n')) else ('\n' if contenido.endswith('\n') else '\n\n')
-            nuevo = contenido + sep + PROTOCOLO + '\n'
-        if nuevo != contenido:
-            with open(claude_md, 'w', encoding='utf-8') as f:
-                f.write(nuevo)
-            print(f'[puertos] Protocolo inyectado en {claude_md}')
-    except Exception as e:
-        print(f'[puertos] No pude inyectar el protocolo: {e}')
 
 
 # ─── Matar el server de un puerto (lo usa el ✕ del pill de preview) ───────────

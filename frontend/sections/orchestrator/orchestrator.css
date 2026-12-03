@@ -11,7 +11,7 @@
   --orch-gutter: 39px;   /* sangría del cuerpo de mensajes (alineado al avatar) */
   width: 100%;    /* dentro del pane del dock; el ancho lo fija .jw-dock */
   height: 100%;   /* llenar el pane a altura completa */
-  background: var(--ob-bg-void);      /* lienzo oscuro → la constelación respira */
+  background: var(--ob-bg-void);      /* lienzo oscuro */
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -30,13 +30,7 @@
    se pintaba sobre el menú y lo tapaba (parecía "transparente"). */
 .orch-panel > header { z-index: 40; }
 
-/* ── Constelación viva (Jarvis = nodo central) ─────────────────── */
-.orch-net {
-  position: absolute; inset: 0; z-index: 0;
-  display: block; width: 100%; height: 100%;
-  pointer-events: none;
-  transition: opacity var(--dur-3, 280ms) var(--ease-out, ease);
-}
+/* ── Fondo del panel (halo + viñeta + grano) ───────────────────── */
 .orch-halo {
   position: absolute; left: 50%; top: 44%; z-index: 0;
   width: min(150%, 1150px); height: min(150%, 1150px);
@@ -66,9 +60,6 @@
   opacity: 1.25; background: radial-gradient(circle, color-mix(in oklch, var(--ob-info) 12%, transparent), transparent 62%);
 }
 .orch-panel[data-state="responding"] .orch-halo { opacity: 1.2; }
-/* con conversación activa, la red se atenúa más (el chat editorial de Jarvis va
-   directo sobre ella: le blindamos la legibilidad). */
-.orch-panel[data-conv="1"] .orch-net { opacity: .30; }
 
 /* Scrollbar: la global de tokens.css (6px) aplica. */
 
@@ -1056,8 +1047,7 @@
 
 /* ═══════════════════════════════════════════════════════════════
    prefers-reduced-motion: corta las animaciones del orbe y su aro.
-   La constelación ya respeta reduced-motion internamente (JS) — queda
-   estática pero visible. El estado se lee por color/forma.
+   El estado se lee por color/forma.
 ═══════════════════════════════════════════════════════════════ */
 @media (prefers-reduced-motion: reduce) {
   .orch-orb,

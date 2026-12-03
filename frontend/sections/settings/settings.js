@@ -183,7 +183,7 @@
     ];
     if (pid) {
       tareas.push(
-        j(`/api/projects/${pid}/plugins/activos`).then(d => { _res.activos = (d.activos || []).length; }),
+        j('/api/plugins/instalados').then(d => { _res.activos = (d || []).length; }),
         j(`/api/projects/${pid}/memory/salud`).then(d => { _res.memorias = d.total || 0; }),
       );
     }

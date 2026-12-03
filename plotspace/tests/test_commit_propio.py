@@ -35,17 +35,6 @@ def test_archivos_de_mi_seccion_todos_no_solo_lockeados():
     assert cp.archivos_de_mi_seccion(LIVE, 999) == []
 
 
-def test_elegir_staged_interseca_sucios_con_mios():
-    dirty = ['plotspace/core/database.py', 'frontend/shell/workspace.js', 'otro.py']
-    staged = cp.elegir_staged(dirty, ['plotspace/core/database.py'], [])
-    assert staged == ['plotspace/core/database.py'], 'ni lo ajeno ni lo no-trackeado'
-
-
-def test_elegir_staged_extras_explicitos():
-    staged = cp.elegir_staged(['a.py'], [], ['b.py', 'a.py'])
-    assert staged == ['b.py', 'a.py']
-
-
 # ─── Stage por HUNK (provenance) ──────────────────────────────────────────────
 # `git add <archivo>` no es "lo mío" en este árbol: es el archivo ENTERO, con el
 # trabajo sin commitear del otro adentro. Ya se llevó puesta una función ajena.

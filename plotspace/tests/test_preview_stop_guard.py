@@ -1,6 +1,6 @@
 # plotspace/tests/test_preview_stop_guard.py
 """POST /preview/{pid}/stop con `url`: SOLO mata el puerto si pertenece a un dev
-server detectado de ESE proyecto (o a su preview propio). Una url arbitraria no
+server detectado de ESE proyecto. Una url arbitraria no
 mata nada; un puerto malformado es 400, no 500."""
 import os
 import sys

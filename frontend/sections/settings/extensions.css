@@ -435,13 +435,6 @@
   transition: background var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
 }
 .ex-plug:hover { background: var(--ex-well-hi); }
-.ex-plug.on {
-  background:
-    var(--lg-gloss),
-    linear-gradient(90deg, color-mix(in oklch, var(--ob-accent) 13%, transparent), transparent 70%),
-    var(--lg-body);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-accent) 40%, transparent), var(--lg-inset);
-}
 .ex-plug-b { flex: 1; min-width: 0; }
 .ex-plug-n { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
 .ex-plug-n b { font: 600 13px var(--font-ui); color: var(--ob-fg-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -451,8 +444,6 @@
   font: 400 11.5px/1.45 var(--font-ui); color: var(--ob-fg-2);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.ex-plug-st { flex: none; font: 500 10.5px var(--font-mono); color: var(--ob-fg-3); }
-.ex-plug.on .ex-plug-st { color: var(--ob-accent-fg); }
 
 /* ═══ VISTA 3 — marketplace ═══════════════════════════════════════════════ */
 .ex-mk-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -488,7 +479,6 @@
   contain-intrinsic-size: auto 150px;
 }
 .ex-mk:hover { background: var(--lg-gloss), var(--lg-body); box-shadow: var(--lg-ring), var(--lg-inset); }
-.ex-mk.activo { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ob-accent) 40%, transparent); }
 .ex-mk header { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ex-mk header .ex-glyph { width: 32px; height: 32px; border-radius: 10px; }
 .ex-mk header b { flex: 1; min-width: 0; font: 600 13px var(--font-ui); color: var(--ob-fg-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -506,7 +496,6 @@
 .ex-mk footer { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ex-src { flex: none; display: inline-flex; align-items: center; gap: 4px; font: var(--ex-mono); color: var(--ob-fg-3); }
 .ex-mk-n { flex: 1; min-width: 0; font: var(--ex-mono); color: var(--ob-fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-on { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 26px; font: 600 11.5px var(--font-ui); color: var(--ob-accent-fg); }
 .ex-more {
   align-self: center;
   display: inline-flex; align-items: center; gap: 8px;
@@ -710,7 +699,6 @@
   .ex-tile-t { display: none; }
   .ex-tile { padding-right: 8px; }
   .ex-absent-l { display: none; }
-  .ex-plug-st { display: none; }
   .ex-mk-hint { display: none; }
   .ex-d-dl > div { grid-template-columns: minmax(0, 1fr); gap: 3px; }
 }

@@ -53,10 +53,3 @@ def clasificar(tags, slug: str) -> str:
         if s > score:
             mejor, score = c['id'], s
     return mejor
-
-
-def bloque_protocolo() -> str:
-    """Lista para el protocolo del CLAUDE.md: las categorías que el agente
-    puede poner en `categoria:`."""
-    items = ' · '.join(f"`{c['id']}` ({c['nombre']})" for c in CATEGORIAS)
-    return items

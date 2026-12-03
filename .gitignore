@@ -57,11 +57,11 @@ static_analysis_semgrep_*/
 frase.txt
 .pytest_cache/
 
-# Rust (desktop shell)
+# Build output of the removed desktop shell / installer bundle: kept ignored so
+# old local build dirs never show up in `git status` (or get swept by `add -A`).
 desktop/core/target/
 desktop/src-tauri/target/
 desktop/termhost/target/
-# The installer bundle: built by packaging/armar_bundle.py on each build.
 desktop/src-tauri/motor/*
 !desktop/src-tauri/motor/LEEME.md
 dist/bundle/

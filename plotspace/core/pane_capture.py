@@ -1,6 +1,6 @@
 """Captura COMPARTIDA de la pantalla de cada terminal, con cache por TTL.
 
-Tres pollers (agent_watch ~1s, agent_live ~2s, dev_detect ~2s) capturaban CADA UNO la misma pantalla
+Los pollers (agent_watch ~1s, dev_detect ~2s; antes también agent_live) capturaban CADA UNO la misma pantalla
 por terminal por tick → ~3N capturas (fork+exec+pipe+decode) por segundo, redundantes.
 Acá se captura UNA sola vez las 120 líneas (el máximo que pide cualquier consumidor) por terminal y se
 sirve a los tres dentro de una ventana TTL corta; cada poller toma después la cola de líneas que necesita
@@ -21,9 +21,9 @@ import time
 
 from plotspace.core.terminal_backend import backend as motor_terminales
 
-LINEAS_PANE = 120          # el máximo que pide cualquier consumidor (agent_live)
+LINEAS_PANE = 120          # el máximo que pide cualquier consumidor
 _TTL = 1.2                 # ventana de cache DEFAULT (s), para los pollers de 2s
-                           # (agent_live/dev_detect): con 1.2 > 1s reusan SIEMPRE
+                           # (dev_detect): con 1.2 > 1s reusan SIEMPRE
                            # la captura fresca que agent_watch acaba de hacer (antes,
                            # con 0.8 < tick, el miss era frecuente → forks extra).
                            # agent_watch pide ttl=TTL_CAPTURA_PROPIA (<1s) explícito:

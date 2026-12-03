@@ -5,14 +5,12 @@ import os
 import re
 import subprocess
 import tempfile
-import threading
 import time
 import uuid
 from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
-from fastapi.websockets import WebSocketState
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
@@ -29,22 +27,6 @@ reconcile_listo = asyncio.Event()
 # workspace.js). El mosaico auto-tile reparte el espacio hasta este número.
 MAX_TERMINALES = 12
 
-# Tope de tamaño del log persistente por terminal. Al superarlo rota a un único
-# `.1` (pisa el `.1` previo) → disco acotado a ~2× por terminal. Antes crecía
-# sin techo: se midieron 122 MB en un solo log y ~500 MB en total.
-MAX_LOG_BYTES = 5 * 1024 * 1024  # 5 MB
-
-# Buffer de log del PTY: cada cuánto (s) y cada cuántos bytes acumulados se
-# vuelca el log a disco. El write salía SÍNCRONO por cada chunk de os.read
-# dentro del event loop (cientos/seg con un agente activo) → micro-stalls en
-# ráfaga que congelaban TODOS los WS a la vez (lag de tipeo + entrega de voz).
-# Ahora se acumula en memoria y se flushea FUERA del loop (to_thread). Ver
-# _LogWriter y [[lag-tipeo-append-log]].
-_LOG_FLUSH_S = 0.5
-_LOG_FLUSH_BYTES = 64 * 1024
-
-# Registro en memoria: terminal_id → {'process': ptyprocess.PtyProcess, 'type': 'pty'}
-terminal_processes: dict = {}
 
 # Lo que NUNCA debe llegar a un pane: la key de la API (los agentes usan sus
 # propias credenciales), las marcas de IDENTIDAD de sesión de Claude Code — si
@@ -532,213 +514,22 @@ def _preparar_proyecto_sync(project_path: str, project_id: Optional[int] = None)
             return project_path
     try:
         _asegurar_git(project_path)
-        if project_id is not None:
-            _inyectar_skills_en_proyecto(project_id, project_path)
-        # Memoria compartida: .jarvis/memory/ + protocolo en CLAUDE.md
+        # Memoria compartida: .jarvis/memory/ + INDEX + semillas
         from plotspace.routers.memory import asegurar_memoria_proyecto
         asegurar_memoria_proyecto(project_path)
-        # Mailbox entre agentes: .jarvis/MAILBOX.md + protocolo en CLAUDE.md
+        # Mailbox entre agentes: .jarvis/MAILBOX.md (el canal de `jv msg`)
         from plotspace.core.mailbox import asegurar_mailbox
         asegurar_mailbox(project_path)
-        # Regla de puertos: 3000 es de Jarvis + chequear puertos antes de servir
-        from plotspace.core.puertos import asegurar_protocolo_puertos
-        asegurar_protocolo_puertos(project_path)
-        # Agents Live: protocolo LIVE en CLAUDE.md + .jarvis/LIVE.md en .gitignore
+        # Agents Live: .jarvis/LIVE.md en .gitignore + el CLI `.jarvis/jv`
         from plotspace.core.agent_live import asegurar_live
         asegurar_live(project_path)
+        # El ÚNICO bloque generado en CLAUDE.md/AGENTS.md (memoria, jv, puertos,
+        # cierre); quita los seis bloques viejos si quedaron.
+        from plotspace.core.protocolo_proyecto import asegurar as asegurar_protocolo
+        asegurar_protocolo(project_path)
     except Exception as e:
         print(f'[proyecto] Excepción: {e}')
     return project_path
-
-
-# ─── Skills: inyección en CLAUDE.md del proyecto ──────────────────────────────
-
-_SKILLS_MARKER_START = '<!-- JARVIS_SKILLS_START -->'
-_SKILLS_MARKER_END   = '<!-- JARVIS_SKILLS_END -->'
-
-
-def _inyectar_skills_en_proyecto(project_id: int, project_path: str):
-    """Compone CLAUDE.md del proyecto con tres secciones:
-      - Plugins activos (entradas en project_skills con '@' en nombre)
-      - Skills manuales legacy (entradas en project_skills sin '@')
-      - Skills .md del proyecto (.claude/skills/*.md)
-    Re-genera todo el bloque entre markers en cada llamada (idempotente).
-    Preserva contenido del CLAUDE.md fuera de los markers."""
-    try:
-        # ── 1. project_skills (plugins + skills manuales) ──────────────────
-        conn = get_db()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                'SELECT nombre, descripcion, contenido FROM project_skills '
-                'WHERE project_id = ? AND activa = 1 ORDER BY created_at ASC',
-                (project_id,)
-            )
-            registros = [dict(r) for r in cursor.fetchall()]
-        finally:
-            conn.close()
-
-        plugins_activos  = [r for r in registros if '@' in r['nombre']]
-        skills_manuales  = [r for r in registros if '@' not in r['nombre']]
-
-        # ── 2. Skills .md del proyecto (.claude/skills/) ───────────────────
-        skills_md = []
-        skills_dir = os.path.join(project_path, '.claude', 'skills')
-        if os.path.isdir(skills_dir):
-            for entry in sorted(os.listdir(skills_dir)):
-                entry_path = os.path.join(skills_dir, entry)
-                if os.path.isfile(entry_path) and entry.endswith('.md'):
-                    try:
-                        with open(entry_path, 'r', encoding='utf-8', errors='replace') as f:
-                            skills_md.append({
-                                'nombre': os.path.splitext(entry)[0],
-                                'contenido': f.read().strip(),
-                            })
-                    except Exception:
-                        continue
-                elif os.path.isdir(entry_path):
-                    skill_file = os.path.join(entry_path, 'SKILL.md')
-                    if os.path.isfile(skill_file):
-                        try:
-                            with open(skill_file, 'r', encoding='utf-8', errors='replace') as f:
-                                skills_md.append({
-                                    'nombre': entry,
-                                    'contenido': f.read().strip(),
-                                })
-                        except Exception:
-                            continue
-
-        # ── 3. Base CLAUDE.md ──────────────────────────────────────────────
-        base_path = os.path.join(project_path, 'CLAUDE.md')
-        if os.path.isfile(base_path):
-            try:
-                with open(base_path, 'r', encoding='utf-8', errors='replace') as f:
-                    base_md = f.read()
-            except Exception:
-                base_md = ''
-        else:
-            base_md = ''
-        base_md = _strip_skills_block(base_md).rstrip() + '\n'
-
-        # ── 4. Construir bloque ────────────────────────────────────────────
-        # Sin timestamp: el bloque cambia solo cuando cambian los plugins, así
-        # el CLAUDE.md no se reescribe distinto en cada regeneración (churn en
-        # git y un system prompt que nunca repite byte a byte entre sesiones).
-        bloque = [
-            _SKILLS_MARKER_START,
-            '## INSTRUCCIÓN OBLIGATORIA',
-            '',
-            'Antes de responder cualquier pregunta sobre tu configuración, '
-            'plugins activos, skills, o estado del proyecto:',
-            '1. Leer este archivo CLAUDE.md completo',
-            '2. Basar tu respuesta ÚNICAMENTE en lo que dice este archivo',
-            '3. NO usar memoria de conversaciones anteriores para esto',
-            '',
-            '## Skills y plugins activos del proyecto',
-            '',
-        ]
-
-        if plugins_activos:
-            bloque.append('### 🔌 Plugins activos')
-            bloque.append('')
-            for p in plugins_activos:
-                pid = p['nombre'].split('@')[0]
-                desc = p.get('descripcion') or ''
-                bloque.append(f'- **{pid}**' + (f' — {desc}' if desc else ''))
-            bloque.append('')
-
-        if skills_md:
-            bloque.append('### 📋 Skills del proyecto')
-            bloque.append('')
-            for s in skills_md:
-                bloque.append(f'#### {s["nombre"]}')
-                bloque.append('')
-                # qa-browser-jarvis es larga (~75 líneas) y se carga en CADA
-                # sesión de CADA agente: dejamos un puntero al .md en vez de
-                # inlinear el cuerpo (el archivo sigue disponible como skill).
-                if s['nombre'] == 'qa-browser-jarvis':
-                    bloque.append(
-                        f'Skill {s["nombre"]} — ver `.claude/skills/{s["nombre"]}.md` '
-                        '(cómo verificar en browser + correr los tests)'
-                    )
-                else:
-                    bloque.append(s['contenido'])
-                bloque.append('')
-
-        if skills_manuales:
-            bloque.append('### 📝 Notas adicionales')
-            bloque.append('')
-            for s in skills_manuales:
-                bloque.append(f'#### {s["nombre"]}')
-                if s.get('descripcion'):
-                    bloque.append(f'_{s["descripcion"]}_')
-                    bloque.append('')
-                if s.get('contenido'):
-                    bloque.append(s['contenido'].rstrip())
-                bloque.append('')
-
-        if not plugins_activos and not skills_md and not skills_manuales:
-            bloque.append('_No hay plugins ni skills activos para este proyecto._')
-            bloque.append('')
-
-        bloque.append(_SKILLS_MARKER_END)
-        bloque_texto    = '\n'.join(bloque)
-        contenido_final = base_md + '\n' + bloque_texto + '\n'
-
-        # ── 5. Escribir CLAUDE.md preservando contenido fuera de markers ───
-        out_path = os.path.join(project_path, 'CLAUDE.md')
-        if os.path.isfile(out_path):
-            try:
-                with open(out_path, 'r', encoding='utf-8', errors='replace') as f:
-                    actual = f.read()
-                if _SKILLS_MARKER_START in actual and _SKILLS_MARKER_END in actual:
-                    nuevo = _reemplazar_skills_block(actual, bloque_texto)
-                    with open(out_path, 'w', encoding='utf-8') as f:
-                        f.write(nuevo)
-                    return
-            except Exception:
-                pass
-
-        with open(out_path, 'w', encoding='utf-8') as f:
-            f.write(contenido_final)
-    except Exception as e:
-        print(f'[skills] Error inyectando skills en {project_path}: {e}')
-
-
-def _strip_skills_block(md: str) -> str:
-    """Elimina el bloque entre markers JARVIS_SKILLS si existe."""
-    start = md.find(_SKILLS_MARKER_START)
-    end   = md.find(_SKILLS_MARKER_END)
-    if start == -1 or end == -1 or end < start:
-        return md
-    return md[:start] + md[end + len(_SKILLS_MARKER_END):]
-
-
-def _reemplazar_skills_block(md: str, nuevo_bloque: str) -> str:
-    """Reemplaza el bloque de skills entre markers por uno nuevo."""
-    start = md.find(_SKILLS_MARKER_START)
-    end   = md.find(_SKILLS_MARKER_END)
-    if start == -1 or end == -1 or end < start:
-        return md.rstrip() + '\n\n' + nuevo_bloque + '\n'
-    return md[:start] + nuevo_bloque + md[end + len(_SKILLS_MARKER_END):]
-
-
-async def refrescar_skills_en_proyecto(project_id: int):
-    """Re-inyecta las skills en el CLAUDE.md del proyecto.
-    Se llama cuando el usuario edita/activa/desactiva una skill."""
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('SELECT ruta FROM projects WHERE id = ?', (project_id,))
-        prow = cursor.fetchone()
-        if not prow:
-            return
-        project_path = prow['ruta']
-    finally:
-        conn.close()
-
-    if os.path.isdir(project_path):
-        _inyectar_skills_en_proyecto(project_id, project_path)
 
 
 # ─── Puente al motor de terminales ────────────────────────────────────────────
@@ -759,17 +550,6 @@ def _sesion_tmux_existe(terminal_id: int) -> bool:
     return motor_terminales().existe(terminal_id)
 
 
-# Marcado al LANZAR la tarea en background (antes de que termine) para que dos
-# creaciones simultáneas no disparen dos instalaciones de ~1.1s. Los guards de
-# "ya está hecho" viven en el motor (terminal_backend); este es del scheduling.
-_COPY_MODE_BINDINGS_STARTED = False
-
-
-def _instalar_bindings_copy_mode():
-    """Copy-mode → passthrough (solo motor classic). Detalle en el motor."""
-    motor_terminales().instalar_bindings_copy_mode()
-
-
 async def _crear_sesion_tmux(terminal_id: int, cwd: str, comando_cli: Optional[str] = None,
                              es_reanudacion: bool = False):
     """Crea la sesión tmux detached si no existe — FUERA del event loop.
@@ -782,20 +562,6 @@ async def _crear_sesion_tmux(terminal_id: int, cwd: str, comando_cli: Optional[s
     --session-id/--resume con su uuid largo) NUNCA se ve tipeado. Ver
     _crear_sesion_tmux_sync."""
     await asyncio.to_thread(_crear_sesion_tmux_sync, terminal_id, cwd, comando_cli, es_reanudacion)
-    # Bindings de copy-mode en BACKGROUND: son globales del server tmux y cuestan
-    # ~1.1s (un bind-key por tecla imprimible × 2 tablas). Sólo hacen falta al
-    # entrar a copy-mode (scroll del mouse), que pasa DESPUÉS — instalarlas en
-    # el path de creación demoraba ~1s la APARICIÓN de la primera terminal tras
-    # cada arranque del server. Guard sincrónico en el loop (sin await en el
-    # medio) → una sola tarea aunque se creen varias terminales de golpe.
-    # SOLO motor classic: en control-mode el scroll es local de xterm (el
-    # copy-mode no participa) — ahí las ~190 bindings eran inertes y encima,
-    # por globales, se filtraban a las sesiones tmux PERSONALES del usuario
-    # (cualquier letra en su copy-mode cancelaba y tipeaba al pane).
-    global _COPY_MODE_BINDINGS_STARTED
-    if not _motor_control() and not _COPY_MODE_BINDINGS_STARTED:
-        _COPY_MODE_BINDINGS_STARTED = True
-        asyncio.create_task(asyncio.to_thread(_instalar_bindings_copy_mode))
 
 
 def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[str] = None,
@@ -1047,21 +813,9 @@ async def reconciliar_sesiones_tmux():
             pass
 
 
-# ─── Log helpers ───────────────────────────────────────────────────────────────
-
-def _log_path(project_path: str, terminal_id: int, nombre: str) -> str:
-    safe = re.sub(r'[^a-zA-Z0-9_-]', '_', nombre)[:30]
-    logs_dir = os.path.join(project_path, '.workspace', 'logs')
-    os.makedirs(logs_dir, exist_ok=True)
-    return os.path.join(logs_dir, f'terminal_{terminal_id}_{safe}.log')
-
-
-# tmux le imprime esto al cliente que un `attach -d` patea. Es ruido cosmético
-# (la sesión sigue viva); si la card alcanza a recibirlo, queda colgado en el
-# buffer xterm como "[detached (from session jarvis_510)]". Lo filtramos del
-# stream antes de mostrarlo/loguearlo. Línea exacta de tmux, opcional \r y \n.
-_DETACH_RE = re.compile(r'\r?\[detached \(from session [^)]*\)\]\r?\n?')
-
+# ─── Stream helpers ────────────────────────────────────────────────────────────
+# (El log byte a byte de cada terminal en .workspace/logs/ se eliminó en
+# 2026-12: nada lo leía salvo el janitor que lo borraba.)
 
 def _nuevo_decoder_utf8():
     """Decoder UTF-8 incremental para el stream del PTY (uno por conexión).
@@ -1191,175 +945,6 @@ class _FlujoWS:
             pass
 
 
-def _filtrar_detach(texto: str) -> str:
-    """Saca el ruido '[detached (from session ...)]' de un chunk del PTY.
-
-    Guard de substring: el regex EXIGE el literal 'detached', así que sin esa
-    marca el .sub es no-op garantizado. Saltarlo evita escanear CADA chunk de
-    64KB del flood con la regex (~30× más caro que el `in`) dentro del único
-    event loop compartido — relevante bajo flood multi-agente. Byte-idéntico."""
-    if not texto:
-        return ''
-    if 'detached' not in texto:
-        return texto
-    return _DETACH_RE.sub('', texto)
-
-
-def _escribir_log(log_file: str, data: str):
-    """Vuelca `data` (ya con su prefijo de timestamp) al log, con rotación.
-    SÍNCRONO a propósito: se invoca SIEMPRE vía asyncio.to_thread (flush normal)
-    o en el cierre del WS (tail) — NUNCA directo en el event loop. Sacarlo del
-    hot path elimina los micro-stalls que congelaban el tipeo y la voz."""
-    try:
-        # Rotación: al pasar el tope, mover el log a `.1` (atómico, pisa el .1
-        # viejo) y arrancar uno nuevo en el próximo open('a'). Acota el disco.
-        try:
-            if os.path.getsize(log_file) > MAX_LOG_BYTES:
-                os.replace(log_file, log_file + '.1')
-        except FileNotFoundError:
-            pass
-        with open(log_file, 'a', encoding='utf-8', errors='replace') as f:
-            f.write(data)
-    except Exception:
-        pass
-
-
-class _LogWriter:
-    """Acumula los chunks del PTY en memoria y los vuelca a disco FUERA del
-    event loop. Reemplaza al viejo _append_log que escribía síncrono por cada
-    chunk dentro del loop. Un lock serializa los flushes (el periódico y el
-    por-tamaño) para no intercalar writes en el mismo archivo."""
-    __slots__ = ('log_file', '_buf', '_bytes', '_lock')
-
-    def __init__(self, log_file: str):
-        self.log_file = log_file
-        self._buf = []
-        self._bytes = 0
-        self._lock = asyncio.Lock()
-
-    def append(self, texto: str):
-        chunk = f"[{datetime.now().strftime('%H:%M:%S')}] {texto}"
-        self._buf.append(chunk)
-        self._bytes += len(chunk)
-
-    @property
-    def bytes_pendientes(self) -> int:
-        return self._bytes
-
-    def _tomar(self) -> str:
-        """Pop atómico (sync, sin await): junta el buffer y lo vacía."""
-        if not self._buf:
-            return ''
-        data = ''.join(self._buf)
-        self._buf = []
-        self._bytes = 0
-        return data
-
-    async def flush(self):
-        """Vuelca lo acumulado en un thread (no bloquea el event loop)."""
-        async with self._lock:
-            data = self._tomar()
-            if data:
-                await asyncio.to_thread(_escribir_log, self.log_file, data)
-
-    def flush_sync(self):
-        """Tail síncrono para el cierre del WS (un único write chico)."""
-        data = self._tomar()
-        if data:
-            _escribir_log(self.log_file, data)
-
-
-class _EscritorPTY:
-    """Escritura NO bloqueante drenada hacia el PTY master (input del usuario).
-
-    El fd del master quedó no-bloqueante (leer() hace os.set_blocking(fd, False)
-    para el add_reader). Un write grande (paste de >~8KB) tira BlockingIOError;
-    antes ese error subía al except ancho del receive-loop → terminate() →
-    tmux DETACHEADO y el paste PERDIDO (+ parpadeo de reconexión, y en pastes
-    enormes la TUI clavada en 'Pasting…' al perderse el cierre del bracketed
-    paste). Acá: escribimos lo que entra y encolamos el remanente; el resto se
-    drena con loop.add_writer cuando el fd vuelve a aceptar. Simétrico a leer().
-
-    FIFO ESTRICTO: el input nuevo se APPENDEA al pendiente (nunca se adelanta) →
-    el tipeo durante un paste no se interleavea. El tipeo normal (bytes chicos)
-    escribe completo al instante → el path de tecla queda intacto. Es la
-    dirección browser→PTY: ortogonal al coalescing rAF / cola de 50MB de xterm /
-    flow-control (que son PTY→browser). `_write` se inyecta en los tests."""
-    __slots__ = ('fd', 'loop', '_buf', '_armado', '_cap', '_write')
-
-    def __init__(self, fd, loop, cap: int = 32 * 1024 * 1024, _write=os.write):
-        self.fd = fd
-        self.loop = loop
-        self._buf = bytearray()
-        self._armado = False          # ¿hay add_writer activo?
-        self._cap = cap               # techo defensivo del pendiente (paste real = KB-pocos MB)
-        self._write = _write
-
-    def _write_raw(self, data) -> int:
-        """Bytes escritos; 0 si EAGAIN (reintentar luego); -1 si el fd murió."""
-        try:
-            return self._write(self.fd, bytes(data))
-        except BlockingIOError:
-            return 0
-        except OSError:
-            return -1
-
-    def escribir(self, data: bytes):
-        if not data:
-            return
-        # Si ya hay cola, APPENDEAR (FIFO) — no adelantar el dato nuevo.
-        if self._buf:
-            self._encolar(data)
-            return
-        n = self._write_raw(data)
-        if n < 0:
-            return                     # fd muerto: el cierre del WS lo maneja
-        if n < len(data):
-            self._encolar(data[n:])
-            self._armar()
-
-    def _encolar(self, data):
-        libre = self._cap - len(self._buf)
-        if libre <= 0:
-            return                     # techo: descartar el excedente (jamás se llega en la práctica)
-        self._buf.extend(data if len(data) <= libre else data[:libre])
-
-    def _drenar(self):
-        """Callback de add_writer: vuelca lo pendiente; al vaciarse, se desarma."""
-        while self._buf:
-            n = self._write_raw(self._buf)
-            if n == 0:
-                return                 # EAGAIN otra vez: esperar el próximo callback
-            if n < 0:                  # fd muerto
-                self._buf.clear()
-                break
-            del self._buf[:n]
-        self._desarmar()
-
-    def _armar(self):
-        if self._armado:
-            return
-        try:
-            self.loop.add_writer(self.fd, self._drenar)
-            self._armado = True
-        except Exception:
-            pass
-
-    def _desarmar(self):
-        if not self._armado:
-            return
-        try:
-            self.loop.remove_writer(self.fd)
-        except Exception:
-            pass
-        self._armado = False
-
-    def cerrar(self):
-        """Saca el writer y descarta lo pendiente (el WS se está cerrando)."""
-        self._desarmar()
-        self._buf.clear()
-
-
 # ─── Modelos ───────────────────────────────────────────────────────────────────
 
 class TerminalCreate(BaseModel):
@@ -1392,7 +977,6 @@ class TerminalResponse(BaseModel):
     project_id: int
     nombre: str
     tipo_ia: str
-    puerto: Optional[int]
     activa: int
     fecha_creacion: str
     # uuid de la sesión de claude (`claude --session-id <uuid>`) — el frontend
@@ -1565,7 +1149,6 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
             # empieza con '-' o que contiene nombres de teclas tmux se
             # interpretaba como flags/teclas (argument injection). El Enter va
             # en un send-keys aparte (igual que send_to_agent).
-            sess = f'jarvis_{terminal_id}'
             # to_thread: los send-keys son síncronos y bloquearían el event loop
             # por cada terminal del lote (un lote grande con comando inicial
             # congelaba todas las requests/WS hasta terminar).
@@ -1601,48 +1184,15 @@ def listar_terminales(project_id: int):
         conn.close()
 
 
-# (El endpoint GET /api/terminals/{id}/history —capture-pane completo con
-#  scrollback para el modal de Historial de terminal— se removió el 2026-07-05
-#  junto con esa feature del frontend: ya se copia y scrollea directo en la
-#  terminal. El snapshot VISIBLE del pane sigue vivo en _snapshot_pane, abajo.)
-
-
-def _snapshot_pane(terminal_id: int) -> list:
-    """Pantalla VISIBLE de tmux fila por fila (`capture-pane -p`, sin `-J` ni
-    `-S`): lo que tmux DIBUJA en el pane, el grid tal cual. Es la "verdad" contra
-    la que el cliente compara el buffer de xterm para diagnosticar garble. Sync
-    (lo threadpolea el endpoint). Devuelve [] si el motor no responde."""
-    pantalla = motor_terminales().capturar(terminal_id)
-    return pantalla.splitlines() if pantalla is not None else []
-
-
-@router.get("/api/terminals/{terminal_id}/snapshot")
-async def obtener_snapshot(terminal_id: int):
-    """Grid visible de tmux (fila por fila) para diagnóstico de garble: el cliente
-    lo compara contra el buffer de xterm. Si difieren con tmux limpio, el daño
-    está en el render del browser. Ver terminal-diagnostico.js / _snapshot_pane."""
-    if not _sesion_tmux_existe(terminal_id):
-        raise HTTPException(status_code=404, detail="Sesión tmux no existe")
-    lineas = await asyncio.to_thread(_snapshot_pane, terminal_id)
-    return {'lineas': lineas}
-
-
 async def teardown_terminal(terminal_id: int):
-    """Desmonta una terminal viva: termina el proceso de attach y mata la
-    sesión tmux. NO toca la DB (el caller decide el activa=0). Reutilizable
-    desde el orquestador (close_terminal/close_all), que antes solo marcaba
+    """Desmonta una terminal viva: mata la sesión tmux. NO toca la DB (el
+    caller decide el activa=0). Reutilizable desde el orquestador (close_terminal/close_all), que antes solo marcaba
     activa=0 y dejaba al agente tmux corriendo eterno."""
     try:
         from plotspace.core import atencion
         atencion.olvidar_terminal(terminal_id)   # su aviso ya no lleva a ningún lado
     except Exception:
         pass
-    info = terminal_processes.pop(terminal_id, None)
-    if info:
-        try:
-            info['process'].terminate()
-        except Exception:
-            pass
     return await _matar_sesion_tmux(terminal_id)
 
 
@@ -1908,7 +1458,7 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
     scrollback. Ver [[tmux-size-clamping]].
 
     observer=1: attach de solo-lectura que no desplaza al dueño ni redimensiona
-    la ventana (páginas QA abiertas con ?qa=1). Ver _cmd_attach().
+    la ventana (páginas QA abiertas con ?qa=1).
 
     fc=1: el cliente implementa flow control (ackea bytes parseados con
     {'type':'ack','bytes':N}) → el backend frena la lectura del PTY cuando hay
@@ -1951,7 +1501,6 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
         return
 
     project_path = terminal['project_path']
-    nombre       = terminal['nombre']
     project_id   = terminal['project_id']
 
     # Asegurar proyecto + skills + sesión tmux (puede faltar si el servidor reinició)
@@ -1984,28 +1533,19 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
             pass
         return
 
-    log_file = _log_path(project_path, terminal_id, nombre)
-
-    # ── MOTOR DE UN EMULADOR (feature flag TERMINALES_MOTOR=control) ──
-    # tmux deja de dibujar: attach -C (control mode) entrega los bytes CRUDOS
-    # de la app y xterm.js pasa a ser el ÚNICO emulador (scroll local nativo,
-    # sin copy-mode, sin re-wrap doble, sin alt-screen del attach). tmux queda
-    # como guardián de procesos + caño. Default 'classic' hasta validar la
-    # batería E2E completa — el motor viejo queda intacto abajo.
-    if _motor_control():
-        await _sesion_control(websocket, terminal_id, log_file,
-                              cols=cols, rows=rows, observer=bool(observer),
-                              fc=bool(fc))
-        return
-
-    await _sesion_tmux(websocket, terminal_id, project_path, log_file,
-                       cols=cols, rows=rows, observer=bool(observer),
-                       fc=bool(fc))
+    # MOTOR DE UN EMULADOR: tmux no dibuja — attach -C (control mode) entrega
+    # los bytes CRUDOS de la app y xterm.js es el ÚNICO emulador (scroll local
+    # nativo, sin copy-mode, sin re-wrap doble). tmux es guardián de procesos +
+    # caño. (El motor classic de PTY + attach, TERMINALES_MOTOR=classic, se
+    # eliminó en 2026-12.)
+    await _sesion_control(websocket, terminal_id,
+                          cols=cols, rows=rows, observer=bool(observer),
+                          fc=bool(fc))
 
 
-# ─── Sesión tmux vía PTY ───────────────────────────────────────────────────────
+# ─── Tamaño inicial del attach ─────────────────────────────────────────────────
 
-# Tamaño con el que nace el PTY del attach si el browser no mandó cols/rows
+# Tamaño con el que nace el attach si el browser no mandó cols/rows
 # (clientes legacy sin el query param). Es solo un default de arranque: el
 # window-size latest + el primer resize del browser lo corrigen igual.
 _PTY_DEFAULT_COLS = 220
@@ -2023,33 +1563,6 @@ def _winsize_inicial(cols: Optional[int], rows: Optional[int]) -> tuple:
     c = min(c, 1000)
     r = min(r, 500)
     return r, c
-
-
-def _cmd_attach(session: str, observer: bool = False) -> list:
-    """argv del attach del PTY a la sesión tmux.
-
-    - Dueño (default): `attach -d` — detacha cualquier OTRO cliente al conectar.
-      Una terminal Jarvis es para UN cliente web; recargar la pestaña desplaza
-      al anterior. Evita el clamping por cliente zombie. Ver [[tmux-size-clamping]].
-    - Observador (?observer=1 en el WS, lo manda una página abierta con ?qa=1 —
-      los recorridos QA de Playwright): attach SIN -d con flags
-      `read-only,ignore-size` — mira la terminal sin desplazar al dueño, no
-      puede tipear y NO participa del `window-size latest` (no le achica la
-      ventana al usuario al tamaño del viewport headless). Sin esto, cada QA
-      de frontend robaba el attach del usuario y le dejaba las terminales
-      congeladas / con el scrollback triturado por el re-wrap."""
-    if observer:
-        return ['tmux', 'attach-session', '-t', session, '-f', 'read-only,ignore-size']
-    return ['tmux', 'attach-session', '-d', '-t', session]
-
-
-def _motor_control() -> bool:
-    """Feature flag del motor de UN emulador. Default: CONTROL (validado con
-    batería E2E completa 2026-07-02 — 10/10 escenarios: scroll local sin
-    copy-mode, F5 restaura scrollback, resize convergente, TUI mid-resize sin
-    residuos, alt-screen, observador, monitores intactos, 0 errores).
-    Vía de escape: TERMINALES_MOTOR=classic vuelve al motor viejo (intacto)."""
-    return os.getenv('TERMINALES_MOTOR', 'control').strip().lower() == 'control'
 
 
 # Cache de /api/clis: la detección mira el PATH (en WSL incluye decenas de
@@ -2086,20 +1599,15 @@ async def listar_clis(refrescar: bool = False):
 async def instalar_cli(cli_id: str):
     """Instala un CLI de agente por npm.
 
-    Tarda minutos, así que va a un thread y el progreso se avisa por WS
-    (`cli_instalando` / `cli_instalado`) — el mismo patrón que el resto de las
-    cosas largas de la app."""
+    Tarda minutos, así que va a un thread; el que lo pidió (shared/cli-instalar.js)
+    espera esta respuesta y después re-consulta `/api/clis?refrescar=1`."""
     from plotspace.core import clis as _clis
-    from plotspace.core.events import broadcaster
 
     if not _clis.comando_instalar(cli_id):
         raise HTTPException(status_code=400, detail='ese agente no se instala desde acá')
 
-    await broadcaster.broadcast_global({'type': 'cli_instalando', 'cli': cli_id})
     r = await asyncio.to_thread(_clis.instalar, cli_id)
     _CLIS_CACHE['data'] = None   # el estado cambió: que la próxima consulta re-detecte
-    await broadcaster.broadcast_global({'type': 'cli_instalado', 'cli': cli_id,
-                                 'ok': r['ok'], 'salida': r['salida'][-400:]})
     return r
 
 
@@ -2163,7 +1671,7 @@ _RESEED_MUDO_S = 0.4
 _SYNC_MODOS_S = 1.0
 
 
-async def _sesion_control(websocket: WebSocket, terminal_id: int, log_file: str,
+async def _sesion_control(websocket: WebSocket, terminal_id: int,
                           cols: Optional[int] = None, rows: Optional[int] = None,
                           observer: bool = False, fc: bool = False):
     """Attach por tmux CONTROL MODE: el browser recibe los bytes CRUDOS de la
@@ -2188,7 +1696,6 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int, log_file: str,
     r_ini, c_ini = _winsize_inicial(cols, rows)
     decoder = _nuevo_decoder_utf8()
     flujo = _FlujoWS(activo=fc)
-    log_writer = _LogWriter(log_file)
     cliente = ClienteControl(session)
     cola: asyncio.Queue = asyncio.Queue()
     cerrando = False
@@ -2256,9 +1763,6 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int, log_file: str,
                         except Exception:
                             return
                         flujo.enviado(len(texto))
-                        log_writer.append(texto)
-                        if log_writer.bytes_pendientes > 64 * 1024:
-                            await log_writer.flush()
                 if eof:
                     if not cerrando:
                         try:
@@ -2590,250 +2094,6 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int, log_file: str,
         if tarea_envio is not None:
             tarea_envio.cancel()
         await cliente.cerrar()        # detach: la sesión y el agente siguen
-        log_writer.flush_sync()
-
-
-async def _sesion_tmux(websocket: WebSocket, terminal_id: int,
-                       project_path: str, log_file: str,
-                       cols: Optional[int] = None, rows: Optional[int] = None,
-                       observer: bool = False, fc: bool = False):
-    """Adjunta un PTY a la sesión tmux.
-    Al desconectar el WS, terminate() detacha sin matar la sesión.
-    observer=True: attach read-only,ignore-size sin -d (ver _cmd_attach).
-    fc=True: el cliente ackea bytes parseados → backpressure (ver _FlujoWS)."""
-    try:
-        import ptyprocess
-    except ImportError:
-        await websocket.send_text(
-            "\r\n\x1b[31mptyprocess no instalado — ejecutá: pip install ptyprocess\x1b[0m\r\n"
-        )
-        return
-
-    loop    = asyncio.get_event_loop()
-    session = f'jarvis_{terminal_id}'
-    cwd     = project_path if os.path.isdir(project_path) else os.path.expanduser('~')
-
-    # Auto-sanación en cada conexión: re-asegurar window-size latest antes de
-    # attachear. Cubre sesiones legacy que quedaron en 'manual' (clavadas chicas)
-    # de antes del fix; sin esto, una sesión 'manual' no se recupera ni con el
-    # attach nuevo. Ver [[tmux-size-clamping]].
-    # to_thread + timeout: corre en el event loop antes de spawnear el PTY; un
-    # tmux colgado acá bloqueaba la apertura de TODA terminal nueva. Es
-    # best-effort: si se cuelga, seguimos al attach igual (degradación).
-    try:
-        await asyncio.to_thread(
-            subprocess.run,
-            ['tmux', 'set-option', '-t', session, 'window-size', 'latest'],
-            capture_output=True, timeout=5,
-        )
-    except subprocess.TimeoutExpired:
-        pass
-
-    # Tamaño con el que nace el PTY: el REAL del browser (cols/rows del query
-    # param). Crítico contra el triturado: con window-size latest + attach -d,
-    # el primer redraw de tmux sale a ESTE tamaño. Si naciera al default
-    # (220×50) y el browser fuera 242×37, habría DOS redraws (220×50 → 242×37):
-    # el TUI reflowea dos veces, xterm pinta ambos frames encimados y tmux
-    # re-reflowea el scrollback wrapeado → palabras desparramadas / líneas
-    # dobles que se acumulan. Naciendo ya al tamaño real, el resize del browser
-    # en ws.onopen es un no-op (mismo tamaño) y no hay segundo redraw.
-    # Ver [[tmux-size-clamping]].
-    pty_rows, pty_cols = _winsize_inicial(cols, rows)
-    try:
-        # Dueño: attach -d (un attach nuevo desplaza al anterior, igual que
-        # recargar la pestaña; evita el clamping por cliente zombie).
-        # Observador (QA): sin -d + read-only,ignore-size — no roba ni
-        # redimensiona. Ver _cmd_attach() y [[tmux-size-clamping]].
-        proceso = ptyprocess.PtyProcess.spawn(
-            _cmd_attach(session, observer),
-            dimensions=(pty_rows, pty_cols),
-            env=_env_terminal(),
-            cwd=cwd,
-        )
-        # La entrada de terminal_processes es del DUEÑO (teardown_terminal la
-        # usa para terminar el attach real): un observador no la pisa.
-        if not observer:
-            terminal_processes[terminal_id] = {'process': proceso, 'type': 'pty'}
-
-        # Un solo refresh tras el attach deja el buffer consistente al tamaño con
-        # que nació el cliente (sin esperar al primer resize del browser). Barato
-        # y elimina cualquier resto del redraw del tamaño anterior. window-size
-        # latest ya tomó pty_cols×pty_rows como "último cliente". Fuera del loop
-        # (to_thread): corre en CADA conexión y no debe trabar las otras terminales.
-        await _refresh_clientes_sesion(session)
-
-        # FIX 9-terminales: el read del PTY era bloqueante en run_in_executor —
-        # cada terminal conectada OCUPABA un thread del pool default para
-        # siempre (parked en read()). Con 4 CPUs el pool es de 8 threads:
-        # 8 terminales = pool lleno; la 9.ª no conseguía thread y además
-        # dejaba sin executor a Whisper/TTS → input lag y mensajes trabados.
-        # Ahora: fd no-bloqueante + loop.add_reader (asyncio nativo, 0 threads).
-        # flujo: backpressure de punta a punta (séptima capa de
-        # [[tmux-size-clamping]]) — si el browser no confirma lo enviado
-        # (pestaña oculta = parser de xterm estrangulado por Chrome), dejamos
-        # de leer el PTY antes de que la cola de xterm llegue a los 50MB donde
-        # tira datos. tmux absorbe el freno sin bloquear al agente.
-        flujo = _FlujoWS(activo=fc)
-        # Log batcheado fuera del event loop (ver _LogWriter): el read loop solo
-        # acumula en memoria; el write real va en thread.
-        log_writer = _LogWriter(log_file)
-        # Writer drenado no-bloqueante (input → PTY): un paste grande ya no tira
-        # BlockingIOError ni detacha tmux (ver _EscritorPTY). El fd lo deja
-        # no-bloqueante leer() (corre antes del primer input: receive_json cede).
-        escritor = _EscritorPTY(proceso.fd, loop)
-
-        async def leer():
-            fd = proceso.fd
-            os.set_blocking(fd, False)
-            hay_data = asyncio.Event()
-            loop.add_reader(fd, hay_data.set)
-            # Stateful por conexión: junta caracteres multibyte partidos entre
-            # chunks de os.read (ver _nuevo_decoder_utf8).
-            decoder = _nuevo_decoder_utf8()
-            try:
-                while True:
-                    await hay_data.wait()
-                    hay_data.clear()
-                    await flujo.esperar_capacidad()
-                    try:
-                        data = os.read(fd, 65536)
-                    except BlockingIOError:
-                        continue          # falso positivo de readiness
-                    except OSError:
-                        break             # PTY cerrado (detach/kill)
-                    if not data:
-                        break             # EOF
-                    texto = _filtrar_detach(decoder.decode(data))
-                    if not texto:
-                        continue          # era solo el ruido de detach (o un
-                                          # char multibyte aún incompleto)
-                    if websocket.client_state == WebSocketState.CONNECTED:
-                        await websocket.send_text(texto)
-                        flujo.enviado(len(texto))
-                    # Solo acumula en memoria (barato). El flush a disco lo hace
-                    # el flusher periódico, o acá mismo si el buffer creció mucho.
-                    log_writer.append(texto)
-                    if log_writer.bytes_pendientes >= _LOG_FLUSH_BYTES:
-                        await log_writer.flush()
-                # Salir del while = PTY muerto (EOF/OSError): otro `attach -d`
-                # nos desplazó (recarga de pestaña / página QA) o la sesión
-                # murió. Cerrar el WS ACTIVAMENTE: antes quedaba abierto y la
-                # terminal se congelaba en silencio con el canvas viejo (sin
-                # overlay, mezclando anchos) hasta que un resize posterior
-                # reventara. Con el close, el frontend muestra el overlay de
-                # reconexión al instante. Ver [[tmux-size-clamping]].
-                if websocket.client_state == WebSocketState.CONNECTED:
-                    try:
-                        await websocket.close(code=4000, reason='pty-eof')
-                    except Exception:
-                        pass
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                pass
-            finally:
-                try: loop.remove_reader(fd)
-                except Exception: pass
-
-        async def flushear_log():
-            """Vuelca el buffer del log a disco cada _LOG_FLUSH_S (fuera del
-            event loop, vía to_thread). Garantiza que el log no quede atrás
-            aunque el agente deje de escupir output."""
-            try:
-                while True:
-                    await asyncio.sleep(_LOG_FLUSH_S)
-                    await log_writer.flush()
-            except asyncio.CancelledError:
-                pass
-
-        tarea_lectura = asyncio.create_task(leer())
-        tarea_flush = asyncio.create_task(flushear_log())
-
-        try:
-            while True:
-                msg  = await websocket.receive_json()
-                tipo = msg.get('type', 'input')
-
-                if tipo == 'input':
-                    if observer:
-                        continue          # un observador (QA) jamás tipea
-                    data_in = msg.get('data', '')
-                    if data_in:
-                        escritor.escribir(data_in.encode('utf-8', errors='replace'))
-
-                elif tipo == 'ack':
-                    # El browser confirma bytes YA PARSEADOS por xterm
-                    # (callback de term.write). Baja `pendiente` y, si quedó
-                    # bajo FC_LOW, reanuda la lectura del PTY. También lo
-                    # mandan los observadores (QA): su stream tiene el mismo
-                    # problema de cola en headless/background.
-                    flujo.ack(msg.get('bytes', 0))
-
-                elif tipo == 'visible':
-                    # El browser reporta su visibilidad: con la pestaña visible el
-                    # watermark del flow control se ensancha (el eco del tipeo no
-                    # queda atrapado detrás del flood); con oculta se ajusta para
-                    # proteger la cola de 50MB de xterm. Ver _FlujoWS.set_visible.
-                    flujo.set_visible(bool(msg.get('v', True)))
-
-                elif tipo == 'refresh':
-                    # La pestaña volvió a ser visible: repintado completo de
-                    # tmux → cualquier resto de desincronía visual se sana
-                    # sin F5. Ver _tmux_refresh.
-                    asyncio.create_task(_tmux_refresh(terminal_id))
-
-                elif tipo == 'resize':
-                    if observer:
-                        continue          # un observador (QA) jamás redimensiona: su attach
-                                          # es read-only/ignore-size y un _tmux_resize suyo
-                                          # repinta al DUEÑO en momentos raros (garble).
-                    try:
-                        rows = int(msg.get('rows', 24))
-                        cols = int(msg.get('cols', 80))
-                    except (TypeError, ValueError):
-                        continue          # frame de resize malformado: ignorarlo, NO matar el WS
-                    # Filtro defensivo: tamaños chicos hacen que tmux y el PTY
-                    # reformatten el output verticalmente y se queda así aunque
-                    # después se restaure. Mismo límite que el frontend.
-                    if rows < 5 or cols < 20:
-                        continue
-                    # Techo: un resize absurdo (cliente manipulado) no debe llegar
-                    # a setwinsize. Mismo cap que _winsize_inicial (auditoría 2ª pasada).
-                    cols = min(cols, 1000)
-                    rows = min(rows, 500)
-                    proceso.setwinsize(rows, cols)
-                    asyncio.create_task(_tmux_resize(terminal_id, cols, rows))
-
-        except (WebSocketDisconnect, asyncio.CancelledError, Exception):
-            pass
-        finally:
-            tarea_lectura.cancel()
-            tarea_flush.cancel()
-            # Saca el add_writer del fd ANTES de terminate() (no dejar un callback
-            # colgado sobre un fd que se va a cerrar).
-            escritor.cerrar()
-            # Tail: vuelca lo que quedó en buffer al cerrar (write único y chico).
-            log_writer.flush_sync()
-            # terminate() → detacha de tmux, NO mata la sesión
-            try:
-                proceso.terminate()
-            except Exception:
-                pass
-            # Pop solo si la entrada sigue siendo NUESTRA: si un attach nuevo
-            # ya la pisó (recarga de pestaña que nos desplazó), borrarla dejaría
-            # a teardown_terminal sin el proceso del dueño vigente.
-            if terminal_processes.get(terminal_id, {}).get('process') is proceso:
-                terminal_processes.pop(terminal_id, None)
-
-    except Exception as e:
-        if websocket.client_state == WebSocketState.CONNECTED:
-            await websocket.send_text(
-                f"\r\n\x1b[31mError conectando a tmux ({session}): {e}\x1b[0m\r\n"
-            )
-
-
-# (_read_pty eliminado: el read del PTY ahora es no-bloqueante vía
-#  loop.add_reader en _sesion_tmux — cero threads por terminal.)
 
 
 # ─── Cierre de tarea (TASK_*) ──────────────────────────────────────────────────

@@ -78,74 +78,16 @@ def test_sembrar_es_idempotente():
         assert n2 == 0
 
 
-# ─── Promoción de una lección local a global ─────────────────────────────────
-
-def test_promover_agrega_al_store_global():
-    with tempfile.TemporaryDirectory() as store, tempfile.TemporaryDirectory() as proj:
-        mdir = os.path.join(proj, '.jarvis', 'memory')
-        os.makedirs(mdir)
-        with open(os.path.join(mdir, 'leccion-x.md'), 'w') as f:
-            f.write('---\ntitulo: Lección X\ntags: [leccion]\ncategoria: entorno\n'
-                    'estado: vigente\n---\n\nNo hagas Y en WSL.\n')
-        ok = mg.promover('leccion-x', proj, store_dir=store)
-        assert ok
-        assert os.path.exists(os.path.join(store, 'leccion-x.md'))
-        # y ahora un proyecto nuevo la hereda vía el store
-        with tempfile.TemporaryDirectory() as nuevo:
-            os.makedirs(os.path.join(nuevo, '.jarvis', 'memory'))
-            mg.sembrar(nuevo, store_dir=store)
-            assert os.path.exists(os.path.join(nuevo, '.jarvis', 'memory', 'leccion-x.md'))
-
-
-# ─── Sugerencias de promoción local→global (el canal estaba en cero) ─────────
-# promover() existía pero exigía que el usuario se acordara de usarlo. Estas
-# sugerencias las calcula el sistema: lecciones de ENTORNO (el box es el mismo
-# para todos los proyectos) + lecciones que matchean fallos de OTROS proyectos.
-
-def _leccion(proj, slug, categoria='entorno', cuerpo='regla corta', tags='leccion, wsl'):
-    mdir = os.path.join(proj, '.jarvis', 'memory')
-    os.makedirs(mdir, exist_ok=True)
-    with open(os.path.join(mdir, slug + '.md'), 'w') as f:
-        f.write(f'---\ntitulo: {slug}\ntags: [{tags}]\ncategoria: {categoria}\n'
-                f'estado: vigente\n---\n\n{cuerpo}\n')
-
-
-def test_sugerir_leccion_de_entorno_no_global():
-    with tempfile.TemporaryDirectory() as store, tempfile.TemporaryDirectory() as proj:
-        _leccion(proj, 'gotcha-wsl-nuevo')
-        sug = mg.sugerir_promociones(proj, store_dir=store, motivos_ajenos=[])
-        assert any(c['slug'] == 'gotcha-wsl-nuevo' for c in sug)
-
-
-def test_no_sugerir_si_ya_es_global():
-    with tempfile.TemporaryDirectory() as store, tempfile.TemporaryDirectory() as proj:
-        _leccion(proj, 'gotcha-wsl-nuevo')
-        with open(os.path.join(store, 'gotcha-wsl-nuevo.md'), 'w') as f:
-            f.write('ya global')
-        sug = mg.sugerir_promociones(proj, store_dir=store, motivos_ajenos=[])
-        assert not any(c['slug'] == 'gotcha-wsl-nuevo' for c in sug)
-
-
-def test_no_sugerir_semilla_ni_categoria_local_sin_match():
-    with tempfile.TemporaryDirectory() as store, tempfile.TemporaryDirectory() as proj:
-        # un slug de la semilla re-escrito localmente no se re-sugiere
-        _leccion(proj, mg.SEMILLA[0]['slug'])
-        # una lección de UI (tema local del proyecto) sin señal cruzada tampoco
-        _leccion(proj, 'gotcha-css-local', categoria='ui', tags='leccion, css')
-        sug = mg.sugerir_promociones(proj, store_dir=store, motivos_ajenos=[])
-        assert sug == []
-
-
-def test_sugerir_leccion_que_matchea_fallo_ajeno():
-    with tempfile.TemporaryDirectory() as store, tempfile.TemporaryDirectory() as proj:
-        _leccion(proj, 'gotcha-npm-workspaces', categoria='swarm',
-                 tags='leccion, npm',
-                 cuerpo='El hoisting de npm workspaces rompe los symlinks del monorepo.')
-        sug = mg.sugerir_promociones(
-            proj, store_dir=store,
-            motivos_ajenos=['build falló: npm workspaces hoisting symlinks rotos en monorepo'])
-        assert any(c['slug'] == 'gotcha-npm-workspaces'
-                   and c['motivo'] == 'reincide-en-otro-proyecto' for c in sug)
+def test_sembrar_copia_lo_ya_promovido_del_store():
+    """Promover se eliminó, pero lo que ya estaba en el store global se sigue
+    sembrando (sin pisar)."""
+    with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as store:
+        os.makedirs(os.path.join(d, '.jarvis', 'memory'))
+        with open(os.path.join(store, 'leccion-x.md'), 'w', encoding='utf-8') as f:
+            f.write('---\ntitulo: X\n---\ncuerpo\n')
+        mg.sembrar(d, store_dir=store)
+        assert os.path.exists(os.path.join(d, '.jarvis', 'memory', 'leccion-x.md'))
+        assert not hasattr(mg, 'promover') and not hasattr(mg, 'sugerir_promociones')
 
 
 if __name__ == '__main__':

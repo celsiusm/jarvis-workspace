@@ -81,8 +81,6 @@ On first boot the server is ready at `http://localhost:3000`.
   as `Jarvis.bat` on the Desktop. It warms WSL, starts the server if needed
   (`~/jarvis-workspace/scripts/reiniciar-server.sh`), and opens Chrome in app
   mode at `http://localhost:3000`.
-- **Compiled window (optional):** from WSL, `bash scripts/compilar-lanzador-windows.sh`
-  builds a thin WebView2 window (`Jarvis.exe`) around the same Linux server.
 
 Then open `http://localhost:3000`.
 
@@ -93,8 +91,7 @@ Then open `http://localhost:3000`.
 ### 6. Link your CLI accounts (BYOK)
 
 In the UI: ⚙ → **Accounts** → link Claude / Codex / etc. with **your** logins.
-No API key is required for the main BYOK flow. An optional `ANTHROPIC_API_KEY`
-in `plotspace/.env` is only for the orchestrator chat extras.
+No API key is required: agents and the Jarvis chat use your own CLI logins.
 
 ---
 

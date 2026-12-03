@@ -1,7 +1,7 @@
 # plotspace/tests/test_tasks_agentes.py
-"""Monitor en vivo de agentes (pestaña Tareas): derivación del estado (puro),
-mapa de «terminó» alimentado por eventos, agrupación por orquestación y el
-endpoint GET /api/projects/{id}/agentes con las fuentes mockeadas."""
+"""Estado en vivo de los agentes (barra lateral): derivación del estado (puro),
+mapa de «terminó» alimentado por eventos y el endpoint GET /api/agentes con las
+fuentes mockeadas."""
 import os
 import sys
 
@@ -119,7 +119,7 @@ def test_armar_agente_tarea_columna_gana_a_envio():
     assert b['tarea'] == {'texto': 'otra', 'hace_s': 12}
 
 
-def test_agrupar_orquestaciones_y_resumen():
+def test_resumen():
     ags = [
         tasks.armar_agente(_row(1, origen='jarvis', orquestacion='Login', orquestacion_ts='2026-09-28T09'),
                            {'fase': 'trabajando'}, None, None),
@@ -129,10 +129,6 @@ def test_agrupar_orquestaciones_y_resumen():
                            {'fase': 'trabajando'}, None, None),
         tasks.armar_agente(_row(4), {'estado': 'caido'}, None, None),
     ]
-    grupos = tasks.agrupar_orquestaciones(ags)
-    assert [g['objetivo'] for g in grupos] == ['Pagos', 'Login']
-    assert grupos[1]['agentes'] == [1, 2]
-    assert grupos[1]['resumen'] == {'trabajando': 1, 'termino': 1}
     assert tasks.resumir(ags) == {'trabajando': 2, 'termino': 1, 'caido': 1}
 
 
@@ -163,34 +159,35 @@ def _client():
     return TestClient(app)
 
 
+def _sin_pantallas(monkeypatch):
+    async def _vacias(tids):
+        return {}
+    monkeypatch.setattr(tasks, '_capturas', _vacias)
+    monkeypatch.setattr(tasks, '_atenciones', lambda tids: {})
+
+
+def _del_proyecto(data, pid):
+    return [a for a in data['agentes'] if a['project_id'] == pid]
+
+
 def test_endpoint_agentes(monkeypatch):
     pid, (t1, t2, _t3) = _proyecto_con_terminales()
     monkeypatch.setattr(tasks, '_infos', lambda p, ts: {
         t1: {'fase': 'trabajando', 'fase_hace_s': 30, 'archivos': [{'path': 'x.py', 'writes': 1}]},
         t2: {'fase': 'idle', 'esperando': True, 'fase_hace_s': 4},
-    })
+    } if p == pid else {})
     monkeypatch.setattr(tasks, '_titulos', lambda: {t1: 'Escribiendo tests', t2: None})
+    _sin_pantallas(monkeypatch)
 
-    async def _sin_preguntas(tids):
-        return {}
-    monkeypatch.setattr(tasks, '_preguntas', _sin_preguntas)
-
-    r = _client().get(f'/api/projects/{pid}/agentes')
+    r = _client().get('/api/agentes')
     assert r.status_code == 200
-    data = r.json()
-    assert [a['id'] for a in data['agentes']] == [t1, t2]          # la inactiva no sale
-    a1, a2 = data['agentes']
+    agentes = _del_proyecto(r.json(), pid)
+    assert [a['id'] for a in agentes] == [t1, t2]          # la inactiva no sale
+    a1, a2 = agentes
     assert a1['estado'] == 'trabajando' and a1['titulo'] == 'Escribiendo tests'
     assert a1['estado_hace_s'] == 30 and a1['tipo_ia'] == 'claude'
     assert a2['estado'] == 'esperando' and a2['nombre'] == 'Front'
-    assert data['resumen'] == {'trabajando': 1, 'esperando': 1}
-    assert data['orquestaciones'] == []
-
-
-def test_endpoint_sin_terminales():
-    r = _client().get('/api/projects/999/agentes')
-    assert r.status_code == 200
-    assert r.json() == {'agentes': [], 'orquestaciones': [], 'resumen': {}}
+    assert a1['proyecto'] == 'demo'
 
 
 def test_endpoint_fuentes_caidas_degradan(monkeypatch):
@@ -202,16 +199,14 @@ def test_endpoint_fuentes_caidas_degradan(monkeypatch):
         raise RuntimeError('sin tabla')
     monkeypatch.setattr(orq_contexto, 'infos_terminales', _boom)
     monkeypatch.setattr(tasks, '_titulos', lambda: {})
-
-    async def _sin_preguntas(tids):
-        return {}
-    monkeypatch.setattr(tasks, '_preguntas', _sin_preguntas)
-    r = _client().get(f'/api/projects/{pid}/agentes')
+    _sin_pantallas(monkeypatch)
+    r = _client().get('/api/agentes')
     assert r.status_code == 200
-    assert {a['estado'] for a in r.json()['agentes']} == {'quieto'}
+    assert {a['estado'] for a in _del_proyecto(r.json(), pid)} == {'quieto'}
 
 
-def test_viejos_endpoints_del_kanban_no_existen():
+def test_viejos_endpoints_del_kanban_y_del_monitor_no_existen():
     c = _client()
+    assert c.get('/api/projects/1/agentes').status_code == 404
     assert c.get('/api/projects/1/tasks').status_code == 404
     assert c.post('/api/tasks/1/asignar', json={'terminal_id': 1}).status_code in (404, 405)

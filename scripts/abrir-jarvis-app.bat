@@ -14,7 +14,7 @@ REM
 REM Details:
 REM   - Health is checked via 127.0.0.1 (the NAME localhost resolves ::1
 REM     first and WSL does not listen there), but the window opens via localhost:
-REM     Chrome falls back to IPv4 on its own, and Radio needs that origin for YouTube.
+REM     Chrome falls back to IPv4 on its own.
 REM   - Kiosk variant (full fullscreen, exit with Alt+F4): comment
 REM     the normal start line and uncomment the --kiosk one.
 

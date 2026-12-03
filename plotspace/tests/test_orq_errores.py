@@ -82,7 +82,6 @@ def _claude_falso(tmp_path, resultado):
 
 
 def _cliente(monkeypatch, bin_):
-    monkeypatch.setattr(orchestrator, 'ORQUESTADOR_MOTOR', 'suscripcion')
     monkeypatch.setattr(orq_cli, 'BIN', bin_)
     app = FastAPI()
     app.include_router(orchestrator.router)

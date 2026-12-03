@@ -2,6 +2,20 @@
 
 // projectId es mutable: cambia al navegar entre proyectos sin recargar
 let projectId = new URLSearchParams(location.search).get('id');
+
+// El idioma de la UI también lo usan los textos que nacen en el server
+// (core/idioma_ui): se lo contamos al arrancar y en cada cambio.
+function _reportarIdioma() {
+  try {
+    const lang = window.JarvisI18n?.lang?.() === 'en' ? 'en' : 'es';
+    fetch('/api/system/idioma', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang }), keepalive: true,
+    }).catch(() => {});
+  } catch (_) {}
+}
+_reportarIdioma();
+window.addEventListener('jarvis:lang', _reportarIdioma);
 window.JarvisCliInstalar?.init?.({ proyectoId: () => projectId });
 const _bootstrapNuevo = new URLSearchParams(location.search).get('launcher') === 'nuevo';
 if (!projectId && !_bootstrapNuevo) location.href = '/';
@@ -93,7 +107,7 @@ const _panel  = () => window.jarvisPanel;
 const _panelTA = () => _panel()?.$textarea;
 
 // True si el usuario tiene el foco en otro campo editable o dentro de un
-// iframe (la app del mobile preview / web builder): no hay que robárselo.
+// iframe: no hay que robárselo.
 function _focoOcupadoEnOtroLado() {
   const a = document.activeElement;
   if (!a || a === document.body) return false;
@@ -147,9 +161,6 @@ let _micVozTs = 0;              // performance.now() del último frame CON voz (
 let _tailT = null;              // timer único de la cola post-soltar (el tope)
 let _tailIntervalo = null;      // checker del cierre temprano por silencio
 let _tailCerrar = null;         // frena la cola YA (la usan un hold nuevo / el discard)
-// Timing del dictado (release → texto listo): va al dictado-log para medir la
-// latencia REAL con el mic del usuario.
-let _dictadoT0 = 0;
 // Transcripción TEMPRANA: el fetch a /transcribe arranca apenas cierra la cola
 // (audio completo), antes de que procesarAudio lo espere. {gen, promesa} o null.
 let _precisoFetch = null;
@@ -408,7 +419,6 @@ function _renderMensaje(rol, texto, extras) {
 
 // ─── WebSocket de eventos ─────────────────────────────────────────────────────
 
-let _wsEstuvoCaido = false;  // hubo una desconexión → resync al reconectar
 let _wsIntentos    = 0;      // # de reintentos (backoff exponencial del WS)
 let _bootIdServer = null;    // boot_id del server al cargar la página (FE Watch)
 // Última fase conocida de cada terminal según agent_watch (WS agente_*): el ✕
@@ -419,8 +429,8 @@ let _bootIdServer = null;    // boot_id del server al cargar la página (FE Watc
 const _faseTerminales = {};
 
 let _wsAvisoTope = false;   // ya avisamos del tope global (1013) en esta ráfaga
-// Eventos WS que cambian el estado de algún agente → el monitor en vivo de la
-// pestaña Tasks (window.JarvisTasks.onAgentEvent) se refresca.
+// Eventos WS que cambian el estado de algún agente → la barra lateral
+// (Bandeja / Recientes / Agentes) se refresca al instante.
 const _EVENTOS_AGENTES = new Set([
   'agente_termino', 'agente_espera', 'agente_trabajando', 'task_event',
   'cuenta_rotada', 'limite_sin_cuenta', 'dev_server_detectado', 'dev_server_caido',
@@ -445,12 +455,6 @@ function conectarEventosWs() {
   eventsWs.onopen = () => {
     _wsIntentos = 0;
     window.WsStatus?.set?.('conectado');
-    // Tras una reconexión (server reiniciado / WS caído) los broadcasts del
-    // medio se perdieron: resincronizar el estado del mobile preview.
-    if (_wsEstuvoCaido) {
-      _wsEstuvoCaido = false;
-      consultarMobilePreview();
-    }
   };
 
   eventsWs.onmessage = e => {
@@ -462,10 +466,9 @@ function conectarEventosWs() {
     // FE Watch — UN solo camino de reload autorizado (pedido del usuario 2026-07-03):
     // - 'hola' trae el boot_id del server; si cambió desde que cargó la página,
     //   el server se reinició (camino autorizado: el botón Actualizar) → recargar.
-    // - Las ediciones de frontend SIN commit NO recargan la vista (antes lo hacían
-    //   vía 'frontend_actualizado' y parpadeaban el workspace mientras el enjambre
-    //   iteraba). El único disparador de reload por CÓDIGO es el banner "Actualizar
-    //   ahora", que se basa en COMMITS. Ver 'frontend_actualizado' más abajo.
+    // - Las ediciones de frontend SIN commit NO recargan la vista (parpadeaba el
+    //   workspace mientras el enjambre iteraba). El único disparador de reload por
+    //   CÓDIGO es el banner "Actualizar ahora", que se basa en COMMITS.
     if (data.type === 'hola') {
       if (_bootIdServer && data.boot_id !== _bootIdServer) {
         // El server se reinició. NO recargar de una: esperar a que reconcilie las
@@ -486,15 +489,6 @@ function conectarEventosWs() {
       _bootIdServer = data.boot_id;
       return;
     }
-    // 'frontend_actualizado' = un archivo de frontend cambió en disco SIN commit
-    // (un agente iterando/probando su UI). Deliberadamente NO hacemos NADA: recargar
-    // acá parpadeaba el workspace (reload → re-attach de TODAS las terminales, ~5s)
-    // cada vez que el enjambre editaba y quedaba quieto un instante. Pedido del usuario
-    // (2026-07-03): los cambios sin commit no tocan la vista; el agente prueba en su
-    // propio browser QA (&qa=1), aparte. El reload por código se autoriza SOLO por el
-    // banner "Actualizar ahora" (COMMITS). El backend ya no emite esta señal; el guard
-    // queda como defensa por si un server viejo la manda.
-    if (data.type === 'frontend_actualizado') { return; }
     // 'codigo_commiteado' = fe_watch detectó un commit nuevo. Un commit NO es
     // "tarea terminada": los agentes commitean MUCHAS veces mientras trabajan (uno
     // por archivo/subtarea), así que sonar la campanita acá la disparaba una y otra
@@ -507,15 +501,8 @@ function conectarEventosWs() {
       window.JarvisUpdater?.chequear?.();
       return;
     }
-    // Actividad de agentes → panel del preview móvil (solo visual, no altera
-    // el comportamiento existente de estas ramas).
-    if (data.type === 'task_event') {
-      window.MobilePreview?.onActividad?.(data);
-    }
-    // Monitor en vivo de agentes (pestaña Tasks): cualquier cambio de estado de
-    // un agente lo refresca. La pestaña levanta su propio badge.
+    // Cualquier cambio de estado de un agente refresca la barra lateral.
     if (_EVENTOS_AGENTES.has(data.type)) {
-      window.JarvisTasks?.onAgentEvent?.(data);
       _pingSidebar();   // Bandeja / Recientes / Agentes al instante (el poll de 4 s es la red)
     }
 
@@ -648,29 +635,16 @@ function conectarEventosWs() {
       // Otro agente le dejó un mensaje a ESTA terminal (mailbox 1-a-1) → aura
       // sutil en su card, sin sonido (es un "tenés mensaje", no una alarma).
       window.TerminalAura?.notificar?.('mailbox_aviso', data.terminal_id);
-    } else if (data.type === 'swarm_grupos') {
-      // Dos o tres agentes convergieron sobre la misma superficie (o dejaron de
-      // hacerlo): el ícono de vínculo de sus cards reacciona al instante.
-      window.SwarmLink?.aplicar?.(data.grupos);
-    } else if (data.type === 'colision_funcional') {
-      // Uno borró algo que otras cards usan → aviso a la VÍCTIMA por la animación
-      // del Swarm (pulso en su card + mensaje desde su lado), nunca por su pane.
-      window.SwarmLink?.alertarColision?.(data);
     } else if (data.type === 'live_update' || data.type === 'permiso_pedido'
                || data.type === 'permiso_resuelto' || data.type === 'conflicto_archivo') {
       // Agents Live → pestaña Live del modal de Memoria (si está abierto)
       window.JarvisMemory?.onLiveEvent?.(data);
-      if (data.type === 'conflicto_archivo') {
-        // dos agentes sobre el mismo archivo: mismas notas graves de atención
-        sonarEventoTarea('TASK_BLOCKED');
-        toast(_sbT('⚠ {a} y {b} sobre {archivo}').replace('{a}', data.intruso_nombre).replace('{b}', data.dueno_nombre).replace('{archivo}', data.archivo), 'info');
-      }
     } else if (data.type === 'sistema_huerfanos') {
       // Janitor (post-mortem segfault tmux 2026-07-02): procesos huérfanos
       // pesados de los proyectos quemando CPU sin terminal. No se matan solos
       // (pueden ser legítimos): se avisa para que el usuario decida.
       const n = (data.procesos || []).length;
-      toast(_sbT('⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Corré ~/limpiar.sh o revisalos con ps.').replace('{n}', n),
+      toast(_sbT('⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Revisalos con ps.').replace('{n}', n),
             'warning', 9000);
     } else if (data.type === 'cuenta_agregada') {
       // Configuración → Cuentas: el watcher detectó la cuenta nueva tras el login.
@@ -688,7 +662,6 @@ function conectarEventosWs() {
 
   eventsWs.onerror  = () => { window.WsStatus?.set?.('caido'); };
   eventsWs.onclose  = (event) => {
-    _wsEstuvoCaido = true;
     window.WsStatus?.set?.('reconectando');
     // ¿El server murió de verdad? (p.ej. un agente lo reinició) → el updater
     // prueba /api/health y, si no responde, muestra el aviso "Un agente está
@@ -725,61 +698,6 @@ if (typeof document !== 'undefined') {
       conectarEventosWs();
     }
   });
-}
-
-// ─── Mobile Preview: mostrar la pestaña Móvil del dock solo en proyectos Expo ─
-
-async function consultarMobilePreview(autoAbrir = false) {
-  const pid = projectId;   // proyecto al que pertenece ESTA consulta (projectId es global mutable)
-  try {
-    const r = await fetch(`/api/mobile-preview/${pid}/estado`);
-    const d = await r.json();
-    // Si cambiaste de proyecto mientras el fetch estaba en vuelo, esta respuesta
-    // es de un proyecto VIEJO: descartarla (el proyecto nuevo dispara su propia
-    // consulta). Sin este guard, el es_expo de A pisaría el estado de B y —con el
-    // restore pendiente del dock— podría flashear la pestaña Móvil en un proyecto
-    // no-Expo (y abrir() correría apuntando al proyecto equivocado).
-    if (String(projectId) !== String(pid)) return;
-    if (!d.es_expo) {
-      // Proyecto no-Expo: ocultar la pestaña y apagar el polling/iframe si estaba
-      // activo (Metro queda vivo). La pestaña Móvil solo existe en Expo (§2.4).
-      window.JarvisDock?.setTabVisible?.('mobile', false);
-      window.MobilePreview?.cerrar?.();
-      return;
-    }
-    // init ANTES de setTabVisible: hacer visible la pestaña Móvil puede re-activar
-    // un restore pendiente (volviste con el dock en Móvil) → dispara onTabShown
-    // ('mobile') → MobilePreview.abrir(), que necesita el panel ya montado y
-    // apuntando a ESTE proyecto. Sin esto, abrir() correría pre-init (proyecto
-    // viejo / panel sin montar).
-    window.MobilePreview?.init(pid);
-    window.JarvisDock?.setTabVisible?.('mobile', true);
-
-    // El panel NO arranca Metro: solo detecta el Expo que ya corre en una
-    // terminal (sincronizar → detección) y lo muestra. Si no hay, espera.
-    window.MobilePreview?.sincronizar?.(d);
-
-    // Al entrar al proyecto, mostrar la pestaña Móvil si el auto-preview está ON.
-    // Anti-molestia v2 (pedido 2026-07-07): el dock ya NO se DESPLIEGA solo —
-    // el auto-open persistía open=1 y el panel quedaba "desplegado para
-    // siempre" en proyectos Expo que el usuario nunca usó (parecía contagio
-    // entre proyectos; QA lo confirmó). Ahora la primera vez avisa con un
-    // BADGE en la pestaña Móvil y el usuario decide si abrir. El estado
-    // abierto/cerrado del dock queda 100% en manos del usuario, por proyecto.
-    const autoMostrar = localStorage.getItem('jarvis.autoMobilePreview') !== '0';
-    const enMobile = window.JarvisDock?.isOpen?.() && window.JarvisDock?.activeTab?.() === 'mobile';
-    const vistoKey = `jarvis.mobilePreview.visto.${pid}`;
-    const yaVisto = localStorage.getItem(vistoKey) === '1';
-    const dec = window.MobilePreviewPure?.debeAutoAbrir?.(autoAbrir, autoMostrar, enMobile, yaVisto)
-      || { abrir: autoAbrir && autoMostrar && !enMobile && !yaVisto, visto: yaVisto };
-    if (dec.visto && !yaVisto) { try { localStorage.setItem(vistoKey, '1'); } catch (_) {} }
-    if (dec.abrir) window.JarvisDock?.notify?.('mobile');
-  } catch {
-    // Mismo guard de proyecto en el camino de error: no pisar el dock del nuevo.
-    if (String(projectId) !== String(pid)) return;
-    window.JarvisDock?.setTabVisible?.('mobile', false);
-    window.MobilePreview?.cerrar?.();
-  }
 }
 
 // ─── Sonido de notificación al terminar/atascarse una tarea ───────────────────
@@ -1007,7 +925,6 @@ async function inicializar() {
 
     await Promise.all([cargarProyecto(), cargarSidebar()]);
 
-    window.JarvisTasks?.init(projectId);
     window.JarvisMemory?.init(projectId);
     window.JarvisReview?.init(projectId);
     window.JarvisSettings?.init(projectId);
@@ -1047,7 +964,6 @@ async function inicializar() {
       _micSoltado = true;
       const recVivo = mediaRecorder && mediaRecorder.state !== 'inactive';
       const gen = _micGen;
-      _dictadoT0 = performance.now();   // arranca el reloj release→texto (dictado-log)
       // Sin recorder vivo (mic caído sin revivir / hold abortado a medio init):
       // no hay cola posible. Si quedó audio capturado DE ESTA generación
       // (segmentos pre-corte incluidos), se procesa igual — mejor un dictado
@@ -1171,14 +1087,16 @@ async function inicializar() {
       await reproducirBienvenida();
       setEstado('idle');
       // No robar el foco si el usuario ya se puso a escribir en otro campo
-      // o está interactuando con un iframe (p.ej. la app del mobile preview).
+      // o está interactuando con un iframe.
       if (!_focoOcupadoEnOtroLado()) _panelTA()?.focus();
     }, 1400);
 
   } catch (err) {
     console.error('Error inicializando workspace:', err);
     toast('No se pudo cargar el proyecto.', 'error');
-    location.href = '/';
+    // `/` lleva al último proyecto abierto: si ES este, sería un bucle.
+    const qa = new URLSearchParams(location.search).has('qa') ? '&qa=1' : '';
+    location.href = `/?evitar=${encodeURIComponent(projectId || '')}${qa}`;
   }
 }
 
@@ -1211,10 +1129,6 @@ async function cargarProyecto() {
     agregarTarjetaTerminal(t);
   }
   actualizarVista();
-  consultarMobilePreview(true);  // al entrar: auto-abre el panel si es Expo
-  // Vínculos del enjambre: las cards recién creadas tienen que nacer con su
-  // ícono si ya venían enredadas (el WS solo avisa los CAMBIOS).
-  window.SwarmLink?.recargar?.(projectId);
 }
 
 // ─── Sidebar: lista de proyectos (V4) ────────
@@ -2263,33 +2177,21 @@ async function cambiarProyecto(nuevoId) {
   // 1. Desconectar terminales del proyecto actual (tmux sigue vivo)
   desconectarTodasLasTerminales();
 
-  // El preview móvil NO se cierra al cambiar de proyecto: MobilePreview.init
-  // (más abajo) ESTACIONA sus teléfonos/cards con los iframes VIVOS (pool) y al
-  // volver reaparecen al instante, sin reconectar (pedido 2026-07-07).
-
   // 2. Actualizar ID y URL sin recargar
   projectId = String(nuevoId);
   history.pushState({ projectId }, '', `/workspace?id=${projectId}`);
 
   window.JarvisSlideEditor?.onProjectChanged?.(projectId);
   window.TerminalLayout?.onProjectChanged(projectId);
-  window.JarvisTasks?.onProjectChanged(projectId);
   window.JarvisMemory?.onProjectChanged(projectId);
   window.JarvisReview?.onProjectChanged(projectId);
   window.JarvisSettings?.onProjectChanged(projectId);
   window.JarvisSidebar?.onProjectChanged?.(projectId);
   window.JarvisArchivos?.onProjectChanged?.(projectId);
   window.WebPreview?.onProjectChanged?.(projectId);
-  // Re-apuntar el mobile preview ANTES de que el dock restaure: si restaura
-  // DIRECTO a Móvil (sin flash), dispara onTabShown('mobile') → abrir(), que
-  // necesita el panel apuntando a ESTE proyecto (su init real corre después en
-  // consultarMobilePreview). init es idempotente: solo re-apunta + monta una vez.
-  window.MobilePreview?.init?.(projectId);
   window.JarvisDock?.onProjectChanged(projectId);
   window.TerminalAura?.reset?.();  // las auras son del proyecto que dejamos
   window.AgentSemaphore?.reset?.();   // el semáforo también es del proyecto viejo
-  window.SwarmOverlay?.cerrar?.();    // el grupo abierto era del proyecto viejo
-  window.SwarmLink?.onProjectChanged?.(projectId);  // vínculos del proyecto nuevo
 
   // Re-detectar el preview del proyecto recién cargado si la pestaña está visible.
   if (window.JarvisDock && window.JarvisDock.isOpen?.() && window.JarvisDock.activeTab?.() === 'preview') {
@@ -2315,7 +2217,6 @@ async function cambiarProyecto(nuevoId) {
   actualizarSidebarActivo();
   actualizarSidebarBadge(terminales.size);
   window.JarvisDevServers?.cargar?.(projectId);
-  consultarMobilePreview();
 
   } finally {
     _cambioEnCurso = false;
@@ -2374,19 +2275,15 @@ window.addEventListener('popstate', async e => {
     projectId = id;
     window.JarvisSlideEditor?.onProjectChanged?.(projectId);
     window.TerminalLayout?.onProjectChanged(projectId);
-    window.JarvisTasks?.onProjectChanged(projectId);
     window.JarvisMemory?.onProjectChanged(projectId);
     window.JarvisReview?.onProjectChanged(projectId);
     window.JarvisSettings?.onProjectChanged(projectId);
     window.JarvisSidebar?.onProjectChanged?.(projectId);
     window.JarvisArchivos?.onProjectChanged?.(projectId);
     window.WebPreview?.onProjectChanged?.(projectId);
-    window.MobilePreview?.init?.(projectId);   // re-apuntar antes del restore directo a Móvil (ver cambiarProyecto)
     window.JarvisDock?.onProjectChanged(projectId);
     window.TerminalAura?.reset?.();                   // auras/semáforo eran del proyecto viejo
     window.AgentSemaphore?.reset?.();
-    window.SwarmOverlay?.cerrar?.();                  // el grupo era del proyecto viejo
-    window.SwarmLink?.onProjectChanged?.(projectId);  // vínculos del proyecto nuevo
     _restaurarChat();
     // El canal /ws/events es POR proyecto: sin re-suscribir, tras Atrás/Adelante
     // seguían llegando los eventos del proyecto anterior (chat, sonidos, links).
@@ -2546,7 +2443,6 @@ async function iniciarGrabacion() {
     return;
   }
   _micSoltado = false;
-  _dictadoT0 = 0;        // reloj release→texto fresco: un commit sin release loguea ms=null, no horas
   _recRevividas = 0;
   _segmentosPrevios = [];   // segmentos de un dictado anterior no viajan a éste
   // Si la COLA del dictado ANTERIOR sigue abierta, cerrala YA (commitea ese
@@ -2849,17 +2745,6 @@ async function procesarAudio(gen = _micGen) {
     const fuente = serverTexto ? (serverMotor || 'servidor') : 'vacio';
     // Post-corrección de jerga sobre el texto final del server.
     let text = _corregirJerga(serverTexto);
-
-    // Registro LOCAL del dictado (data/dictados.log, gitignored): qué salió,
-    // por qué motor y CUÁNTO tardó (release→texto, ms) — la materia prima para
-    // afinar el corrector y la latencia con datos REALES.
-    try {
-      const ms = _dictadoT0 ? Math.round(performance.now() - _dictadoT0) : null;
-      fetch('/api/voice/dictado-log', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ texto: text, fuente, conf: null, diag: diagMic, ms }),
-      }).catch(() => {});
-    } catch {}
 
     if (!text) {
       // Si la captura estuvo mal, el aviso útil es el del MIC, no "no te entendí".
@@ -3521,8 +3406,8 @@ function cerrarTodasLasTerminales() {
 // tmux). Mientras hay título, .t-name lo muestra tal cual; cuando la CLI no
 // publica nada (shell pelado) vuelve el nombre de la DB. En ambos casos es de
 // SOLO LECTURA y el hover (title) muestra el texto completo. Sin IA, sin "…".
-// Con la UI en inglés el título se muestra TRADUCIDO (JarvisTitulosI18n:
-// Google gratis + cache; el pane sigue intacto y en es no se toca nada).
+// El título va TAL CUAL lo escribe el agente (no se manda a traducir: era
+// mandar a Google lo que hace cada agente, solo para una línea de estado).
 async function _actualizarTitulosVivos() {
   // Sin proyecto, pestaña oculta o sin terminales: no gastar un fetch que no
   // tiene nada que actualizar (el camino rápido lo cubre _pingTitulos por WS).
@@ -3541,9 +3426,8 @@ async function _actualizarTitulosVivos() {
     const el = document.getElementById(`name-${tid}`);
     if (!el || document.activeElement === el) continue;  // no pisar edición en curso
     if (titulo) {
-      const visible = window.JarvisTitulosI18n ? JarvisTitulosI18n.mostrar(titulo) : titulo;
-      if (el.textContent !== visible) el.textContent = visible;
-      el.title = visible;                // hover = título vivo completo
+      if (el.textContent !== titulo) el.textContent = titulo;
+      el.title = titulo;                 // hover = título vivo completo
       el.classList.add('t-name-live');
     } else if (el.classList.contains('t-name-live')) {
       // El agente dejó de publicar título → restaurar el nombre real de la DB.
@@ -3552,9 +3436,6 @@ async function _actualizarTitulosVivos() {
       el.title = el.textContent;         // hover = nombre completo
     }
   }
-  // Con lang=en, traducir en background lo que falte (gratis + cacheado;
-  // single-flight) y repintar vía el ping debounced. En es: no-op total.
-  window.JarvisTitulosI18n?.pedir(Object.values(data.titles || {}), _pingTitulos);
   // Estado 'trabajando' EN VIVO (nivel): el brillo Liquid Glass del chrome se
   // anima SOLO en las que trabajan. Este poll repara lo que el WS
   // agente_trabajando (edge-triggered) no cubre — p.ej. las que YA venían
@@ -3567,9 +3448,6 @@ async function _actualizarTitulosVivos() {
 // Poll de red de seguridad (cross-evento), pero el feedback rápido lo da _pingTitulos()
 // disparado por los eventos WS de actividad del agente (abajo). Sin esperar hasta 5s.
 setInterval(_actualizarTitulosVivos, 3000);
-// Cambio de idioma en ⚙ → repintar los títulos YA en el idioma nuevo (sin
-// esperar al poll); el pedir() del update traduce lo que falte si pasó a en.
-window.addEventListener('jarvis:lang', () => _pingTitulos());
 let _titDeb = 0;
 // Cada actividad de agente (los 3 call sites son los handlers agente_*) refresca
 // títulos Y reconcilia el anillo del orbe → reparación rápida del proyecto activo
@@ -3798,9 +3676,6 @@ function _onDockTabShown(tab) {
       if (p?.$messages && !p._userScrolled) p.$messages.scrollTop = p.$messages.scrollHeight;
       break;
     }
-    case 'tasks':
-      window.JarvisTasks?.show?.();
-      break;
     case 'review':
       window.JarvisReview?.mostrarEnPane?.();   // Task 26 lo define
       break;
@@ -3815,196 +3690,25 @@ function _onDockTabShown(tab) {
       window.WebPreview?.detectar?.(projectId);  // Fase 3
       break;
     }
-    case 'mobile':
-      window.MobilePreview?.abrir?.();
-      break;
   }
 }
 window._onDockTabShown = _onDockTabShown;
 
 // ═══════════════════════════════════════════════════════════════════
-//  ORQUESTADOR — Historial, nuevo thread, export
+//  ORQUESTADOR — Nueva conversación
 // ═══════════════════════════════════════════════════════════════════
-
-// thread_id del thread actual (se genera al cargar el proyecto)
-let currentThreadId = (crypto.randomUUID?.() ?? `t-${Date.now()}`);
+// (El historial de threads guardados, su modal y el export a .md se
+// eliminaron en 2026-12: «Nueva conversación» / /clear solo limpia el chat.)
 
 // Bridge del header del panel orquestador
 window._orchOnHeaderAction = async (action) => {
-  switch (action) {
-    case 'history':       return abrirModalHistorial();
-    case 'new-thread':    return nuevoThread();
-    case 'export':        return exportarConversacion();
-    case 'clear-history': return limpiarHistorialCompleto();
-  }
+  if (action === 'new-thread') nuevaConversacion();
 };
 
-// ─── Nuevo thread: guarda el actual y limpia el chat ────────────────
-
-async function guardarThreadActual() {
-  const mensajes = window.jarvisPanel?.getMessages?.() || [];
-  // No guardar threads vacíos o que solo tengan el saludo inicial
-  const userMsgs = mensajes.filter(m => m.role === 'user');
-  if (userMsgs.length === 0) return;
-
-  try {
-    await fetch(`/api/orchestrator/historial/${projectId}`, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({
-        thread_id: currentThreadId,
-        mensajes:  mensajes.map(m => ({
-          rol:   m.role === 'jarvis' ? 'jarvis' : 'user',
-          texto: m.content,
-          ts:    m.timestamp ? new Date(m.timestamp).toISOString() : null,
-        })),
-      }),
-    });
-  } catch (err) {
-    console.warn('No se pudo guardar el thread:', err);
-  }
-}
-
-async function nuevoThread() {
-  await guardarThreadActual();
+function nuevaConversacion() {
   window.jarvisPanel?.clearMessages?.();
   if (chatSesiones[projectId]) chatSesiones[projectId] = [];
-  currentThreadId = (crypto.randomUUID?.() ?? `t-${Date.now()}`);
   agregarMensajeChat('jarvis', '¿Qué hacemos, señor?');
-}
-
-// ─── Modal: historial de threads ────────────────────────────────────
-
-const modalHistorial = document.getElementById('modal-historial');
-
-async function abrirModalHistorial() {
-  if (!modalHistorial) return;
-  modalHistorial.style.display = 'flex';
-  const cont = document.getElementById('historial-lista');
-  if (!cont) return;
-  cont.innerHTML = '<div class="hist-empty" aria-hidden="true"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
-
-  try {
-    const res = await fetch(`/api/orchestrator/historial/${projectId}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const threads = await res.json();
-
-    if (threads.length === 0) {
-      cont.innerHTML = '<div class="hist-empty">No hay conversaciones guardadas todavía.</div>';
-      return;
-    }
-
-    cont.innerHTML = '';
-    for (const t of threads) {
-      const fecha = t.updated_at ? new Date(t.updated_at).toLocaleString('es-AR', {
-        day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
-      }) : '—';
-      const el = document.createElement('div');
-      el.className = 'hist-item';
-      el.innerHTML = `
-        <div class="hist-item-text">
-          <div class="hist-item-preview">${esc(t.preview)}</div>
-          <div class="hist-item-meta">${fecha} · ${t.count} mensaje${t.count !== 1 ? 's' : ''}</div>
-        </div>
-        <div class="hist-item-actions">
-          <button class="hist-load-btn" data-id="${esc(t.thread_id)}" title="Cargar este thread">Cargar</button>
-          <button class="hist-del-btn"  data-id="${esc(t.thread_id)}" title="Eliminar">${icon('trash')}</button>
-        </div>
-      `;
-      el.querySelector('.hist-load-btn').addEventListener('click', () => cargarThread(t.thread_id));
-      el.querySelector('.hist-del-btn').addEventListener('click', () => eliminarThread(t.thread_id));
-      cont.appendChild(el);
-    }
-  } catch (err) {
-    cont.innerHTML = `<div class="hist-empty">Error: ${esc(err.message)}</div>`;
-  }
-}
-
-function cerrarModalHistorial() {
-  if (modalHistorial) modalHistorial.style.display = 'none';
-}
-document.getElementById('modal-historial-close')?.addEventListener('click', cerrarModalHistorial);
-modalHistorial?.addEventListener('click', e => {
-  if (e.target === modalHistorial) cerrarModalHistorial();
-});
-
-async function cargarThread(threadId) {
-  try {
-    await guardarThreadActual();
-    const res = await fetch(`/api/orchestrator/historial/${projectId}/${encodeURIComponent(threadId)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-
-    window.jarvisPanel?.clearMessages?.();
-    chatSesiones[projectId] = [];
-    currentThreadId = threadId;
-
-    for (const m of (data.mensajes || [])) {
-      const rol = m.rol === 'jarvis' ? 'jarvis' : 'user';
-      agregarMensajeChat(rol, m.texto || '');
-    }
-    cerrarModalHistorial();
-  } catch (err) {
-    toast(_sbT('Error cargando thread: {m}').replace('{m}', _sbT(err.message)), 'error');
-  }
-}
-
-async function eliminarThread(threadId) {
-  if (!(await confirmar('¿Eliminar esta conversación?', { peligro: true, confirmText: 'Eliminar' }))) return;
-  try {
-    const res = await fetch(`/api/orchestrator/historial/${projectId}/${encodeURIComponent(threadId)}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 204) throw new Error(`HTTP ${res.status}`);
-    abrirModalHistorial();
-  } catch (err) {
-    toast(`Error: ${err.message}`, 'error');
-  }
-}
-
-async function limpiarHistorialCompleto() {
-  if (!(await confirmar('¿Borrar TODO el historial de conversaciones de este proyecto? Esta acción no se puede deshacer.', { titulo: 'Borrar historial', peligro: true, confirmText: 'Borrar todo' }))) return;
-  try {
-    const res = await fetch(`/api/orchestrator/historial/${projectId}`, { method: 'DELETE' });
-    if (!res.ok && res.status !== 204) throw new Error(`HTTP ${res.status}`);
-    toast('Historial limpio.', 'success');
-  } catch (err) {
-    toast(`Error: ${err.message}`, 'error');
-  }
-}
-
-// ─── Export conversación a .md ──────────────────────────────────────
-
-function exportarConversacion() {
-  const mensajes = window.jarvisPanel?.getMessages?.() || [];
-  if (mensajes.length === 0) {
-    toast('No hay mensajes para exportar.', 'info');
-    return;
-  }
-
-  const proyectoNombre = elTitulo?.textContent?.trim() || 'proyecto';
-  const fecha          = new Date();
-  const fechaISO       = fecha.toISOString().slice(0, 10);
-  const fechaHumana    = fecha.toLocaleString('es-AR', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
-
-  const lineas = [`${_sbT('# Conversación JARVIS —')} ${proyectoNombre} — ${fechaHumana}`, ''];
-  for (const m of mensajes) {
-    const autor = m.role === 'jarvis' ? 'JARVIS' : _sbT('Usuario');   // archivo descargado: fuera del DOM → t()
-    lineas.push(`**${autor}:** ${m.content || ''}`, '');
-  }
-  const md = lineas.join('\n');
-
-  const slug = proyectoNombre.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'proyecto';
-  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-  const url  = URL.createObjectURL(blob);
-  const a    = document.createElement('a');
-  a.href     = url;
-  a.download = `jarvis-${slug}-${fechaISO}.md`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }
 
 // El viejo "preview badge/pill" de la barra (● preview · :PUERTO) se eliminó:

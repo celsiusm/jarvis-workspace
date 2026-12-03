@@ -25,12 +25,17 @@ def test_sin_archivo_el_default_es_ingles(monkeypatch, tmp_path):
     assert idioma_ui.actual() == 'en'
 
 
-def test_presence_reporta_el_idioma():
-    from plotspace.routers.system import _set_presence
-    _set_presence({'locale': 'en'})
+def test_el_frontend_reporta_el_idioma_por_su_endpoint():
+    from fastapi.testclient import TestClient
+    from plotspace.main import app
+    client = TestClient(app)
+    r = client.post('/api/system/idioma', json={'lang': 'en'})
+    assert r.status_code == 200 and r.json()['lang'] == 'en'
     assert idioma_ui.actual() == 'en'
-    _set_presence({'locale': 'es'})
+    assert client.post('/api/system/idioma', json={'lang': 'es'}).json()['lang'] == 'es'
     assert idioma_ui.actual() == 'es'
+    # un payload raro no rompe: se normaliza
+    assert client.post('/api/system/idioma', json={}).status_code == 200
 
 
 def test_bloque_idioma_del_orquestador_sigue_a_la_ui():

@@ -37,7 +37,7 @@ esperar_arriba() {  # polls /api/health up to 120s; exit code 0 if it came back
 
 if [ "$(vivo)" = '200' ]; then
   echo "[reiniciar-server] server alive → in-place restart via POST /api/system/restart"
-  # --max-time 150: the endpoint runs a startup canary (imports backend.main
+  # --max-time 150: the endpoint runs a startup canary (imports plotspace.main
   # in a subprocess) before responding — it takes several seconds, it is not a hang.
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 150 -X POST \
          "$BASE/api/system/restart")
@@ -61,7 +61,7 @@ fi
 echo "[reiniciar-server] no live server → starting it in this shell (fallback)"
 echo "[reiniciar-server] WARNING: the server stays hosted HERE, not in the user's terminal."
 source venv/bin/activate
-# `setsid` and not just `nohup`: when the caller is Jarvis.exe (or the .bat),
+# `setsid` and not just `nohup`: when the caller is the Windows .bat,
 # on the other side there is a `wsl.exe` that exits as soon as it fires this. With
 # uvicorn as a child in the SAME session, that exit can take it down; with setsid
 # it stays in its own session, with no controlling terminal, and survives the whole
