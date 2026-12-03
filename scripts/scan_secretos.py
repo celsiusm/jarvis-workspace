@@ -102,6 +102,20 @@ def valores_locales(raiz):
                     vals.append(('cli-account', h))
     except OSError:
         pass
+    # App passwords of the agents' mailboxes (data/conexiones/<id>/secreto,
+    # plotspace/core/correo.py): one value per file.
+    try:
+        base = os.path.join(raiz, 'data', 'conexiones')
+        for cid in os.listdir(base):
+            try:
+                with open(os.path.join(base, cid, 'secreto'), encoding='utf-8') as f:
+                    v = f.read().strip()
+            except OSError:
+                continue
+            if len(v) >= 8:
+                vals.append(('conexion-correo', v))
+    except OSError:
+        pass
     return vals
 
 

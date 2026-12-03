@@ -17,16 +17,26 @@ plotspace/
 │   ├── agentes_opencode_plugin.js # OpenCode plugin: tool.execute.before → Jarvis approval cards (ONE export)
 │   ├── agentes_flujo.py / agentes_herramientas.py / agentes_pc.py / agentes_mcp.py
 │   │                # stream-json → chat (pure) · MCP tools · its browser + desktop · stdio MCP bridge (stdlib, run by path)
+│   ├── cron.py      # PURE 5-field cron: parse, next fire in an IANA zone (DST: gap skipped, fold runs once), words ES/EN
+│   ├── rutinas.py   # agent Routines: horario/una_vez/webhook/correo/pagina; poller (15 s) ENQUEUES runs in the agent's
+│   │                # FIFO (rol='rutina'), skips missed runs, coalesces, last 20 runs; Motor.observador closes runs
+│   ├── rutinas_herramientas.py # MCP tools rutina_* (own routines) + correo_buscar/correo_leer (read-only, PEEK)
+│   ├── correo.py    # IMAP mailboxes: providers, app password 0600 in data/conexiones/<id>/secreto (never in DB/API),
+│   │                # EXAMINE + BODY.PEEK only (never marks read), pure FETCH/mail parsing + filters
+│   ├── vigilancias.py # zero-token watcher engine: mail per connection (60 s) + page watches (public-only SSRF, hash diff);
+│   │                # avisar (notice, no model) · agente (debounced wake) · si_importa (NADA swallowed)
 │   ├── orq_cli.py   # claude -p headless transport (prompt via stdin, stream-json parser)
 │   ├── database.py  # SQLite WAL (DB_PATH → data/jarvis.db), get_db(), init_db(), purgar_task_events()
 │   ├── events.py    # EventBroadcaster (WebSocket per project_id), singleton `broadcaster`
-│   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH)
-├── routers/         # one router per section (19): orchestrator, terminals, agentes,
+│   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH) + es_ruta_webhook
+│                    #   (POST /hooks/{token} is EXEMPT from token+Host on purpose: the URL token is the credential)
+├── routers/         # one router per section (20): orchestrator, terminals, agentes, rutinas,
 │   │                # projects, projects_files, plugins, voice, workspace,
 │   │                # mobile_preview, memory, tasks, browser, radio,
 │   │                # review, live, system, cuentas, fs, fondo
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
+│   ├── rutinas.py        # /api/bots/{id}/rutinas|vigilancias, /api/rutinas/*, /api/correo/*, POST /hooks/{token}
 │   ├── terminals.py      # /api/terminals/* + tmux + task closure (_procesar_keyword_evento, called by the sentinel)
 │   ├── projects.py       # /api/projects/*
 │   ├── fondo.py          # /api/fondo: the custom Glass-mode background image (validated by magic bytes, data/fondo/)
@@ -46,3 +56,16 @@ plotspace/
 ## Verification
 `python3 -c "import plotspace.main"` + run the suite: `python -m pytest`
 (or `for t in plotspace/tests/test_*.py; do python3 "$t"; done`).
+
+## Agent routines & watchers (rules)
+- A routine run is ALWAYS enqueued through `agentes.motor.enviar(..., rol='rutina', meta={fuente, ejecucion_id, …})` —
+  never run a turn on the side. The person's messages jump ahead of queued automated entries; nothing interrupts
+  the running turn. Missed runs are `saltada`, never replayed.
+- Third-party text (webhook body, mail, page) reaches the agent wrapped as DATA (`<webhook-payload>`,
+  `<correos-nuevos>`, `<cambio-de-pagina>`, closing tags escaped) and those turns force approval for acting tools
+  (`turno['terceros']`); approvals in unattended turns expire after 30 min (`EXPIRA_DESATENDIDO_S`).
+- Mail: never `select()` without `readonly=True`, never fetch without `BODY.PEEK`, never `STORE`. imaplib/httpx in
+  `asyncio.to_thread`. Page watches only reach PUBLIC IPs (stricter than core/ssrf: no LAN either).
+- Secrets: the app password lives only in `data/conexiones/<id>/secreto` (0600, dir 0700); DTOs expose `clave_pista`.
+  The webhook token is stored as sha256 only; the URL is returned once (create / regenerate).
+- Tests: `test_cron.py`, `test_rutinas.py`, `test_vigilancias.py` (fake IMAP server class), `test_rutinas_api.py`.

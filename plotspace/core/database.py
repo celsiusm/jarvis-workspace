@@ -314,6 +314,101 @@ def init_db():
     except sqlite3.OperationalError:
         pass   # ya existe
 
+    # Rutinas de los Agentes (core/rutinas.py, como las routines de OpenBot):
+    # algo que el agente hace solo cuando toca — un horario (cron + zona IANA),
+    # una sola vez (`en`), una URL secreta (webhook: se guarda SOLO el hash del
+    # token) o una vigilancia sin tokens (correo / página, core/vigilancias.py).
+    # `proxima` (ISO UTC) persiste para detectar las corridas que se perdieron
+    # con Jarvis apagado (se saltean, no se recuperan en tanda). `cursor` = el
+    # estado de la vigilancia (hash de la página, chequeos, bloqueos).
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS agente_rutinas (
+            id            TEXT    PRIMARY KEY,
+            agente_id     INTEGER NOT NULL,
+            nombre        TEXT    NOT NULL,
+            disparador    TEXT    NOT NULL,
+            cron          TEXT,
+            zona          TEXT,
+            en            TEXT,
+            config        TEXT    NOT NULL DEFAULT '{}',
+            prompt        TEXT    NOT NULL DEFAULT '',
+            accion        TEXT    NOT NULL DEFAULT 'agente',
+            webhook_hash  TEXT    UNIQUE,
+            webhook_pista TEXT    NOT NULL DEFAULT '',
+            activa        INTEGER NOT NULL DEFAULT 1,
+            proxima       TEXT,
+            ultima        TEXT,
+            estado        TEXT    NOT NULL DEFAULT 'ok',
+            detalle       TEXT    NOT NULL DEFAULT '',
+            cursor        TEXT    NOT NULL DEFAULT '{}',
+            creada_por    TEXT    NOT NULL DEFAULT 'persona',
+            creado        TEXT    NOT NULL,
+            actualizado   TEXT    NOT NULL,
+            FOREIGN KEY (agente_id) REFERENCES agentes(id) ON DELETE CASCADE
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_agente_rutinas_ag ON agente_rutinas(agente_id)')
+    # Las últimas 20 corridas de cada rutina (Grok): en_cola · corriendo · ok ·
+    # error · parada · omitida (la anterior seguía, o el tope por hora) · saltada
+    # (Jarvis estaba apagado). `entrada_id` = el marcador en el chat,
+    # `mensaje_id` = la respuesta del agente.
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS rutina_ejecuciones (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            rutina_id   TEXT    NOT NULL,
+            agente_id   INTEGER NOT NULL,
+            disparo     TEXT    NOT NULL,
+            estado      TEXT    NOT NULL,
+            inicio      TEXT    NOT NULL,
+            fin         TEXT,
+            entrada_id  INTEGER,
+            mensaje_id  INTEGER,
+            detalle     TEXT    NOT NULL DEFAULT '',
+            FOREIGN KEY (rutina_id) REFERENCES agente_rutinas(id) ON DELETE CASCADE
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_rutina_ejec_rut ON rutina_ejecuciones(rutina_id, id)')
+    # Bandejas de correo conectadas por IMAP (core/correo.py). La contraseña de
+    # aplicación NO va acá: vive en data/conexiones/<id>/secreto (0600).
+    # `cursor` = {uidvalidity, ultimo_uid}: lo que ya se vio.
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS conexiones_correo (
+            id             TEXT    PRIMARY KEY,
+            nombre         TEXT    NOT NULL,
+            proveedor      TEXT    NOT NULL,
+            direccion      TEXT    NOT NULL,
+            usuario        TEXT    NOT NULL,
+            servidor       TEXT    NOT NULL,
+            puerto         INTEGER NOT NULL,
+            seguridad      TEXT    NOT NULL DEFAULT 'tls',
+            carpeta        TEXT    NOT NULL DEFAULT 'INBOX',
+            intervalo      INTEGER NOT NULL DEFAULT 60,
+            estado         TEXT    NOT NULL DEFAULT 'ok',
+            detalle        TEXT    NOT NULL DEFAULT '',
+            fallas         INTEGER NOT NULL DEFAULT 0,
+            cursor         TEXT    NOT NULL DEFAULT '{}',
+            ultimo_chequeo TEXT,
+            creado         TEXT    NOT NULL
+        )
+    ''')
+    # Lo que encontró una vigilancia (un correo nuevo, un cambio de página), por
+    # rutina: dedupe por `clave` (Message-ID, uidvalidity:uid o hash de página)
+    # y `entregado` = ya se le avisó a la persona / al agente.
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS vigilancia_hallazgos (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            rutina_id   TEXT    NOT NULL,
+            conexion_id TEXT,
+            clave       TEXT    NOT NULL,
+            resumen     TEXT    NOT NULL,
+            ts          TEXT    NOT NULL,
+            entregado   INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (rutina_id, clave),
+            FOREIGN KEY (rutina_id) REFERENCES agente_rutinas(id) ON DELETE CASCADE
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_vig_hallazgos_rut ON vigilancia_hallazgos(rutina_id, id)')
+
     # ── lápidas del Web Builder v1 ───────────────────────────────────────────
     # `web_pages`, `wb_chats` y `wb_chat_mensajes` murieron con el v1 (2026-07-11)
     # pero nadie hizo el DROP: quedaron en la DB de todos los que ya la tenían,

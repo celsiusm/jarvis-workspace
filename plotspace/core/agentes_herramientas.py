@@ -14,6 +14,7 @@ import json
 import secrets
 
 from plotspace.core import agentes_flujo as F
+from plotspace.core import rutinas_herramientas as RH      # rutina_* · correo_* (core/rutinas_herramientas.py)
 from plotspace.core.agentes_pc import backend_pantalla, computadoras
 
 _MOTIVO = {'type': 'string', 'description': 'Por qué lo hacés, en una línea (se muestra si hay que pedir permiso).'}
@@ -70,7 +71,7 @@ PROPIAS = [
 
 
 def catalogo(agente: dict) -> list:
-    tools = list(PROPIAS) + list(NAVEGADOR)
+    tools = list(PROPIAS) + list(NAVEGADOR) + RH.catalogo(agente)
     if agente.get('computadora') and backend_pantalla():
         tools += PANTALLA
     return tools
@@ -109,6 +110,9 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
             d = await motor.permiso(aid, {'tool_name': F.PREFIJO_MCP + nombre, 'input': args})
             if d.get('behavior') != 'allow':
                 return _texto(d.get('message') or 'La persona no lo permitió.', True)
+
+        if nombre in RH.NOMBRES:
+            return await RH.llamar(motor, agente, nombre, args)
 
         if nombre.startswith('navegador_'):
             nav = computadoras.nav(aid)
