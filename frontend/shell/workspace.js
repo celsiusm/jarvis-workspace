@@ -635,7 +635,7 @@ function conectarEventosWs() {
       // pesados de los proyectos quemando CPU sin terminal. No se matan solos
       // (pueden ser legítimos): se avisa para que el usuario decida.
       const n = (data.procesos || []).length;
-      toast(_sbT('⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Corré ~/limpiar.sh o revisalos con ps.').replace('{n}', n),
+      toast(_sbT('⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Revisalos con ps.').replace('{n}', n),
             'warning', 9000);
     } else if (data.type === 'cuenta_agregada') {
       // Configuración → Cuentas: el watcher detectó la cuenta nueva tras el login.

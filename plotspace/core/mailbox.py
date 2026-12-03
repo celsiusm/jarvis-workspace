@@ -2,14 +2,12 @@
 # Buzón compartido en .jarvis/MAILBOX.md del proyecto: los agentes se dejan
 # mensajes append-only con el formato `- @De -> @Para: mensaje`.
 #
-# Un watcher (background task) detecta líneas nuevas.
-# La ENTREGA EN VIVO (inyectar el mensaje en la terminal del destinatario vía
-# send_to_agent) está DESACTIVADA por defecto desde 2026-06-18 (pedido del usuario:
-# interrumpía a los agentes). El watcher igual procesa permisos de Agents Live y
-# refleja la línea en el chat; solo no tipea nada en las terminales. Re-activable
-# con MAILBOX_ENTREGA_TERMINAL=on (ver _ENTREGAR_EN_TERMINAL). Cuando estaba activa,
-# la entrega era ESTRICTAMENTE 1-a-1: '@todos' nunca se inyectaba (interrumpía a
-# todos) y un destinatario ambiguo tampoco — solo match exacto o substring único.
+# Un watcher (background task) detecta líneas nuevas, las registra con estado y
+# enciende el aura del destinatario. Nada se tipea en la terminal al llegar (la
+# entrega inmediata interrumpía a los agentes y se quitó): lo que amerita
+# despertarlo (ask / HANDOFF) se le tipea en un momento idle (ver
+# _entregar_pendientes_idle). Estrictamente 1-a-1: '@todos' o un destinatario
+# ambiguo no llegan a nadie — solo match exacto o substring único.
 
 import asyncio
 import json
@@ -27,13 +25,6 @@ OFFSETS_PATH   = ruta_data('mailbox-offsets.json')
 # el momento seguro que faltaba (la entrega inmediata interrumpía, por eso se
 # apagó; la no-entrega dejaba mensajes muertos). Apagable sin código.
 _ENTREGA_IDLE = os.getenv('MAILBOX_ENTREGA_IDLE', 'on').strip().lower() in ('1', 'on', 'true', 'yes')
-
-# Inyección del mensaje en la TERMINAL del destinatario: DESACTIVADA por pedido del
-# usuario (2026-06-18). Los agentes se spameaban "leé/mirá/PERMISO …" entre ellos y
-# eso los interrumpía en pleno trabajo (sobre todo en proyectos con varios agentes).
-# El MAILBOX.md y Agents Live siguen vivos; solo NO se tipea nada en las terminales.
-# Re-activable sin tocar código: MAILBOX_ENTREGA_TERMINAL=on.
-_ENTREGAR_EN_TERMINAL = os.getenv('MAILBOX_ENTREGA_TERMINAL', 'off').strip().lower() in ('1', 'on', 'true', 'yes')
 
 # `- @Backend -> @Frontend: el endpoint quedó en /api/v2` (acepta → o ->)
 _LINEA_RE = re.compile(
@@ -318,7 +309,6 @@ def construir_avisos(destinos: list, de: str, msg: str) -> list:
 async def _entregar(project_id: int, de: str, para: str, msg: str):
     """Registra el mensaje con estado + avisa por aura; la entrega real la
     hace el ciclo idle (o el engine al despachar tarea)."""
-    from plotspace.routers.orchestrator import send_to_agent
     from plotspace.core.events import broadcaster
 
     # CANDADO CONTRA LA RE-ENTREGA DEL HISTORIAL. El offset en bytes era el
@@ -350,19 +340,7 @@ async def _entregar(project_id: int, de: str, para: str, msg: str):
     except Exception as e:
         print(f'[mailbox] no pude persistir el mensaje: {e}')
 
-    # Inyección en terminal gateada (ver _ENTREGAR_EN_TERMINAL): por defecto NO se
-    # tipea el mensaje en la terminal del destinatario — antes interrumpía al agente.
-    if _ENTREGAR_EN_TERMINAL:
-        for t in destinos:
-            try:
-                await send_to_agent(
-                    t['id'],
-                    f"📬 Mensaje de {de.strip()} (mailbox): {msg.strip()}",
-                )
-            except Exception as e:
-                print(f'[mailbox] No pude entregar a terminal {t["id"]}: {e}')
-
-    # Aviso NO intrusivo (siempre, esté o no el push): un WS por destinatario
+    # Aviso NO intrusivo: un WS por destinatario
     # concreto enciende el aura de su card — sabe que tiene mensaje sin que se
     # le tipee nada en el pane (lo consume el frontend con TerminalAura).
     for ev in construir_avisos(destinos, de, msg):

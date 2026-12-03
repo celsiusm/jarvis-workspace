@@ -65,13 +65,13 @@ def borrar_logs_legado(rutas=None) -> int:
 # El borrado accidental del repo se llevó data/jarvis.db y fue lo ÚNICO
 # irrecuperable: su única copia vivía DENTRO del árbol borrado. Snapshot
 # consistente (sqlite backup API, seguro con WAL y escrituras en vuelo) a un
-# directorio FUERA del repo + espejo best-effort en /mnt/d (sobrevive incluso
-# a la pérdida del vhdx de WSL). Rotación por cantidad, corre en el poller.
+# directorio FUERA del repo + un espejo opcional en otro disco (en WSL, p. ej.
+# /mnt/d/jarvis-backups: sobrevive a la pérdida del vhdx). Rotación por
+# cantidad, corre en el poller.
 _BACKUP_DIR = os.path.join(os.path.expanduser('~'), '.jarvis-backups')
-# Espejo configurable: el default histórico es el disco D: montado en WSL;
-# vacío = espejo desactivado a propósito (una app instalada en otra PC no
-# tiene /mnt/d).
-_BACKUP_ESPEJO = os.environ.get('JARVIS_BACKUP_ESPEJO', '/mnt/d/jarvis-backups')
+# Espejo: JARVIS_BACKUP_ESPEJO=<dir>. Sin la variable no hay espejo (el disco
+# de otra máquina no es un default que sirva para todos).
+_BACKUP_ESPEJO = os.environ.get('JARVIS_BACKUP_ESPEJO', '')
 _BACKUP_MAX = 48          # ~1 día de historia a 1 backup/30 min (la DB pesa KB)
 _BACKUP_RE = re.compile(r'^jarvis-\d{8}-\d{6}\.db$')
 

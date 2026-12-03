@@ -1593,7 +1593,7 @@
     "Modo": "Mode",
     "--- name: mi-skill description: Para qué sirve --- # Contenido de la skill": "--- name: my-skill description: What it's for --- # Skill content",
     "⚠ {a} y {b} sobre {archivo}": "⚠ {a} and {b} on {archivo}",
-    "⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Corré ~/limpiar.sh o revisalos con ps.": "⚠ {n} orphaned process(es) eating CPU in your projects (no terminal). Run ~/limpiar.sh or check them with ps.",
+    "⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Revisalos con ps.": "⚠ {n} orphaned process(es) eating CPU in your projects (no terminal). Check them with ps.",
     "✓ Cuenta agregada: {label}": "✓ Account added: {label}",
     "Demasiadas conexiones abiertas: cerrá alguna pestaña.": "Too many connections open: close a tab.",
     "Sin proyectos": "No projects",
