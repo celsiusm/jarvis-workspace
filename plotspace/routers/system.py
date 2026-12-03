@@ -28,8 +28,8 @@ import sys
 import threading
 import time
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
 from plotspace.core import agent_watch
 from plotspace.core.database import get_db
@@ -463,145 +463,6 @@ def _agentes_trabajando() -> bool:
         return False
 
 
-# ─── Discord Rich Presence ("Jugando Jarvis") ────────────────────────────────
-# La tarjeta la ARMA este backend (GET /api/system/presence: details/state ya
-# formateados, bilingüe ES/EN + conteo de agentes) y la EMPUJA al IPC de
-# Discord el lanzador Jarvis.exe (scripts/jarvis-shell.cs — el pipe
-# discord-ipc-N vive en Windows y WSL no lo alcanza). La sección visible la
-# reporta el frontend (frontend/shared/presence.js, POST /presence/state).
-
-_PRESENCE_SECCIONES = {
-    'home':        ('Inicio',      'Home'),
-    'terminals':   ('Terminales',  'Terminals'),
-    'preview':     ('Vista Web',   'Web Preview'),
-    'jarvis':      ('Jarvis',      'Jarvis'),
-    'editor':      ('Editor',      'Editor'),
-    'tasks':       ('Tareas',      'Tasks'),
-    'review':      ('Revisión',    'Review'),
-    'mobile':      ('Móvil',       'Mobile'),
-    'settings':    ('Ajustes',     'Settings'),
-}
-
-# Último estado que reportó el frontend (in-memory; se pierde al reiniciar y el
-# frontend lo re-reporta en el primer tick). Sin persistencia a propósito.
-_PRESENCE = {'seccion': None, 'locale': 'es', 'project_id': None, 'proyecto': None}
-
-# Keys de los art assets subidos al Discord Developer Portal (son
-# deployment-specific → env-overridable). El usuario subió el icono con la key
-# 'plotspace-icon-1024'; si lo renombra, alcanza con la env, sin tocar código.
-_PRESENCE_ICONO = os.environ.get('DISCORD_PRESENCE_ICON', 'plotspace-icon-1024')
-# Punto de estado (mini-icono sobre el icono): OPCIONAL, apagado por ahora
-# (pedido del usuario) → small_image vacío = Discord no lo muestra; el estado
-# igual va en la línea 2. Para prenderlo: env DISCORD_PRESENCE_DOT_ON=dot_verde
-# y DISCORD_PRESENCE_DOT_OFF=dot_gris (o volver a poner esos defaults).
-_PRESENCE_DOT_ON = os.environ.get('DISCORD_PRESENCE_DOT_ON', '')
-_PRESENCE_DOT_OFF = os.environ.get('DISCORD_PRESENCE_DOT_OFF', '')
-
-
-def formatear_seccion(seccion, locale) -> str:
-    """Línea 1 de la tarjeta: 'In Settings' / 'En Ajustes'. Sección desconocida
-    (o None, ej. recién booteado) cae a Jarvis."""
-    es, en = _PRESENCE_SECCIONES.get(seccion, ('Jarvis', 'Jarvis'))
-    return f'In {en}' if locale == 'en' else f'En {es}'
-
-
-def formatear_estado(activos, trabajando, max_t, locale) -> str:
-    """Línea 2: conteo de agentes, ej. '3 agents · 1 working (3 of 12)'. Sin
-    agentes → texto de reposo. La cláusula '· N working' se omite si nadie
-    trabaja (era ruido)."""
-    en = (locale == 'en')
-    if activos <= 0:
-        return 'Idle — no agents' if en else 'Inactivo — sin agentes'
-    if en:
-        base = f"{activos} {'agent' if activos == 1 else 'agents'}"
-        if trabajando > 0:
-            base += f' · {trabajando} working'
-        return f'{base} ({activos} of {max_t})'
-    base = f"{activos} {'agente' if activos == 1 else 'agentes'}"
-    if trabajando > 0:
-        base += f' · {trabajando} trabajando'
-    return f'{base} ({activos} de {max_t})'
-
-
-def _max_terminales() -> int:
-    # Lazy import: terminals.py ↔ orchestrator.py tienen imports circulares y
-    # system.py no debe arrastrarlos al top. 12 = MAX_TERMINALES (fallback).
-    try:
-        from plotspace.routers.terminals import MAX_TERMINALES
-        return MAX_TERMINALES
-    except Exception:
-        return 12
-
-
-def _conteo_agentes(project_id) -> tuple:
-    """(activos, trabajando) del proyecto que el usuario está mirando. 'activos'
-    = terminales activas en DB; 'trabajando' = las que agent_watch ve en fase
-    'trabajando' (misma señal que el brillo de la card)."""
-    if project_id is None:
-        return (0, 0)
-    tids = _terminales_activas_de(project_id)
-    trabajando = 0
-    try:
-        for tid in tids:
-            st = agent_watch._estados.get(tid)
-            if st and st.get('fase') == 'trabajando':
-                trabajando += 1
-    except Exception:
-        pass
-    return (len(tids), trabajando)
-
-
-def _set_presence(payload: dict) -> None:
-    """Guarda lo que reporta el frontend (POST /presence/state), normalizado."""
-    seccion = payload.get('seccion')
-    _PRESENCE['seccion'] = str(seccion) if seccion else None
-    _PRESENCE['locale'] = 'en' if payload.get('locale') == 'en' else 'es'
-    if payload.get('locale') in ('en', 'es'):
-        # El idioma también lo usan los textos que nacen en el server (avisos
-        # del orquestador, avisos del enjambre): core/idioma_ui.
-        from plotspace.core import idioma_ui
-        idioma_ui.fijar(payload['locale'])
-    pid = payload.get('project_id')
-    if isinstance(pid, bool):            # True==1: no dejar que un bool se cuele
-        pid = None
-    elif isinstance(pid, int):
-        pass
-    elif isinstance(pid, str) and pid.isdigit():
-        pid = int(pid)
-    else:
-        pid = None
-    _PRESENCE['project_id'] = pid
-    proy = payload.get('proyecto')
-    _PRESENCE['proyecto'] = str(proy)[:64] if proy else None
-
-
-def _payload_presence() -> dict:
-    """Contenido de la tarjeta que consume el lanzador (GET /presence)."""
-    st = _PRESENCE
-    locale = st.get('locale') or 'es'
-    activos, trabajando = _conteo_agentes(st.get('project_id'))
-    if trabajando > 0:
-        small_text = f'{trabajando} working' if locale == 'en' else f'{trabajando} trabajando'
-    else:
-        small_text = 'Idle' if locale == 'en' else 'Inactivo'
-    return {
-        'app':          'Jarvis',
-        'details':      formatear_seccion(st.get('seccion'), locale),
-        'state':        formatear_estado(activos, trabajando, _max_terminales(), locale),
-        'large_image':  _PRESENCE_ICONO,
-        'large_text':   'Jarvis',
-        # Punto de estado (asset OPCIONAL): verde = alguien trabaja, gris = reposo.
-        # Vacío si no se subieron los assets → Discord no muestra el mini-icono.
-        'small_image':  _PRESENCE_DOT_ON if trabajando > 0 else _PRESENCE_DOT_OFF,
-        'small_text':   small_text,
-        'agentes_activos':    activos,
-        'agentes_trabajando': trabajando,
-        'max':          _max_terminales(),
-        'proyecto':     st.get('proyecto'),
-        'locale':       locale,
-    }
-
-
 # ─── Canary de arranque (gate del restart) ───────────────────────────────────
 
 def _canary_import(modulo: str = 'plotspace.main') -> tuple:
@@ -823,21 +684,14 @@ def ready():
     return {'ready': _server_listo()}
 
 
-@router.post("/presence/state")
-async def presence_state(payload: dict):
-    """El frontend reporta en qué sección está + idioma + proyecto actual
-    (in-memory). Lo consume Jarvis.exe para la Rich Presence de Discord.
-    Token-gated (vía /api/). Nunca falla: cualquier payload raro se normaliza."""
-    _set_presence(payload or {})
-    return {'ok': True}
-
-
-@router.get("/presence")
-async def presence():
-    """Contenido de la tarjeta 'Jugando Jarvis' de Discord. Lo poletea Jarvis.exe
-    cada ~15s y lo empuja al IPC de Discord (el pipe vive en Windows). El conteo
-    de agentes toca DB → to_thread para no pisar el event loop de las terminales."""
-    return await asyncio.to_thread(_payload_presence)
+@router.post("/idioma")
+async def reportar_idioma(payload: dict):
+    """El frontend reporta el idioma de la UI (al arrancar y en cada cambio):
+    lo usan los textos que nacen en el server (core/idioma_ui.L). Antes viajaba
+    en el latido de la Rich Presence de Discord, que se eliminó con Jarvis.exe.
+    Nunca falla: un valor raro se normaliza."""
+    from plotspace.core import idioma_ui
+    return {'ok': True, 'lang': idioma_ui.fijar((payload or {}).get('lang'))}
 
 
 @router.post("/restart")

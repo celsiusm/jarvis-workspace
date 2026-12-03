@@ -34,7 +34,7 @@ import sys
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
-# ─── Lado worker (proceso hijo: python -m backend.core.stt_proc) ─────────────
+# ─── Lado worker (proceso hijo: python -m plotspace.core.stt_proc) ─────────────
 
 def _atender(req: dict, inferir) -> dict:
     """Un request del protocolo → response. PURA respecto de I/O (el `inferir`

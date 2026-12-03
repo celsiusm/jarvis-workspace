@@ -95,7 +95,8 @@ Every new visible text needs its entry — with English on, nothing may stay in 
   sent to the backend. There, call `JarvisI18n.t('frase {x}').replace('{x}', v)`.
 - Text born on the SERVER and shown as-is (chat notices, orchestrator
   reply) is localized there with `plotspace.core.idioma_ui.L(es, en)`; the frontend
-  reports the UI language via presence and each chat request. Plain error `detail`s
+  reports the UI language (`POST /api/system/idioma` on boot and on
+  `jarvis:lang`, + each chat request). Plain error `detail`s
   just need a dict entry.
 
 ## Rules

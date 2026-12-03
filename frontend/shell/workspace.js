@@ -2,6 +2,20 @@
 
 // projectId es mutable: cambia al navegar entre proyectos sin recargar
 let projectId = new URLSearchParams(location.search).get('id');
+
+// El idioma de la UI también lo usan los textos que nacen en el server
+// (core/idioma_ui): se lo contamos al arrancar y en cada cambio.
+function _reportarIdioma() {
+  try {
+    const lang = window.JarvisI18n?.lang?.() === 'en' ? 'en' : 'es';
+    fetch('/api/system/idioma', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang }), keepalive: true,
+    }).catch(() => {});
+  } catch (_) {}
+}
+_reportarIdioma();
+window.addEventListener('jarvis:lang', _reportarIdioma);
 window.JarvisCliInstalar?.init?.({ proyectoId: () => projectId });
 const _bootstrapNuevo = new URLSearchParams(location.search).get('launcher') === 'nuevo';
 if (!projectId && !_bootstrapNuevo) location.href = '/';

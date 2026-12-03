@@ -127,7 +127,7 @@ def test_loop_degradado():
 
 
 def test_main_module_fuerza_asyncio():
-    # `python -m backend` es el arranque a prueba de olvidos: hornea loop=asyncio.
+    # `python -m plotspace` es el arranque a prueba de olvidos: hornea loop=asyncio.
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     src = open(os.path.join(repo, 'plotspace', '__main__.py'), encoding='utf-8').read()
     assert ("loop='asyncio'" in src) or ('loop="asyncio"' in src)

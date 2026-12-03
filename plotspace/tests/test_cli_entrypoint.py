@@ -81,7 +81,7 @@ def test_si_el_motor_nunca_contesta_no_queda_colgado(monkeypatch, capsys):
 
 def test_la_raiz_contiene_el_producto():
     raiz = cli._raiz()
-    assert os.path.isdir(os.path.join(raiz, 'backend'))
+    assert os.path.isdir(os.path.join(raiz, 'plotspace'))
     assert os.path.isdir(os.path.join(raiz, 'frontend'))
 
 

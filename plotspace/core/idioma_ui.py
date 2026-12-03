@@ -3,7 +3,8 @@
 El frontend traduce su propio chrome (shared/i18n.js), pero hay texto que NACE
 en el server y se muestra tal cual: los avisos del orquestador al chat y la
 respuesta misma del orquestador (un LLM). Para esos, el server necesita saber qué idioma eligió el
-usuario: lo reporta el frontend (presence + cada pedido al chat) y queda acá,
+usuario: lo reporta el frontend (POST /api/system/idioma al arrancar y en cada
+cambio, + cada pedido al chat) y queda acá,
 persistido en data/ui-lang para que un reinicio no vuelva al default.
 
 `L(es, en)` elige la variante según el idioma actual.

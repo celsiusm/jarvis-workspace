@@ -93,14 +93,6 @@ The shared memory of the swarm. Each memory is a node, grouped into constellatio
   <img src="docs/images/memory-graph.png?v=2" alt="Memory graph — four memories grouped in an Environment · WSL & Git constellation, with List, Graph, Live and Summary tabs" width="800">
 </p>
 
-### Live on Discord
-
-Windows only: the launcher (`Jarvis.exe`) pushes your fleet to Discord — live activity, agent count and uptime while the swarm works.
-
-<p align="center">
-  <img src="docs/images/discord-presence.png" alt="Discord Rich Presence — playing Jarvis, in Terminals, 1 agent (1 of 12), 2:38:07" width="450">
-</p>
-
 ### Your accounts, not ours
 
 ⚙ → **Accounts**. Several logins per CLI — Claude Code, Codex, Grok Build, Antigravity, OpenCode, Qwen Code, Pi, Cursor — and you switch without logging in again. Native sessions show up even if you never clicked Connect. Rate-limit? It rotates. Can't see yours? **Run diagnostics** tells you where Jarvis looked.

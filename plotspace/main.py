@@ -111,7 +111,7 @@ async def _startup():
     _loop = system.nombre_event_loop()
     if _loop == 'uvloop':
         print('[startup] ⚠️  EVENT LOOP = uvloop — el tipeo de las terminales se '
-              'cortará ~0.4-1s cada tanto. Reiniciá con `python -m backend` (o '
+              'cortará ~0.4-1s cada tanto. Reiniciá con `python -m plotspace` (o '
               '`--loop asyncio`, o el botón "Actualizar ahora" de la UI).')
     else:
         print(f'[startup] event loop = {_loop} ✓ (sin stall)')

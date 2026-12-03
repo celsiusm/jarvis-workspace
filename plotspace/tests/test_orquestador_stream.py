@@ -48,7 +48,7 @@ def test_message_no_primero():
 
 
 if __name__ == "__main__":
-    # corrida directa: python -m backend.tests.test_orquestador_stream
+    # corrida directa: python -m plotspace.tests.test_orquestador_stream
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):
             fn(); print(f"  OK {name}")
