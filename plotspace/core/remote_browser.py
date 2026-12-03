@@ -96,6 +96,11 @@ class _Pool:
                 from playwright.async_api import async_playwright
                 if self._pw is None:
                     self._pw = await async_playwright().start()
+                exe = os.environ.get('JARVIS_CHROMIUM')   # un Chromium propio, igual que los Agentes
+                if exe:
+                    self._browser = await self._pw.chromium.launch(
+                        headless=True, executable_path=exe, args=_args_chromium())
+                    return self._browser
                 try:
                     self._browser = await self._pw.chromium.launch(
                         headless=True, channel=_CHANNEL, args=_args_chromium())
