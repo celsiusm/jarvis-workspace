@@ -754,6 +754,40 @@ def test_ciclo_no_escanea_procesos_por_el_mismo_puerto_ajeno_cada_tick(monkeypat
     _reset_estado()
 
 
+def test_el_propio_jarvis_nunca_es_dev_server_de_su_repo(monkeypatch):
+    """Jarvis en un puerto que no es PUERTO_JARVIS (`uvicorn --port 5831` sin
+    JARVIS_PORT) con su propio repo registrado como proyecto: el escaneo de
+    LISTEN lo atribuía por cwd y lo anunciaba como dev server (menú de
+    localhost, auto-preview, allowlist de loopback). Reproducido en sandbox."""
+    import asyncio
+    import os as _os
+    _reset_estado()
+    puerto = 5831 if dd.PUERTO_JARVIS != 5831 else 5832
+    monkeypatch.setattr(dd, '_rows_activas', lambda: [])
+    monkeypatch.setattr(dd, '_proyectos_rows', lambda: [{'id': 5, 'ruta': '/repo/jarvis'}])
+    monkeypatch.setattr(dd, '_listen_firmas', lambda: {puerto: 'inode-jarvis'})
+    monkeypatch.setattr(dd, '_ss_listeners', lambda: [{'port': puerto, 'pid': _os.getpid()}])
+    monkeypatch.setattr(dd, '_pane_pids_por_terminal', lambda rows: {})
+    monkeypatch.setattr(dd, '_proceso_es_login_cli', lambda pid: False)
+    monkeypatch.setattr(dd, '_cwd_de_pid', lambda pid: '/repo/jarvis')
+    monkeypatch.setattr(dd, '_persistir_estado', lambda: None)
+
+    async def _vivo(url):
+        return True
+    monkeypatch.setattr(dd, '_puerto_vivo', _vivo)
+    asyncio.run(dd._ciclo())
+    assert dd.urls_detectadas(5) == []
+    _reset_estado()
+
+
+def test_puerto_jarvis_sale_de_escucha_como_uvicorn():
+    from plotspace.core import escucha
+    argv = ['/v/lib/uvicorn/__main__.py', 'plotspace.main:app', '--port', '5831']
+    assert escucha.puerto_actual(argv, {}) == 5831
+    assert escucha.puerto_actual(['x'], {'JARVIS_PORT': '5432'}) == 5432
+    assert escucha.puerto_actual(['x'], {}) == 3000
+
+
 def test_listeners_dedupean_ipv4_e_ipv6(monkeypatch):
     # Un mismo dev server bindea :: y 0.0.0.0 → dos conexiones, un solo server.
     # Sin de-dupe, el menú de localhost mostraría la misma URL dos veces.

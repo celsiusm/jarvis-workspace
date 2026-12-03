@@ -14,6 +14,7 @@ se entera acá.
 
 Cada aserción tiene al lado el bug que evita.
 """
+import asyncio
 import os
 import subprocess
 import sys
@@ -332,11 +333,46 @@ def test_la_foto_cacheada_ahorra_forks_y_tmux_caido_es_none(monkeypatch):
     b.actividad_panes(max_edad=5.0)
     b.pid_de_terminal(1)                 # max_edad propia (2 s): reusa la misma foto
     assert len(f.llamadas) == 1
-    b.titulos_vivos()                    # las lecturas directas van siempre frescas
+    b.titulos_vivos(max_edad=0)          # max_edad=0 → siempre fresca
     assert len(f.llamadas) == 2
     _fake(monkeypatch, default=(1, ''))
     b2 = TmuxBackend()
     assert b2.comandos_vivos() is None and b2.actividad_panes() is None and b2.titulos_vivos() == {}
+
+
+def test_titulos_y_comandos_reusan_la_foto_reciente(monkeypatch):
+    # La UI pollea títulos (terminal-titles, /api/agentes) cada ~3 s POR
+    # PESTAÑA: con una foto de < 1 s (la que agent_watch saca cada segundo) no
+    # hace falta otro `list-panes`. Medido con 3 pestañas: 148 → ~60 forks/min.
+    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\tTrabajando\n'))
+    b = TmuxBackend()
+    b.actividad_panes(max_edad=0.9)
+    assert b.titulos_vivos() == {'jarvis_1': 'Trabajando'}
+    assert b.comandos_vivos() == {'jarvis_1': 'claude'}
+    assert len(f.llamadas) == 1
+    # Vencida (> EDAD_FOTO_LECTURAS) → fresca.
+    b._foto = (b._foto[0] - tb.EDAD_FOTO_LECTURAS - 0.1, b._foto[1])
+    b.titulos_vivos()
+    assert len(f.llamadas) == 2
+
+
+def test_crear_y_matar_invalidan_la_foto(monkeypatch, tmp_path):
+    # Tras crear o matar una sesión, la foto cacheada miente (le falta o le
+    # sobra una): la próxima lectura tiene que ir a tmux.
+    f = _fake(monkeypatch, {'has-session': (1, '')},
+              default=(0, 'jarvis_1\t11\t1700000000\tbash\tvm\n'))
+    b = TmuxBackend()
+    b.titulos_vivos()
+    assert b._foto is not None
+    assert b.crear(EspecSesion(terminal_id=2, cwd=str(tmp_path)))
+    assert b._foto is None
+    b.titulos_vivos()
+    assert b._foto is not None
+    asyncio.run(b.matar(1))
+    assert b._foto is None
+    b.titulos_vivos()
+    b.matar_sesion_por_nombre('jarvis_9')
+    assert b._foto is None
 
 
 def test_listar_sesiones(monkeypatch):

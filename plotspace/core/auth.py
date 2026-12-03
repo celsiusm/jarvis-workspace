@@ -203,7 +203,15 @@ def token_requerido() -> bool:
         return False
     if modo != 'auto':
         return True
-    return not _es_loopback(host_de_escucha())
+    if not _es_loopback(host_de_escucha()):
+        return True
+    # Configuración ambigua (dos --host, UVICORN_HOST…): falla cerrado. Ver
+    # escucha.hosts_posibles — a loopback nunca se le pide token igual.
+    try:
+        from plotspace.core.escucha import hosts_posibles
+        return any(not _es_loopback(h) for h in hosts_posibles())
+    except Exception:
+        return False
 
 
 def _ruta_token() -> str:

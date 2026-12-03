@@ -90,6 +90,39 @@ def test_invariante_es_servible():
     assert pf._es_servible('/tmp/otro_proyecto/src/app.py') is True
 
 
+def test_env_del_repo_es_el_de_plotspace():
+    # El alias backend/ se retiró: el .env vivo es plotspace/.env. Con la ruta
+    # vieja, un symlink con otro nombre hacia él no lo frenaba el realpath.
+    assert pf._JARVIS_ENV == os.path.join(pf._JARVIS_ROOT, 'plotspace', '.env')
+
+
+def test_symlink_con_otro_nombre_a_un_env_no_se_lee():
+    client, pid = _proyecto_con({'config/.env': 'GROQ_API_KEY=gsk_' + 'x' * 20, 'ok.txt': 'hola'})
+    d = pf._get_project_path(pid)
+    os.symlink(os.path.join(d, 'config', '.env'), os.path.join(d, 'notas.txt'))
+    assert client.get(f'/api/projects/{pid}/files/read?path=notas.txt').status_code == 403
+    assert client.get(f'/api/projects/{pid}/files/read?path=ok.txt').status_code == 200
+
+
+def test_review_file_no_sirve_secretos():
+    # /review/file DEVUELVE el contenido del working tree (el diff de Monaco):
+    # tenía el anti-traversal pero no el guard de secretos que sí tiene /files/read.
+    import subprocess
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from plotspace.routers import review
+    _client, pid = _proyecto_con({'.env': 'ANTHROPIC_API_KEY=sk-ant-' + 'x' * 20, 'app.py': 'print(1)\n'})
+    d = pf._get_project_path(pid)
+    subprocess.run(['git', 'init', '-q'], cwd=d, check=True)
+    app = FastAPI()
+    app.include_router(review.router)
+    client = TestClient(app)
+    r = client.get(f'/api/projects/{pid}/review/file', params={'path': '.env'})
+    assert r.status_code == 403 and 'sk-ant-' not in r.text
+    r = client.get(f'/api/projects/{pid}/review/file', params={'path': 'app.py'})
+    assert r.status_code == 200 and r.json()['modified'] == 'print(1)\n'
+
+
 if __name__ == '__main__':
     import traceback
     fallos = 0

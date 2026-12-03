@@ -173,9 +173,9 @@ def registrar_escritura(pid, tid, nombre, path, antes='', despues='', ts=None):
 # reescribieran, y el guard de commits quedaba un rato sin dueños que defender.
 # `ts` es reloj de pared (time.time()), así que sobrevive intacto al re-exec.
 
-RUTA_SNAPSHOT = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    'data', 'swarm-territorio.json')
+# ruta_data: con JARVIS_DATA_DIR el snapshot iba al data/ del REPO.
+from plotspace.core.datadir import ruta_data as _ruta_data
+RUTA_SNAPSHOT = _ruta_data('swarm-territorio.json')
 
 
 def guardar_snapshot(ruta=None, ahora=None) -> int:

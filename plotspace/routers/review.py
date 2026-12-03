@@ -150,6 +150,30 @@ def atribuir_cambios(archivos_cambiados: list, duenos: list) -> dict:
     return {'agentes': agentes, 'sin_atribuir': sin_atribuir}
 
 
+def sumar_autoria(vivos: list, autores: dict, activas: dict = None) -> list:
+    """Dueños vivos (agent_live) + la autoría DURABLE (core/autoria) de los
+    archivos que hoy no tienen dueño vigente. Puro. Los vivos van primero
+    (atribuir_cambios: el primer dueño gana); un autor que no está entre los
+    vivos (su propiedad venció o el server se reinició — el libro de la
+    provenance vive en memoria) recupera su grupo. `activas` = {tid: nombre}:
+    como duenos_con_libro, solo terminales que siguen activas."""
+    out = [{'terminal_id': d['terminal_id'], 'nombre': d['nombre'],
+            'archivos': list(d.get('archivos') or [])} for d in vivos]
+    por_tid = {d['terminal_id']: d for d in out}
+    ya = {_norm_path(p) for d in out for p in d['archivos']}
+    for path, a in sorted((autores or {}).items(), key=lambda kv: kv[1].get('ts', 0)):
+        if _norm_path(path) in ya or (activas is not None and a['tid'] not in activas):
+            continue
+        g = por_tid.get(a['tid'])
+        if g is None:
+            nombre = (activas or {}).get(a['tid']) or a.get('nombre') or ''
+            g = por_tid[a['tid']] = {'terminal_id': a['tid'], 'nombre': nombre, 'archivos': []}
+            out.append(g)
+        g['archivos'].append(path)
+        ya.add(_norm_path(path))
+    return out
+
+
 def expandir_carpetas_untracked(entradas: list, propios: set, listar) -> list:
     """PURA (listar inyectado). `git status --porcelain` reports a new folder as
     ONE row («web/»). A folder holding a file some agent owns is replaced by its
@@ -199,14 +223,21 @@ def duenos_con_libro(vivos: list, libro: list, activas: dict) -> list:
 
 
 def _duenos_para(project_id: int) -> list:
-    """Mapeo dueño→archivos del proyecto: el estado VIVO de agent_live + el libro
-    de la provenance para lo que ya venció (duenos_con_libro).
+    """Mapeo dueño→archivos del proyecto: el estado VIVO de agent_live, el libro
+    de la provenance para lo que ya venció (duenos_con_libro) y la autoría
+    durable de core/autoria para lo que el libro no sabe (el libro vive en
+    memoria: tras un reinicio, o un corte sin shutdown, queda vacío).
     Aislado en una función para poder mockearlo en los tests (seam)."""
-    from plotspace.core import agent_live, provenance
+    from plotspace.core import agent_live, autoria, provenance
     rows = agent_live._rows_de(project_id)
     snap = agent_live.snapshot(project_id, rows)
     activas = {r['tid']: r['tnombre'] for r in rows}
-    return duenos_con_libro(duenos_desde_snapshot(snap), provenance.ediciones(pid=project_id), activas)
+    out = duenos_con_libro(duenos_desde_snapshot(snap), provenance.ediciones(pid=project_id), activas)
+    try:
+        autores = autoria.autores(project_id)
+    except Exception:
+        autores = {}
+    return sumar_autoria(out, autores, activas)
 
 
 def _cap_diff(diff: str) -> str:
@@ -250,8 +281,8 @@ def review_por_agente(project_id: int):
 
     # Tracked: working tree vs HEAD (staged + unstaged), igual semántica que GET /review.
     # core.quotepath=false: paths unicode sin escapar a octal.
-    _, name_status = _git(cwd, '-c', 'core.quotepath=false',
-                          'diff', 'HEAD', '--name-status')
+    rc_diff, name_status = _git(cwd, '-c', 'core.quotepath=false',
+                                'diff', 'HEAD', '--name-status')
     for linea in name_status.splitlines():
         partes = linea.split('\t')
         if len(partes) < 2 or not partes[0]:
@@ -265,9 +296,20 @@ def review_por_agente(project_id: int):
                                    'diff': _cap_diff(diff)})
 
     # Untracked: archivos nuevos completos (status '??', como en git status --porcelain).
-    _, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
+    rc_status, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
     untracked = [l[3:].strip() for l in porcelain.splitlines()
                  if l.startswith('??') and len(l) > 3]
+    # La autoría de lo que ya no está cambiado (commiteado o revertido) se va:
+    # así el libro se poda solo. SOLO con git respondiendo bien — con un git
+    # caído la lista vendría vacía y se borraría la autoría de todo el proyecto.
+    if rc_diff == 0 and rc_status == 0:
+        try:
+            from plotspace.core import autoria
+            cambiados = {_norm_path(l[3:].split(' -> ')[-1].strip().strip('"'))
+                         for l in porcelain.splitlines() if len(l) > 3}
+            autoria.podar_proyecto(project_id, cambiados)
+        except Exception:
+            pass
     # A NEW folder is one porcelain row («web/»): when an agent wrote inside it,
     # list its files one by one so each one reaches its owner's group.
     duenos = _duenos_para(project_id)
@@ -849,6 +891,13 @@ def review_file(project_id: int, path: str = Query(...)):
     rel = _path_relativo_seguro(cwd, path)
     if rel is None:
         raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
+    # El mismo guard de secretos que el API de archivos: este endpoint DEVUELVE
+    # el contenido, así que con el repo de Jarvis como proyecto servía
+    # data/acceso-token, data/proveedores.json o plotspace/.env por la puerta de
+    # al lado del /files/read que los bloquea.
+    from plotspace.routers.projects_files import _es_servible
+    if not _es_servible(os.path.join(cwd, rel)):
+        raise HTTPException(status_code=403, detail="Archivo protegido")
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
         raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))

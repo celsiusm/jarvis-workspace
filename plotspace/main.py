@@ -359,6 +359,8 @@ async def _shutdown():
         _prov.guardar_snapshot()
         from plotspace.core import territorio as _terr
         _terr.guardar_snapshot()
+        from plotspace.core import autoria as _aut
+        _aut.guardar()
     except Exception:
         pass
 

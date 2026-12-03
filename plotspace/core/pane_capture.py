@@ -35,11 +35,82 @@ _cache: dict = {}          # terminal_id → (timestamp_monotonic, texto, wall_d
 _locks: dict = {}          # terminal_id → asyncio.Lock (evita capturas duplicadas concurrentes)
 
 
+_VENTANA_LOTE_S = 0.01     # cuánto se espera a que lleguen las capturas "hermanas"
+
+
+class _Lote:
+    """Junta en UN comando del motor las capturas pedidas casi a la vez.
+
+    agent_watch pide TODAS sus pantallas con un gather cada segundo; antes cada
+    una era un proceso `tmux capture-pane` (con 6 agentes trabajando, 6 forks/s
+    y ~18 ms de CPU por segundo solo en clientes tmux). Ahora las que llegan
+    dentro de `_VENTANA_LOTE_S` salen en un solo `capturar_varios`. Una sola
+    pedida, un motor sin lote (`capturar_varios` → {}) o una terminal que el
+    lote no pudo leer van por `capturar_async` como siempre — mismo texto."""
+
+    def __init__(self):
+        self._loop = None
+        self._pend: dict = {}      # terminal_id → Future
+        self._tareas: set = set()  # refs fuertes (asyncio guarda weakrefs)
+
+    def pedir(self, terminal_id: int) -> asyncio.Future:
+        loop = asyncio.get_running_loop()
+        if self._loop is not loop:          # otro loop (tests con asyncio.run)
+            self._loop, self._pend = loop, {}
+        fut = self._pend.get(terminal_id)
+        if fut is None:
+            fut = self._pend[terminal_id] = loop.create_future()
+            if len(self._pend) == 1:
+                loop.call_later(_VENTANA_LOTE_S, self._lanzar, loop)
+        return fut
+
+    def _lanzar(self, loop):
+        t = loop.create_task(self._vaciar())
+        self._tareas.add(t)
+        t.add_done_callback(self._tareas.discard)
+
+    async def _vaciar(self):
+        pend, self._pend = self._pend, {}
+        if not pend:
+            return
+        try:
+            motor = motor_terminales()
+            tids = list(pend)
+            res: dict = {}
+            if len(tids) > 1:
+                try:
+                    res = await asyncio.to_thread(motor.capturar_varios, tids, LINEAS_PANE, True) or {}
+                except Exception:
+                    res = {}
+
+            async def una(tid):
+                texto = res.get(tid)
+                if texto is None:
+                    try:
+                        texto = await motor.capturar_async(tid, LINEAS_PANE, unir=True)
+                    except Exception:
+                        texto = ''
+                fut = pend[tid]
+                if not fut.done():
+                    fut.set_result(texto or '')
+            await asyncio.gather(*[una(t) for t in tids])
+        finally:
+            # Nunca dejar a un poller esperando para siempre.
+            for fut in pend.values():
+                if not fut.done():
+                    fut.set_result('')
+
+
+_lote = _Lote()
+
+
 async def _capturar_directo(terminal_id: int) -> str:
-    """La pantalla cruda, sin cache — la sirve el motor de terminales. Con las
-    líneas que el ancho de la card partió UNIDAS: todos los que leen esta
-    captura buscan texto (una pregunta, una URL, un límite), no la grilla."""
-    return await motor_terminales().capturar_async(terminal_id, LINEAS_PANE, unir=True)
+    """La pantalla cruda, sin cache — la sirve el motor de terminales (en lote
+    con las que se pidieron a la vez, ver _Lote), con las líneas que el ancho de
+    la card partió UNIDAS (tmux -J): todos los que leen esta captura buscan
+    texto (una pregunta, una URL, un límite), no la grilla. shield: si quien
+    espera se cancela (wait_for), el futuro compartido del lote sigue en pie."""
+    return await asyncio.shield(_lote.pedir(terminal_id))
 
 
 async def _actividad(terminal_id: int):

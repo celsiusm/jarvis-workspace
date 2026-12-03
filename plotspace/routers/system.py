@@ -577,6 +577,8 @@ def _reexec():
         _prov.guardar_snapshot()
         from plotspace.core import territorio as _terr
         _terr.guardar_snapshot()
+        from plotspace.core import autoria as _aut
+        _aut.guardar()
     except Exception:
         pass
     os.chdir(_REPO_ROOT)

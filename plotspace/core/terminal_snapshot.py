@@ -15,6 +15,7 @@ import asyncio
 import os
 import shlex
 import subprocess
+import time
 
 from plotspace.core.database import get_db
 from plotspace.core.terminal_backend import backend
@@ -59,31 +60,85 @@ def _shells_activos():
     return [(r['id'], r['ruta']) for r in rows]
 
 
-def _snapshot_uno(terminal_id: int, project_path: str):
+def _snapshot_uno(terminal_id: int, project_path: str) -> bool:
+    """Captura y escribe el snapshot. True si quedó escrito."""
+    # Carpeta del proyecto borrada en disco: NO resucitarla. ruta_snapshot hace
+    # makedirs, así que sin esto un proyecto borrado reaparecía vacío (con solo
+    # .workspace/snapshots adentro) a los 20 s.
+    if not os.path.isdir(project_path or ''):
+        return False
     try:
         cap = backend().capturar(terminal_id, lineas=SNAP_LINEAS,
                                  con_escapes=True) or ''
     except Exception:
-        return
+        return False
     if not cap.strip():
-        return                       # pane vacío → no pisar un snapshot bueno con nada
+        return False                 # pane vacío → no pisar un snapshot bueno con nada
     cap = cap.rstrip('\n') + '\n'    # sin la cola de líneas en blanco del capture
     try:
         with open(ruta_snapshot(project_path, terminal_id), 'w',
                   encoding='utf-8', errors='replace') as f:
             f.write(cap)
     except Exception:
-        pass
+        return False
+    return True
+
+
+# terminal_id → time.time() de ANTES del último snapshot escrito. Con la foto de
+# actividad del motor (la misma `list-panes` que usa pane_capture) un shell
+# QUIETO desde su último snapshot no se vuelve a capturar: antes eran N capturas
+# de 800 líneas + N escrituras a disco cada 20 s aunque nadie tocara nada.
+_ultimo_snap: dict = {}
+
+
+def hace_falta_snapshot(actividad, wall_ultimo, existe: bool) -> bool:
+    """¿Re-capturar este shell? Pura. Sí si nunca se guardó (o el archivo ya no
+    está), si el motor no sabe su actividad (None → como antes) o si tuvo salida
+    desde el último snapshot."""
+    if wall_ultimo is None or not existe:
+        return True
+    from plotspace.core.pane_capture import quieta_desde
+    return not quieta_desde(actividad, wall_ultimo)
+
+
+def _ronda_snapshots():
+    """Una pasada del poller (en un thread): solo los shells que cambiaron."""
+    shells = _shells_activos()
+    vivos = {tid for tid, _ in shells}
+    for tid in list(_ultimo_snap):
+        if tid not in vivos:
+            _ultimo_snap.pop(tid, None)
+    if not shells:
+        return 0
+    motor = backend()
+    try:
+        foto = motor.actividad_panes(1.0) or {}
+    except Exception:
+        foto = {}
+    escritos = 0
+    for tid, ruta in shells:
+        try:
+            existe = os.path.exists(os.path.join(ruta, '.workspace', 'snapshots',
+                                                 f'terminal_{tid}.snap'))
+        except Exception:
+            existe = False
+        if not hace_falta_snapshot(foto.get(motor.nombre_sesion(tid)),
+                                   _ultimo_snap.get(tid), existe):
+            continue
+        wall = time.time()           # ANTES de capturar: lo que salga durante cuenta
+        if _snapshot_uno(tid, ruta):
+            _ultimo_snap[tid] = wall
+            escritos += 1
+    return escritos
 
 
 async def poller_snapshots():
-    """Cada INTERVALO_S guarda el scrollback de cada shell activo (todo en threads
-    para no tocar el event loop). Nunca crashea el server."""
+    """Cada INTERVALO_S guarda el scrollback de cada shell activo que tuvo
+    salida (todo en un thread para no tocar el event loop). Nunca crashea el
+    server."""
     while True:
         try:
-            shells = await asyncio.to_thread(_shells_activos)
-            for tid, ruta in shells:
-                await asyncio.to_thread(_snapshot_uno, tid, ruta)
+            await asyncio.to_thread(_ronda_snapshots)
         except Exception as e:
             print(f'[snapshot] error en el poller: {e}')
         await asyncio.sleep(INTERVALO_S)

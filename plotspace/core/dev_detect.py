@@ -37,7 +37,12 @@ from plotspace.core.terminal_backend import backend, TODO_EL_SCROLLBACK
 # referencias al dashboard (curl a la API, instrucciones de tareas), no un dev
 # server del proyecto — y además uvicorn ya lo ocupa, nada más puede bindearlo.
 # En modo app el shell lo elige dinámico vía JARVIS_PORT (default histórico 3000).
-PUERTO_JARVIS = int(os.environ.get('JARVIS_PORT', '3000'))
+# Se resuelve como uvicorn (core/escucha): con `uvicorn --port 5831` y sin
+# JARVIS_PORT, el viejo env-o-3000 dejaba al propio Jarvis anunciado como dev
+# server del proyecto que es su repo (menú de localhost, auto-preview y la
+# allowlist de loopback del Web Preview).
+from plotspace.core.escucha import puerto_actual as _puerto_actual
+PUERTO_JARVIS = _puerto_actual()
 
 # Metro (Expo): en proyectos Expo lo maneja Mobile Preview, no el Web Preview.
 PUERTO_METRO = 8081
@@ -1000,10 +1005,13 @@ async def _ciclo():
     ruta_de = {p['id']: p.get('ruta') for p in proyectos}
     listeners = await asyncio.to_thread(_ss_listeners)
     pane_pids = await asyncio.to_thread(_pane_pids_por_terminal, rows)
+    yo = os.getpid()
     for lst in listeners:
         port = lst['port']
         if port not in candidatos:
             continue
+        if lst['pid'] == yo:
+            continue   # el propio Jarvis (sea cual sea su puerto) nunca es un dev server
         if _proceso_es_login_cli(lst['pid']):
             continue   # callback efímero de un login OAuth (gemini/codex), no un dev server
         info = _atribuir_puerto(lst['pid'], pane_pids, proyectos)

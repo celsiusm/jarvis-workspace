@@ -457,9 +457,10 @@ def reset():
 # ventana y por tamaño, y ni guardar ni cargar pueden romper nada (el reinicio y
 # el arranque mandan sobre esto).
 
-RUTA_SNAPSHOT = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    'data', 'swarm-provenance.json')
+# ruta_data: con JARVIS_DATA_DIR (app instalada, Docker, sandboxes) el libro
+# iba a parar al data/ del REPO en vez del directorio de datos activo.
+from plotspace.core.datadir import ruta_data as _ruta_data
+RUTA_SNAPSHOT = _ruta_data('swarm-provenance.json')
 # Más viejo que esto ya no arma ningún grupo (la ventana de convergencia es de
 # 30 min): guardarlo sería resucitar vínculos muertos al arrancar.
 VENTANA_SNAPSHOT_S = 3600
