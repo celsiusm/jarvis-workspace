@@ -26,7 +26,7 @@
     command:      { label: 'Comando',       uno: 'comando',       varios: 'comandos' },
     agent:        { label: 'Agente',        uno: 'agente',        varios: 'agentes' },
     rules:        { label: 'Reglas',        uno: 'regla',         varios: 'reglas' },
-    instructions: { label: 'Instrucciones', uno: 'instrucciones', varios: 'instrucciones' },
+    instructions: { label: 'Instrucciones', uno: 'archivo de instrucciones', varios: 'archivos de instrucciones' },
     config:       { label: 'Config',        uno: 'config',        varios: 'config' },
   };
 

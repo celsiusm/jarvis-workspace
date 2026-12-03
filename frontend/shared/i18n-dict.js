@@ -2503,4 +2503,6 @@
 window.JarvisI18n && window.JarvisI18n.agregar({
   "{k} ya se usa. Probá otra tecla.": "{k} is already taken. Try another key.",
   "Esa tecla se usa para escribir. Probá Alt, Ctrl o una tecla de función.": "That key is for typing. Try Alt, Ctrl or a function key.",
+  "archivo de instrucciones": "instructions file",
+  "archivos de instrucciones": "instructions files",
 });

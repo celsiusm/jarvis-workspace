@@ -811,7 +811,7 @@
                   aria-expanded="${abierta}" aria-controls="cu-det-${a.id}">
             <span class="cu-logo">${_logo(c.tipo)}</span>
             <span class="cu-n">
-              <span class="cu-n-t" data-i18n-skip>${esc(a.label || _t('Sin nombre'))}</span>
+              <span class="cu-n-t" data-i18n-skip>${esc(a.label || (a.email && (_verMail ? a.email : _mask(a.email))) || _t('Sin nombre'))}</span>
               <span class="cu-n-s"><span>${esc(c.label)}</span>${plan ? `<span class="cu-plan">${esc(plan)}</span>` : ''}</span>
             </span>
             ${U ? U.htmlVentanas(uso, { compacto: true }) : ''}
@@ -1101,6 +1101,18 @@
     }
     window.JarvisMemory.montar(b, { projectId: _projectId });
   }
+
+  // Language switch: the page is painted with _t(), so English text is baked in
+  // and the i18n engine can't turn it back to Spanish — English → Español left
+  // the whole page in English. Repaint it, keeping the focus on the control.
+  window.addEventListener('jarvis:lang', () => {
+    if (!_abierta) return;
+    const enIdioma = !!document.activeElement?.closest?.('#ap-lang');
+    const scroll = $('#sx-scroll')?.scrollTop || 0;
+    _render();
+    const sc = $('#sx-scroll'); if (sc) sc.scrollTop = scroll;
+    if (enIdioma) $('#ap-lang [aria-checked="true"]')?.focus({ preventScroll: true });
+  });
 
   /* ═══════════════════════════════════════════════════════════ */
   window.JarvisSettings = {
