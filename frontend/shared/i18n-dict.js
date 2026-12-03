@@ -2497,4 +2497,11 @@
     "Tablet · 768 px": "Tablet · 768 px",
     "Teléfono · 390 px": "Phone · 390 px",
   });
+  // E2E campaign — persistent Agents (queue, denials, control wait, models)
+  window.JarvisI18n.agregar({
+    "Denegado": "Denied",
+    "Espera que le devuelvas el navegador": "Waiting for you to hand back the browser",
+    "Espera que le devuelvas su escritorio": "Waiting for you to hand back its desktop",
+    "Devolver el control": "Hand back control",
+  });
 })();

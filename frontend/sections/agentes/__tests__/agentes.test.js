@@ -317,5 +317,27 @@ test('tarjetas: correos nuevos, página que cambió, acción necesaria, delegaci
   assert.deepStrictEqual(P.estadoCorrida('omitida'), { texto: 'Omitida', punto: 'off' });
 });
 
+test('la cola: lo encolado se pinta donde empezó (meta.tras) y lo que espera no se pinta', () => {
+  const msgs = [
+    { id: 1, rol: 'yo', texto: 'uno', ts: hace(5), meta: {} },
+    { id: 2, rol: 'yo', texto: 'dos', ts: hace(5), meta: { en_cola: true, tras: 4 } },
+    { id: 3, rol: 'rutina', texto: '', ts: hace(5), meta: { tipo: 'corrida', rutina: 'Diario', en_cola: true } },
+    { id: 4, rol: 'agente', texto: 'resp uno', ts: hace(4), estado: 'ok', pasos: [], meta: {} },
+    { id: 5, rol: 'agente', texto: 'resp dos', ts: hace(3), estado: 'ok', pasos: [], meta: {} },
+  ];
+  // «dos» arrancó después de «resp uno»; la rutina (id 3) sigue en la cola.
+  const it = P.items(msgs, AHORA, null, { ocultar: [3] });
+  assert.deepStrictEqual(it.filter((x) => x.tipo !== 'hora').map((x) => x.texto), ['uno', 'resp uno', 'dos', 'resp dos']);
+  // sin opts: todo, ordenado por `tras`
+  assert.deepStrictEqual(P.items(msgs, AHORA).filter((x) => x.tipo !== 'hora').map((x) => x.id), [1, 3, 4, 2, 5]);
+  // esperando que le devuelvas el control: la fila lo dice
+  assert.strictEqual(P.previa({ espera_control: 'navegador', estado_vivo: 'esperando' }), 'Espera que le devuelvas el navegador');
+  assert.strictEqual(P.previa({ espera_control: 'escritorio', estado_vivo: 'esperando' }), 'Espera que le devuelvas su escritorio');
+  assert.strictEqual(P.esperaControl(null), '');
+  // un `tras` roto no rompe el orden
+  assert.deepStrictEqual(P.items([{ id: 7, rol: 'yo', texto: 'a', ts: hace(1), meta: { tras: 'x' } }, { id: 8, rol: 'yo', texto: 'b', ts: hace(1), meta: {} }], AHORA)
+    .filter((x) => x.tipo !== 'hora').map((x) => x.id), [7, 8]);
+});
+
 if (fails) { console.log(`\n${fails} test(s) fallaron`); process.exit(1); }
 console.log('\nagentes: todo ok');

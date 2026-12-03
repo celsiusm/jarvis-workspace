@@ -45,6 +45,7 @@ def _vivo(a: dict) -> dict:
     esc = escritorios.items.get(aid)
     a['escritorio'] = {'activo': bool(esc and esc.activo), 'control': esc.control if esc else 'agente'}
     a['pantalla_en_uso'] = (computadoras.pantalla.en_uso_por() or {}).get('id') == aid
+    a['espera_control'] = motor.control_esperado(aid)
     return a
 
 
@@ -206,7 +207,7 @@ async def enviar(aid: int, datos: dict = Body(...)):
 @router.post('/api/bots/{aid}/parar')
 async def parar(aid: int):
     _agente(aid)
-    return {'ok': await motor.parar(aid)}
+    return {'ok': await motor.parar(aid, devolver=True)}
 
 
 @router.post('/api/bots/{aid}/leido')

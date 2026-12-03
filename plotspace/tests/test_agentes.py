@@ -178,8 +178,14 @@ def test_segundo_turno_retoma_la_sesion(entorno):
 
 
 def test_cola_quitar_y_parar(entorno):
+    eventos = []
+
     async def correr():
         m = A.motor
+
+        async def emitir(d):
+            eventos.append(d)
+        m.emitir = emitir
         a = A.crear({'nombre': 'Ops'})
         await m.enviar(a['id'], 'lento uno')
         await _esperar(lambda: m.trabajando(a['id']))
@@ -188,13 +194,45 @@ def test_cola_quitar_y_parar(entorno):
         assert m2['meta'].get('en_cola') and [c['id'] for c in m.cola(a['id'])] == [m2['id'], m3['id']]
         assert await m.quitar_de_cola(a['id'], m3['id'])
         assert not await m.quitar_de_cola(a['id'], 99999)
-        assert await m.parar(a['id'])
+        assert await m.parar(a['id'], devolver=True)
         await _esperar(lambda: not m.trabajando(a['id']))
-        return a
-    a = asyncio.run(correr())
+        return a, m2
+    a, m2 = asyncio.run(correr())
     msgs = A.mensajes(a['id'])
-    assert [x['rol'] for x in msgs] == ['yo', 'yo', 'agente']      # «tres» se borró, «dos» se descartó al parar
+    # «tres» se quitó y «dos» nunca corrió: Parar lo saca del chat y la UI lo devuelve al compositor
+    assert [x['rol'] for x in msgs] == ['yo', 'agente']
     assert msgs[-1]['estado'] == 'parado'
+    ev = [e for e in eventos if e['type'] == 'agente_cola' and e.get('quitados')]
+    assert ev and ev[-1]['quitados'] == [m2['id']] and ev[-1]['devolver'] is True
+
+
+def test_lo_encolado_se_muestra_donde_empezo(entorno):
+    """«dos» se encola mientras corre «uno»: al arrancar su turno queda marcado
+    `tras` = la respuesta a «uno» (la UI lo pinta debajo de esa respuesta)."""
+    eventos = []
+
+    async def correr():
+        m = A.motor
+
+        async def emitir(d):
+            eventos.append(d)
+        m.emitir = emitir
+        a = A.crear({'nombre': 'Ops'})
+        await m.enviar(a['id'], 'lento uno')
+        await _esperar(lambda: m.trabajando(a['id']))
+        dos = await m.enviar(a['id'], 'dos')
+        await _esperar(lambda: len(A.mensajes(a['id'])) == 4)
+        return a, dos
+    a, dos = asyncio.run(correr())
+    msgs = A.mensajes(a['id'])
+    assert [x['rol'] for x in msgs] == ['yo', 'yo', 'agente', 'agente']
+    resp_uno = msgs[2]
+    movido = next(x for x in msgs if x['id'] == dos['id'])
+    assert movido['meta']['tras'] == resp_uno['id'] and movido['meta']['en_cola']
+    assert any(e['type'] == 'agente_mensaje_actualizado' and e['mensaje']['id'] == dos['id']
+               and e['mensaje']['meta']['tras'] == resp_uno['id'] for e in eventos)
+    # el primero (agente libre) no se mueve
+    assert 'tras' not in msgs[0]['meta']
 
 
 def test_sin_cli_avisa(entorno, monkeypatch):
@@ -251,11 +289,14 @@ def test_permiso_permitir_preguntar_y_siempre(entorno):
         assert A.obtener(aid)['permisos']['comandos'] == 'permitir'
         assert (await m.permiso(aid, {'tool_name': 'Bash', 'input': {}}))['behavior'] == 'allow'
 
+        m._turnos[aid] = F.nuevo_turno()                # en medio de un turno
         t = asyncio.create_task(m.permiso(aid, {'tool_name': 'mcp__jarvis__navegador_click', 'input': {'ref': 2}}))
         await _esperar(lambda: m.pendientes(aid))
         m.responder(aid, m.pendientes(aid)[0]['id'], 'denegar', 'no toques eso')
         r = await t
         assert r == {'behavior': 'deny', 'message': 'no toques eso'}
+        assert m._turnos[aid]['denegados'] == ['navegador_click']    # su paso dirá «Denegado»
+        m._turnos.pop(aid)
 
         r = await m.permiso(aid, {'tool_name': 'mcp__jarvis__pantalla_click', 'input': {'x': 1, 'y': 1}})
         assert r['behavior'] == 'deny'                      # sin «computadora» encendida

@@ -76,6 +76,21 @@ def test_aplicar_arma_el_mensaje():
     assert turno['pasos'][0]['inicio'] == 103.0 and turno['pasos'][0]['fin'] == 104.0
 
 
+def test_lo_que_la_persona_denego_dice_denegado_no_fallo():
+    """Motor.permiso anota en `denegados` la herramienta que la persona no dejó: su
+    paso queda 'denegado' (una sola vez: otro error de la misma herramienta es un fallo)."""
+    turno = F.nuevo_turno()
+    turno['denegados'] = ['Bash']
+    for ev in F.eventos(TOOL):            # Bash
+        F.aplicar(turno, ev, 1.0)
+    F.aplicar(turno, {'t': 'paso_fin', 'id': turno['pasos'][0]['id'], 'ok': False, 'resumen': 'no'}, 2.0)
+    assert turno['pasos'][0]['estado'] == 'denegado' and turno['denegados'] == []
+    F.aplicar(turno, {'t': 'paso', 'id': 'b2', 'herramienta': 'Bash', 'tipo': 'comando', 'titulo': 'x',
+                      'detalle': '', 'categoria': 'comandos'}, 3.0)
+    F.aplicar(turno, {'t': 'paso_fin', 'id': 'b2', 'ok': False, 'resumen': 'boom'}, 4.0)
+    assert turno['pasos'][1]['estado'] == 'error'
+
+
 def test_fin_sin_texto_usa_el_resultado_y_cierra_pasos_colgados():
     turno = F.nuevo_turno()
     for ev in F.eventos(TOOL):

@@ -383,7 +383,8 @@
     const tr = S.main && $('#agv-tr', S.main), inn = S.main && $('#agv-tr-in', S.main);
     if (!a || !inn) return;
     const pegado = abajo || _cercaDelFinal(tr);
-    const its = P.items(a.mensajes || [], Date.now(), t);
+    // Lo que espera en la cola se ve en «Esperando para enviar», no en el chat.
+    const its = P.items(a.mensajes || [], Date.now(), t, { ocultar: (a.cola || []).map((c) => c.id) });
     if (!its.length && !a.turno && !(a.aprobaciones || []).length) {
       inn.innerHTML = _htmlVacioChat(a);
       return;
@@ -507,7 +508,8 @@
   function _htmlPaso(p) {
     const corre = p.estado === 'corriendo';
     const ico = PASO[p.tipo] || PASO.otro;
-    const est = corre ? '<span class="spinner"></span>' : p.estado === 'error' ? `<span class="agv-paso-e err">${esc(t('Falló'))}</span>` : `<span class="agv-paso-e">${esc(t('Hecho'))}</span>`;
+    const est = corre ? '<span class="spinner"></span>' : p.estado === 'error' ? `<span class="agv-paso-e err">${esc(t('Falló'))}</span>`
+      : p.estado === 'denegado' ? `<span class="agv-paso-e">${esc(t('Denegado'))}</span>` : `<span class="agv-paso-e">${esc(t('Hecho'))}</span>`;
     const mono = p.tipo === 'comando';
     const cuerpo = mono ? `<code data-i18n-skip>$ ${esc(p.detalle || '')}</code>`
       : `<span>${esc(t(p.titulo))}</span>${p.detalle ? `<span class="agv-paso-d" data-i18n-skip>${esc(p.detalle)}</span>` : ''}`;
@@ -536,7 +538,9 @@
     if (!turno && !aps.length) { el.innerHTML = ''; el.dataset.forma = ''; return; }
     const tr = $('#agv-tr', S.main);
     const pegado = tr && _cercaDelFinal(tr);
-    const esperando = aps.length > 0;
+    // Tomaste su navegador (o su escritorio) y una acción suya espera que se lo devuelvas.
+    const control = turno && a.espera_control ? a.espera_control : '';
+    const esperando = aps.length > 0 || !!control;
     const pasos = (turno && turno.pasos || []).filter((p) => p.tipo !== 'plan');
     if (!el.querySelector('.agv-vivo-fila')) {
       el.innerHTML = '<div class="agv-vivo-antes"></div><div class="agv-vivo-pasos"></div><div class="agv-vivo-cards"></div><div class="agv-vivo-txt"></div><div class="agv-vivo-fila"></div>';
@@ -571,14 +575,15 @@
     if (ct.dataset.h !== ht) { ct.dataset.h = ht; ct.innerHTML = ht; }
     // 4) La fila de estado (avatar + texto con brillo): se rearma sólo si cambia su forma.
     const fila = el.querySelector('.agv-vivo-fila');
-    const forma = `${esperando ? 'e' : 't'}|${pasos.length ? 1 : 0}|${S.vivoAbierto ? 1 : 0}`;
-    const etiqueta = P.etiquetaVivo(turno, Date.now(), esperando, t);
+    const forma = `${esperando ? 'e' : 't'}|${pasos.length ? 1 : 0}|${S.vivoAbierto ? 1 : 0}|${control}`;
+    const etiqueta = control && !aps.length ? P.esperaControl(control, t) : P.etiquetaVivo(turno, Date.now(), esperando, t);
     const transc = P.transcurrido(turno, Date.now());
     if (el.dataset.forma !== forma) {
       el.dataset.forma = forma;
       fila.classList.toggle('espera', esperando);
       fila.innerHTML = `<span class="agv-vivo-av">${_avatar(a, 22, esperando ? 'esperando' : 'trabajando')}</span>
         <span class="${esperando ? 'agv-vivo-l' : 'agv-brillo'}" data-i18n-skip></span><span class="agv-vivo-t"></span>
+        ${control ? `<button class="btn btn--sm" type="button" data-a="devolver-control" data-fuente="${esc(control)}">${esc(t('Devolver el control'))}</button>` : ''}
         ${pasos.length ? `<button class="btn-icon btn-icon--sm agv-vivo-tg" type="button" data-a="vivo-tg" aria-expanded="${S.vivoAbierto ? 'true' : 'false'}" aria-label="${esc(t('Ver los pasos'))}" data-tip="${esc(S.vivoAbierto ? t('Ocultar los pasos') : t('Ver los pasos'))}">${I.abajo}</button>` : ''}`;
     }
     const lab = fila.querySelector('.agv-vivo-l, .agv-brillo');
@@ -668,6 +673,17 @@
       if (!directo && ta) { ta.value = txt; _autoAlto(ta); _pintarBoton(); }
       _toast(fill(t('No se pudo enviar: {x}'), { x: e.message }), 'error');
     }
+  }
+
+  // Lo que se descartó de la cola al parar vuelve al compositor (o al borrador del
+  // agente si no está a la vista), sin pisar lo que ya estaba escrito.
+  function _devolverAlCompositor(a, texto) {
+    if (!a || !texto) return;
+    const ta = S.main && S.det && S.det.id === a.id ? $('#agv-ta', S.main) : null;
+    const previo = ta ? ta.value : (S.borradores[a.id] || '');
+    const nuevo = previo.trim() ? `${previo.replace(/\s*$/, '')}\n\n${texto}` : texto;
+    S.borradores[a.id] = nuevo;
+    if (ta) { ta.value = nuevo; _autoAlto(ta); _pintarBoton(); }
   }
 
   // ── Dock: los detalles del agente ───────────────────────────────
@@ -936,6 +952,7 @@
       const i = S.agentes.findIndex((x) => x.id === a.id);
       if (i >= 0) Object.assign(S.agentes[i], nuevo);
       _avisarShell('agente', a.id);
+      _pintarDock();              // los detalles (avatar, nombre, modelo) no quedan viejos al lado de los ajustes
       return nuevo;
     } catch (e) {
       _toast(e.message, 'error');
@@ -1121,6 +1138,9 @@
       case 'adjuntar': S.main && $('#agv-file', S.main)?.click(); break;
       case 'vivo-tg': S.vivoAbierto = !S.vivoAbierto; _pintarVivo(); break;
       case 'ver-pc': if (det && PC()) PC().ver(det); break;
+      case 'devolver-control':
+        if (det) _api(`/api/bots/${det.id}/control`, { method: 'POST', body: { accion: 'devolver', fuente: b.dataset.fuente || 'navegador' } }).catch((err) => _toast(err.message, 'error'));
+        break;
       case 'recibo': if (det && PC()) PC().recibo(det.id, b.dataset.turno); break;
       case 'cuentas': global.JarvisSettings?.open?.('cuentas'); break;
       case 'abrir-computadora': global.JarvisSettings?.open?.('computadora'); break;
@@ -1316,6 +1336,12 @@
         if (m.rol === 'aviso' && me.tipo === 'accion_necesaria' && !me.resuelta) _necesita(id, m.id, true);
         if (det) {
           _reemplazarMensaje(det, m);
+          // Encolado mientras trabaja: va directo a «Esperando para enviar» (el
+          // `agente_cola` que sigue trae la cola real).
+          if (me.en_cola && !(det.cola || []).some((c) => c.id === m.id)) {
+            det.cola = (det.cola || []).concat([{ id: m.id, texto: String(m.texto || '').slice(0, 300), rol: m.rol, rutina: me.rutina }]);
+            if (chat) _pintarCola();
+          }
           if (chat) { _pintarTr(m.rol === 'yo'); if (m.rol !== 'yo' && m.rol !== 'rutina') _marcarLeido(id, true); }
           if (S.tabPanel === 'actividad') _pintarDockPronto();
         }
@@ -1351,15 +1377,22 @@
           if (m) { m.meta = Object.assign({}, m.meta, { recibo: d.turno, recibo_acciones: d.acciones }); if (chat) _pintarTr(); }
         }
         break;
-      case 'agente_estado':
+      case 'agente_estado': {
+        const ag = _ag(id);
+        const antes = ag ? ag.espera_control : null;
+        if (ag) { ag.estado_vivo = d.estado; ag.espera_control = d.control || null; }
         if (det) {
           if (d.estado === 'trabajando' && det.estado_vivo !== 'trabajando') det._desde = Date.now() / 1000;
-          det.estado_vivo = d.estado; det.en_cola = d.cola;
+          det.estado_vivo = d.estado; det.en_cola = d.cola; det.espera_control = d.control || null;
           if (chat) _pintarVivo();
           _pintarBoton(); _pintarDockPronto();
         }
+        if (d.control && d.control !== antes && !_viendo(id) && ag) {
+          _toast(`${ag.nombre}: ${P.esperaControl(d.control, t)}`, 'warning', 10000, { accion: { texto: t('Ver'), alHacer: () => _irA(id) } });
+        }
         _listaPronto();
         break;
+      }
       case 'agente_aprobacion':
         if (det) { det.aprobaciones = (det.aprobaciones || []).filter((x) => x.id !== d.aprobacion.id).concat([d.aprobacion]); if (chat) _pintarVivo(); }
         if (!_viendo(id)) _avisarAprobacion(id, d.aprobacion);
@@ -1371,9 +1404,17 @@
         break;
       case 'agente_cola':
         if (det) {
+          const antes = (det.cola || []).map((c) => c.id).join(',');
           det.cola = d.cola || [];
-          if (d.quitado) det.mensajes = (det.mensajes || []).filter((m) => m.id !== d.quitado);
-          if (chat) { _pintarCola(); if (d.quitado) _pintarTr(); }
+          const quitados = new Set([].concat(d.quitado != null ? [d.quitado] : [], d.quitados || []));
+          if (quitados.size) {
+            // Parar devuelve al compositor lo que la persona escribió y nunca se envió.
+            const propios = (det.mensajes || []).filter((m) => quitados.has(m.id) && m.rol === 'yo' && !(m.meta || {}).de);
+            det.mensajes = (det.mensajes || []).filter((m) => !quitados.has(m.id));
+            if (d.devolver && propios.length) _devolverAlCompositor(det, propios.map((m) => m.texto).join('\n\n'));
+          }
+          // Algo entró o salió de la cola: el chat lo muestra (o deja de) en su lugar.
+          if (chat) { _pintarCola(); if (quitados.size || antes !== det.cola.map((c) => c.id).join(',')) _pintarTr(); }
         }
         break;
       case 'agente_memoria':

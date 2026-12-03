@@ -87,9 +87,17 @@
     return m ? m[1] : '';
   }
 
+  // Una acción suya espera que le devuelvas el control que tomaste (navegador | escritorio).
+  function esperaControl(fuente, t) {
+    t = t || ident;
+    if (!fuente) return '';
+    return fuente === 'escritorio' ? t('Espera que le devuelvas su escritorio') : t('Espera que le devuelvas el navegador');
+  }
+
   function previa(a, t) {
     t = t || ident;
     if (a.aprobacion) return quiere(a.aprobacion, t);
+    if (a.espera_control) return esperaControl(a.espera_control, t);
     if ((a.necesita | 0) > 0) return t('Acción necesaria');
     if (a.estado_vivo === 'trabajando') return a.paso_actual ? t(a.paso_actual) : t('Trabajando…');
     const u = a.ultimo;
@@ -188,14 +196,30 @@
   // Los avisos del server que se pintan como tarjeta o marca propia (meta.tipo).
   const TARJETAS = new Set(['correo', 'pagina', 'accion_necesaria', 'aprobacion_expirada', 'delegacion', 'pantalla_parada']);
 
+  // El orden del chat: lo que esperó en la cola va donde EMPEZÓ (`meta.tras` = el
+  // último mensaje que había al arrancar su turno, core/agentes.marcar_envio), y lo
+  // que todavía espera (`ocultar`: los ids de la cola) no se pinta: ya está en
+  // «Esperando para enviar».
+  function ordenar(mensajes, ocultar) {
+    const fuera = new Set([...(ocultar || [])].map(Number));
+    return (mensajes || []).filter((m) => m && !fuera.has(Number(m.id)))
+      .map((m, i) => {
+        const tras = m.meta && m.meta.tras;
+        return { m, i, k: tras != null && Number.isFinite(Number(tras)) ? Number(tras) + 0.5 : Number(m.id) };
+      })
+      .sort((a, b) => (a.k - b.k) || (a.i - b.i))
+      .map((x) => x.m);
+  }
+
   // Mensajes → elementos del chat, en orden. Un mensaje del agente con pasos
   // se pinta como «N pasos en X» (plegado) y después su burbuja. Un separador
   // de hora cada vez que pasa más de una hora entre mensajes.
-  function items(mensajes, ahora, t) {
+  // `opts.ocultar` = ids que siguen en la cola (no se pintan).
+  function items(mensajes, ahora, t, opts) {
     t = t || ident;
     const out = [];
     let ultimoTs = NaN, ultimoRol = null, ultimoV = NaN;
-    for (const m of mensajes || []) {
+    for (const m of ordenar(mensajes, opts && opts.ocultar)) {
       const v = ms(m.ts);
       if (!Number.isNaN(v) && (Number.isNaN(ultimoTs) || v - ultimoTs > 60 * 60 * 1000)) {
         out.push({ tipo: 'hora', texto: separador(v, ahora, t), key: `h${m.id}` });
@@ -552,7 +576,7 @@
   const api = { esc, ms, fill, animo, necesita, rutinaDeTexto, TARJETAS, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, ICONO_FUENTE,
     pistaRutina, proximaDe, estadoCorrida, marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola,
     computadoraEnUso, host, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, filtrarGrupos, grupoDe, motorDeModelo, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
-    transcurrido, items, separador, tarjeta, lugar, estadoPanel, tinta, md, recorte, FRASES };
+    transcurrido, items, ordenar, esperaControl, separador, tarjeta, lugar, estadoPanel, tinta, md, recorte, FRASES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesPure = api;
 })(typeof window !== 'undefined' ? window : globalThis);
