@@ -161,7 +161,8 @@
   color: color-mix(in oklch, var(--ob-term-fg) 78%, transparent); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui);
   animation: ob-fade-in var(--dur-2) var(--ease-out); }
 .term-reconnect svg { color: var(--ob-work); }
-.term-reconnect-txt { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.term-reconnect-txt { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center;
+  max-width: 100%; padding: 0 var(--sp-3); box-sizing: border-box; overflow-wrap: anywhere; }
 .term-reconnect-txt b { font-weight: 500; color: var(--ob-term-fg); }
 .term-reconnect-txt span { font-size: var(--text-xs); color: color-mix(in oklch, var(--ob-term-fg) 68%, transparent); }
 .term-reconnect-btn { display: inline-flex; align-items: center; gap: var(--sp-1_5); height: var(--h-sm); margin-top: var(--sp-1);
