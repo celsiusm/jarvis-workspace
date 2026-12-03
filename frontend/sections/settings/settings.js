@@ -450,7 +450,9 @@
   const _ATAJOS_FIJOS = [
     { k: 'Ctrl B',         que: 'Mostrar u ocultar la barra lateral' },
     { k: 'Ctrl T',         que: 'Nuevo proyecto' },
-    { k: 'Ctrl K',         que: 'Buscar un proyecto' },
+    { k: 'Ctrl K',         que: 'Buscar proyectos, agentes y acciones' },
+    { k: 'Ctrl .',         que: 'Alternar código ⇄ agentes' },
+    { k: 'Ctrl ,',         que: 'Configuración' },
     { k: 'Ctrl 1–9',       que: 'Saltar al proyecto 1 a 9' },
     { k: 'Ctrl P',         que: 'Abrir o cerrar el panel' },
     { k: 'Ctrl J',         que: 'Chat de Jarvis' },

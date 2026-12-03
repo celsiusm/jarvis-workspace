@@ -210,7 +210,6 @@
       'Dividir pantalla': 'Split view',
       'Atrás': 'Back', 'Adelante': 'Forward', 'Recargar': 'Reload',
       'Pestañas abiertas': 'Open tabs', 'Pestañas': 'Tabs', 'Buscá o pegá una URL': 'Search or paste a URL', 'Reciente': 'Recent', 'Ir a': 'Go to',
-      'Tamaño de pantalla': 'Screen size', 'Escritorio': 'Desktop', 'Tablet · 768 px': 'Tablet · 768 px', 'Teléfono · 390 px': 'Phone · 390 px',
     });
     _cont.innerHTML = `
       <div class="br-wrap">
