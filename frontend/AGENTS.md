@@ -26,7 +26,7 @@ frontend/
     ├── files/          # dock tab «Archivos» (files.js — tree with git marks)
     ├── editor-slide/   # code editor docked right of the terminals (editor-slide.js)
     ├── orchestrator/   # orchestrator panel (orchestrator.js + .css)
-    └── review/ tasks/ memory/ settings/ browser/ preview/
+    └── review/ memory/ settings/ browser/ preview/
 ```
 
 ## Serving (important)

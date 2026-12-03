@@ -173,9 +173,10 @@
       // editor: false — el editor Monaco salió del dock; lo reemplaza el editor
       // deslizante (#jw-editor / window.JarvisSlideEditor). Con false, un
       // jarvis.dock.tab persistido en 'editor' degrada a DEFAULT_TAB.
-      // mobile: false — Mobile Studio se eliminó (2026-12); mismo criterio.
+      // mobile/tasks: false — Mobile Studio y el monitor «Tareas» se eliminaron
+      // (2026-12); mismo criterio.
       badges: {}, visible: { mobile: false, preview: true, jarvis: true,
-        editor: false, tasks: true, review: true, files: true, web: false },
+        editor: false, tasks: false, review: true, files: true, web: false },
     };
     let _wired = false;
 

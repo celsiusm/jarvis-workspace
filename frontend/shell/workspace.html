@@ -24,7 +24,6 @@
   <link rel="stylesheet" href="/static/shared/abrir-rapido.css?v=1">
   <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=18">
   <link rel="stylesheet" href="/static/sections/files/files.css?v=1">
-  <link rel="stylesheet" href="/static/sections/tasks/tasks.css?v=11">
   <link rel="stylesheet" href="/static/sections/memory/memory.css?v=20">
   <link rel="stylesheet" href="/static/sections/review/review.css?v=15">
   <link rel="stylesheet" href="/static/sections/browser/browser.css?v=6">
@@ -285,11 +284,6 @@
             <span class="jw-tab-lbl">Jarvis</span>
             <span class="jw-badge" hidden></span>
           </button>
-          <button class="jw-tab" data-tab="tasks" type="button" role="tab" aria-selected="false" title="Tareas" aria-label="Tareas">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7m4-7v4m4-4v9"/></svg>
-            <span class="jw-tab-lbl">Tareas</span>
-            <span class="jw-badge" hidden></span>
-          </button>
           <button class="jw-tab" data-tab="review" type="button" role="tab" aria-selected="false" title="Review" aria-label="Review">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7m-7 3H8a2 2 0 0 1-2-2V9"/></svg>
             <span class="jw-tab-lbl">Review</span>
@@ -314,9 +308,6 @@
           <div class="jw-pane" data-pane="preview" id="jw-pane-preview" role="tabpanel" hidden></div>
           <div class="jw-pane" data-pane="jarvis" role="tabpanel" hidden>
             <aside class="panel-orquestador" id="orch-panel"></aside>
-          </div>
-          <div class="jw-pane" data-pane="tasks" role="tabpanel" hidden>
-            <section class="panel-tasks" id="tasks-panel"></section>
           </div>
           <div class="jw-pane" data-pane="review" id="jw-pane-review" role="tabpanel" hidden></div>
           <div class="jw-pane" data-pane="files" id="jw-pane-files" role="tabpanel" hidden></div>
@@ -428,7 +419,7 @@
   <script src="/static/sections/terminals/terminal-aura.js?v=2"></script>
   <script src="/static/sections/terminals/agent-semaphore.js?v=2"></script>
   <script src="/static/sections/panel/strip.js?v=1"></script>
-  <script src="/static/sections/panel/panel.js?v=20"></script>
+  <script src="/static/sections/panel/panel.js?v=21"></script>
   <script src="/static/sections/panel/launcher-state.js?v=12"></script>
   <script src="/static/sections/panel/updater.js?v=42"></script>
   <script src="/static/shared/presence.js?v=3"></script>
@@ -458,7 +449,6 @@
   <script src="/static/shared/abrir-rapido.js?v=1"></script>
   <script src="/static/sections/files/files.js?v=1"></script>
   <script src="/static/sections/editor-slide/editor-slide.js?v=15"></script>
-  <script src="/static/sections/tasks/tasks.js?v=10"></script>
   <script src="/static/sections/memory/live-state.js?v=2"></script>
   <script src="/static/sections/memory/memory-meta.js?v=8"></script>
   <script src="/static/sections/memory/memory-graph.js?v=1"></script>

@@ -22,7 +22,7 @@ plotspace/
 │   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH)
 ├── routers/         # one router per section (19): orchestrator, terminals, agentes,
 │   │                # projects, projects_files, plugins, voice, workspace,
-│   │                # memory, tasks, browser,
+│   │                # memory, tasks (/api/agentes + /api/actividad for the sidebar), browser,
 │   │                # review, live, system, cuentas, fs, fondo
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints

@@ -73,16 +73,12 @@ Edit your project while the agent works in its own pane — file tree, Monaco ed
   <img src="docs/images/editor.png?v=2" alt="Editor — file tree, the LICENSE file open in the editor, and a Claude Code terminal in the same workspace" width="920">
 </p>
 
-### Review, tasks and a real browser — in the dock
+### Review and a real browser — in the dock
 
-The right-hand dock keeps the rest of the loop next to the terminals. **Review** lists what every agent changed — grouped by who wrote it, with per-file diffs — and commits only what you tick. **Tasks** is the live monitor of your agents (running, waiting, finished). The **Browser** is a real server-side Chromium with split view, so it loads any site and your `localhost` dev servers.
+The right-hand dock keeps the rest of the loop next to the terminals. **Review** lists what every agent changed — grouped by who wrote it, with per-file diffs — and commits only what you tick. The **Browser** is a real server-side Chromium with split view, so it loads any site and your `localhost` dev servers.
 
 <p align="center">
   <img src="docs/images/review.png?v=2" alt="Review — files changed on main grouped as Unattributed, with a commit message box, next to a Claude Code terminal" width="920">
-</p>
-
-<p align="center">
-  <img src="docs/images/tasks.png?v=2" alt="Tasks — live agent monitor showing one idle Claude Code terminal" width="920">
 </p>
 
 <p align="center">

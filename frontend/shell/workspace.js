@@ -415,8 +415,8 @@ let _bootIdServer = null;    // boot_id del server al cargar la página (FE Watc
 const _faseTerminales = {};
 
 let _wsAvisoTope = false;   // ya avisamos del tope global (1013) en esta ráfaga
-// Eventos WS que cambian el estado de algún agente → el monitor en vivo de la
-// pestaña Tasks (window.JarvisTasks.onAgentEvent) se refresca.
+// Eventos WS que cambian el estado de algún agente → la barra lateral
+// (Bandeja / Recientes / Agentes) se refresca al instante.
 const _EVENTOS_AGENTES = new Set([
   'agente_termino', 'agente_espera', 'agente_trabajando', 'task_event',
   'cuenta_rotada', 'limite_sin_cuenta', 'dev_server_detectado', 'dev_server_caido',
@@ -497,10 +497,8 @@ function conectarEventosWs() {
       window.JarvisUpdater?.chequear?.();
       return;
     }
-    // Monitor en vivo de agentes (pestaña Tasks): cualquier cambio de estado de
-    // un agente lo refresca. La pestaña levanta su propio badge.
+    // Cualquier cambio de estado de un agente refresca la barra lateral.
     if (_EVENTOS_AGENTES.has(data.type)) {
-      window.JarvisTasks?.onAgentEvent?.(data);
       _pingSidebar();   // Bandeja / Recientes / Agentes al instante (el poll de 4 s es la red)
     }
 
@@ -914,7 +912,6 @@ async function inicializar() {
 
     await Promise.all([cargarProyecto(), cargarSidebar()]);
 
-    window.JarvisTasks?.init(projectId);
     window.JarvisMemory?.init(projectId);
     window.JarvisReview?.init(projectId);
     window.JarvisSettings?.init(projectId);
@@ -2168,7 +2165,6 @@ async function cambiarProyecto(nuevoId) {
 
   window.JarvisSlideEditor?.onProjectChanged?.(projectId);
   window.TerminalLayout?.onProjectChanged(projectId);
-  window.JarvisTasks?.onProjectChanged(projectId);
   window.JarvisMemory?.onProjectChanged(projectId);
   window.JarvisReview?.onProjectChanged(projectId);
   window.JarvisSettings?.onProjectChanged(projectId);
@@ -2261,7 +2257,6 @@ window.addEventListener('popstate', async e => {
     projectId = id;
     window.JarvisSlideEditor?.onProjectChanged?.(projectId);
     window.TerminalLayout?.onProjectChanged(projectId);
-    window.JarvisTasks?.onProjectChanged(projectId);
     window.JarvisMemory?.onProjectChanged(projectId);
     window.JarvisReview?.onProjectChanged(projectId);
     window.JarvisSettings?.onProjectChanged(projectId);
@@ -3688,9 +3683,6 @@ function _onDockTabShown(tab) {
       if (p?.$messages && !p._userScrolled) p.$messages.scrollTop = p.$messages.scrollHeight;
       break;
     }
-    case 'tasks':
-      window.JarvisTasks?.show?.();
-      break;
     case 'review':
       window.JarvisReview?.mostrarEnPane?.();   // Task 26 lo define
       break;
