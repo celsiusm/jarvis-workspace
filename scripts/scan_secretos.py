@@ -214,6 +214,15 @@ def encontrar_secretos(texto, valores=()):
     return hallazgos
 
 
+def sin_lineas_quitadas(texto):
+    """Blank out the REMOVED lines of a unified diff ('-', not the '---' file
+    header): deleting a line can't leak anything, and scanning them blocked
+    every commit that removed old code with a token-looking constant. Blanked,
+    not dropped, so the reported line numbers still match the diff."""
+    return '\n'.join('' if (l.startswith('-') and not l.startswith('---')) else l
+                     for l in texto.splitlines())
+
+
 def _mascara(valor):
     return valor[:8] + '…' + f'({len(valor)} chars)'
 
@@ -232,7 +241,7 @@ def main():
     if '--origen' in sys.argv:
         origen = sys.argv[sys.argv.index('--origen') + 1]
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    texto = sys.stdin.read()
+    texto = sin_lineas_quitadas(sys.stdin.read())
     hallazgos = encontrar_secretos(texto, valores=valores_locales(raiz))
     if not hallazgos:
         return 0
