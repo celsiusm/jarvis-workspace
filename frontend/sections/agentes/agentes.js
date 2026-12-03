@@ -162,6 +162,7 @@
       S.main.addEventListener('keydown', _onKey);
       S.main.addEventListener('change', _onChange);
       S.main.addEventListener('toggle', _onToggle, true);
+      S.main.addEventListener('scroll', _onScroll, true);       // el scroll no burbujea
     }
     if (hostDock && hostDock !== S.dock) {
       S.dock = hostDock;
@@ -262,6 +263,7 @@
     }
     if (S.det) {
       _sincronizarNecesita(S.det);
+      S.det._sinMas = (S.det.mensajes || []).length < PAGINA_CHAT;
       S.aviso.delete(S.det.id);
       _decorar(S.det);
     }
@@ -377,6 +379,37 @@
   }
 
   function _cercaDelFinal(el) { return el.scrollHeight - el.scrollTop - el.clientHeight < 120; }
+
+  // Chats largos: el server manda los últimos PAGINA_CHAT; al llegar arriba se piden
+  // los anteriores (?antes=) y la vista queda donde estaba.
+  const PAGINA_CHAT = 80;
+  let _cargandoViejos = false;
+  function _onScroll(e) {
+    const el = e.target;
+    if (el && el.id === 'agv-tr' && el.scrollTop < 150 && S.det && !S.det._sinMas) _masViejos();
+  }
+  async function _masViejos() {
+    const a = S.det;
+    if (!a || _cargandoViejos || a._sinMas) return;
+    const ms = a.mensajes || [];
+    const primero = ms.reduce((m, x) => (x.id > 0 && x.id < m ? x.id : m), Infinity);
+    if (!Number.isFinite(primero)) { a._sinMas = true; return; }
+    _cargandoViejos = true;
+    try {
+      const d = await _api(`/api/bots/${a.id}/mensajes?antes=${primero}&n=${PAGINA_CHAT}`);
+      if (S.det !== a) return;
+      const viejos = d.mensajes || [];
+      if (viejos.length < PAGINA_CHAT) a._sinMas = true;
+      if (!viejos.length) return;
+      const ids = new Set(ms.map((m) => m.id));
+      const tr = S.main && $('#agv-tr', S.main);
+      const desdeAbajo = tr ? tr.scrollHeight - tr.scrollTop : 0;
+      a.mensajes = viejos.filter((m) => !ids.has(m.id)).concat(a.mensajes || []);
+      _pintarTr();
+      const tr2 = S.main && $('#agv-tr', S.main);
+      if (tr2) tr2.scrollTop = tr2.scrollHeight - desdeAbajo;
+    } catch (_) { /* sin server: se reintenta al volver a subir */ } finally { _cargandoViejos = false; }
+  }
 
   function _pintarTr(abajo) {
     const a = S.det;
