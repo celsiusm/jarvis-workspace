@@ -363,6 +363,7 @@
     if (r.estado === 'bloqueada') return { texto: r.detalle || t('Pausada: la página la bloquea'), nivel: 'warn' };
     if (r.estado === 'error') return { texto: fill(t('Error: {x}'), { x: r.detalle || (con && con.detalle) || '' }), nivel: 'err' };
     if (con && con.estado === 'error') return { texto: fill(t('Error: {x}'), { x: con.detalle || '' }), nivel: 'err' };
+    if (!r.activa && r.silenciada_hasta) return { texto: fill(t('Silenciada hasta las {x}'), { x: horaCorta(r.silenciada_hasta) }), nivel: 'off' };
     if (!r.activa) return { texto: fill(t('Pausada · {x}'), { x: cuando }), nivel: 'off' };
     if (r.proxima) return { texto: `${cuando} · ${fill(t('próxima {x}'), { x: relativo(r.proxima, ahora, t) })}`, nivel: '' };
     return { texto: cuando, nivel: '' };

@@ -272,6 +272,8 @@ test('pista de una rutina: cuándo + próxima, pausada, errores y correo por con
   const r = { activa: true, cuando: 'Días hábiles a las 8:00', proxima: new Date(AHORA + 3 * 3600e3).toISOString(), estado: 'ok' };
   assert.deepStrictEqual(P.pistaRutina(r, AHORA), { texto: 'Días hábiles a las 8:00 · próxima en 3 h', nivel: '' });
   assert.deepStrictEqual(P.pistaRutina({ ...r, activa: false, proxima: null }, AHORA), { texto: 'Pausada · Días hábiles a las 8:00', nivel: 'off' });
+  // «Silenciar 1 h»: dice cuándo vuelve sola (el server la reanuda)
+  assert.deepStrictEqual(P.pistaRutina({ ...r, activa: false, silenciada_hasta: '2026-12-03T16:00:00' }, AHORA), { texto: 'Silenciada hasta las 16:00', nivel: 'off' });
   assert.strictEqual(P.pistaRutina({ ...r, estado: 'error', detalle: 'timeout' }, AHORA).texto, 'Error: timeout');
   assert.strictEqual(P.pistaRutina({ ...r, conexion: { estado: 'credencial' } }, AHORA).nivel, 'warn');
   assert.strictEqual(P.pistaRutina({ ...r, estado: 'sin_conexion' }, AHORA).texto, 'Necesita conectar el correo');

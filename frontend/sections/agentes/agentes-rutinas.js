@@ -223,18 +223,17 @@
   }
 
   // ── «Silenciar 1 h» de una vigilancia ───────────────────────────
+  // El server la reanuda sola al vencer (core/rutinas.silenciar): funciona aunque
+  // se cierre la pestaña. Los silencios viejos guardados en este navegador se
+  // siguen reactivando abajo (revisarSilencios).
   async function silenciar(rid) {
     if (!rid) return;
-    const s = R.leerSilencios(localStorage);
-    s[rid] = Date.now() + 3600 * 1000;
-    R.guardarSilencios(localStorage, s);
     try {
-      const r = await C.api(`/api/rutinas/${encodeURIComponent(rid)}`, { method: 'PATCH', body: { activa: false } });
+      const r = await C.api(`/api/rutinas/${encodeURIComponent(rid)}/silenciar`, { method: 'POST', body: { minutos: 60 } });
       _actualizarLocal(r);
       C.toast(t('Silenciada por 1 hora.'), 'info', 3000);
       C.repintar();
     } catch (e) { C.toast(e.message, 'error'); }
-    _programarSilencio(rid, s[rid]);
   }
   function _programarSilencio(rid, hasta) {
     clearTimeout(D.timers[rid]);
@@ -513,7 +512,7 @@
       let ej = [], ha = [];
       try { ej = (await C.api(`/api/rutinas/${encodeURIComponent(r.id)}/ejecuciones?n=20`)).ejecuciones || []; } catch (_) {}
       if (P.esVigilancia(r)) { try { ha = (await C.api(`/api/rutinas/${encodeURIComponent(r.id)}/hallazgos?n=20`)).hallazgos || []; } catch (_) {} }
-      const fecha = (iso) => { const v = Date.parse(iso); return Number.isNaN(v) ? '' : new Date(v).toLocaleString(lang() === 'en' ? 'en-US' : 'es-AR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+      const fecha = (iso) => { const v = Date.parse(iso); return Number.isNaN(v) ? '' : new Date(v).toLocaleString(lang() === 'en' ? 'en-US' : 'es-AR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); };
       let h = '';
       if (P.esVigilancia(r)) {
         h += `<h3 class="group-title">${esc(t('Hallazgos'))}</h3>`;
