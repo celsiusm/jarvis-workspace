@@ -297,6 +297,9 @@
       }
       function onKey(e) {
         if (!scrim.isConnected) return;
+        // Stacked dialogs: only the topmost one handles keys (Esc closes just that one).
+        const scrims = document.querySelectorAll('.dialog-scrim');
+        if (scrims[scrims.length - 1] !== scrim) return;
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (cerrable) terminar(null); return; }
         if (e.key === 'Enter' && primaria && !e.shiftKey && !e.isComposing
             && !(e.target && e.target.tagName === 'TEXTAREA')) {

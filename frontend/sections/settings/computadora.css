@@ -1,0 +1,21 @@
+/* ⚙ → Computadora (computadora.js): «Esta computadora» y las partes que usan
+   los agentes. Sólo primitivas del design system (shared/controls.css). */
+.cmp { display: flex; flex-direction: column; max-width: 720px; }
+.cmp > .spinner { align-self: center; margin: var(--sp-8); }
+.cmp .group-title { margin: var(--sp-5) 2px var(--sp-2); }
+.cmp .group-title:first-child { margin-top: 0; }
+.cmp-ic { flex: none; width: 32px; height: 32px; display: grid; place-items: center; align-self: flex-start; border-radius: var(--radius); background: var(--ob-bg-3); color: var(--ob-fg-2); }
+.cmp-parte { align-items: flex-start; }
+.cmp-parte .group-row__control { align-self: center; }
+.cmp-meta { font-weight: 400; color: var(--ob-fg-3); }
+.cmp-est { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-2); font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-3); vertical-align: 1px; }
+.cmp-est.cmp-work { color: var(--ob-work); }
+.cmp-est.cmp-run { color: var(--ob-run); }
+.dot.cmp-off { background: var(--ob-fg-4); }
+.cmp-falta { color: var(--ob-work); }
+.cmp-cmd { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.cmp-cmd code { min-width: 0; overflow-x: auto; white-space: nowrap; padding: 3px var(--sp-2); border-radius: var(--radius-xs); background: var(--ob-bg-3); color: var(--ob-fg-1); font: 400 var(--text-sm)/18px var(--font-mono); }
+.cmp-uso { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); font: 400 var(--text-sm)/18px var(--font-ui); color: var(--ob-fg-1); }
+.cmp-nota { margin: var(--sp-2) 2px 0; font: 400 var(--text-sm)/18px var(--font-ui); color: var(--ob-fg-3); }
+.cmp-check > .dot { flex: none; }
+.cmp .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
