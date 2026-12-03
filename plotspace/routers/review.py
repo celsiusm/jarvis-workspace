@@ -756,6 +756,13 @@ def review_file(project_id: int, path: str = Query(...)):
     rel = _path_relativo_seguro(cwd, path)
     if rel is None:
         raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
+    # El mismo guard de secretos que el API de archivos: este endpoint DEVUELVE
+    # el contenido, así que con el repo de Jarvis como proyecto servía
+    # data/acceso-token, data/proveedores.json o plotspace/.env por la puerta de
+    # al lado del /files/read que los bloquea.
+    from plotspace.routers.projects_files import _es_servible
+    if not _es_servible(os.path.join(cwd, rel)):
+        raise HTTPException(status_code=403, detail="Archivo protegido")
     rc, _ = _git(cwd, 'rev-parse', '--git-dir')
     if rc != 0:
         raise HTTPException(status_code=400, detail="El proyecto no es un repo git")

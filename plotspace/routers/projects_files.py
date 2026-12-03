@@ -129,7 +129,7 @@ def _safe_join(base: str, rel: str) -> str:
 # repo-como-proyecto), pase lo que pase el _safe_join.
 _JARVIS_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..'))
 _JARVIS_DATA = os.path.join(_JARVIS_ROOT, 'data')
-_JARVIS_ENV  = os.path.join(_JARVIS_ROOT, 'backend', '.env')
+_JARVIS_ENV  = os.path.join(_JARVIS_ROOT, 'plotspace', '.env')   # (antes backend/.env: alias retirado)
 # Con JARVIS_DATA_DIR los datos pueden vivir FUERA del repo: ese directorio
 # activo (token/DB) tampoco debe poder servirse desde el editor.
 _DATA_ACTIVO = os.path.realpath(datadir.DATA_DIR)
@@ -141,6 +141,11 @@ def _es_servible(full: str) -> bool:
     if nombre in HIDDEN_FILES or nombre.startswith('.env'):
         return False
     real = os.path.realpath(full)
+    # El nombre REAL también: un symlink `notas.txt -> ../otro/.env` pasaba el
+    # chequeo por nombre (es `notas.txt`) y servía el .env de destino.
+    nombre_real = os.path.basename(real)
+    if nombre_real in HIDDEN_FILES or nombre_real.startswith('.env'):
+        return False
     if real == _JARVIS_ENV or real == _JARVIS_DATA or real.startswith(_JARVIS_DATA + os.sep):
         return False
     if real == _DATA_ACTIVO or real.startswith(_DATA_ACTIVO + os.sep):
