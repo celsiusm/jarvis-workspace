@@ -93,6 +93,18 @@ _NECESIDAD_JS = r"""
          password: !!document.querySelector('input[type=password]') })
 """
 
+# Referencias FUERTES a las tareas sueltas (el loop sólo guarda débiles: una
+# tarea sin dueño puede desaparecer antes de terminar).
+_tareas: set = set()
+
+
+def _fondo(coro) -> asyncio.Task:
+    t = asyncio.get_running_loop().create_task(coro)
+    _tareas.add(t)
+    t.add_done_callback(_tareas.discard)
+    return t
+
+
 # ─── Puras ────────────────────────────────────────────────────────────────────
 
 
@@ -737,7 +749,7 @@ class NavegadorAgente:
         self._enganchadas = set()
         self.caida, self.dialogo, self.necesita = False, None, None
         await self.ctx.route('**/*', rb._guard)
-        self.ctx.on('page', lambda p: asyncio.create_task(self._adoptar(p)))
+        self.ctx.on('page', lambda p: _fondo(self._adoptar(p)))
         page = self.ctx.pages[0] if self.ctx.pages else await self.ctx.new_page()
         await self._adoptar(page)
 
@@ -758,10 +770,10 @@ class NavegadorAgente:
             self.cdp = None
         if id(page) not in self._enganchadas:
             self._enganchadas.add(id(page))
-            page.on('framenavigated', lambda fr, pg=page: asyncio.create_task(self._nav(fr, pg)))
+            page.on('framenavigated', lambda fr, pg=page: _fondo(self._nav(fr, pg)))
             page.on('dialog', lambda d, pg=page: self._on_dialogo(d, pg))
             page.on('crash', lambda *_a, pg=page: self._on_caida(pg))
-            page.on('load', lambda *_a, pg=page: asyncio.create_task(self._revisar_pagina(pg)))
+            page.on('load', lambda *_a, pg=page: _fondo(self._revisar_pagina(pg)))
         self._screencast = False
         self.necesita = None
         if self.espectadores:
@@ -778,10 +790,10 @@ class NavegadorAgente:
     # ── lo que necesita a la persona ──
     def _on_dialogo(self, d, page):
         if getattr(d, 'type', '') == 'beforeunload':     # «¿salir de la página?»: sí
-            asyncio.create_task(self._seguro(d.accept()))
+            _fondo(self._seguro(d.accept()))
             return
         if page is not self.page:                         # otra pestaña: no frena al agente
-            asyncio.create_task(self._seguro(d.dismiss()))
+            _fondo(self._seguro(d.dismiss()))
             return
         self.dialogo = {'tipo': getattr(d, 'type', 'alert'), 'mensaje': str(getattr(d, 'message', '') or '')[:500],
                         'defecto': str(getattr(d, 'default_value', '') or '')[:200], 'ts': time.time(), 'obj': d}
@@ -789,7 +801,7 @@ class NavegadorAgente:
         computadoras.avisar(self.aid, 'navegador', 'dialogo', {
             'tipo': 'dialogo', 'motivo': f'{self.dialogo["tipo"]}: {self.dialogo["mensaje"]}',
             'url': self._url(), 'sitio': self.sitio(), 'dialogo': self.dialogo_publico()})
-        asyncio.create_task(self._vencer_dialogo(d))
+        _fondo(self._vencer_dialogo(d))
 
     @staticmethod
     async def _seguro(coro):
@@ -1230,7 +1242,7 @@ class Computadoras:
         if not cb:
             return
         try:
-            asyncio.get_running_loop().create_task(cb(int(aid), fuente, grupo, necesidad))
+            _fondo(cb(int(aid), fuente, grupo, necesidad))
         except RuntimeError:
             pass
 
