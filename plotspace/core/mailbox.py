@@ -311,7 +311,7 @@ def _ordenar_mensajes(msgs: list) -> list:
 
 def armar_digest(msgs: list) -> str:
     """Digest de pendientes para tipear al destinatario en su momento idle.
-    Corto y accionable; la respuesta va por el archivo, como siempre.
+    Corto y accionable; la respuesta va por `jv msg`.
     Los HANDOFF van primero y completos."""
     if not msgs:
         return ''
@@ -322,8 +322,8 @@ def armar_digest(msgs: list) -> str:
         tope = 1500 if _es_handoff(m['msg']) else 300
         lineas.append(f"  - de {m['de']}: {m['msg'][:tope]}")
     if len(msgs) > 6:
-        lineas.append(f"  (+{len(msgs) - 6} más en .jarvis/MAILBOX.md)")
-    lineas.append("Respondé por .jarvis/MAILBOX.md si hace falta y seguí con lo tuyo.")
+        lineas.append(f"  (+{len(msgs) - 6} más: `.jarvis/jv inbox`)")
+    lineas.append("Respondé con `.jarvis/jv msg` si hace falta y seguí con lo tuyo.")
     return '\n'.join(lineas)
 
 
@@ -415,40 +415,11 @@ async def _entregar(project_id: int, de: str, para: str, msg: str):
               f'(broadcast deshabilitado, o destinatario ambiguo/inexistente)')
 
 
-PENDIENTES_NOMBRE = os.path.join('.jarvis', 'mailbox-pendientes.json')
-
-
-def _escribir_pendientes_json(project_ruta: str, pendientes: list):
-    """Refleja los pendientes en .jarvis/mailbox-pendientes.json (por
-    terminal_id destino) — lo lee el aviso del pre-commit sin server.
-    Compare-before-write; sin pendientes escribe {} (estado limpio)."""
-    data = {}
-    for m in pendientes:
-        data.setdefault(str(m['terminal_id']), []).append(
-            {'de': m['de'], 'msg': m['msg'][:300]})
-    try:
-        path = os.path.join(project_ruta, PENDIENTES_NOMBRE)
-        nuevo = json.dumps(data, ensure_ascii=False)
-        try:
-            with open(path, encoding='utf-8') as f:
-                if f.read() == nuevo:
-                    return
-        except OSError:
-            pass
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w', encoding='utf-8') as f:
-            f.write(nuevo)
-    except Exception:
-        pass
-
-
 async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
     """Mailbox v2: tipea el digest de pendientes a cada destinatario que esté
     en un momento SEGURO (idle puro según agent_watch). Marca entregados."""
     from plotspace.core.database import mensajes_pendientes_mailbox, marcar_mensajes_entregados
     pendientes = await asyncio.to_thread(mensajes_pendientes_mailbox, project_id)
-    if project_ruta:
-        _escribir_pendientes_json(project_ruta, pendientes)
     if not pendientes or not _ENTREGA_IDLE:
         return
     from plotspace.core import agent_watch
@@ -470,7 +441,6 @@ async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
     except Exception:
         vivos = {}                     # sin dato: se entrega igual
 
-    entregados = False
     for tid, msgs in por_terminal.items():
         if not es_momento_seguro(agent_watch._estados.get(tid), vivos.get(tid)):
             continue
@@ -486,13 +456,9 @@ async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
             await send_to_agent(tid, armar_digest(despiertan))
             await asyncio.to_thread(marcar_mensajes_entregados,
                                     [m['id'] for m in despiertan])
-            entregados = True
             print(f'[mailbox] digest de {len(despiertan)} mensaje(s) entregado a terminal {tid} (idle)')
         except Exception as e:
             print(f'[mailbox] no pude entregar el digest a terminal {tid}: {e}')
-    if entregados and project_ruta:
-        pendientes = await asyncio.to_thread(mensajes_pendientes_mailbox, project_id)
-        _escribir_pendientes_json(project_ruta, pendientes)
 
 
 def bloque_pendientes_para_tarea(terminal_id: int) -> str:

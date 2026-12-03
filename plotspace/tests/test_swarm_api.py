@@ -343,7 +343,7 @@ def test_op_que_borra_simbolo_ajeno_devuelve_aviso(cliente):
     assert body['avisos'], 'la colisión tenía que detectarse'
     assert body['avisos'][0]['simbolo'] == 'bw-cfg-uso-top'
     assert 'Claude Code #1' in body['aviso_texto']
-    assert 'MAILBOX' in body['aviso_texto']
+    assert 'jv msg' in body['aviso_texto']
 
 
 def test_colision_funcional_queda_registrada_con_el_actor(cliente):

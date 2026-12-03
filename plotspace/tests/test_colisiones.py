@@ -106,7 +106,7 @@ def test_mensaje_para_el_agente_es_accionable():
     assert 'bw-cfg-uso-top' in txt
     assert 'Claude Code #2' in txt
     assert 'builder.js' in txt
-    assert 'MAILBOX' in txt
+    assert 'jv msg' in txt
 
 
 def test_mensaje_vacio_si_no_hay_colisiones():

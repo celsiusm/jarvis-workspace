@@ -345,8 +345,8 @@ async def swarm_check(body: HookOp):
                         f"editó hace ~{hace_min} min. Si tu copia es anterior a ese "
                         f"cambio, se pierde sin dejar rastro. Volvé a leer el archivo "
                         f"y editá SOLO tu zona con Edit; si de verdad necesitás "
-                        f"reescribirlo entero, avisale a {otro['nombre']} por "
-                        f".jarvis/MAILBOX.md primero.")}
+                        f"reescribirlo entero, avisale a {otro['nombre']} con "
+                        f"`.jarvis/jv msg` primero.")}
 
             # 2. Territorio ajeno: borrar/renombrar un símbolo de otro, o
             #    escribir dentro de una ruta que otro reclamó explícitamente.

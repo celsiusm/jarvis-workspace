@@ -237,7 +237,7 @@ def test_armar_digest_corto_y_accionable():
     d = armar_digest(msgs)
     assert '2 mensajes' in d
     assert 'de Backend: cambié el endpoint' in d
-    assert 'MAILBOX.md' in d
+    assert 'jv msg' in d, 'la respuesta va por jv, no a mano en el archivo'
     assert len(d) < 800, 'el digest no puede ser un choclo'
     assert armar_digest([]) == ''
 
