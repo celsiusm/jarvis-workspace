@@ -65,16 +65,12 @@ Pick agents, how many, and a layout. Up to 12 panes: several Claude Codes, a mix
   <img src="docs/images/swarm-live.png?v=2" alt="Jarvis Workspace — a live grid of seven Claude Code agents on the same project" width="920">
 </p>
 
-### Editor and radio by your side
+### Editor by your side
 
-Edit your project while the agent works in its own pane — file tree, Monaco editor and a live terminal together. Or open the Radio: search YouTube music, your local files or Spotify while the swarm builds.
+Edit your project while the agent works in its own pane — file tree, Monaco editor and a live terminal together.
 
 <p align="center">
   <img src="docs/images/editor.png?v=2" alt="Editor — file tree, the LICENSE file open in the editor, and a Claude Code terminal in the same workspace" width="920">
-</p>
-
-<p align="center">
-  <img src="docs/images/radio.png?v=2" alt="Radio — Claude FM playing, with YouTube, Local and Spotify tabs and related tracks, open over the agent grid" width="920">
 </p>
 
 ### Review, tasks and a real browser — in the dock
@@ -152,10 +148,6 @@ Windows only: the launcher (`Jarvis.exe`) pushes your fleet to Discord — live 
 </p>
 
 Hold your voice key to dictate (Groq's free Whisper API).
-
-### Radio: local music & Spotify
-
-The Radio searches **local music** (`data/music/` — upload via the UI or drop files into `data/music/audio/`) and **Spotify** (search with your own account, playback in the browser). For Spotify you need a client ID — free at [developer.spotify.com](https://developer.spotify.com/dashboard) → **Create app** → set the **Redirect URI** to `http://localhost:3000/api/radio/spotify/callback` — then put `SPOTIFY_CLIENT_ID` (and optionally `SPOTIFY_CLIENT_SECRET`) in your `.env` (see `.env.example`). Never commit those values.
 
 ## Use
 

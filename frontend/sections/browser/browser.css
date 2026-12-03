@@ -9,7 +9,7 @@
 #jw-pane-preview {
   min-height: 0;
   background: var(--ob-bg-1);
-  position: relative;   /* ancla del panel flotante de la Radio */
+  position: relative;
   container-type: inline-size;
 }
 

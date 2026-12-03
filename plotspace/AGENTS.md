@@ -8,7 +8,7 @@ plotspace/
 │                    #   python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000
 ├── core/         # database, events, auth, ssrf, mantenimiento,
 │                 # agent_live, agent_watch, dev_detect, fe_watch, mailbox,
-│                 # puertos, web_search (Radio's YouTube), stt_proc (STT worker in its own
+│                 # puertos, stt_proc (STT worker in its own
 │                 # process — NEVER load ML models in-proc: the GIL freezes the loop)
 │   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…)
 │   ├── agentes.py   # persistent Agents: identity, chat, FIFO queue, turns (claude or opencode), approvals, team
@@ -22,7 +22,7 @@ plotspace/
 │   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH)
 ├── routers/         # one router per section (19): orchestrator, terminals, agentes,
 │   │                # projects, projects_files, plugins, voice, workspace,
-│   │                # mobile_preview, memory, tasks, browser, radio,
+│   │                # mobile_preview, memory, tasks, browser,
 │   │                # review, live, system, cuentas, fs, fondo
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints

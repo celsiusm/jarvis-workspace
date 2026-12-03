@@ -116,7 +116,7 @@
     { id: 'ui',         nombre: 'UI · Workspace',      hue: 290 },
     { id: 'swarm',      nombre: 'Backend & Swarm',     hue: 155 },
     { id: 'diseno',     nombre: 'Diseño & Craft',      hue: 330 },
-    { id: 'preview',    nombre: 'Web Preview & Radio', hue: 255 },
+    { id: 'preview',    nombre: 'Web Preview', hue: 255 },
     { id: 'cuentas',    nombre: 'Cuentas & CLIs',      hue: 88 },
     { id: 'voz',        nombre: 'Voz & Audio',         hue: 22 },
     { id: 'desktop',    nombre: 'Desktop',             hue: 122 },

@@ -36,7 +36,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from plotspace.core.database import init_db, get_db
 from plotspace.core.events import broadcaster
-from plotspace.routers import agentes, browser, cuentas, fondo, fs, live, memory, mobile_preview, radio, review, orchestrator, plugins, projects, projects_files, system, tasks, terminals, voice, workspace
+from plotspace.routers import agentes, browser, cuentas, fondo, fs, live, memory, mobile_preview, review, orchestrator, plugins, projects, projects_files, system, tasks, terminals, voice, workspace
 
 # Referencias a los background tasks del startup: asyncio solo guarda weakrefs
 # a las tasks, así que sin esto el GC podía recogerlas a mitad de ejecución.
@@ -570,7 +570,6 @@ app.include_router(memory.router)
 app.include_router(review.router)
 app.include_router(system.router)   # /api/system: versión + reinicio in-app (re-exec in place)
 app.include_router(cuentas.router)  # /api/cuentas: vincular/switchear cuentas de CLIs
-app.include_router(radio.router)    # /api/radio: fuentes de la Radio (música local + Spotify)
 app.include_router(fondo.router)    # /api/fondo: imagen de fondo del modo Glass
 app.include_router(browser.router)  # /ws/browser: Browser server-side (Chromium + screencast)
 app.include_router(agentes.router)  # /api/bots + /ws/bots: Agentes persistentes (chat, computadora, MCP)
