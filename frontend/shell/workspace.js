@@ -2869,6 +2869,8 @@ function _detectarRutasEnTexto(texto) {
   let m;
   while ((m = re.exec(texto)) !== null) {
     const p = m[1].trim();
+    // «/status», «/clear»: a chat command, not a file (it cost a 404 per send).
+    if (/^\/[A-Za-z][\w-]*$/.test(p)) continue;
     if (p.length > 3 && !p.endsWith('/')) rutas.add(p);
   }
   return [...rutas].slice(0, 5);

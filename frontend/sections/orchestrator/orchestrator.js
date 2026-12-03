@@ -358,10 +358,10 @@ class OrchestratorPanel {
       this.onHeaderAction('new-thread');
       return;
     }
-    // The rest is inserted as text and sent to the backend
-    this.$textarea.value = `/${val} `;
-    this._autosize();
-    this._updateSendBtn();
+    // The rest go to Jarvis as the message. They take no arguments, so picking
+    // one sends it (it used to be typed into the box and wait for another Enter).
+    this.$textarea.value = `/${val}`;
+    this._send();
     this.$textarea.focus();
   }
 

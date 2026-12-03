@@ -190,6 +190,14 @@
     el.addEventListener('pointerleave', () => { if (!cerrado) { restante = Math.max(restante, 1500); programar(); } });
     el.addEventListener('click', cerrar);
 
+    // The same notice again (a retried chat error, a repeated limit warning)
+    // replaces the live one instead of stacking a copy.
+    // (Compared on the text as passed: the i18n engine may translate the node.)
+    el.dataset.msg = String(mensaje);
+    for (const viejo of Array.from(cont.children)) {
+      if (!viejo.classList.contains('saliendo') && viejo.classList.contains(tipo)
+          && viejo.dataset.msg === el.dataset.msg) viejo.remove();
+    }
     cont.appendChild(el);
     // Max 3: the oldest goes.
     const vivos = Array.from(cont.children).filter((n) => !n.classList.contains('saliendo'));
