@@ -206,6 +206,27 @@ let ttsActivo     = false;
 // deslizante — window.JarvisSlideEditor; el Monaco del dock se retiró.)
 
 const chatSesiones = {};
+// The Jarvis chat survives a reload: each project's thread lives in localStorage
+// (last 60 messages, text capped) and comes back on load — the history the
+// orchestrator gets as context comes back with it.
+const _CHAT_LS = (pid) => `jarvis.chat.${pid}`;
+function _sesionChat(pid) {
+  if (!chatSesiones[pid]) {
+    let s = [];
+    try {
+      const v = JSON.parse(localStorage.getItem(_CHAT_LS(pid)) || '[]');
+      if (Array.isArray(v)) s = v.filter((m) => m && typeof m.rol === 'string' && typeof m.texto === 'string');
+    } catch (_) {}
+    chatSesiones[pid] = s;
+  }
+  return chatSesiones[pid];
+}
+function _guardarChat(pid) {
+  try {
+    const s = (chatSesiones[pid] || []).slice(-60).map((m) => ({ rol: m.rol, texto: String(m.texto || '').slice(0, 8000) }));
+    localStorage.setItem(_CHAT_LS(pid), JSON.stringify(s));
+  } catch (_) {}
+}
 
 // mapeo recording→listening para el panel que maneja voz distinto
 const _SPHERE_MAP = { wake: 'idle', idle: 'idle', recording: 'listening', processing: 'processing', responding: 'responding' };
@@ -400,8 +421,8 @@ function setEstado(estado) {
 // ─── Chat — delega al OrchestratorPanel ──────────────────────────
 
 function agregarMensajeChat(rol, texto, extras) {
-  if (!chatSesiones[projectId]) chatSesiones[projectId] = [];
-  chatSesiones[projectId].push({ rol, texto });
+  _sesionChat(projectId).push({ rol, texto });
+  _guardarChat(projectId);
   _renderMensaje(rol, texto, extras);
 }
 
@@ -848,7 +869,7 @@ window.JarvisSonido = {
 function _restaurarChat() {
   const p = _panel();
   if (!p) return;
-  const sesion = chatSesiones[projectId];
+  const sesion = _sesionChat(projectId);
   if (sesion?.length > 0) {
     p.setMessages(sesion.map((m, i) => ({
       id:        `restore-${projectId}-${i}`,
@@ -2917,7 +2938,7 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
 
   // Turnos PREVIOS del thread (capturados ANTES de pushear el mensaje actual):
   // le dan memoria conversacional al orquestador. El server sanea y capea igual.
-  const historial = (chatSesiones[pid] || []).slice(-12).map(m => ({
+  const historial = _sesionChat(pid).slice(-12).map(m => ({
     role: m.rol === 'jarvis' ? 'assistant' : 'user',
     content: String(m.texto || '').slice(0, 4000),
   }));
@@ -2966,7 +2987,7 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
       console.warn('[orch] streaming no disponible → fallback /chat:', errStream?.message || errStream);
       data = await _chatNoStream(body);
       if (pid === projectId) agregarMensajeChat('jarvis', data.response);
-      else { (chatSesiones[pid] ||= []).push({ rol: 'jarvis', texto: data.response }); }
+      else { _sesionChat(pid).push({ rol: 'jarvis', texto: data.response }); _guardarChat(pid); }
     }
 
     if (data?.error_codigo && pid === projectId) _accionErrorChat(data.error_codigo);
@@ -3091,7 +3112,8 @@ async function _chatStream(body, pid, signal) {
              created_terminals: [], closed_all: false };
   }
   mostrar(done.response || acumulado);   // texto final autoritativo
-  (chatSesiones[pid] ||= []).push({ rol: 'jarvis', texto: done.response || acumulado });
+  _sesionChat(pid).push({ rol: 'jarvis', texto: done.response || acumulado });
+  _guardarChat(pid);
   return done;
 }
 
@@ -3746,7 +3768,8 @@ window._orchOnHeaderAction = async (action) => {
 
 function nuevaConversacion() {
   window.jarvisPanel?.clearMessages?.();
-  if (chatSesiones[projectId]) chatSesiones[projectId] = [];
+  chatSesiones[projectId] = [];
+  _guardarChat(projectId);
   agregarMensajeChat('jarvis', '¿Qué hacemos, señor?');
 }
 
