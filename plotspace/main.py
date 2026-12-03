@@ -36,7 +36,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from plotspace.core.database import init_db, get_db
 from plotspace.core.events import broadcaster
-from plotspace.routers import agentes, browser, cuentas, fondo, fs, live, memory, mobile_preview, radio, review, orchestrator, plugins, projects, projects_files, system, tasks, terminals, voice, workspace
+from plotspace.routers import agentes, browser, cuentas, fondo, fs, live, memory, mobile_preview, radio, review, orchestrator, plugins, projects, projects_files, rutinas, system, tasks, terminals, voice, workspace
 
 # Referencias a los background tasks del startup: asyncio solo guarda weakrefs
 # a las tasks, así que sin esto el GC podía recogerlas a mitad de ejecución.
@@ -437,6 +437,15 @@ async def _startup():
     from plotspace.core.terminal_snapshot import poller_snapshots
     _bg_tasks.append(asyncio.create_task(poller_snapshots()))
 
+    # 13b. Rutinas de los Agentes (core/rutinas.py): cada 15 s dispara las de
+    #      horario / una vez vencidas (encoladas en la cola del agente; lo que
+    #      se perdió con Jarvis apagado se saltea). Y las Vigilancias
+    #      (core/vigilancias.py): correo por IMAP y páginas, sin tokens de modelo.
+    from plotspace.core.rutinas import poller_rutinas
+    _bg_tasks.append(asyncio.create_task(poller_rutinas()))
+    from plotspace.core.vigilancias import poller_vigilancias
+    _bg_tasks.append(asyncio.create_task(poller_vigilancias()))
+
     # 14. Diagnóstico de boot (deep work del freeze de scroll post-update,
     #     2026-07-11): los primeros 40s muestrea cada 200ms el LAG del event
     #     loop (drift de un sleep corto — si el loop se clava, la rueda de las
@@ -574,6 +583,7 @@ app.include_router(radio.router)    # /api/radio: fuentes de la Radio (música l
 app.include_router(fondo.router)    # /api/fondo: imagen de fondo del modo Glass
 app.include_router(browser.router)  # /ws/browser: Browser server-side (Chromium + screencast)
 app.include_router(agentes.router)  # /api/bots + /ws/bots: Agentes persistentes (chat, computadora, MCP)
+app.include_router(rutinas.router)  # /api/bots/{id}/rutinas, /api/rutinas, /api/correo, POST /hooks/{token}
 
 # ─── Host / Origin (anti DNS-rebinding y CSRF). No hay token de acceso. ──────
 
@@ -675,7 +685,8 @@ async def _handler_body_grande(request: Request, exc: _BodyDemasiadoGrande):
 # (el código del front es público y la página de login usa sus tokens de color).
 def _exenta_de_token(path: str) -> bool:
     return (path in ('/api/health', '/favicon.ico', '/manifest.webmanifest')
-            or path.startswith('/static/'))
+            or path.startswith('/static/')
+            or jarvis_auth.es_ruta_webhook(path))   # el token de la URL es la credencial (core/auth)
 
 
 @app.middleware("http")
@@ -695,7 +706,8 @@ async def _middleware_http(request: Request, call_next):
     # Anti DNS-rebinding: rechazar Host que no sea localhost/IP (un dominio del
     # atacante resolviendo a 127.0.0.1 quedaría afuera). El acceso legítimo
     # —localhost o la IP de LAN— pasa.
-    elif not con_token and not jarvis_auth.host_permitido(request.headers.get('host'), jarvis_auth.hosts_extra()):
+    elif (not con_token and not jarvis_auth.es_ruta_webhook(path)
+          and not jarvis_auth.host_permitido(request.headers.get('host'), jarvis_auth.hosts_extra())):
         resp = JSONResponse(status_code=400, content={'detail': 'Host no permitido'})
     elif _body_demasiado_grande(request.headers.get('content-length')):
         # Tope de body ANTES de leerlo: un POST multipart de varios GB (upload /
