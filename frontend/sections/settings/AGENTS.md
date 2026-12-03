@@ -25,7 +25,8 @@ A full-screen PAGE (not a modal) over the workspace, opened from ⚙ (`#jw-gear`
   notifications, sound, tone `.seg`, volume range) · **Teclado** (configurable shortcuts
   with «Cambiar» + restore, then the fixed workspace shortcuts and mouse gestures as plain
   rows of `.kbd` chords) · **Apariencia** (Mode tiles, Accent swatches, Contrast, Language,
-  App scale) · **Cuentas y uso** · **Modelos** · **Extensiones** · **Memoria**.
+  App scale) · **Cuentas y uso** · **Modelos** · **Computadora** · **Extensiones** ·
+  **Memoria**.
 - `SECCIONES` / `SEC_META` / the render map in `_renderSeccion()` are the registration
   points: a new section adds ONE entry to each (keep the existing lines untouched so
   parallel additions merge cleanly).
@@ -50,6 +51,13 @@ A full-screen PAGE (not a modal) over the workspace, opened from ⚙ (`#jw-gear`
   opens the file in a dialog via `/skills/detectadas/contenido`; user-scope `~/` files show
   only their summary) + installed Claude Code plugins (`GET /api/plugins/instalados`).
   No marketplace, no skill editor, no toggles: plugins are managed with `/plugin`.
+- Computadora (`computadora.js|css`, `window.JarvisComputadora.montar(sheet)`): «Esta
+  computadora» row + «Diagnosticar» (`GET /api/computadora/diagnostico`), one row per part
+  the agents can use (own browser · your screen · virtual desktop · Jarvis terminals) with
+  its switch (`PUT /api/computadora`), what is missing + the install command to copy, and
+  «Parar» while an agent holds your screen (`POST /api/computadora/parar`). Pure helpers
+  in `__tests__/computadora.test.js`; its data attribute is `data-cmp` (never `data-c`:
+  the sheet is shared with Modelos).
 - Memoria: `JarvisMemory.montar(sheet, {projectId})`; Settings forwards every keydown to
   `JarvisMemory.tecla(e)` first (Esc cancels an edit, `/` focuses its search).
 - Esc closes Settings unless a sub-surface owns it: account dialog (`.cta-alta-overlay`),

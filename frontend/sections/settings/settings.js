@@ -26,6 +26,7 @@
       { id: 'apariencia', label: 'Apariencia',  icon: 'sliders' },
       { id: 'cuentas',    label: 'Cuentas y uso', icon: 'key' },
       { id: 'modelos',    label: 'Modelos',     icon: 'cpu' },
+      { id: 'computadora', label: 'Computadora', icon: 'monitor' },
     ]},
     { grupo: 'proyecto', items: [
       { id: 'skills',    label: 'Extensiones', icon: 'plug' },
@@ -39,6 +40,7 @@
     apariencia: { t: 'Apariencia',  sub: 'Modo, color de acento, contraste, idioma y escala. Se aplica al instante.' },
     cuentas:    { t: 'Cuentas y uso', sub: 'Cuánto le queda a cada cuenta y cuál usa cada CLI. Cambiás sin re-loguearte.' },
     modelos:    { t: 'Modelos',     sub: 'Conectá las compañías de IA que usás: sus modelos aparecen al elegir el modelo de un agente.' },
+    computadora: { t: 'Computadora', sub: 'Lo que pueden usar los agentes en esta máquina: su navegador, tu pantalla, un escritorio virtual y las terminales.' },
     skills:     { t: 'Extensiones', sub: 'Plugins de Claude Code y las skills y reglas que lee cada IA.' },
     memoria:    { t: 'Memoria',     sub: 'Lo que los agentes saben de este proyecto (.jarvis/memory/).' },
   };
@@ -144,6 +146,7 @@
       voz: _renderVoz, atajos: _renderAtajos, apariencia: _renderApariencia, memoria: _renderMemoria,
       cuentas: _renderCuentas, skills: _renderSkills,
       modelos: (sh) => window.JarvisModelos?.montar?.(sh, { proyecto: () => _projectId }),
+      computadora: (sh) => window.JarvisComputadora?.montar?.(sh),
     }[_seccion] || (() => {}))(sheet);
     sheet.classList.remove('sx-in'); void sheet.offsetWidth; sheet.classList.add('sx-in');
     $('#sx-scroll').scrollTop = 0;
@@ -170,6 +173,7 @@
     push('cuentas', 'Uso de la suscripción', 'cuota límite plan barras sesión semana mes usage quota limit bars week month');
     push('cuentas', 'Rotación automática', 'cuota límite cambiar sola siguiente cuenta auto rotate quota limit switch');
     push('cuentas', 'Conectar cuenta nueva', 'login oauth vincular cli account link');
+    push('computadora', 'Esta computadora', 'agentes navegador pantalla escritorio virtual xvfb xdotool terminales diagnosticar computer browser screen desktop');
     push('modelos', 'Conectar una compañía', 'anthropic openai google gemini xai grok deepseek openrouter groq mistral ollama lm studio clave api key provider modelos gratis free');
     push('skills', 'Plugins instalados', 'marketplace extensiones claude', null);
     push('skills', 'Skills e instrucciones', 'skill regla agents.md gemini codex cursor copilot qwen opencode windsurf', null);

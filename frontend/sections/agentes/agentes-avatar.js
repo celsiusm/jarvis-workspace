@@ -3,9 +3,11 @@
 // Una forma blanda de color con dos ojos blancos, o un personajito con antena.
 // La forma sale de una FUNCIÓN DE RADIO r(θ) muestreada en 32 puntos y cerrada
 // con una curva suave (Catmull-Rom → Bézier); el contorno «b» es el mismo con
-// otra ondulación, y el cuerpo respira morfeando a→b→a (<animate d>). El ánimo
-// (idle · trabajando · esperando · listo · fallo · dormido) lo pintan las clases
-// CSS `.ag-av.m-<animo>` (agentes.css): parpadeo, ojos que buscan, salto, etc.
+// otra ondulación. Como el de Grok Bot, el avatar ES el estado, pero quieto:
+// sólo se mueve mientras trabaja (respira morfeando a→b→a con <animate d> y los
+// ojos buscan); cuando te necesita lleva una insignia «!» y cuando una vigilancia
+// trajo algo, un punto de aviso. El ánimo (idle · trabajando · esperando · listo ·
+// fallo · dormido · aviso) lo pintan las clases CSS `.ag-av.m-<animo>` (agentes.css).
 //
 // UMD puro: `svg()` devuelve un string; los tests corren en Node.
 (function (global) {
@@ -41,7 +43,7 @@
   // Colores claros: el texto encima va oscuro (burbujas, iniciales).
   const CLAROS = new Set(['amarillo', 'ambar']);
 
-  const ANIMOS = ['idle', 'trabajando', 'esperando', 'listo', 'fallo', 'dormido'];
+  const ANIMOS = ['idle', 'trabajando', 'esperando', 'listo', 'fallo', 'dormido', 'aviso'];
 
   function n2(v) { return Math.round(v * 100) / 100; }
 
@@ -105,7 +107,17 @@
     return `<g class="ag-ojos" transform="rotate(-10 50 ${cy})"><g class="ag-mira">${ojo(cx[0])}${ojo(cx[1])}</g></g>`;
   }
 
+  // La insignia de la esquina: «!» cuando te necesita, un punto cuando hay aviso.
+  function insignia(animo, size, antena) {
+    if (size < 18 || (animo !== 'esperando' && animo !== 'aviso')) return '';
+    const cx = antena ? 92 : 84, cy = antena ? 4 : 17;
+    if (animo === 'aviso') return `<circle class="ag-insignia aviso" cx="${cx}" cy="${cy}" r="13"/>`;
+    return `<g class="ag-insignia atencion"><circle cx="${cx}" cy="${cy}" r="15"/>`
+      + `<path class="ag-excl" d="M${cx} ${cy - 8}v9"/><circle class="ag-excl-p" cx="${cx}" cy="${cy + 7}" r="2.4"/></g>`;
+  }
+
   // El avatar como string SVG. opts: {size, animo, quieto}.
+  // Sólo se mueve si trabaja (y no pidió quietud: listas chicas, movimiento reducido).
   function svg(agente, opts) {
     const o = opts || {};
     const size = o.size || 44;
@@ -113,7 +125,7 @@
     const color = colorDe(agente);
     const forma = formaDe(agente);
     const chico = size <= 20;
-    const mueve = !o.quieto && size >= 28;
+    const mueve = !o.quieto && size >= 22 && animo === 'trabajando';
     const clases = `ag-av m-${animo} c-${color}${mueve ? ' vivo' : ''}${forma === 'antena' ? ' antena' : ''}`;
     const fase = (hash(agente && agente.id) % 50) / 10;    // cada uno parpadea a destiempo
     const dur = animo === 'trabajando' ? 1.6 : (animo === 'dormido' || animo === 'fallo') ? 6 : 4.2;
@@ -122,7 +134,8 @@
       const sinAntena = size <= 26;
       cuerpo = `<g class="ag-cuerpo">${sinAntena ? '' : '<path class="ag-tallo" d="M50 30V13"/><circle class="ag-punta" cx="50" cy="11" r="6.5"/>'}`
         + '<rect class="ag-piel" x="11" y="29" width="78" height="64" rx="31"/>'
-        + `${ojos(animo, chico, true)}${animo === 'dormido' && size >= 40 ? '<text class="ag-z" x="80" y="26">z</text>' : ''}</g>`;
+        + `${ojos(animo, chico, true)}${animo === 'dormido' && size >= 40 ? '<text class="ag-z" x="80" y="26">z</text>' : ''}</g>`
+        + insignia(animo, size, true);
       return `<svg class="${clases}" style="--ag-fase:-${fase}s" width="${size}" height="${size}" viewBox="-8 -10 116 116" aria-hidden="true">${cuerpo}</svg>`;
     }
     const a = path(forma, 'a');
@@ -130,7 +143,8 @@
     const anima = mueve ? `<animate attributeName="d" dur="${dur}s" repeatCount="indefinite" values="${a};${b};${a}" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>` : '';
     const anillo = size >= 24 ? `<path class="ag-anillo" d="${a}"/>` : '';
     cuerpo = `${anillo}<g class="ag-cuerpo"><path class="ag-piel" d="${a}">${anima}</path>${ojos(animo, chico, false)}`
-      + `${animo === 'dormido' && size >= 40 ? '<text class="ag-z" x="78" y="22">z</text>' : ''}</g>`;
+      + `${animo === 'dormido' && size >= 40 ? '<text class="ag-z" x="78" y="22">z</text>' : ''}</g>`
+      + insignia(animo, size, false);
     return `<svg class="${clases}" style="--ag-fase:-${fase}s" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">${cuerpo}</svg>`;
   }
 
