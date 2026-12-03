@@ -594,7 +594,8 @@ async def revisar_pagina(r: dict, momento: datetime = None, prueba: bool = False
     cur = dict(r.get('cursor') or {})
     intervalo = timedelta(minutes=int(cfg.get('intervalo_min') or PAGINA_INTERVALO_DEF))
     try:
-        html_txt = await asyncio.to_thread(traer_pagina, cfg.get('url'))
+        async with _semaforo():
+            html_txt = await asyncio.to_thread(traer_pagina, cfg.get('url'))
     except PaginaBloqueada as e:
         cur['bloqueos'] = int(cur.get('bloqueos') or 0) + 1
         cur['proximo'] = R.iso(momento + intervalo)
@@ -686,7 +687,14 @@ async def tick(momento: datetime = None) -> None:
     global _ultima_poda
     momento = momento or R.ahora()
     activas = [r for r in R.listar(disparadores=R.VIGILANCIAS) if r['activa']]
-    agentes_vivos = {a['id'] for a in A.listar() if not a['archivado']}
+    if not activas:
+        await entregar_pendientes(momento)
+        return
+    conn = get_db()
+    try:
+        agentes_vivos = {x[0] for x in conn.execute('SELECT id FROM agentes WHERE archivado=0').fetchall()}
+    finally:
+        conn.close()
     activas = [r for r in activas if r['agente_id'] in agentes_vivos]
     por_con = collections.defaultdict(list)
     for r in activas:
