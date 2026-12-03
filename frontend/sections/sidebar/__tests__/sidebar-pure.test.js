@@ -87,11 +87,6 @@ assert.deepStrictEqual(rec.slice(0, 3), [2, 1, 3]);
 assert.strictEqual(rec[3], 4);
 assert.strictEqual(S.recientes(todos, 2, AHORA).length, 2);
 
-// porProyecto: en el orden de la franja
-const grupos = S.porProyecto(todos, [{ id: 2 }, { id: 1 }]);
-assert.deepStrictEqual(grupos.map((g) => g.project_id), [2, 1, 3]);
-assert.strictEqual(grupos[1].agentes.length, 3);
-assert.deepStrictEqual(S.resumenEstados(todos), { trabajando: 1, esperando: 1, problemas: 2, total: 6 });
 
 // ── actividad ──
 const items = [

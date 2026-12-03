@@ -11,15 +11,19 @@ plotspace/
 │                 # puertos, web_search (Radio's YouTube), stt_proc (STT worker in its own
 │                 # process — NEVER load ML models in-proc: the GIL freezes the loop)
 │   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…)
+│   ├── agentes.py   # persistent Agents: identity, chat, FIFO queue, claude -p --resume turns, approvals
+│   ├── agentes_flujo.py / agentes_herramientas.py / agentes_pc.py / agentes_mcp.py
+│   │                # stream-json → chat (pure) · MCP tools · its browser + desktop · stdio MCP bridge (stdlib, run by path)
 │   ├── orq_cli.py   # claude -p headless transport (prompt via stdin, stream-json parser)
 │   ├── database.py  # SQLite WAL (DB_PATH → data/jarvis.db), get_db(), init_db(), purgar_task_events()
 │   ├── events.py    # EventBroadcaster (WebSocket per project_id), singleton `broadcaster`
 │   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH)
-├── routers/         # one router per section (18): orchestrator, terminals,
+├── routers/         # one router per section (19): orchestrator, terminals, agentes,
 │   │                # projects, projects_files, plugins, voice, workspace,
 │   │                # mobile_preview, memory, tasks, browser, radio,
 │   │                # review, live, system, cuentas, fs, fondo
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
+│   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
 │   ├── terminals.py      # /api/terminals/* + tmux + task closure (_procesar_keyword_evento, called by the sentinel)
 │   ├── projects.py       # /api/projects/*
 │   ├── fondo.py          # /api/fondo: the custom Glass-mode background image (validated by magic bytes, data/fondo/)

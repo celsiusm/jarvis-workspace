@@ -166,34 +166,6 @@
       .map((x) => x.a);
   }
 
-  /** [{project_id, proyecto, agentes:[…]}] en el orden de `proyectos` (los
-   *  que no están en la lista, al final). */
-  function porProyecto(agentes, proyectos) {
-    const orden = new Map((Array.isArray(proyectos) ? proyectos : []).map((p, i) => [String(p.id), i]));
-    const grupos = new Map();
-    for (const a of (Array.isArray(agentes) ? agentes : [])) {
-      const k = String(a.project_id);
-      if (!grupos.has(k)) grupos.set(k, { project_id: a.project_id, proyecto: a.proyecto || '', agentes: [] });
-      grupos.get(k).agentes.push(a);
-    }
-    return [...grupos.values()].sort((x, y) =>
-      (orden.has(String(x.project_id)) ? orden.get(String(x.project_id)) : 1e9)
-      - (orden.has(String(y.project_id)) ? orden.get(String(y.project_id)) : 1e9));
-  }
-
-  /** {trabajando, esperando, problemas, total} para el resumen de Agentes. */
-  function resumenEstados(agentes) {
-    const r = { trabajando: 0, esperando: 0, problemas: 0, total: 0 };
-    for (const a of (Array.isArray(agentes) ? agentes : [])) {
-      r.total++;
-      const an = anilloDe(a);
-      if (an === 'work') r.trabajando++;
-      else if (an === 'wait') r.esperando++;
-      else if (an === 'err') r.problemas++;
-    }
-    return r;
-  }
-
   // ── Actividad ──────────────────────────────────────────────────────
   const FILTROS = {
     todo: null,
@@ -297,7 +269,7 @@
   const pure = {
     inicial, estadoFila, hace, esShell, motivoDe, anilloDe, finTs, esVisto, marcaVisto,
     bandeja, contarAtencion, respuestasRapidas, textoProblema, lineaAgente, recientes,
-    porProyecto, resumenEstados, FILTROS, filtrarActividad, fraseActividad, porDia,
+    FILTROS, filtrarActividad, fraseActividad, porDia,
     ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie,
   };
   global.JarvisSidebarPure = pure;

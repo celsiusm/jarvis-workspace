@@ -1,0 +1,738 @@
+"""JARVIS — la «computadora» de cada Agente: su navegador propio y la pantalla.
+
+NAVEGADOR (siempre disponible)
+  Cada agente tiene un Chromium headless con PERFIL PERSISTENTE en
+  data/agentes/<id>/navegador: lo que inicia sesión queda iniciado (como los
+  bots de OpenBot / Grok Bot). El agente lo maneja con herramientas MCP
+  (`navegador_abrir/ver/click/escribir/tecla/scroll/atras`): `ver` devuelve
+  una captura + la lista numerada de elementos con los que se puede
+  interactuar ([3] botón «Iniciar sesión»), y `click`/`escribir` usan ese
+  número. La persona lo mira en vivo (screencast CDP) y puede TOMAR EL
+  CONTROL: mientras lo tiene, las acciones del agente se rechazan (no se
+  encolan) y vuelve solo tras 5 min sin tocar nada.
+
+PANTALLA (opcional, apagada por defecto)
+  Control de la computadora de la persona, si el agente tiene «computadora»
+  encendida y hay un backend: WSL → powershell.exe (.NET, SendInput/SendKeys)
+  o Linux X11 → xdotool + ImageMagick `import`. Las coordenadas que manda el
+  modelo son las de la captura (achicada a ≤1280 px) y se re-escalan.
+
+Las capas puras (`teclas_sendkeys`, `script_*`, `escalar`, …) se testean sin
+Chromium ni Windows.
+"""
+import asyncio
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from typing import Optional
+from urllib.parse import urlparse
+
+from plotspace.core import ssrf
+from plotspace.core.datadir import ruta_data
+
+ANCHO, ALTO = 1280, 800
+MAX_NAVEGADORES = 4
+OCIOSO_S = 15 * 60            # se cierra el navegador tras 15 min sin uso ni espectadores
+CONTROL_VUELVE_S = 5 * 60     # la persona suelta el control sola tras 5 min quieta
+MAX_ANCHO_PANTALLA = 1280
+CALIDAD = 60
+
+_SNAPSHOT_JS = r"""
+() => {
+  const vis = (el) => {
+    const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+    return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'
+      && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+  };
+  document.querySelectorAll('[data-jarvis-ref]').forEach((e) => e.removeAttribute('data-jarvis-ref'));
+  const sel = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],'
+    + '[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],[role=combobox],'
+    + '[role=textbox],[role=searchbox],[contenteditable=""],[contenteditable=true],[onclick]';
+  const ROL = { a: 'enlace', button: 'botón', select: 'lista', textarea: 'campo', summary: 'desplegable' };
+  const out = []; let n = 0;
+  for (const el of document.querySelectorAll(sel)) {
+    if (!vis(el)) continue;
+    if (n >= 150) break;
+    n++; el.setAttribute('data-jarvis-ref', String(n));
+    const tag = el.tagName.toLowerCase();
+    let rol = el.getAttribute('role') || ROL[tag] || tag;
+    if (tag === 'input') rol = { checkbox: 'casilla', radio: 'opción', submit: 'botón', button: 'botón' }[el.type] || 'campo';
+    const nombre = (el.getAttribute('aria-label') || el.innerText || el.placeholder || el.title
+      || el.getAttribute('alt') || el.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const valor = (tag === 'input' || tag === 'textarea') && el.type !== 'password' ? String(el.value || '').slice(0, 40) : '';
+    out.push({ ref: n, rol, nombre, valor });
+  }
+  const texto = (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').slice(0, 4000);
+  return { titulo: document.title, url: location.href, elementos: out, texto };
+}
+"""
+
+# ─── Puras ────────────────────────────────────────────────────────────────────
+
+
+def texto_snapshot(snap: dict) -> str:
+    """La página como la lee el agente: título, url, elementos numerados, texto."""
+    lineas = [f'Página: {snap.get("titulo") or "(sin título)"} — {snap.get("url") or ""}', '']
+    els = snap.get('elementos') or []
+    if els:
+        lineas.append('Elementos con los que podés interactuar (usá el número en navegador_click / navegador_escribir):')
+        for e in els:
+            nombre = f' «{e["nombre"]}»' if e.get('nombre') else ''
+            valor = f' = "{e["valor"]}"' if e.get('valor') else ''
+            lineas.append(f'[{e["ref"]}] {e.get("rol") or "?"}{nombre}{valor}')
+    else:
+        lineas.append('No hay elementos interactivos visibles.')
+    texto = (snap.get('texto') or '').strip()
+    if texto:
+        lineas += ['', 'Texto visible:', texto]
+    return '\n'.join(lineas)
+
+
+def sitio_de(url: str) -> str:
+    try:
+        h = (urlparse(url).hostname or '').lower()
+    except ValueError:
+        return ''
+    return h[4:] if h.startswith('www.') else h
+
+
+_TECLAS_PW = {'enter': 'Enter', 'return': 'Enter', 'tab': 'Tab', 'esc': 'Escape', 'escape': 'Escape',
+              'backspace': 'Backspace', 'delete': 'Delete', 'supr': 'Delete', 'space': 'Space',
+              'up': 'ArrowUp', 'down': 'ArrowDown', 'left': 'ArrowLeft', 'right': 'ArrowRight',
+              'arriba': 'ArrowUp', 'abajo': 'ArrowDown', 'izquierda': 'ArrowLeft', 'derecha': 'ArrowRight',
+              'home': 'Home', 'end': 'End', 'pageup': 'PageUp', 'pagedown': 'PageDown',
+              'ctrl': 'Control', 'control': 'Control', 'shift': 'Shift', 'alt': 'Alt',
+              'cmd': 'Meta', 'meta': 'Meta', 'win': 'Meta', 'super': 'Meta'}
+
+
+def tecla_playwright(combo: str) -> str:
+    """'ctrl+a' → 'Control+a'; 'enter' → 'Enter'; 'f5' → 'F5'."""
+    partes = [p.strip() for p in str(combo or '').split('+') if p.strip()]
+    out = []
+    for p in partes:
+        lp = p.lower()
+        if lp in _TECLAS_PW:
+            out.append(_TECLAS_PW[lp])
+        elif re.fullmatch(r'f\d{1,2}', lp):
+            out.append(lp.upper())
+        else:
+            out.append(p if len(p) == 1 else p[:1].upper() + p[1:])
+    return '+'.join(out)
+
+
+def escalar(w: int, h: int, maximo: int = MAX_ANCHO_PANTALLA) -> tuple:
+    """(factor, ancho, alto) de la captura que ve el modelo."""
+    k = min(1.0, maximo / max(1, w))
+    return k, max(1, int(w * k)), max(1, int(h * k))
+
+
+def a_real(x, y, geo: dict) -> tuple:
+    """Coordenadas de la captura → pantalla real."""
+    k = geo.get('k') or 1.0
+    return (int(round(float(x) / k)) + int(geo.get('x0', 0)),
+            int(round(float(y) / k)) + int(geo.get('y0', 0)))
+
+
+_SK_ESPECIALES = set('+^%~(){}[]')
+_SK_TECLAS = {'enter': '{ENTER}', 'return': '{ENTER}', 'tab': '{TAB}', 'esc': '{ESC}', 'escape': '{ESC}',
+              'backspace': '{BACKSPACE}', 'delete': '{DELETE}', 'supr': '{DELETE}', 'space': ' ',
+              'up': '{UP}', 'down': '{DOWN}', 'left': '{LEFT}', 'right': '{RIGHT}',
+              'home': '{HOME}', 'end': '{END}', 'pageup': '{PGUP}', 'pagedown': '{PGDN}', 'insert': '{INSERT}',
+              'plus': '{+}'}
+_SK_MODS = {'ctrl': '^', 'control': '^', 'shift': '+', 'alt': '%'}
+
+
+def texto_sendkeys(texto: str) -> str:
+    """Escapa texto literal para SendKeys ({+} {^} …; saltos de línea → {ENTER})."""
+    out = []
+    for ch in str(texto or ''):
+        if ch in _SK_ESPECIALES:
+            out.append('{' + ch + '}')
+        elif ch == '\n':
+            out.append('{ENTER}')
+        elif ch == '\r':
+            continue
+        else:
+            out.append(ch)
+    return ''.join(out)
+
+
+def teclas_sendkeys(combo: str) -> str:
+    """'ctrl+shift+t' → '^+t'; 'alt+f4' → '%{F4}'; 'enter' → '{ENTER}'."""
+    partes = [p.strip().lower() for p in str(combo or '').split('+') if p.strip()]
+    if not partes:
+        raise ValueError('Tecla vacía.')
+    mods = ''.join(_SK_MODS[p] for p in partes[:-1] if p in _SK_MODS)
+    k = partes[-1]
+    if k in _SK_TECLAS:
+        base = _SK_TECLAS[k]
+    elif re.fullmatch(r'f\d{1,2}', k):
+        base = '{' + k.upper() + '}'
+    elif len(k) == 1:
+        base = texto_sendkeys(k)
+    else:
+        raise ValueError(f'Tecla desconocida: {combo}')
+    return mods + base
+
+
+_XDO = {'enter': 'Return', 'return': 'Return', 'tab': 'Tab', 'esc': 'Escape', 'escape': 'Escape',
+        'backspace': 'BackSpace', 'delete': 'Delete', 'supr': 'Delete', 'space': 'space',
+        'up': 'Up', 'down': 'Down', 'left': 'Left', 'right': 'Right', 'home': 'Home', 'end': 'End',
+        'pageup': 'Prior', 'pagedown': 'Next', 'ctrl': 'ctrl', 'control': 'ctrl', 'shift': 'shift',
+        'alt': 'alt', 'win': 'super', 'super': 'super', 'cmd': 'super'}
+
+
+def teclas_xdotool(combo: str) -> str:
+    partes = [p.strip() for p in str(combo or '').split('+') if p.strip()]
+    if not partes:
+        raise ValueError('Tecla vacía.')
+    out = []
+    for p in partes:
+        lp = p.lower()
+        out.append(_XDO.get(lp) or (lp.upper() if re.fullmatch(r'f\d{1,2}', lp) else p))
+    return '+'.join(out)
+
+
+_PS_USER32 = ('Add-Type -MemberDefinition \'[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+              '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);'
+              '[DllImport("user32.dll")] public static extern void mouse_event(int f,int dx,int dy,int d,int e);\''
+              ' -Name U -Namespace JarvisPc; [JarvisPc.U]::SetProcessDPIAware() | Out-Null;')
+
+
+def script_captura(maximo: int = MAX_ANCHO_PANTALLA, calidad: int = CALIDAD) -> str:
+    """PowerShell: captura de TODO el escritorio, achicada; imprime
+    'x0,y0,w,h,ws,hs' y en la línea siguiente el JPEG en base64."""
+    return (_PS_USER32 +
+            'Add-Type -AssemblyName System.Windows.Forms,System.Drawing;'
+            '$b=[System.Windows.Forms.SystemInformation]::VirtualScreen;'
+            '$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height;'
+            '$g=[System.Drawing.Graphics]::FromImage($bmp);'
+            '$g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size);'
+            f'$k=[Math]::Min(1.0,{int(maximo)}/$b.Width);'
+            '$w=[int]($b.Width*$k);$h=[int]($b.Height*$k);'
+            '$s=New-Object System.Drawing.Bitmap $bmp,$w,$h;'
+            '$ms=New-Object System.IO.MemoryStream;'
+            "$c=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'};"
+            '$ep=New-Object System.Drawing.Imaging.EncoderParameters 1;'
+            f'$ep.Param[0]=New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality),([long]{int(calidad)});'
+            '$s.Save($ms,$c,$ep);'
+            'Write-Output "$($b.Left),$($b.Top),$($b.Width),$($b.Height),$w,$h";'
+            'Write-Output ([Convert]::ToBase64String($ms.ToArray()))')
+
+
+_BOTONES = {'izquierdo': (0x02, 0x04), 'left': (0x02, 0x04), 'derecho': (0x08, 0x10),
+            'right': (0x08, 0x10), 'medio': (0x20, 0x40), 'middle': (0x20, 0x40)}
+
+
+def script_click(x: int, y: int, boton: str = 'izquierdo', doble: bool = False) -> str:
+    down, up = _BOTONES.get(str(boton or 'izquierdo').lower(), _BOTONES['izquierdo'])
+    un = f'[JarvisPc.U]::mouse_event({down},0,0,0,0);[JarvisPc.U]::mouse_event({up},0,0,0,0);'
+    return (_PS_USER32 + f'[JarvisPc.U]::SetCursorPos({int(x)},{int(y)}) | Out-Null;'
+            'Start-Sleep -Milliseconds 40;' + un + ('Start-Sleep -Milliseconds 60;' + un if doble else ''))
+
+
+def script_scroll(x: int, y: int, cantidad: int) -> str:
+    """cantidad > 0 = hacia abajo (como el resto de las herramientas)."""
+    delta = -120 * int(cantidad)
+    return (_PS_USER32 + f'[JarvisPc.U]::SetCursorPos({int(x)},{int(y)}) | Out-Null;'
+            f'[JarvisPc.U]::mouse_event(0x0800,0,0,{delta},0);')
+
+
+def script_sendkeys(secuencia: str) -> str:
+    b64 = base64.b64encode(secuencia.encode('utf-8')).decode('ascii')
+    return ('Add-Type -AssemblyName System.Windows.Forms;'
+            f"$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}'));"
+            '[System.Windows.Forms.SendKeys]::SendWait($t)')
+
+
+def es_wsl() -> bool:
+    if os.environ.get('WSL_DISTRO_NAME'):
+        return True
+    try:
+        with open('/proc/version') as f:
+            return 'microsoft' in f.read().lower()
+    except OSError:
+        return False
+
+
+def backend_pantalla() -> Optional[str]:
+    """'wsl' | 'x11' | None — qué puede manejar la pantalla en esta máquina."""
+    if os.environ.get('JARVIS_AGENTES_PANTALLA') == 'off':
+        return None
+    if es_wsl() and shutil.which('powershell.exe'):
+        return 'wsl'
+    if (os.environ.get('DISPLAY') and shutil.which('xdotool')
+            and shutil.which('import')):
+        return 'x11'
+    return None
+
+
+def procesos_con_perfil(perfil: str, procesos) -> list:
+    """PIDs cuyo argv usa EXACTAMENTE ese --user-data-dir (puro: `procesos` es
+    [(pid, [argv…])]). Sólo Chromium de un agente de Jarvis: el perfil vive en
+    data/agentes/<id>/navegador, nadie más lo usa."""
+    flag = f'--user-data-dir={os.path.realpath(perfil)}'
+    alt = f'--user-data-dir={perfil}'
+    return [pid for pid, argv in procesos if any(a in (flag, alt) for a in argv)]
+
+
+def _procesos() -> list:
+    out = []
+    if os.path.isdir('/proc'):
+        for d in os.listdir('/proc'):
+            if not d.isdigit():
+                continue
+            try:
+                with open(f'/proc/{d}/cmdline', 'rb') as f:
+                    out.append((int(d), [a.decode('utf-8', 'replace') for a in f.read().split(b'\0') if a]))
+            except OSError:
+                continue
+        return out
+    try:
+        import psutil
+        for p in psutil.process_iter(['pid', 'cmdline']):
+            out.append((p.info['pid'], p.info['cmdline'] or []))
+    except Exception:
+        pass
+    return out
+
+
+def matar_huerfanos(perfil: str) -> int:
+    """Mata los Chromium que retienen ese perfil (huérfanos de un Jarvis
+    anterior). Devuelve cuántos mató."""
+    import signal
+    n = 0
+    for pid in procesos_con_perfil(perfil, _procesos()):
+        if pid == os.getpid():
+            continue
+        try:
+            os.kill(pid, signal.SIGKILL)
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
+# ─── Pantalla (impura) ────────────────────────────────────────────────────────
+
+class Pantalla:
+    """Captura y manejo del escritorio de la persona. Una acción a la vez."""
+
+    def __init__(self):
+        self.lock = asyncio.Lock()
+        self.geo = {'k': 1.0, 'x0': 0, 'y0': 0}
+        self.ultima: Optional[str] = None      # último JPEG (base64) para la vista en vivo
+
+    @staticmethod
+    def _ps(script: str, timeout: float = 30) -> str:
+        cod = base64.b64encode(script.encode('utf-16-le')).decode('ascii')
+        r = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand', cod],
+                           capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout or 'powershell falló').strip()[:300])
+        return r.stdout
+
+    @staticmethod
+    def _run(argv: list, timeout: float = 20, binario: bool = False):
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, text=not binario)
+        if r.returncode != 0:
+            err = r.stderr if not binario else r.stderr.decode('utf-8', 'replace')
+            raise RuntimeError((err or 'falló').strip()[:300])
+        return r.stdout
+
+    def _capturar(self, backend: str) -> tuple:
+        if backend == 'wsl':
+            out = self._ps(script_captura()).strip().splitlines()
+            x0, y0, w, h, ws, hs = [int(v) for v in out[0].split(',')]
+            self.geo = {'k': ws / max(1, w), 'x0': x0, 'y0': y0}
+            return out[1].strip(), ws, hs
+        w, h = [int(v) for v in self._run(['xdotool', 'getdisplaygeometry']).split()[:2]]
+        k, ws, hs = escalar(w, h)
+        jpg = self._run(['import', '-window', 'root', '-resize', f'{ws}x{hs}!', '-quality', str(CALIDAD),
+                         'jpeg:-'], binario=True)
+        self.geo = {'k': k, 'x0': 0, 'y0': 0}
+        return base64.b64encode(jpg).decode('ascii'), ws, hs
+
+    async def capturar(self) -> tuple:
+        b = backend_pantalla()
+        if not b:
+            raise RuntimeError('No hay cómo manejar la pantalla en esta máquina.')
+        async with self.lock:
+            img, w, h = await asyncio.to_thread(self._capturar, b)
+            self.ultima = img
+            return img, w, h
+
+    async def accion(self, tipo: str, args: dict) -> str:
+        b = backend_pantalla()
+        if not b:
+            raise RuntimeError('No hay cómo manejar la pantalla en esta máquina.')
+        async with self.lock:
+            return await asyncio.to_thread(self._accion, b, tipo, args)
+
+    def _accion(self, b: str, tipo: str, a: dict) -> str:
+        if tipo in ('click', 'scroll'):
+            x, y = a_real(a.get('x', 0), a.get('y', 0), self.geo)
+        if tipo == 'click':
+            boton = str(a.get('boton') or 'izquierdo')
+            doble = bool(a.get('doble'))
+            if b == 'wsl':
+                self._ps(script_click(x, y, boton, doble))
+            else:
+                n = {'derecho': '3', 'right': '3', 'medio': '2', 'middle': '2'}.get(boton.lower(), '1')
+                self._run(['xdotool', 'mousemove', str(x), str(y), 'click', *(['--repeat', '2'] if doble else []), n])
+            return f'Clic en ({a.get("x")}, {a.get("y")}).'
+        if tipo == 'escribir':
+            texto = str(a.get('texto') or '')
+            if b == 'wsl':
+                self._ps(script_sendkeys(texto_sendkeys(texto)))
+            else:
+                self._run(['xdotool', 'type', '--delay', '12', '--', texto], timeout=60)
+            return f'Escribí {len(texto)} caracteres.'
+        if tipo == 'tecla':
+            combo = str(a.get('tecla') or '')
+            if b == 'wsl':
+                self._ps(script_sendkeys(teclas_sendkeys(combo)))
+            else:
+                self._run(['xdotool', 'key', teclas_xdotool(combo)])
+            return f'Tecla {combo}.'
+        if tipo == 'scroll':
+            cant = int(a.get('cantidad') or 3) * (1 if str(a.get('direccion') or 'abajo') == 'abajo' else -1)
+            if b == 'wsl':
+                self._ps(script_scroll(x, y, cant))
+            else:
+                self._run(['xdotool', 'mousemove', str(x), str(y), 'click', '--repeat', str(abs(cant)),
+                           '5' if cant > 0 else '4'])
+            return 'Scroll hecho.'
+        raise ValueError(f'acción desconocida: {tipo}')
+
+
+# ─── Navegador (impuro) ───────────────────────────────────────────────────────
+
+class NavegadorAgente:
+    def __init__(self, aid: int):
+        self.aid = int(aid)
+        self.ctx = None
+        self.page = None
+        self.cdp = None
+        self.lock = asyncio.Lock()
+        self.espectadores: set = set()      # asyncio.Queue de cada vista en vivo
+        self.control = 'agente'             # 'agente' | 'persona'
+        self.control_ts = 0.0
+        self.ultimo_uso = time.time()
+        self._screencast = False
+
+    @property
+    def dir_perfil(self) -> str:
+        return ruta_data('agentes', str(self.aid), 'navegador')
+
+    @property
+    def abierto(self) -> bool:
+        return self.ctx is not None and self.page is not None and not self.page.is_closed()
+
+    async def asegurar(self):
+        if self.abierto:
+            return
+        async with self.lock:            # dos llamadas a la vez no abren dos Chromium
+            if self.abierto:
+                return
+            try:
+                await self._lanzar()
+            except Exception as e:
+                # Un Chromium HUÉRFANO de un Jarvis anterior (re-exec de «Actualizar»,
+                # un kill) sigue con el perfil tomado: se cierra y se reintenta.
+                if 'ProcessSingleton' not in str(e) and 'already in use' not in str(e):
+                    raise
+                if not await asyncio.to_thread(matar_huerfanos, self.dir_perfil):
+                    raise
+                await asyncio.sleep(0.5)
+                await self._lanzar()
+
+    async def _lanzar(self):
+        from plotspace.core import remote_browser as rb
+        os.makedirs(self.dir_perfil, exist_ok=True)
+        pw = await rb._pool.playwright()
+        opciones = dict(headless=True, args=rb._args_chromium(), viewport={'width': ANCHO, 'height': ALTO},
+                        user_agent=rb._UA, locale='es-AR', device_scale_factor=1)
+        exe = os.environ.get('JARVIS_CHROMIUM')      # un Chromium propio (otra versión de Playwright)
+        if exe:
+            self.ctx = await pw.chromium.launch_persistent_context(self.dir_perfil, executable_path=exe, **opciones)
+        else:
+            try:
+                self.ctx = await pw.chromium.launch_persistent_context(self.dir_perfil, channel=rb._CHANNEL, **opciones)
+            except Exception:
+                self.ctx = await pw.chromium.launch_persistent_context(self.dir_perfil, **opciones)
+        await self.ctx.route('**/*', rb._guard)
+        self.ctx.on('page', lambda p: asyncio.create_task(self._adoptar(p)))
+        page = self.ctx.pages[0] if self.ctx.pages else await self.ctx.new_page()
+        await self._adoptar(page)
+
+    async def _adoptar(self, page):
+        """El agente sigue a la página más nueva (un link que abre pestaña)."""
+        self.page = page
+        try:
+            self.cdp = await self.ctx.new_cdp_session(page)
+        except Exception:
+            self.cdp = None
+        page.on('framenavigated', lambda fr: asyncio.create_task(self._nav(fr)))
+        self._screencast = False
+        if self.espectadores:
+            await self._iniciar_screencast()
+
+    async def _nav(self, frame):
+        try:
+            if frame == self.page.main_frame:
+                self._push({'t': 'nav', 'url': self.page.url, 'titulo': await self.page.title()})
+        except Exception:
+            pass
+
+    async def cerrar(self):
+        ctx, self.ctx, self.page, self.cdp = self.ctx, None, None, None
+        self._screencast = False
+        if ctx:
+            try:
+                await asyncio.wait_for(ctx.close(), timeout=10)
+            except Exception:
+                pass
+
+    # ── vista en vivo ──
+    def _push(self, item: dict):
+        for q in list(self.espectadores):
+            try:
+                q.put_nowait(item)
+            except asyncio.QueueFull:
+                try:
+                    q.get_nowait()
+                    q.put_nowait(item)
+                except Exception:
+                    pass
+
+    async def _iniciar_screencast(self):
+        if self._screencast or not self.cdp:
+            return
+
+        def on_frame(params):
+            try:
+                asyncio.create_task(self.cdp.send('Page.screencastFrameAck', {'sessionId': params['sessionId']}))
+            except Exception:
+                pass
+            self._push({'t': 'frame', 'data': params.get('data', '')})
+
+        self.cdp.on('Page.screencastFrame', on_frame)
+        try:
+            await self.cdp.send('Page.startScreencast', {'format': 'jpeg', 'quality': CALIDAD,
+                                                         'maxWidth': ANCHO, 'maxHeight': ALTO})
+            self._screencast = True
+        except Exception:
+            pass
+
+    async def mirar(self, cola: asyncio.Queue):
+        self.espectadores.add(cola)
+        await self.asegurar()
+        await self._iniciar_screencast()
+        self._push(self.estado_control())
+        try:
+            self._push({'t': 'nav', 'url': self.page.url, 'titulo': await self.page.title()})
+            # Un frame de arranque aunque la página esté quieta.
+            img = await self.page.screenshot(type='jpeg', quality=CALIDAD)
+            cola.put_nowait({'t': 'frame', 'data': base64.b64encode(img).decode('ascii')})
+        except Exception:
+            pass
+
+    async def dejar_de_mirar(self, cola):
+        self.espectadores.discard(cola)
+        if not self.espectadores and self._screencast and self.cdp:
+            try:
+                await self.cdp.send('Page.stopScreencast')
+            except Exception:
+                pass
+            self._screencast = False
+
+    # ── control ──
+    def estado_control(self) -> dict:
+        return {'t': 'control', 'quien': self.control}
+
+    def tomar(self):
+        self.control, self.control_ts = 'persona', time.time()
+        self._push(self.estado_control())
+
+    def devolver(self):
+        self.control = 'agente'
+        self._push(self.estado_control())
+
+    def persona_tiene_control(self) -> bool:
+        if self.control == 'persona' and time.time() - self.control_ts > CONTROL_VUELVE_S:
+            self.devolver()
+        return self.control == 'persona'
+
+    async def input_persona(self, msg: dict):
+        """Mouse/teclado de la persona (sólo con el control tomado)."""
+        if self.control != 'persona' or not self.cdp:
+            return
+        self.control_ts = time.time()
+        from plotspace.core import remote_browser as rb
+        t = msg.get('t')
+        try:
+            if t == 'mouse':
+                tipo = {'move': 'mouseMoved', 'down': 'mousePressed', 'up': 'mouseReleased'}.get(msg.get('a'))
+                if tipo:
+                    ev = {'type': tipo, 'x': msg.get('x', 0), 'y': msg.get('y', 0)}
+                    if tipo != 'mouseMoved':
+                        ev.update(button=msg.get('b') or 'left', clickCount=1)
+                    await self.cdp.send('Input.dispatchMouseEvent', ev)
+            elif t == 'wheel':
+                await self.cdp.send('Input.dispatchMouseEvent', {
+                    'type': 'mouseWheel', 'x': msg.get('x', 0), 'y': msg.get('y', 0),
+                    'deltaX': msg.get('dx', 0), 'deltaY': msg.get('dy', 0)})
+            elif t == 'key':
+                await self.cdp.send('Input.dispatchKeyEvent', rb._evento_tecla(
+                    'keyUp' if msg.get('a') == 'up' else 'keyDown', msg.get('key'), msg.get('code'),
+                    int(msg.get('mods') or 0)))
+            elif t == 'nav' and msg.get('url'):
+                await self.abrir(msg['url'])
+            elif t in ('back', 'reload'):
+                await (self.page.go_back if t == 'back' else self.page.reload)(timeout=15000)
+        except Exception as e:
+            self._push({'t': 'err', 'msg': str(e)[:200]})
+
+    # ── acciones del agente ──
+    async def abrir(self, url: str) -> str:
+        from plotspace.core import remote_browser as rb
+        url = str(url or '').strip()
+        if url and '://' not in url:
+            url = 'https://' + url
+        ok, motivo = await asyncio.to_thread(ssrf.url_destino_segura, url, rb._puertos_loopback())
+        if not ok:
+            raise RuntimeError(f'URL no permitida: {motivo}')
+        await self.asegurar()
+        await self.page.goto(url, wait_until='domcontentloaded', timeout=30000)
+        await self._calma()
+        return f'Abrí {self.page.url} — «{await self.page.title()}». Usá navegador_ver para mirarla.'
+
+    async def _calma(self):
+        try:
+            await self.page.wait_for_load_state('domcontentloaded', timeout=5000)
+        except Exception:
+            pass
+        await asyncio.sleep(0.35)
+
+    async def ver(self) -> tuple:
+        await self.asegurar()
+        snap = await self.page.evaluate(_SNAPSHOT_JS)
+        img = await self.page.screenshot(type='jpeg', quality=CALIDAD)
+        return base64.b64encode(img).decode('ascii'), texto_snapshot(snap)
+
+    def _ref(self, ref):
+        return self.page.locator(f'[data-jarvis-ref="{int(ref)}"]').first
+
+    async def click(self, ref=None, x=None, y=None, doble=False) -> str:
+        await self.asegurar()
+        if ref not in (None, ''):
+            loc = self._ref(ref)
+            if await loc.count() == 0:
+                raise RuntimeError(f'El elemento [{ref}] ya no está: mirá de nuevo con navegador_ver.')
+            await (loc.dblclick if doble else loc.click)(timeout=8000)
+        elif x is not None and y is not None:
+            await self.page.mouse.click(float(x), float(y), click_count=2 if doble else 1)
+        else:
+            raise RuntimeError('Falta el número del elemento (ref) o las coordenadas x, y.')
+        await self._calma()
+        return f'Clic hecho. Ahora: {self.page.url} — «{await self.page.title()}».'
+
+    async def escribir(self, texto: str, ref=None, enter=False) -> str:
+        await self.asegurar()
+        texto = str(texto or '')
+        if ref not in (None, ''):
+            loc = self._ref(ref)
+            if await loc.count() == 0:
+                raise RuntimeError(f'El elemento [{ref}] ya no está: mirá de nuevo con navegador_ver.')
+            try:
+                await loc.fill(texto, timeout=8000)
+            except Exception:
+                await loc.click(timeout=8000)
+                await self.page.keyboard.type(texto, delay=15)
+        else:
+            await self.page.keyboard.type(texto, delay=15)
+        if enter:
+            await self.page.keyboard.press('Enter')
+        await self._calma()
+        return f'Escribí {len(texto)} caracteres{" y apreté Enter" if enter else ""}.'
+
+    async def tecla(self, combo: str) -> str:
+        await self.asegurar()
+        await self.page.keyboard.press(tecla_playwright(combo))
+        await self._calma()
+        return f'Apreté {combo}.'
+
+    async def scroll(self, direccion: str = 'abajo', cantidad: int = 1) -> str:
+        await self.asegurar()
+        dy = 600 * max(1, min(int(cantidad or 1), 10)) * (-1 if direccion == 'arriba' else 1)
+        await self.page.mouse.move(ANCHO / 2, ALTO / 2)
+        await self.page.mouse.wheel(0, dy)
+        await asyncio.sleep(0.3)
+        return 'Scroll hecho.'
+
+    async def atras(self) -> str:
+        await self.asegurar()
+        await self.page.go_back(wait_until='domcontentloaded', timeout=15000)
+        return f'Volví a {self.page.url}.'
+
+    def sitio(self) -> str:
+        try:
+            return sitio_de(self.page.url) if self.abierto else ''
+        except Exception:
+            return ''
+
+
+class Computadoras:
+    """Los navegadores de todos los agentes + la pantalla compartida."""
+
+    def __init__(self):
+        self.navs: dict = {}
+        self.pantalla = Pantalla()
+        self._janitor = None
+
+    def nav(self, aid) -> NavegadorAgente:
+        aid = int(aid)
+        if aid not in self.navs:
+            self.navs[aid] = NavegadorAgente(aid)
+        n = self.navs[aid]
+        n.ultimo_uso = time.time()
+        if self._janitor is None or self._janitor.done():
+            try:
+                self._janitor = asyncio.get_running_loop().create_task(self._limpiar())
+            except RuntimeError:
+                pass
+        return n
+
+    async def reservar(self, aid):
+        """Antes de abrir un navegador: si hay demasiados, cierra el más ocioso."""
+        abiertos = [n for n in self.navs.values() if n.abierto and n.aid != int(aid)]
+        if len(abiertos) >= MAX_NAVEGADORES:
+            libres = sorted((n for n in abiertos if not n.espectadores), key=lambda n: n.ultimo_uso)
+            if libres:
+                await libres[0].cerrar()
+
+    async def _limpiar(self):
+        while any(n.abierto for n in self.navs.values()):
+            await asyncio.sleep(60)
+            for n in list(self.navs.values()):
+                if n.abierto and not n.espectadores and time.time() - n.ultimo_uso > OCIOSO_S:
+                    await n.cerrar()
+
+    async def cerrar_todo(self):
+        for n in list(self.navs.values()):
+            await n.cerrar()
+
+    async def olvidar(self, aid):
+        n = self.navs.pop(int(aid), None)
+        if n:
+            await n.cerrar()
+        shutil.rmtree(ruta_data('agentes', str(int(aid))), ignore_errors=True)
+
+
+computadoras = Computadoras()

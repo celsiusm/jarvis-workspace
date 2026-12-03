@@ -1,0 +1,802 @@
+"""JARVIS — Agentes persistentes (sección «Agentes», al estilo OpenBot / Grok Bot).
+
+Un agente es un compañero con identidad propia — nombre, avatar vivo, color,
+instrucciones — que trabaja en SU carpeta (o en un proyecto de Jarvis) y con
+el que se habla por chat. Debajo corre el CLI de la suscripción en modo
+headless, una vez por turno, retomando su propia sesión:
+
+    claude -p --resume <sesion> --output-format stream-json …
+
+así la conversación nunca se pierde y no se gasta API paga. Cada turno:
+  1. el mensaje de la persona entra a la COLA del agente (FIFO: si está
+     trabajando, espera su turno — «en cola»);
+  2. se lanza el CLI en la carpeta del agente, con el puente MCP de Jarvis
+     (`core/agentes_mcp.py`) que le da su navegador, la pantalla y el permiso;
+  3. cada línea del stream se traduce (`agentes_flujo`) y se transmite por WS
+     (`agente_turno`) para que el chat muestre la fila en vivo y los pasos;
+  4. al terminar se guarda el mensaje del agente con sus pasos plegables.
+
+Permisos (como OpenBot): por categoría — comandos, archivos, navegador,
+escritorio, web — «preguntar» o «permitir». Lo que pregunta aparece como una
+tarjeta en el chat (Permitir · Permitir siempre · Denegar) y el CLI queda
+esperando la respuesta (`--permission-prompt-tool mcp__jarvis__permiso`).
+"""
+import asyncio
+import json
+import os
+import re
+import secrets
+import shutil
+import sys
+import time
+from datetime import datetime
+from typing import Optional
+
+from plotspace.core import agentes_flujo as F
+from plotspace.core.database import get_db
+
+# ─── Identidad ────────────────────────────────────────────────────────────────
+# Doce colores (como los avatares de OpenBot) y las formas del avatar vivo.
+# (Los mismos que pinta frontend/sections/agentes/agentes-avatar.js.)
+COLORES = ('violeta', 'azul', 'turquesa', 'verde', 'amarillo', 'ambar',
+           'naranja', 'rojo', 'rosa', 'marron', 'grafito', 'gris')
+FORMAS = ('circulo', 'canto', 'cuadro', 'rombo', 'nube', 'estrella', 'gota', 'poroto',
+          'triangulo', 'flor', 'sol', 'mancha', 'antena')
+CLIS = ('claude',)
+MODELOS = {'claude': ('sonnet', 'opus', 'haiku')}
+MAX_NOMBRE = 40
+MAX_INSTRUCCIONES = 8000
+MAX_MENSAJE = 40000
+CARPETA_BASE = os.path.join(os.path.expanduser('~'), 'Jarvis', 'agentes')
+
+# Tope de pared de un turno: un agente que se cuelga no retiene la cola.
+TIMEOUT_TURNO_S = float(os.environ.get('JARVIS_AGENTE_TIMEOUT', str(60 * 60)))
+# Cada cuánto se emite el estado del turno en vivo por WS (los deltas de
+# texto llegan de a muchos por segundo: se agrupan).
+CADA_S_VIVO = 0.15
+
+
+def ahora_iso() -> str:
+    return datetime.now().isoformat(timespec='seconds')
+
+
+def slug(nombre: str) -> str:
+    s = re.sub(r'[^a-z0-9]+', '-', str(nombre or '').lower()).strip('-')
+    return s[:40] or 'agente'
+
+
+def carpeta_defecto(nombre: str, base: str = None) -> str:
+    """~/Jarvis/agentes/<slug> (como ~/OpenBot/<bot>)."""
+    return os.path.join(base or CARPETA_BASE, slug(nombre))
+
+
+def validar(datos: dict, parcial: bool = False) -> dict:
+    """Limpia lo que llega de la UI. Lanza ValueError con un motivo legible."""
+    out = {}
+    if 'nombre' in datos or not parcial:
+        nombre = str(datos.get('nombre') or '').strip()
+        if not nombre:
+            raise ValueError('El agente necesita un nombre.')
+        out['nombre'] = nombre[:MAX_NOMBRE]
+    if 'instrucciones' in datos:
+        out['instrucciones'] = str(datos.get('instrucciones') or '').strip()[:MAX_INSTRUCCIONES]
+    if 'cli' in datos:
+        cli = str(datos.get('cli') or 'claude')
+        if cli not in CLIS:
+            raise ValueError(f'CLI no soportado: {cli}')
+        out['cli'] = cli
+    if 'modelo' in datos:
+        modelo = str(datos.get('modelo') or '').strip()
+        if not re.fullmatch(r'[A-Za-z0-9._\-\[\]]{1,60}', modelo):
+            raise ValueError('Modelo inválido.')
+        out['modelo'] = modelo
+    if 'color' in datos:
+        c = str(datos.get('color') or '')
+        out['color'] = c if c in COLORES else COLORES[0]
+    if 'forma' in datos:
+        f = str(datos.get('forma') or '')
+        out['forma'] = f if f in FORMAS else FORMAS[0]
+    if 'permisos' in datos:
+        out['permisos'] = json.dumps(F.permisos_normalizados(datos.get('permisos')))
+    if 'computadora' in datos:
+        out['computadora'] = 1 if datos.get('computadora') else 0
+    if 'project_id' in datos:
+        pid = datos.get('project_id')
+        out['project_id'] = int(pid) if pid not in (None, '', 0, '0') else None
+    if 'carpeta' in datos:
+        out['carpeta'] = str(datos.get('carpeta') or '').strip()
+    if 'archivado' in datos:
+        out['archivado'] = 1 if datos.get('archivado') else 0
+    return out
+
+
+# ─── Persistencia ─────────────────────────────────────────────────────────────
+
+def _fila(row) -> dict:
+    d = dict(row)
+    d['permisos'] = F.permisos_normalizados(d.get('permisos'))
+    try:
+        d['memoria'] = json.loads(d.get('memoria') or '[]')
+    except ValueError:
+        d['memoria'] = []
+    d['computadora'] = bool(d.get('computadora'))
+    d['archivado'] = bool(d.get('archivado'))
+    return d
+
+
+def _ruta_proyecto(conn, pid) -> Optional[str]:
+    if not pid:
+        return None
+    r = conn.execute('SELECT path FROM projects WHERE id=?', (pid,)).fetchone()
+    return r['path'] if r else None
+
+
+def directorio_de(agente: dict, conn=None) -> str:
+    """Dónde trabaja: el proyecto elegido, o su carpeta propia."""
+    cerrar = conn is None
+    conn = conn or get_db()
+    try:
+        ruta = _ruta_proyecto(conn, agente.get('project_id'))
+    finally:
+        if cerrar:
+            conn.close()
+    return ruta or agente.get('carpeta') or carpeta_defecto(agente.get('nombre') or 'agente')
+
+
+def crear(datos: dict) -> dict:
+    v = validar(datos)
+    nombre = v['nombre']
+    ts = ahora_iso()
+    conn = get_db()
+    try:
+        n = conn.execute('SELECT COUNT(*) FROM agentes').fetchone()[0]
+        v.setdefault('color', COLORES[(n * 5) % len(COLORES)])
+        v.setdefault('forma', FORMAS[(n * 7) % (len(FORMAS) - 1)])   # la antena se elige a mano
+        v.setdefault('permisos', json.dumps(F.PERMISOS_DEFECTO))
+        if not v.get('carpeta') and not v.get('project_id'):
+            v['carpeta'] = carpeta_defecto(nombre)
+        cols = ['nombre', 'instrucciones', 'cli', 'modelo', 'color', 'forma', 'project_id',
+                'carpeta', 'permisos', 'computadora']
+        vals = [v.get('nombre'), v.get('instrucciones', ''), v.get('cli', 'claude'),
+                v.get('modelo', 'sonnet'), v['color'], v['forma'], v.get('project_id'),
+                v.get('carpeta', ''), v['permisos'], v.get('computadora', 0)]
+        cur = conn.execute(
+            f'INSERT INTO agentes ({", ".join(cols)}, creado, actualizado) '
+            f'VALUES ({", ".join("?" * len(cols))}, ?, ?)', (*vals, ts, ts))
+        conn.commit()
+        aid = cur.lastrowid
+    finally:
+        conn.close()
+    return obtener(aid)
+
+
+def obtener(aid) -> Optional[dict]:
+    conn = get_db()
+    try:
+        r = conn.execute('SELECT * FROM agentes WHERE id=?', (aid,)).fetchone()
+        if not r:
+            return None
+        d = _fila(r)
+        d['directorio'] = directorio_de(d, conn)
+        d['proyecto'] = None
+        if d.get('project_id'):
+            p = conn.execute('SELECT name FROM projects WHERE id=?', (d['project_id'],)).fetchone()
+            d['proyecto'] = p['name'] if p else None
+        return d
+    finally:
+        conn.close()
+
+
+def actualizar(aid, datos: dict) -> Optional[dict]:
+    v = validar(datos, parcial=True)
+    if not v:
+        return obtener(aid)
+    conn = get_db()
+    try:
+        sets = ', '.join(f'{k}=?' for k in v)
+        conn.execute(f'UPDATE agentes SET {sets}, actualizado=? WHERE id=?',
+                     (*v.values(), ahora_iso(), aid))
+        conn.commit()
+    finally:
+        conn.close()
+    return obtener(aid)
+
+
+def borrar(aid) -> bool:
+    conn = get_db()
+    try:
+        cur = conn.execute('DELETE FROM agentes WHERE id=?', (aid,))
+        conn.execute('DELETE FROM agente_mensajes WHERE agente_id=?', (aid,))
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def _set(aid, **campos):
+    conn = get_db()
+    try:
+        sets = ', '.join(f'{k}=?' for k in campos)
+        conn.execute(f'UPDATE agentes SET {sets} WHERE id=?', (*campos.values(), aid))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _msg_dict(row) -> dict:
+    d = dict(row)
+    for k, defecto in (('pasos', []), ('meta', {})):
+        try:
+            d[k] = json.loads(d.get(k) or '')
+        except ValueError:
+            d[k] = defecto
+    return d
+
+
+def guardar_mensaje(aid, rol: str, texto: str = '', pasos=None, estado: str = 'ok',
+                    meta: dict = None, dur_ms: int = 0) -> dict:
+    conn = get_db()
+    try:
+        cur = conn.execute(
+            'INSERT INTO agente_mensajes (agente_id, rol, texto, pasos, estado, meta, ts, dur_ms) '
+            'VALUES (?,?,?,?,?,?,?,?)',
+            (aid, rol, texto or '', json.dumps(pasos or [], ensure_ascii=False), estado,
+             json.dumps(meta or {}, ensure_ascii=False), ahora_iso(), int(dur_ms or 0)))
+        conn.execute('UPDATE agentes SET actualizado=? WHERE id=?', (ahora_iso(), aid))
+        conn.commit()
+        r = conn.execute('SELECT * FROM agente_mensajes WHERE id=?', (cur.lastrowid,)).fetchone()
+        return _msg_dict(r)
+    finally:
+        conn.close()
+
+
+def mensajes(aid, antes: int = None, n: int = 80) -> list:
+    conn = get_db()
+    try:
+        if antes:
+            rows = conn.execute('SELECT * FROM agente_mensajes WHERE agente_id=? AND id<? '
+                                'ORDER BY id DESC LIMIT ?', (aid, antes, n)).fetchall()
+        else:
+            rows = conn.execute('SELECT * FROM agente_mensajes WHERE agente_id=? '
+                                'ORDER BY id DESC LIMIT ?', (aid, n)).fetchall()
+        return [_msg_dict(r) for r in reversed(rows)]
+    finally:
+        conn.close()
+
+
+def marcar_leido(aid) -> None:
+    conn = get_db()
+    try:
+        r = conn.execute('SELECT MAX(id) FROM agente_mensajes WHERE agente_id=?', (aid,)).fetchone()
+        conn.execute('UPDATE agentes SET leido_hasta=? WHERE id=?', (r[0] or 0, aid))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def memoria(aid) -> list:
+    conn = get_db()
+    try:
+        r = conn.execute('SELECT memoria FROM agentes WHERE id=?', (aid,)).fetchone()
+    finally:
+        conn.close()
+    try:
+        m = json.loads(r['memoria'] or '[]') if r else []
+    except ValueError:
+        m = []
+    return [x for x in m if isinstance(x, dict) and x.get('texto')]
+
+
+def guardar_memoria(aid, items: list) -> None:
+    _set(aid, memoria=json.dumps(items[-60:], ensure_ascii=False))
+
+
+def buscar_por_nombre(nombre: str, excepto=None) -> Optional[dict]:
+    n = str(nombre or '').strip().lower()
+    if not n:
+        return None
+    for a in listar():
+        if a['id'] != excepto and not a['archivado'] and a['nombre'].strip().lower() == n:
+            return a
+    return None
+
+
+def listar() -> list:
+    """Todos los agentes con su último mensaje y los no leídos (para la lista)."""
+    conn = get_db()
+    try:
+        rows = conn.execute('SELECT * FROM agentes ORDER BY archivado, actualizado DESC').fetchall()
+        out = []
+        for r in rows:
+            d = _fila(r)
+            ult = conn.execute('SELECT id, rol, texto, ts, estado FROM agente_mensajes '
+                               'WHERE agente_id=? ORDER BY id DESC LIMIT 1', (d['id'],)).fetchone()
+            d['ultimo'] = dict(ult) if ult else None
+            d['no_leidos'] = conn.execute(
+                "SELECT COUNT(*) FROM agente_mensajes WHERE agente_id=? AND id>? AND rol!='yo'",
+                (d['id'], d.get('leido_hasta') or 0)).fetchone()[0]
+            out.append(d)
+        return out
+    finally:
+        conn.close()
+
+
+# ─── El CLI ───────────────────────────────────────────────────────────────────
+
+def bin_claude() -> str:
+    """El binario (los tests lo cambian por un CLI falso)."""
+    return os.environ.get('JARVIS_AGENTES_CLAUDE') or 'claude'
+
+
+def sistema_de(agente: dict, directorio: str, otros: list = None) -> str:
+    """Lo que el agente sabe de sí mismo (va con --append-system-prompt)."""
+    partes = [
+        f'Sos «{agente["nombre"]}», un agente persistente de Jarvis Workspace. '
+        f'Trabajás en la carpeta {directorio}. La persona te habla por chat: '
+        'respondé breve, claro y en su idioma; contá qué hiciste y dónde quedó.',
+        'Tenés un navegador propio que persiste (tus sesiones iniciadas quedan): usá las '
+        'herramientas navegador_* de Jarvis (abrir, ver, click, escribir, tecla, scroll). '
+        'Mirá la página con navegador_ver antes de hacer clic. La persona puede ver tu '
+        'navegador en vivo y tomar el control; si te dice que lo tomó, esperá.',
+    ]
+    if agente.get('computadora'):
+        partes.append('También podés usar la computadora de la persona con las herramientas '
+                      'pantalla_* (ver, click, escribir, tecla, scroll). Usala solo cuando la '
+                      'tarea lo necesite y mirá la pantalla antes de cada clic.')
+    partes.append('Si la persona te pide que recuerdes algo, guardalo con la herramienta recordar '
+                  '(y borralo con olvidar). Para pedirle algo a otro agente usá pedir_a_agente.')
+    mem = [m for m in (agente.get('memoria') or []) if isinstance(m, dict) and m.get('texto')]
+    if mem:
+        partes.append('Lo que recordás (id · dato):\n' + '\n'.join(f'- [{m.get("id")}] {m["texto"]}' for m in mem))
+    if otros:
+        partes.append('Otros agentes de esta persona: ' + ', '.join(otros) + '.')
+    if agente.get('instrucciones'):
+        partes.append('Instrucciones de la persona para vos:\n' + agente['instrucciones'])
+    return '\n\n'.join(partes)
+
+
+def mcp_config(agente_id, token: str, url: str, python: str = None) -> str:
+    """JSON de --mcp-config: el puente stdio de Jarvis para ESTE agente."""
+    ruta = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'agentes_mcp.py')
+    return json.dumps({'mcpServers': {'jarvis': {
+        'command': python or sys.executable,
+        'args': [ruta],
+        'env': {'JARVIS_URL': url, 'JARVIS_AGENTE_ID': str(agente_id),
+                'JARVIS_AGENTE_TOKEN': token},
+    }}})
+
+
+def argv_claude(agente: dict, sistema: str, mcp: str, binario: str = 'claude') -> list:
+    argv = [binario, '-p',
+            '--model', agente.get('modelo') or 'sonnet',
+            '--verbose', '--output-format', 'stream-json', '--include-partial-messages',
+            '--append-system-prompt', sistema,
+            '--mcp-config', mcp,
+            '--permission-prompt-tool', 'mcp__jarvis__permiso']
+    if agente.get('sesion'):
+        argv += ['--resume', agente['sesion']]
+    return argv
+
+
+def env_agente(base: dict = None) -> dict:
+    """La suscripción, nunca la API paga; el MCP puede esperar una aprobación."""
+    env = dict(os.environ if base is None else base)
+    for k in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE',
+              'CLAUDE_CODE_ENTRYPOINT', 'NO_COLOR', 'FORCE_COLOR'):
+        env.pop(k, None)
+    env.update(DISABLE_AUTOUPDATER='1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
+               MCP_TOOL_TIMEOUT=str(60 * 60 * 1000), MCP_TIMEOUT='30000')
+    return env
+
+
+def url_local() -> str:
+    from plotspace.core.escucha import host_puerto_actuales
+    _, puerto = host_puerto_actuales()
+    return f'http://127.0.0.1:{puerto}'
+
+
+# ─── Motor: colas, turnos, aprobaciones ───────────────────────────────────────
+
+class Motor:
+    """Uno por proceso. Todo corre en el event loop de uvicorn."""
+
+    def __init__(self):
+        self._colas: dict = {}          # aid -> list[mensaje 'yo' pendiente]
+        self._tareas: dict = {}         # aid -> asyncio.Task del worker
+        self._procs: dict = {}          # aid -> Process del turno en curso
+        self._turnos: dict = {}         # aid -> estado vivo del turno
+        self._tokens: dict = {}         # aid -> token del puente MCP
+        self._aprob: dict = {}          # id -> aprobación pendiente
+        self._tarea_ok: dict = {}       # aid -> set(categorías permitidas para este turno)
+        self._esperas: dict = {}        # id de mensaje 'yo' -> Future con la respuesta (pedir_a_agente)
+        self._cadena: dict = {}         # aid -> ids que lo están esperando (anti círculo)
+        self.emitir = None              # async (dict) -> None; lo pone el router
+
+    # ── consultas ──
+    def token(self, aid) -> str:
+        aid = int(aid)
+        if aid not in self._tokens:
+            self._tokens[aid] = secrets.token_urlsafe(24)
+        return self._tokens[aid]
+
+    def token_valido(self, aid, candidato) -> bool:
+        t = self._tokens.get(int(aid))
+        return bool(t and candidato and secrets.compare_digest(t, str(candidato)))
+
+    def trabajando(self, aid) -> bool:
+        return int(aid) in self._turnos
+
+    def en_cola(self, aid) -> int:
+        return len(self._colas.get(int(aid), []))
+
+    def vivo(self, aid) -> Optional[dict]:
+        t = self._turnos.get(int(aid))
+        if not t:
+            return None
+        return {k: t[k] for k in ('texto', 'vivo', 'pasos', 'inicio', 'mensaje_id')}
+
+    def pendientes(self, aid=None) -> list:
+        return [self._aprob_publica(a) for a in self._aprob.values()
+                if aid is None or a['agente_id'] == int(aid)]
+
+    def estado(self, aid) -> str:
+        aid = int(aid)
+        if any(a['agente_id'] == aid for a in self._aprob.values()):
+            return 'esperando'
+        if aid in self._turnos:
+            return 'trabajando'
+        return 'libre'
+
+    @staticmethod
+    def _aprob_publica(a: dict) -> dict:
+        return {k: a[k] for k in ('id', 'agente_id', 'herramienta', 'categoria', 'tipo', 'titulo',
+                                   'detalle', 'motivo', 'sitio', 'directorio', 'entrada', 'ts')}
+
+    async def _emit(self, data: dict):
+        if self.emitir:
+            try:
+                await self.emitir(data)
+            except Exception:
+                pass
+
+    async def _emit_estado(self, aid):
+        await self._emit({'type': 'agente_estado', 'agente_id': int(aid),
+                          'estado': self.estado(aid), 'cola': self.en_cola(aid)})
+
+    # ── enviar / parar ──
+    def cola(self, aid) -> list:
+        return [{'id': m['id'], 'texto': m['texto'][:300]} for m in self._colas.get(int(aid), [])]
+
+    async def quitar_de_cola(self, aid, mid) -> bool:
+        aid = int(aid)
+        antes = self._colas.get(aid, [])
+        self._colas[aid] = [m for m in antes if m['id'] != int(mid)]
+        if len(self._colas[aid]) == len(antes):
+            return False
+        conn = get_db()
+        try:
+            conn.execute("DELETE FROM agente_mensajes WHERE id=? AND agente_id=? AND rol='yo'", (int(mid), aid))
+            conn.commit()
+        finally:
+            conn.close()
+        fut = self._esperas.pop(int(mid), None)
+        if fut and not fut.done():
+            fut.set_result('La persona canceló el pedido.')
+        await self._emit({'type': 'agente_cola', 'agente_id': aid, 'cola': self.cola(aid), 'quitado': int(mid)})
+        return True
+
+    async def enviar_ya(self, aid, mid) -> bool:
+        """«Enviar ahora»: lo pone primero en la cola y corta el turno en curso."""
+        aid = int(aid)
+        cola = self._colas.get(aid, [])
+        m = next((x for x in cola if x['id'] == int(mid)), None)
+        if not m:
+            return False
+        self._colas[aid] = [m] + [x for x in cola if x['id'] != int(mid)]
+        p = self._procs.get(aid)
+        if p and p.returncode is None:
+            t = self._turnos.get(aid)
+            if t:
+                t['parado'] = True
+            try:
+                p.kill()
+            except ProcessLookupError:
+                pass
+        await self._emit({'type': 'agente_cola', 'agente_id': aid, 'cola': self.cola(aid)})
+        return True
+
+    async def enviar(self, aid, texto: str, meta: dict = None) -> dict:
+        aid = int(aid)
+        texto = str(texto or '').strip()[:MAX_MENSAJE]
+        if not texto:
+            raise ValueError('El mensaje está vacío.')
+        if not obtener(aid):
+            raise LookupError('No existe ese agente.')
+        en_cola = self.trabajando(aid)
+        meta = dict(meta or {})
+        if en_cola:
+            meta['en_cola'] = True
+        msg = guardar_mensaje(aid, 'yo', texto, meta=meta)
+        self._colas.setdefault(aid, []).append(msg)
+        await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': msg})
+        if en_cola:
+            await self._emit({'type': 'agente_cola', 'agente_id': aid, 'cola': self.cola(aid)})
+        t = self._tareas.get(aid)
+        if not t or t.done():
+            self._tareas[aid] = asyncio.create_task(self._worker(aid))
+        await self._emit_estado(aid)
+        return msg
+
+    async def parar(self, aid) -> bool:
+        """Corta el turno en curso y descarta lo que esperaba en la cola."""
+        aid = int(aid)
+        for m in self._colas.get(aid, []):
+            fut = self._esperas.pop(m['id'], None)
+            if fut and not fut.done():
+                fut.set_result('La persona paró a ese agente antes de que respondiera.')
+        self._colas[aid] = []
+        await self._emit({'type': 'agente_cola', 'agente_id': aid, 'cola': []})
+        for a in [a for a in self._aprob.values() if a['agente_id'] == aid]:
+            if not a['futuro'].done():
+                a['futuro'].set_result({'decision': 'denegar', 'motivo': 'La persona paró al agente.'})
+        p = self._procs.get(aid)
+        if p and p.returncode is None:
+            t = self._turnos.get(aid)
+            if t:
+                t['parado'] = True
+            try:
+                p.kill()
+            except ProcessLookupError:
+                pass
+            return True
+        return False
+
+    async def cerrar_todo(self):
+        for aid in list(self._procs):
+            await self.parar(aid)
+
+    # ── worker y turno ──
+    async def _worker(self, aid):
+        while self._colas.get(aid):
+            msg = self._colas[aid].pop(0)
+            await self._emit({'type': 'agente_cola', 'agente_id': aid, 'cola': self.cola(aid)})
+            try:
+                await self._turno(aid, msg)
+            except Exception as e:  # un turno roto no mata la cola
+                guardar_mensaje(aid, 'aviso', f'El turno falló: {str(e)[:300]}', estado='error')
+            finally:
+                self._turnos.pop(aid, None)
+                self._procs.pop(aid, None)
+                self._tarea_ok.pop(aid, None)
+                await self._emit_estado(aid)
+
+    async def _turno(self, aid, msg_yo: dict):
+        agente = obtener(aid)
+        if not agente:
+            return
+        directorio = agente['directorio']
+        try:
+            os.makedirs(directorio, exist_ok=True)
+        except OSError:
+            pass
+        binario = bin_claude()
+        if not shutil.which(binario):
+            m = guardar_mensaje(aid, 'agente', 'No encuentro el CLI de Claude (`claude`). '
+                                'Instalalo desde «Nuevo agente» y volvé a escribirme.', estado='error',
+                                meta={'codigo': 'no_instalado'})
+            await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': m})
+            fut = self._esperas.pop(msg_yo['id'], None)
+            if fut and not fut.done():
+                fut.set_result('Ese agente no puede trabajar ahora (falta el CLI).')
+            return
+        inicio = time.time()
+        turno = F.nuevo_turno()
+        turno.update(inicio=inicio, mensaje_id=msg_yo['id'], parado=False)
+        self._turnos[aid] = turno
+        self._tarea_ok[aid] = set()
+        await self._emit_estado(aid)
+
+        otros = [a['nombre'] for a in listar() if a['id'] != aid and not a['archivado']]
+        argv = argv_claude(agente, sistema_de(agente, directorio, otros),
+                           mcp_config(aid, self.token(aid), url_local()), binario)
+        proc = await asyncio.create_subprocess_exec(
+            *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT, cwd=directorio if os.path.isdir(directorio) else None,
+            env=env_agente(), limit=8 * 1024 * 1024)
+        self._procs[aid] = proc
+        prompt = msg_yo['texto']
+        de = (msg_yo.get('meta') or {}).get('de')
+        if de:
+            prompt = (f'[Pedido de otro agente, «{de}». Respondé a ese pedido: tu respuesta final se le '
+                      f'entrega a él.]\n\n{prompt}')
+        try:
+            proc.stdin.write(prompt.encode('utf-8'))
+            await proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            proc.stdin.close()
+
+        fin = None
+        crudo: list = []
+        ultimo_emit = 0.0
+        sesion = None
+        deadline = inicio + TIMEOUT_TURNO_S
+        try:
+            while True:
+                restante = deadline - time.time()
+                if restante <= 0:
+                    proc.kill()
+                    crudo.append(f'el turno pasó de {int(TIMEOUT_TURNO_S)} s y lo corté')
+                    break
+                try:
+                    linea = await asyncio.wait_for(proc.stdout.readline(), timeout=restante)
+                except asyncio.TimeoutError:
+                    continue
+                if not linea:
+                    break
+                texto_l = linea.decode('utf-8', 'replace')
+                hubo = False
+                for ev in F.eventos(texto_l):
+                    hubo = True
+                    if ev['t'] == 'sesion':
+                        sesion = ev['id']
+                        continue
+                    if ev['t'] == 'fin':
+                        fin = ev
+                        sesion = ev.get('sesion') or sesion
+                    F.aplicar(turno, ev, time.time())
+                    forzar = ev['t'] in ('paso', 'paso_fin', 'texto', 'fin')
+                    if forzar or time.time() - ultimo_emit >= CADA_S_VIVO:
+                        ultimo_emit = time.time()
+                        await self._emit({'type': 'agente_turno', 'agente_id': aid, 'turno': self.vivo(aid)})
+                if not hubo and texto_l.strip():
+                    crudo.append(texto_l.strip()[:300])
+                    del crudo[:-6]
+            await proc.wait()
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+
+        if sesion and sesion != agente.get('sesion'):
+            _set(aid, sesion=sesion)
+        dur = int((time.time() - inicio) * 1000)
+        if turno.get('parado'):
+            F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
+            estado, texto = 'parado', turno['texto']
+        elif fin is None:
+            from plotspace.core.orq_cli import diagnosticar
+            detalle = ' · '.join(crudo[-3:]) or 'el CLI terminó sin responder'
+            F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
+            estado = 'error'
+            texto = turno['texto'] or f'No pude terminar: {detalle}'
+            turno['meta_codigo'] = diagnosticar(detalle)['codigo']
+        else:
+            estado = 'ok' if fin['ok'] else 'error'
+            texto = turno['texto']
+            if not fin['ok']:
+                from plotspace.core.orq_cli import diagnosticar
+                turno['meta_codigo'] = diagnosticar(fin.get('texto') or '')['codigo']
+        meta = {'codigo': turno['meta_codigo']} if turno.get('meta_codigo') else {}
+        m = guardar_mensaje(aid, 'agente', texto, turno['pasos'], estado, meta, dur)
+        await self._emit({'type': 'agente_turno', 'agente_id': aid, 'turno': None})
+        await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': m})
+        fut = self._esperas.pop(msg_yo['id'], None)
+        if fut and not fut.done():
+            fut.set_result(texto if estado == 'ok' else f'({estado}) {texto}'.strip())
+
+    # ── pedido entre agentes (herramienta pedir_a_agente) ──
+    async def pedir(self, aid, nombre_destino: str, mensaje: str, cadena: list = None) -> str:
+        """Encola el pedido en el otro agente y espera su respuesta (30 min)."""
+        aid = int(aid)
+        origen = obtener(aid)
+        destino = buscar_por_nombre(nombre_destino, excepto=aid)
+        if not destino:
+            nombres = ', '.join(a['nombre'] for a in listar() if a['id'] != aid) or 'ninguno'
+            return f'No hay ningún agente llamado «{nombre_destino}». Agentes: {nombres}.'
+        cadena = list(cadena or self._cadena.get(aid, [])) + [aid]
+        if destino['id'] in cadena or len(cadena) > 3:
+            return 'No puedo: ese pedido haría que los agentes se esperen en círculo.'
+        mensaje = str(mensaje or '').strip()
+        if not mensaje:
+            return 'El pedido está vacío.'
+        m = await self.enviar(destino['id'], mensaje, meta={'de': origen['nombre'], 'de_id': aid})
+        self._cadena[destino['id']] = cadena
+        fut = asyncio.get_running_loop().create_future()
+        self._esperas[m['id']] = fut
+        aviso = guardar_mensaje(aid, 'aviso', '', meta={'tipo': 'pedido', 'a': destino['nombre'],
+                                                        'a_id': destino['id'], 'texto': mensaje[:300]})
+        await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': aviso})
+        try:
+            respuesta = await asyncio.wait_for(fut, timeout=30 * 60)
+        except asyncio.TimeoutError:
+            respuesta = f'«{destino["nombre"]}» no respondió en 30 minutos.'
+        finally:
+            self._esperas.pop(m['id'], None)
+            self._cadena.pop(destino['id'], None)
+        return f'Respuesta de «{destino["nombre"]}»:\n{respuesta}'
+
+    # ── permiso (lo llama el puente MCP) ──
+    async def permiso(self, aid, args: dict) -> dict:
+        """Decide una herramienta: devuelve el JSON que espera el CLI
+        ({behavior: allow, updatedInput} o {behavior: deny, message})."""
+        aid = int(aid)
+        nombre = str(args.get('tool_name') or '')
+        entrada = args.get('input') if isinstance(args.get('input'), dict) else {}
+        cat = F.categoria(nombre)
+        agente = obtener(aid) or {}
+        if cat == 'escritorio' and not agente.get('computadora'):
+            return {'behavior': 'deny', 'message': 'Este agente no tiene permiso para usar la computadora de la persona.'}
+        sitio = ''
+        if cat == 'navegador':
+            from plotspace.core.agentes_pc import computadoras
+            sitio = computadoras.nav(aid).sitio()
+        if (F.decidir(agente.get('permisos'), cat, sitio) == 'permitir'
+                or cat in self._tarea_ok.get(aid, set())):
+            return {'behavior': 'allow', 'updatedInput': entrada}
+        p = F.paso_de(nombre, entrada)
+        aprob = {'id': secrets.token_hex(6), 'agente_id': aid, 'herramienta': F.herramienta_corta(nombre),
+                 'categoria': cat, 'tipo': p['tipo'], 'titulo': p['titulo'], 'detalle': p['detalle'],
+                 'motivo': F.motivo_de(entrada), 'sitio': sitio, 'directorio': agente.get('directorio') or '',
+                 'entrada': _entrada_visible(entrada), 'ts': ahora_iso(),
+                 'futuro': asyncio.get_running_loop().create_future()}
+        self._aprob[aprob['id']] = aprob
+        await self._emit({'type': 'agente_aprobacion', 'agente_id': aid, 'aprobacion': self._aprob_publica(aprob)})
+        await self._emit_estado(aid)
+        try:
+            r = await aprob['futuro']
+        finally:
+            self._aprob.pop(aprob['id'], None)
+            await self._emit({'type': 'agente_aprobacion_fin', 'agente_id': aid, 'id': aprob['id']})
+            await self._emit_estado(aid)
+        decision = r.get('decision')
+        if decision == 'denegar':
+            return {'behavior': 'deny', 'message': r.get('motivo') or 'La persona no lo permitió.'}
+        if decision == 'siempre':
+            _guardar_permiso(aid, cat)
+        elif decision == 'sitio' and sitio:
+            _guardar_sitio(aid, sitio)
+        elif decision == 'tarea':
+            self._tarea_ok.setdefault(aid, set()).add(cat)
+        return {'behavior': 'allow', 'updatedInput': entrada}
+
+    def responder(self, aid, aprob_id: str, decision: str, motivo: str = '') -> bool:
+        a = self._aprob.get(aprob_id)
+        if not a or a['agente_id'] != int(aid) or a['futuro'].done():
+            return False
+        if decision not in ('una', 'tarea', 'siempre', 'sitio', 'denegar'):
+            decision = 'denegar'
+        a['futuro'].set_result({'decision': decision, 'motivo': motivo})
+        return True
+
+
+def _entrada_visible(entrada: dict) -> dict:
+    """Lo que se muestra en la tarjeta: valores cortos, sin blobs."""
+    out = {}
+    for k, v in list(entrada.items())[:8]:
+        s = v if isinstance(v, (int, float, bool)) else str(v)
+        if isinstance(s, str) and len(s) > 1200:
+            s = s[:1200] + '…'
+        out[k] = s
+    return out
+
+
+def _guardar_permiso(aid, cat):
+    a = obtener(aid)
+    if not a:
+        return
+    p = dict(a['permisos'])
+    p[cat] = 'permitir'
+    actualizar(aid, {'permisos': p})
+
+
+def _guardar_sitio(aid, sitio):
+    a = obtener(aid)
+    if not a:
+        return
+    p = dict(a['permisos'])
+    p['sitios'] = sorted(set(p.get('sitios') or []) | {sitio})
+    actualizar(aid, {'permisos': p})
+
+
+motor = Motor()
