@@ -74,9 +74,15 @@
     } catch { /* origin raro */ }
     return u.toString();
   }
+  // A LOCAL address never goes to the icon service (it can't see it anyway, and
+  // the request would leak the host:port): loopback, IPs, intranet names, .local.
   function faviconSrc(url) {
-    try { return `https://icons.duckduckgo.com/ip3/${new URL(url).host}.ico`; }
-    catch { return null; }
+    let u;
+    try { u = new URL(url); } catch { return null; }
+    const h = u.hostname.toLowerCase();
+    if (!h || !h.includes('.') || h.endsWith('.local') || h.endsWith('.localhost')
+        || /^[\d.]+$/.test(h) || h.startsWith('[')) return null;
+    return `https://icons.duckduckgo.com/ip3/${u.host}.ico`;
   }
   // ── Paneles divididos (puro) ─────────────────────────────────────
   // El server no baja de 240×160 por sesión: una celda menor se vería estirada. Por
