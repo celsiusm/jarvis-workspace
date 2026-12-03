@@ -14,7 +14,9 @@ import json
 
 # ─── Permisos ─────────────────────────────────────────────────────────────────
 # Lo que la persona elige por agente (como OpenBot: «Preguntar» o «Permitir»).
-CATEGORIAS = ('comandos', 'archivos', 'navegador', 'escritorio', 'web')
+# `escritorio` = la pantalla de la PERSONA; `escritorio_propio` = el escritorio
+# virtual del agente (Xvfb: aislado por construcción, por eso arranca permitido).
+CATEGORIAS = ('comandos', 'archivos', 'navegador', 'escritorio', 'web', 'escritorio_propio')
 # Como OpenBot: todo lo que cambia algo arranca en «Preguntar»; mirar no pregunta
 # nunca (leer archivos, abrir/ver/scrollear páginas, buscar en la web).
 PERMISOS_DEFECTO = {
@@ -23,9 +25,12 @@ PERMISOS_DEFECTO = {
     'navegador': 'preguntar',
     'escritorio': 'preguntar',
     'web': 'permitir',
+    'escritorio_propio': 'permitir',
 }
 # Del navegador, sólo lo que ACTÚA sobre la página pide permiso (por sitio).
-_NAV_ACTUA = {'navegador_click', 'navegador_escribir', 'navegador_tecla'}
+_NAV_ACTUA = {'navegador_click', 'navegador_escribir', 'navegador_tecla', 'navegador_dialogo'}
+# Herramientas de Jarvis que corren un programa o lanzan un agente: como Bash.
+_COMO_COMANDO = {'terminal_tarea', 'escritorio_abrir_app'}
 
 _ARCHIVOS = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'}
 _LECTURA = {'Read', 'Glob', 'Grep', 'LS', 'TodoWrite', 'Task', 'TaskCreate',
@@ -53,8 +58,16 @@ def categoria(nombre: str) -> str:
         return 'navegador'
     if corta.startswith('navegador_'):
         return 'lectura'
-    if corta.startswith('pantalla_'):
+    if corta.startswith('pantalla_'):     # mirar la pantalla de la persona también pregunta
         return 'escritorio'
+    if corta in _COMO_COMANDO:
+        return 'comandos'
+    if corta == 'escritorio_ver':
+        return 'lectura'
+    if corta.startswith('escritorio_'):
+        return 'escritorio_propio'
+    if corta in ('proyectos_ver', 'terminal_estado'):
+        return 'lectura'
     if n in _LECTURA or corta in ('recordar', 'olvidar', 'pedir_a_agente'):
         return 'lectura'
     return 'otro'
@@ -139,8 +152,28 @@ def paso_de(nombre: str, entrada: dict) -> dict:
                 'detalle': f'[{ref}]' if ref not in (None, '') else _corto(f'{e.get("x")}, {e.get("y")}')}
     if corta == 'navegador_escribir':
         return {'tipo': 'navegador', 'titulo': 'Escribió en el navegador', 'detalle': _corto(e.get('texto'), 80)}
+    if corta == 'navegador_dialogo':
+        return {'tipo': 'navegador', 'titulo': 'Respondió un diálogo de la página', 'detalle': _corto(e.get('accion'))}
+    if corta == 'navegador_pestanas':
+        return {'tipo': 'navegador', 'titulo': 'Miró sus pestañas', 'detalle': ''}
     if corta.startswith('navegador_'):
         return {'tipo': 'navegador', 'titulo': 'Usó el navegador', 'detalle': _corto(e.get('tecla') or e.get('direccion') or '')}
+    if corta == 'escritorio_ver':
+        return {'tipo': 'escritorio', 'titulo': 'Miró su escritorio virtual', 'detalle': ''}
+    if corta == 'escritorio_abrir_app':
+        return {'tipo': 'escritorio', 'titulo': 'Abrió un programa en su escritorio', 'detalle': _corto(e.get('comando'), 200)}
+    if corta.startswith('escritorio_'):
+        return {'tipo': 'escritorio', 'titulo': 'Usó su escritorio virtual',
+                'detalle': _corto(e.get('texto') or e.get('tecla') or
+                                  (f'{e.get("x")}, {e.get("y")}' if 'x' in e else ''), 80)}
+    if corta == 'terminal_tarea':
+        partes = [x for x in (e.get('cli') or 'claude', e.get('proyecto')) if x]
+        return {'tipo': 'terminal', 'titulo': 'Le pasó una tarea a una terminal',
+                'detalle': _corto(' · '.join(str(x) for x in partes) + ': ' + str(e.get('tarea') or ''), 240)}
+    if corta == 'terminal_estado':
+        return {'tipo': 'terminal', 'titulo': 'Miró cómo va una terminal', 'detalle': _corto(f'#{e.get("terminal_id")}')}
+    if corta == 'proyectos_ver':
+        return {'tipo': 'terminal', 'titulo': 'Miró los proyectos y sus terminales', 'detalle': ''}
     if corta == 'pantalla_ver':
         return {'tipo': 'pantalla', 'titulo': 'Miró la pantalla', 'detalle': ''}
     if corta.startswith('pantalla_'):

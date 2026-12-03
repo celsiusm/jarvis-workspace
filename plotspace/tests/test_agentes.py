@@ -319,7 +319,9 @@ def test_pc_puras():
     with pytest.raises(ValueError):
         PC.teclas_sendkeys('ctrl+cualquiera')
     assert PC.teclas_xdotool('ctrl+enter') == 'ctrl+Return' and PC.teclas_xdotool('f2') == 'F2'
-    assert PC.escalar(2560, 1440) == (0.5, 1280, 720) and PC.escalar(800, 600) == (1.0, 800, 600)
+    # El lado LARGO queda en ≤1568 px (como OpenBot), también en pantallas verticales.
+    assert PC.escalar(3136, 1764) == (0.5, 1568, 882) and PC.escalar(800, 600) == (1.0, 800, 600)
+    assert PC.escalar(1440, 3136) == (0.5, 720, 1568)
     assert PC.a_real(640, 360, {'k': 0.5, 'x0': -1920, 'y0': 0}) == (-640, 720)
     s = PC.script_click(10, 20, 'derecho', doble=True)
     assert 'SetCursorPos(10,20)' in s and s.count('mouse_event(8,') == 2
@@ -328,7 +330,7 @@ def test_pc_puras():
     sk = PC.script_sendkeys('{ENTER}hola')
     b64 = sk.split("FromBase64String('")[1].split("'")[0]
     assert base64.b64decode(b64).decode() == '{ENTER}hola'
-    assert 'CopyFromScreen' in PC.script_captura() and '1280' in PC.script_captura()
+    assert 'CopyFromScreen' in PC.script_captura() and '1568/[Math]::Max(' in PC.script_captura()
 
 
 def test_huerfanos_por_perfil(tmp_path):

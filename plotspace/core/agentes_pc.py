@@ -8,14 +8,21 @@ NAVEGADOR (siempre disponible)
   una captura + la lista numerada de elementos con los que se puede
   interactuar ([3] botón «Iniciar sesión»), y `click`/`escribir` usan ese
   número. La persona lo mira en vivo (screencast CDP) y puede TOMAR EL
-  CONTROL: mientras lo tiene, las acciones del agente se rechazan (no se
-  encolan) y vuelve solo tras 5 min sin tocar nada.
+  CONTROL: mientras lo tiene, las acciones del agente ESPERAN (no se
+  rechazan) hasta que lo devuelva — y si la persona cambió algo, el agente
+  se entera de dónde quedó en vez de actuar a ciegas. El control vuelve solo
+  tras 5 min sin tocar nada. Detecta lo que NECESITA a la persona (un diálogo
+  de la página, un captcha / «¿sos humano?», un muro de login, una pestaña
+  caída) y lo avisa (`computadoras.avisar` → tarjeta «Acción necesaria").
 
 PANTALLA (opcional, apagada por defecto)
   Control de la computadora de la persona, si el agente tiene «computadora»
   encendida y hay un backend: WSL → powershell.exe (.NET, SendInput/SendKeys)
   o Linux X11 → xdotool + ImageMagick `import`. Las coordenadas que manda el
-  modelo son las de la captura (achicada a ≤1280 px) y se re-escalan.
+  modelo son las de la captura (achicada a ≤1568 px de lado largo) y se
+  re-escalan. Mouse y teclado son UNO: un agente a la vez (turno con
+  vencimiento), con un indicador visible mientras la usa y un freno de pánico
+  (Esc Esc en WSL, o POST /api/computadora/parar) que la apaga por esa tarea.
 
 Las capas puras (`teclas_sendkeys`, `script_*`, `escalar`, …) se testean sin
 Chromium ni Windows.
@@ -39,8 +46,15 @@ ANCHO, ALTO = 1280, 800
 MAX_NAVEGADORES = 4
 OCIOSO_S = 15 * 60            # se cierra el navegador tras 15 min sin uso ni espectadores
 CONTROL_VUELVE_S = 5 * 60     # la persona suelta el control sola tras 5 min quieta
-MAX_ANCHO_PANTALLA = 1280
+MAX_ANCHO_PANTALLA = 1568     # lado LARGO máximo de una captura (lo que mejor lee el modelo)
 CALIDAD = 60
+# Una acción del agente sobre el navegador que la persona tiene tomado ESPERA
+# hasta este tope (después le dice que no se lo devolvieron).
+ESPERA_CONTROL_S = float(os.environ.get('JARVIS_AGENTES_ESPERA_CONTROL', str(10 * 60)))
+DIALOGO_VENCE_S = 10 * 60     # un diálogo de página que nadie responde se cancela solo
+PAGINA_TIMEOUT_S = 20         # una página que no responde en esto queda «detenida»
+LEASE_PANTALLA_S = 90         # un agente que dejó de usar la pantalla la suelta sola
+ESPERA_PANTALLA_S = 120       # cuánto espera un agente a que otro suelte mouse y teclado
 
 _SNAPSHOT_JS = r"""
 () => {
@@ -68,8 +82,15 @@ _SNAPSHOT_JS = r"""
     out.push({ ref: n, rol, nombre, valor });
   }
   const texto = (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').slice(0, 4000);
-  return { titulo: document.title, url: location.href, elementos: out, texto };
+  const password = !!document.querySelector('input[type=password]');
+  return { titulo: document.title, url: location.href, elementos: out, texto, password };
 }
+"""
+
+# Lo mínimo para saber si la página necesita a la persona (al cargar).
+_NECESIDAD_JS = r"""
+() => ({ texto: (document.body ? document.body.innerText : '').slice(0, 2000),
+         password: !!document.querySelector('input[type=password]') })
 """
 
 # ─── Puras ────────────────────────────────────────────────────────────────────
@@ -126,9 +147,57 @@ def tecla_playwright(combo: str) -> str:
 
 
 def escalar(w: int, h: int, maximo: int = MAX_ANCHO_PANTALLA) -> tuple:
-    """(factor, ancho, alto) de la captura que ve el modelo."""
-    k = min(1.0, maximo / max(1, w))
+    """(factor, ancho, alto) de la captura que ve el modelo: el lado LARGO
+    queda en ≤ `maximo` (1568 px, como OpenBot)."""
+    k = min(1.0, maximo / max(1, w, h))
     return k, max(1, int(w * k)), max(1, int(h * k))
+
+
+# ─── «Necesita a la persona» (heurísticas puras) ─────────────────────────────
+# Lo que frena en silencio una tarea en el navegador: un captcha / «¿sos
+# humano?», o un muro de login (el agente no tiene tus contraseñas). Se mira
+# la url, el título y el comienzo del texto visible.
+_VERIF_URL = ('captcha', '/sorry/index', 'challenges.cloudflare.com', '/cdn-cgi/challenge-platform',
+              '__cf_chl', 'hcaptcha.com', 'arkoselabs', 'funcaptcha', 'perimeterx',
+              '/checkpoint/challenge', 'captcha-delivery.com')
+_VERIF_TITULO = ('just a moment', 'attention required', 'are you a robot', 'are you human',
+                 'are you a human', 'verify you are human', 'verifying you are human',
+                 'human verification', 'security check', 'captcha', 'robot check', 'un momento',
+                 'sos humano', 'eres humano', 'comprobación de seguridad', 'verificación de seguridad',
+                 'no soy un robot', "i'm not a robot")
+_VERIF_TEXTO = ('verify you are human', "i'm not a robot", 'no soy un robot', 'unusual traffic',
+                'tráfico inusual', 'checking your browser', 'checking if the site connection is secure',
+                'press & hold', 'press and hold', 'complete the security check',
+                'verificá que sos humano', 'verifica que eres humano', 'please complete the captcha')
+_LOGIN_URL = ('/login', '/signin', '/sign-in', '/sign_in', '/log-in', '/sessions/new', '/session/new',
+              '/accounts/login', '/auth/login', '/oauth', '/sso/', '/ingresar', '/iniciar-sesion')
+_LOGIN_HOSTS = ('accounts.google.com', 'login.microsoftonline.com', 'login.live.com',
+                'appleid.apple.com', 'id.atlassian.com', 'auth0.com', 'okta.com')
+_LOGIN_TITULO = ('sign in', 'log in', 'login', 'iniciar sesión', 'inicia sesión', 'iniciá sesión',
+                 'ingresá', 'ingresar', 'acceder', 'entrar a', 'anmelden', 'connexion')
+
+
+def detectar_necesidad(url: str, titulo: str = '', texto: str = '', password: bool = False):
+    """None, o {tipo: 'verificacion'|'login', motivo} si la página parece
+    necesitar a la persona. PURA. Un muro de login necesita un campo de
+    contraseña visible, o ser un proveedor de identidad conocido (el primer
+    paso de Google pide sólo el mail)."""
+    u = str(url or '').lower()
+    t = str(titulo or '').strip().lower()
+    x = str(texto or '')[:2000].lower()
+    if not u.startswith(('http://', 'https://')):
+        return None
+    if any(p in u for p in _VERIF_URL) or any(p in t for p in _VERIF_TITULO) \
+            or any(p in x for p in _VERIF_TEXTO):
+        return {'tipo': 'verificacion', 'motivo': 'La página pide verificar que sos una persona.'}
+    host = sitio_de(u)
+    proveedor = any(host == h or host.endswith('.' + h) for h in _LOGIN_HOSTS)
+    ruta = u.split('://', 1)[-1]
+    ruta = ruta[ruta.find('/'):] if '/' in ruta else '/'
+    parece_login = any(p in ruta for p in _LOGIN_URL) or any(p in t for p in _LOGIN_TITULO)
+    if (parece_login and password) or proveedor:
+        return {'tipo': 'login', 'motivo': f'Hay que iniciar sesión en {host}.'}
+    return None
 
 
 def a_real(x, y, geo: dict) -> tuple:
@@ -213,7 +282,7 @@ def script_captura(maximo: int = MAX_ANCHO_PANTALLA, calidad: int = CALIDAD) -> 
             '$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height;'
             '$g=[System.Drawing.Graphics]::FromImage($bmp);'
             '$g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size);'
-            f'$k=[Math]::Min(1.0,{int(maximo)}/$b.Width);'
+            f'$k=[Math]::Min(1.0,{int(maximo)}/[Math]::Max($b.Width,$b.Height));'
             '$w=[int]($b.Width*$k);$h=[int]($b.Height*$k);'
             '$s=New-Object System.Drawing.Bitmap $bmp,$w,$h;'
             '$ms=New-Object System.IO.MemoryStream;'
@@ -248,6 +317,46 @@ def script_sendkeys(secuencia: str) -> str:
     return ('Add-Type -AssemblyName System.Windows.Forms;'
             f"$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}'));"
             '[System.Windows.Forms.SendKeys]::SendWait($t)')
+
+
+def script_indicador(texto: str) -> str:
+    """PowerShell: una ventanita SIEMPRE ADELANTE abajo a la derecha («Jarvis ·
+    Ana está usando tu pantalla — Esc Esc para parar») con un botón «Parar».
+    Esc dos veces (en cualquier app: GetAsyncKeyState, sin hooks) o el botón
+    imprimen `PARAR` y la cierran. Se cierra sola cuando Jarvis le cierra el
+    stdin (la lectura asíncrona termina) — el agente soltó la pantalla."""
+    b64 = base64.b64encode(str(texto or '').encode('utf-8')).decode('ascii')
+    return ('Add-Type -AssemblyName System.Windows.Forms,System.Drawing;'
+            'Add-Type -MemberDefinition \'[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);\''
+            ' -Name K -Namespace JarvisInd;'
+            f"$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64}'));"
+            '$f=New-Object System.Windows.Forms.Form;$f.FormBorderStyle=\'None\';$f.TopMost=$true;'
+            '$f.ShowInTaskbar=$false;$f.StartPosition=\'Manual\';$f.Opacity=0.92;'
+            '$f.BackColor=[System.Drawing.Color]::FromArgb(30,30,36);$f.Size=New-Object System.Drawing.Size(430,46);'
+            '$a=[System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea;'
+            '$f.Location=New-Object System.Drawing.Point(($a.Right-440),($a.Bottom-56));'
+            '$l=New-Object System.Windows.Forms.Label;$l.Text=$t;$l.ForeColor=[System.Drawing.Color]::White;'
+            '$l.AutoSize=$false;$l.Size=New-Object System.Drawing.Size(340,46);$l.TextAlign=\'MiddleLeft\';'
+            '$l.Padding=New-Object System.Windows.Forms.Padding(10,0,0,0);$f.Controls.Add($l);'
+            '$b=New-Object System.Windows.Forms.Button;$b.Text=\'Parar\';$b.Size=New-Object System.Drawing.Size(76,30);'
+            '$b.Location=New-Object System.Drawing.Point(346,8);$b.ForeColor=[System.Drawing.Color]::White;'
+            '$b.FlatStyle=\'Flat\';$f.Controls.Add($b);'
+            '$script:fin=$false;'
+            'function Parar{if(-not $script:fin){$script:fin=$true;[Console]::Out.WriteLine(\'PARAR\');'
+            '[Console]::Out.Flush()};$f.Close()};$b.Add_Click({Parar});'
+            '$in=[Console]::OpenStandardInput();$buf=New-Object byte[] 1;$ar=$in.BeginRead($buf,0,1,$null,$null);'
+            '$script:prev=$false;$script:ult=[DateTime]::MinValue;'
+            '$tm=New-Object System.Windows.Forms.Timer;$tm.Interval=40;$tm.Add_Tick({'
+            'if($ar.IsCompleted){$script:fin=$true;$f.Close();return};'
+            '$d=([JarvisInd.K]::GetAsyncKeyState(0x1B) -band 0x8000) -ne 0;'
+            'if($d -and -not $script:prev){$n=[DateTime]::Now;'
+            'if(($n-$script:ult).TotalMilliseconds -lt 700){Parar};$script:ult=$n};$script:prev=$d});'
+            '$tm.Start();[void]$f.ShowDialog()')
+
+
+def argv_notify(texto: str) -> list:
+    """X11: el aviso de escritorio (notify-send) cuando un agente toma la pantalla."""
+    return ['notify-send', '-a', 'Jarvis', '-u', 'normal', '-t', '8000', 'Jarvis', str(texto or '')]
 
 
 def es_wsl() -> bool:
@@ -321,12 +430,141 @@ def matar_huerfanos(perfil: str) -> int:
 # ─── Pantalla (impura) ────────────────────────────────────────────────────────
 
 class Pantalla:
-    """Captura y manejo del escritorio de la persona. Una acción a la vez."""
+    """Captura y manejo del escritorio de la persona. Una acción a la vez, y
+    mouse + teclado de UN agente a la vez (`adquirir`: el turno vence solo tras
+    LEASE_PANTALLA_S sin usarla). Mientras un agente la tiene, un indicador
+    visible lo dice; el freno de pánico (`parar`) se la saca por esa tarea."""
 
     def __init__(self):
         self.lock = asyncio.Lock()
         self.geo = {'k': 1.0, 'x0': 0, 'y0': 0}
         self.ultima: Optional[str] = None      # último JPEG (base64) para la vista en vivo
+        self.dueno: Optional[int] = None       # agente que tiene mouse y teclado
+        self.dueno_nombre = ''
+        self.dueno_ts = 0.0                    # monotonic de su última acción
+        self.paradas: set = set()              # agentes frenados por la persona hasta que termine su tarea
+        self.indicador = None                  # Popen de la ventanita (WSL)
+        self.on_cambio = None                  # async (dueno_id|None, nombre) — lo pone agentes_computadora
+        self.on_parar = None                   # async () — Esc Esc en el indicador
+
+    # ── turno de mouse y teclado ──
+    def en_uso_por(self) -> Optional[dict]:
+        if self.dueno is not None and time.monotonic() - self.dueno_ts <= LEASE_PANTALLA_S:
+            return {'id': self.dueno, 'nombre': self.dueno_nombre}
+        return None
+
+    def parada(self, aid) -> bool:
+        return int(aid) in self.paradas
+
+    async def adquirir(self, aid, nombre: str = '', espera: float = None) -> None:
+        """Toma mouse y teclado para `aid` (o renueva su turno). Si otro agente
+        los está usando, espera hasta `espera` s y después falla con su nombre."""
+        aid = int(aid)
+        fin = time.monotonic() + (ESPERA_PANTALLA_S if espera is None else espera)
+        while True:
+            otro = self.en_uso_por()
+            if otro is None or otro['id'] == aid:
+                nuevo = self.dueno != aid or otro is None
+                self.dueno, self.dueno_nombre, self.dueno_ts = aid, nombre or self.dueno_nombre, time.monotonic()
+                if nuevo:
+                    self._indicador(nombre)
+                    await self._cambio()
+                return
+            if time.monotonic() >= fin:
+                raise RuntimeError(f'«{otro["nombre"]}» está usando la pantalla de la persona. '
+                                   'Probá de nuevo en un rato.')
+            await asyncio.sleep(0.3)
+
+    async def soltar(self, aid=None) -> bool:
+        """Suelta el turno (de `aid`, o de quien sea si es None)."""
+        if self.dueno is None or (aid is not None and self.dueno != int(aid)):
+            return False
+        self.dueno, self.dueno_nombre, self.dueno_ts = None, '', 0.0
+        self._sin_indicador()
+        await self._cambio()
+        return True
+
+    async def parar(self, aids=()) -> list:
+        """Freno de pánico: quien tenga la pantalla (y los `aids`) no la usan
+        más en esta tarea. Devuelve a quiénes frenó."""
+        frenados = {int(a) for a in aids}
+        if self.dueno is not None:
+            frenados.add(self.dueno)
+        self.paradas |= frenados
+        await self.soltar()
+        self._sin_indicador()
+        return sorted(frenados)
+
+    async def fin_de_tarea(self, aid) -> None:
+        """El turno del agente terminó: suelta la pantalla y se le levanta el freno."""
+        self.paradas.discard(int(aid))
+        await self.soltar(aid)
+
+    async def _cambio(self):
+        if self.on_cambio:
+            try:
+                await self.on_cambio(self.dueno, self.dueno_nombre)
+            except Exception:
+                pass
+
+    # ── indicador visible ──
+    def _indicador(self, nombre: str):
+        if os.environ.get('JARVIS_AGENTES_INDICADOR') == 'off':
+            return
+        try:
+            from plotspace.core.idioma_ui import L
+            texto = L(f'Jarvis · {nombre or "Un agente"} está usando tu pantalla — Esc Esc para parar',
+                      f'Jarvis · {nombre or "An agent"} is using your screen — Esc Esc to stop')
+            b = backend_pantalla()
+            if b == 'x11' and shutil.which('notify-send'):
+                subprocess.Popen(argv_notify(texto), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            elif b == 'wsl':
+                self._sin_indicador()
+                cod = base64.b64encode(script_indicador(texto).encode('utf-16-le')).decode('ascii')
+                p = subprocess.Popen(['powershell.exe', '-NoProfile', '-STA', '-EncodedCommand', cod],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                self.indicador = p
+                self._leer_indicador(p)
+        except Exception as e:
+            print(f'[agentes] indicador de pantalla: {e}')
+
+    def _leer_indicador(self, p):
+        """Hilo que espera el PARAR del indicador (Esc Esc o el botón)."""
+        import threading
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+
+        def leer():
+            try:
+                for linea in p.stdout:
+                    if b'PARAR' in linea and self.on_parar:
+                        loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.on_parar()))
+                        break
+            except Exception:
+                pass
+        threading.Thread(target=leer, daemon=True).start()
+
+    def _sin_indicador(self):
+        p, self.indicador = self.indicador, None
+        if p and p.poll() is None:
+            try:
+                p.stdin.close()             # el indicador lo nota y se cierra solo
+            except Exception:
+                pass
+            import threading
+
+            def rematar():                  # sin bloquear el loop: si no se fue en 3 s, se mata
+                try:
+                    p.wait(timeout=3)
+                except Exception:
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+            threading.Thread(target=rematar, daemon=True).start()
 
     @staticmethod
     def _ps(script: str, timeout: float = 30) -> str:
@@ -425,6 +663,12 @@ class NavegadorAgente:
         self.control_ts = 0.0
         self.ultimo_uso = time.time()
         self._screencast = False
+        self.acciones_persona = 0           # cuántas cosas hizo la persona con el control
+        self.esperando_control = False      # una acción del agente espera que se lo devuelvan
+        self.dialogo: Optional[dict] = None  # diálogo de página abierto (alert/confirm/prompt)
+        self.caida = False                  # la pestaña se colgó o crasheó
+        self.necesita: Optional[dict] = None  # {tipo: verificacion|login, motivo} de la página actual
+        self._enganchadas: set = set()      # id() de las páginas con sus eventos ya puestos
 
     @property
     def dir_perfil(self) -> str:
@@ -435,11 +679,19 @@ class NavegadorAgente:
         return self.ctx is not None and self.page is not None and not self.page.is_closed()
 
     async def asegurar(self):
-        if self.abierto:
+        if self.abierto and not self.caida:
             return
         async with self.lock:            # dos llamadas a la vez no abren dos Chromium
-            if self.abierto:
+            if self.abierto and not self.caida:
                 return
+            if self.ctx is not None:
+                # El Chromium sigue vivo: se cerró la pestaña del agente o se colgó.
+                # Se sigue en otra (o en una nueva) — relanzar chocaría con su propio perfil.
+                try:
+                    await self._recuperar_pestana()
+                    return
+                except Exception:
+                    await self.cerrar()
             try:
                 await self._lanzar()
             except Exception as e:
@@ -451,6 +703,22 @@ class NavegadorAgente:
                     raise
                 await asyncio.sleep(0.5)
                 await self._lanzar()
+
+    async def _recuperar_pestana(self):
+        vieja = self.page
+        vivas = [p for p in self.ctx.pages if not p.is_closed() and p is not vieja]
+        if self.caida or not vivas:
+            nueva = await self.ctx.new_page()
+        else:
+            nueva = vivas[-1]
+        self.caida = False
+        await self._adoptar(nueva)
+        if vieja is not None and not vieja.is_closed():
+            try:
+                await asyncio.wait_for(vieja.close(), 5)
+            except Exception:
+                pass
+        computadoras.avisar(self.aid, 'navegador', 'detenida', None)
 
     async def _lanzar(self):
         from plotspace.core import remote_browser as rb
@@ -466,6 +734,8 @@ class NavegadorAgente:
                 self.ctx = await pw.chromium.launch_persistent_context(self.dir_perfil, channel=rb._CHANNEL, **opciones)
             except Exception:
                 self.ctx = await pw.chromium.launch_persistent_context(self.dir_perfil, **opciones)
+        self._enganchadas = set()
+        self.caida, self.dialogo, self.necesita = False, None, None
         await self.ctx.route('**/*', rb._guard)
         self.ctx.on('page', lambda p: asyncio.create_task(self._adoptar(p)))
         page = self.ctx.pages[0] if self.ctx.pages else await self.ctx.new_page()
@@ -473,26 +743,182 @@ class NavegadorAgente:
 
     async def _adoptar(self, page):
         """El agente sigue a la página más nueva (un link que abre pestaña)."""
+        if page is self.page and self.cdp is not None:
+            return
+        vieja_cdp, era_cast = self.cdp, self._screencast
         self.page = page
+        if vieja_cdp is not None and era_cast:
+            try:
+                await vieja_cdp.send('Page.stopScreencast')
+            except Exception:
+                pass
         try:
             self.cdp = await self.ctx.new_cdp_session(page)
         except Exception:
             self.cdp = None
-        page.on('framenavigated', lambda fr: asyncio.create_task(self._nav(fr)))
+        if id(page) not in self._enganchadas:
+            self._enganchadas.add(id(page))
+            page.on('framenavigated', lambda fr, pg=page: asyncio.create_task(self._nav(fr, pg)))
+            page.on('dialog', lambda d, pg=page: self._on_dialogo(d, pg))
+            page.on('crash', lambda *_a, pg=page: self._on_caida(pg))
+            page.on('load', lambda *_a, pg=page: asyncio.create_task(self._revisar_pagina(pg)))
         self._screencast = False
+        self.necesita = None
         if self.espectadores:
             await self._iniciar_screencast()
+            self._push({'t': 'pestanas', 'pestanas': await self.pestanas()})
 
-    async def _nav(self, frame):
+    async def _nav(self, frame, page=None):
         try:
-            if frame == self.page.main_frame:
+            if (page is None or page is self.page) and frame == self.page.main_frame:
                 self._push({'t': 'nav', 'url': self.page.url, 'titulo': await self.page.title()})
         except Exception:
             pass
 
+    # ── lo que necesita a la persona ──
+    def _on_dialogo(self, d, page):
+        if getattr(d, 'type', '') == 'beforeunload':     # «¿salir de la página?»: sí
+            asyncio.create_task(self._seguro(d.accept()))
+            return
+        if page is not self.page:                         # otra pestaña: no frena al agente
+            asyncio.create_task(self._seguro(d.dismiss()))
+            return
+        self.dialogo = {'tipo': getattr(d, 'type', 'alert'), 'mensaje': str(getattr(d, 'message', '') or '')[:500],
+                        'defecto': str(getattr(d, 'default_value', '') or '')[:200], 'ts': time.time(), 'obj': d}
+        self._push({'t': 'dialogo', 'dialogo': self.dialogo_publico()})
+        computadoras.avisar(self.aid, 'navegador', 'dialogo', {
+            'tipo': 'dialogo', 'motivo': f'{self.dialogo["tipo"]}: {self.dialogo["mensaje"]}',
+            'url': self._url(), 'sitio': self.sitio(), 'dialogo': self.dialogo_publico()})
+        asyncio.create_task(self._vencer_dialogo(d))
+
+    @staticmethod
+    async def _seguro(coro):
+        try:
+            await coro
+        except Exception:
+            pass
+
+    async def _vencer_dialogo(self, d):
+        await asyncio.sleep(DIALOGO_VENCE_S)
+        if self.dialogo and self.dialogo.get('obj') is d:
+            try:
+                await self.responder_dialogo('cancelar')
+            except Exception:
+                pass
+
+    def dialogo_publico(self) -> Optional[dict]:
+        d = self.dialogo
+        return {k: d[k] for k in ('tipo', 'mensaje', 'defecto')} if d else None
+
+    async def responder_dialogo(self, accion: str, texto: str = None) -> str:
+        d = self.dialogo
+        if not d:
+            raise RuntimeError('No hay ningún diálogo abierto en la página.')
+        self.dialogo = None
+        aceptar = str(accion or '').lower() in ('aceptar', 'accept', 'ok', 'si', 'sí')
+        try:
+            if aceptar:
+                if d['tipo'] == 'prompt':
+                    await d['obj'].accept(d['defecto'] if texto is None else str(texto))
+                else:
+                    await d['obj'].accept()
+            else:
+                await d['obj'].dismiss()
+        finally:
+            self._push({'t': 'dialogo', 'dialogo': None})
+            computadoras.avisar(self.aid, 'navegador', 'dialogo', None)
+        await asyncio.sleep(0.3)
+        return f'Diálogo {"aceptado" if aceptar else "cancelado"}. Ahora: {self._url()}.'
+
+    def _on_caida(self, page):
+        if page is not self.page:
+            return
+        self.caida = True
+        self._push({'t': 'necesita', 'necesita': {'tipo': 'detenida'}})
+        computadoras.avisar(self.aid, 'navegador', 'detenida', {
+            'tipo': 'detenida', 'motivo': 'La pestaña del navegador se cayó.', 'url': self._url(),
+            'sitio': self.sitio()})
+
+    async def _revisar_pagina(self, page=None):
+        """Al cargar: ¿la página necesita a la persona? (captcha, login)."""
+        if page is not None and page is not self.page:
+            return
+        if self.page is None or self.dialogo or self.caida:
+            return
+        try:
+            info = await asyncio.wait_for(self.page.evaluate(_NECESIDAD_JS), 5)
+            titulo = await asyncio.wait_for(self.page.title(), 5)
+        except Exception:
+            return
+        self._marcar_necesidad(self.page.url, titulo, info.get('texto') or '', bool(info.get('password')))
+
+    def _marcar_necesidad(self, url, titulo, texto, password):
+        nec = detectar_necesidad(url, titulo, texto, password)
+        previa = self.necesita
+        if nec is None and previa is None:
+            return
+        if nec and previa and nec['tipo'] == previa['tipo'] and previa.get('url') == url:
+            return
+        self.necesita = dict(nec, url=url) if nec else None
+        self._push({'t': 'necesita', 'necesita': self.necesita})
+        computadoras.avisar(self.aid, 'navegador', 'pagina',
+                            dict(nec, url=url, titulo=titulo, sitio=sitio_de(url)) if nec else None)
+
+    def _url(self) -> str:
+        try:
+            return self.page.url if self.page is not None else ''
+        except Exception:
+            return ''
+
+    # ── pestañas ──
+    async def pestanas(self) -> list:
+        if not self.abierto:
+            return []
+        out = []
+        for i, p in enumerate(self.ctx.pages):
+            try:
+                titulo = await asyncio.wait_for(p.title(), 2)
+            except Exception:
+                titulo = ''
+            activa = p is self.page
+            nec = None
+            if activa:
+                nec = 'dialogo' if self.dialogo else 'detenida' if self.caida else (self.necesita or {}).get('tipo')
+            out.append({'n': i, 'url': p.url, 'titulo': titulo, 'activa': activa, 'necesita': nec})
+        return out
+
+    async def usar_pestana(self, n: int) -> str:
+        await self.asegurar()
+        pages = self.ctx.pages
+        n = int(n)
+        if not 0 <= n < len(pages):
+            raise RuntimeError(f'No hay pestaña {n}: hay {len(pages)}.')
+        await self._adoptar(pages[n])
+        try:
+            await pages[n].bring_to_front()
+        except Exception:
+            pass
+        return f'Ahora usás la pestaña {n}: {self.page.url} — «{await self.page.title()}».'
+
+    async def cerrar_pestana(self, n: int) -> str:
+        await self.asegurar()
+        pages = self.ctx.pages
+        n = int(n)
+        if not 0 <= n < len(pages):
+            raise RuntimeError(f'No hay pestaña {n}: hay {len(pages)}.')
+        if len(pages) == 1:
+            raise RuntimeError('Es tu única pestaña: abrí otra página en vez de cerrarla.')
+        era_activa = pages[n] is self.page
+        await pages[n].close()
+        if era_activa:
+            await self._adoptar([p for p in self.ctx.pages if not p.is_closed()][-1])
+        return f'Cerré la pestaña {n}. Ahora: {self.page.url}.'
+
     async def cerrar(self):
         ctx, self.ctx, self.page, self.cdp = self.ctx, None, None, None
         self._screencast = False
+        self._enganchadas = set()
+        self.dialogo, self.caida, self.necesita = None, False, None
         if ctx:
             try:
                 await asyncio.wait_for(ctx.close(), timeout=10)
@@ -501,6 +927,8 @@ class NavegadorAgente:
 
     # ── vista en vivo ──
     def _push(self, item: dict):
+        if item.get('t') == 'frame':
+            item = dict(item, fuente='navegador')
         for q in list(self.espectadores):
             try:
                 q.put_nowait(item)
@@ -514,18 +942,20 @@ class NavegadorAgente:
     async def _iniciar_screencast(self):
         if self._screencast or not self.cdp:
             return
+        cdp = self.cdp
 
         def on_frame(params):
             try:
-                asyncio.create_task(self.cdp.send('Page.screencastFrameAck', {'sessionId': params['sessionId']}))
+                asyncio.create_task(cdp.send('Page.screencastFrameAck', {'sessionId': params['sessionId']}))
             except Exception:
                 pass
-            self._push({'t': 'frame', 'data': params.get('data', '')})
+            if cdp is self.cdp:              # frames de una pestaña que ya no es la activa: no
+                self._push({'t': 'frame', 'data': params.get('data', '')})
 
-        self.cdp.on('Page.screencastFrame', on_frame)
+        cdp.on('Page.screencastFrame', on_frame)
         try:
-            await self.cdp.send('Page.startScreencast', {'format': 'jpeg', 'quality': CALIDAD,
-                                                         'maxWidth': ANCHO, 'maxHeight': ALTO})
+            await cdp.send('Page.startScreencast', {'format': 'jpeg', 'quality': CALIDAD,
+                                                    'maxWidth': ANCHO, 'maxHeight': ALTO})
             self._screencast = True
         except Exception:
             pass
@@ -537,9 +967,15 @@ class NavegadorAgente:
         self._push(self.estado_control())
         try:
             self._push({'t': 'nav', 'url': self.page.url, 'titulo': await self.page.title()})
+            self._push({'t': 'pestanas', 'pestanas': await self.pestanas()})
+            if self.dialogo:
+                self._push({'t': 'dialogo', 'dialogo': self.dialogo_publico()})
+            if self.necesita or self.caida:
+                self._push({'t': 'necesita', 'necesita': {'tipo': 'detenida'} if self.caida else self.necesita})
             # Un frame de arranque aunque la página esté quieta.
-            img = await self.page.screenshot(type='jpeg', quality=CALIDAD)
-            cola.put_nowait({'t': 'frame', 'data': base64.b64encode(img).decode('ascii')})
+            if not self.dialogo:
+                img = await asyncio.wait_for(self.page.screenshot(type='jpeg', quality=CALIDAD), 10)
+                cola.put_nowait({'t': 'frame', 'fuente': 'navegador', 'data': base64.b64encode(img).decode('ascii')})
         except Exception:
             pass
 
@@ -554,7 +990,7 @@ class NavegadorAgente:
 
     # ── control ──
     def estado_control(self) -> dict:
-        return {'t': 'control', 'quien': self.control}
+        return {'t': 'control', 'quien': self.control, 'esperando': self.esperando_control}
 
     def tomar(self):
         self.control, self.control_ts = 'persona', time.time()
@@ -569,6 +1005,33 @@ class NavegadorAgente:
             self.devolver()
         return self.control == 'persona'
 
+    async def esperar_control(self, tope: float = None) -> dict:
+        """Una acción del agente con el navegador tomado: ESPERA a que la
+        persona lo devuelva (o a `tope` s). Devuelve {sigue} si no lo
+        devolvió, o {sigue: False, cambio, url, titulo} — `cambio` = la persona
+        hizo algo (el agente tiene que mirar de nuevo antes de actuar)."""
+        tope = ESPERA_CONTROL_S if tope is None else tope
+        antes = (self.acciones_persona, self._url())
+        fin = time.monotonic() + tope
+        self.esperando_control = True
+        self._push(self.estado_control())
+        try:
+            while self.persona_tiene_control():
+                if time.monotonic() >= fin:
+                    return {'sigue': True}
+                await asyncio.sleep(0.25)
+        finally:
+            self.esperando_control = False
+            self._push(self.estado_control())
+        url = self._url()
+        titulo = ''
+        try:
+            titulo = await asyncio.wait_for(self.page.title(), 3) if self.page is not None else ''
+        except Exception:
+            pass
+        return {'sigue': False, 'cambio': self.acciones_persona != antes[0] or url != antes[1],
+                'url': url, 'titulo': titulo}
+
     async def input_persona(self, msg: dict):
         """Mouse/teclado de la persona (sólo con el control tomado)."""
         if self.control != 'persona' or not self.cdp:
@@ -576,6 +1039,8 @@ class NavegadorAgente:
         self.control_ts = time.time()
         from plotspace.core import remote_browser as rb
         t = msg.get('t')
+        if t in ('wheel', 'nav', 'back', 'reload') or (t in ('mouse', 'key') and msg.get('a') == 'down'):
+            self.acciones_persona += 1
         try:
             if t == 'mouse':
                 tipo = {'move': 'mouseMoved', 'down': 'mousePressed', 'up': 'mouseReleased'}.get(msg.get('a'))
@@ -596,10 +1061,29 @@ class NavegadorAgente:
                 await self.abrir(msg['url'])
             elif t in ('back', 'reload'):
                 await (self.page.go_back if t == 'back' else self.page.reload)(timeout=15000)
+            elif t == 'pestana' and msg.get('n') is not None:
+                await self.usar_pestana(int(msg['n']))
         except Exception as e:
             self._push({'t': 'err', 'msg': str(e)[:200]})
 
     # ── acciones del agente ──
+    def texto_dialogo(self) -> str:
+        d = self.dialogo or {}
+        return (f'La página abrió un diálogo ({d.get("tipo")}: «{d.get("mensaje")}»). Respondelo con '
+                'navegador_dialogo (aceptar o cancelar) antes de seguir.')
+
+    async def _accion(self, coro):
+        """Corre una acción de Playwright; si la página abre un diálogo en el
+        medio (la acción queda colgada hasta que alguien lo responda), vuelve
+        enseguida con None: el que llama le cuenta al agente del diálogo."""
+        tarea = asyncio.ensure_future(coro)
+        while not tarea.done():
+            if self.dialogo:
+                tarea.add_done_callback(lambda t: t.cancelled() or t.exception())
+                return None
+            await asyncio.wait({tarea}, timeout=0.1)
+        return tarea.result()
+
     async def abrir(self, url: str) -> str:
         from plotspace.core import remote_browser as rb
         url = str(url or '').strip()
@@ -609,9 +1093,12 @@ class NavegadorAgente:
         if not ok:
             raise RuntimeError(f'URL no permitida: {motivo}')
         await self.asegurar()
-        await self.page.goto(url, wait_until='domcontentloaded', timeout=30000)
+        if await self._accion(self.page.goto(url, wait_until='domcontentloaded', timeout=30000)) is None \
+                and self.dialogo:
+            return self.texto_dialogo()
         await self._calma()
-        return f'Abrí {self.page.url} — «{await self.page.title()}». Usá navegador_ver para mirarla.'
+        return f'Abrí {self.page.url} — «{await self.page.title()}». Usá navegador_ver para mirarla.' \
+            + self._nota_necesidad()
 
     async def _calma(self):
         try:
@@ -620,11 +1107,45 @@ class NavegadorAgente:
             pass
         await asyncio.sleep(0.35)
 
+    def _nota_necesidad(self) -> str:
+        n = self.necesita
+        if not n:
+            return ''
+        if n['tipo'] == 'verificacion':
+            return ('\n⚠ Esta página parece una verificación «¿sos humano?» (captcha). No intentes '
+                    'resolverla: ya le avisé a la persona en el chat para que tome el control. Esperá o '
+                    'seguí con otra cosa.')
+        return ('\n⚠ Esta página pide iniciar sesión y vos no tenés las credenciales: ya le avisé a la '
+                'persona en el chat para que tome el control e inicie sesión. No inventes datos.')
+
     async def ver(self) -> tuple:
+        """(jpeg_b64 | None, texto). Con un diálogo abierto no se puede mirar
+        la página: devuelve sólo el texto del diálogo."""
         await self.asegurar()
-        snap = await self.page.evaluate(_SNAPSHOT_JS)
-        img = await self.page.screenshot(type='jpeg', quality=CALIDAD)
-        return base64.b64encode(img).decode('ascii'), texto_snapshot(snap)
+        if self.dialogo:
+            return None, self.texto_dialogo()
+        try:
+            snap = await asyncio.wait_for(self.page.evaluate(_SNAPSHOT_JS), PAGINA_TIMEOUT_S)
+            img = await asyncio.wait_for(self.page.screenshot(type='jpeg', quality=CALIDAD), PAGINA_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            if self.dialogo:
+                return None, self.texto_dialogo()
+            self._on_caida(self.page)
+            raise RuntimeError('La página no responde: la marqué como detenida (la próxima acción abre '
+                               'una pestaña nueva) y le avisé a la persona.')
+        self._marcar_necesidad(snap.get('url') or self._url(), snap.get('titulo') or '',
+                               snap.get('texto') or '', bool(snap.get('password')))
+        return base64.b64encode(img).decode('ascii'), texto_snapshot(snap) + self._nota_necesidad()
+
+    async def captura(self) -> Optional[str]:
+        """Una captura rápida para los recibos (None si no se puede ahora)."""
+        if not self.abierto or self.dialogo or self.caida:
+            return None
+        try:
+            img = await asyncio.wait_for(self.page.screenshot(type='jpeg', quality=50), 5)
+            return base64.b64encode(img).decode('ascii')
+        except Exception:
+            return None
 
     def _ref(self, ref):
         return self.page.locator(f'[data-jarvis-ref="{int(ref)}"]').first
@@ -635,11 +1156,13 @@ class NavegadorAgente:
             loc = self._ref(ref)
             if await loc.count() == 0:
                 raise RuntimeError(f'El elemento [{ref}] ya no está: mirá de nuevo con navegador_ver.')
-            await (loc.dblclick if doble else loc.click)(timeout=8000)
+            hecho = await self._accion((loc.dblclick if doble else loc.click)(timeout=8000))
         elif x is not None and y is not None:
-            await self.page.mouse.click(float(x), float(y), click_count=2 if doble else 1)
+            hecho = await self._accion(self.page.mouse.click(float(x), float(y), click_count=2 if doble else 1))
         else:
             raise RuntimeError('Falta el número del elemento (ref) o las coordenadas x, y.')
+        if hecho is None and self.dialogo:
+            return self.texto_dialogo()
         await self._calma()
         return f'Clic hecho. Ahora: {self.page.url} — «{await self.page.title()}».'
 
@@ -657,14 +1180,15 @@ class NavegadorAgente:
                 await self.page.keyboard.type(texto, delay=15)
         else:
             await self.page.keyboard.type(texto, delay=15)
-        if enter:
-            await self.page.keyboard.press('Enter')
+        if enter and await self._accion(self.page.keyboard.press('Enter')) is None and self.dialogo:
+            return self.texto_dialogo()
         await self._calma()
         return f'Escribí {len(texto)} caracteres{" y apreté Enter" if enter else ""}.'
 
     async def tecla(self, combo: str) -> str:
         await self.asegurar()
-        await self.page.keyboard.press(tecla_playwright(combo))
+        if await self._accion(self.page.keyboard.press(tecla_playwright(combo))) is None and self.dialogo:
+            return self.texto_dialogo()
         await self._calma()
         return f'Apreté {combo}.'
 
@@ -678,7 +1202,9 @@ class NavegadorAgente:
 
     async def atras(self) -> str:
         await self.asegurar()
-        await self.page.go_back(wait_until='domcontentloaded', timeout=15000)
+        if await self._accion(self.page.go_back(wait_until='domcontentloaded', timeout=15000)) is None \
+                and self.dialogo:
+            return self.texto_dialogo()
         return f'Volví a {self.page.url}.'
 
     def sitio(self) -> str:
@@ -695,6 +1221,18 @@ class Computadoras:
         self.navs: dict = {}
         self.pantalla = Pantalla()
         self._janitor = None
+        # async (aid, fuente, grupo, necesidad|None): lo pone agentes_computadora
+        # (tarjeta «Acción necesaria» en el chat; None = ya se resolvió).
+        self.on_aviso = None
+
+    def avisar(self, aid, fuente: str, grupo: str, necesidad: Optional[dict]):
+        cb = self.on_aviso
+        if not cb:
+            return
+        try:
+            asyncio.get_running_loop().create_task(cb(int(aid), fuente, grupo, necesidad))
+        except RuntimeError:
+            pass
 
     def nav(self, aid) -> NavegadorAgente:
         aid = int(aid)
