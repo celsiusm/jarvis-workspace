@@ -146,6 +146,8 @@ section when you restyle it.
   elements, `.btn`, `.btn-icon` (also on HTML injected later). Opt out with
   `data-tip-skip`. Text inputs and plain spans (e.g. the CLI logo carrying the terminal's
   real name) keep their native title; add class `tip-auto` to opt a span in.
+- A tooltip that only repeats the label already visible on the trigger is skipped (so text
+  buttons don't echo themselves; in the collapsed rail, where labels hide, they do show).
 - Text is translated by `i18n.js` (`data-tip` is in its attribute list) — write Spanish
   as for any other string and add it to `i18n-dict.js`.
 - API: `JarvisTip.mostrar(el)`, `JarvisTip.ocultar()`, `JarvisTip.convertir(root)`.

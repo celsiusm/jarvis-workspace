@@ -89,4 +89,11 @@ assert.deepStrictEqual(T.acordes('Esc, Ctrl W'), ['Esc', 'Ctrl W']);
 assert.deepStrictEqual(T.acordes(''), []);
 assert.deepStrictEqual(T.acordes(null), []);
 
+// ── Redundant tooltips (label already visible) are skipped ──
+assert.strictEqual(T.redundante('Inbox', 'Inbox'), true);
+assert.strictEqual(T.redundante('  Review   changes ', 'review changes'), true);
+assert.strictEqual(T.redundante('', 'Inbox'), false);            // rail: label hidden → show it
+assert.strictEqual(T.redundante('demo-app · main', 'demo-app · main\n/home/x'), false);
+assert.strictEqual(T.redundante('x', ''), false);
+
 console.log('tip.test.js OK');

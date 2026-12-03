@@ -440,16 +440,6 @@ body.jw-rail .jw-up-face b { display: none; }
 #jw-loop-banner:hover .jw-lb-in { background: var(--ob-bg-3); }
 .jw-lb-ic { font-size: 13px; line-height: 1; }
 
-/* ── Tooltip flotante del riel (fixed → nunca lo recorta la franja) ── */
-.jw-railtip {
-  position: fixed; z-index: var(--z-tooltip, 900); pointer-events: none;
-  transform: translate(-4px, -50%); opacity: 0;
-  background: var(--ob-bg-3); border: 1px solid var(--ob-line-2); border-radius: 7px;
-  padding: 4px 10px; font: 500 11px var(--font-ui); color: var(--ob-fg-0);
-  white-space: nowrap; box-shadow: 0 8px 24px -8px oklch(0% 0 0 / .6);
-  transition: opacity 140ms cubic-bezier(.22,1,.36,1), transform 140ms cubic-bezier(.22,1,.36,1);
-}
-.jw-railtip.on { opacity: 1; transform: translate(0, -50%); }
 
 /* Overlay + card del modal */
 .jw-up-overlay {

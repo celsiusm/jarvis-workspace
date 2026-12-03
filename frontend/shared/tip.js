@@ -119,7 +119,16 @@
     return String(kbd || '').split(/\s+\/\s+|\s*,\s*/).map((s) => s.trim()).filter(Boolean);
   }
 
-  const _pure = { DEMORA_MS, SKIP_MS, OFFSET, MARGEN, demora, colocar, ladoInferido, debeConvertir, acordes };
+  // A tooltip that only repeats the label already on screen is noise
+  // ("Inbox" over "Inbox"); in the collapsed rail the label is hidden, so the
+  // same button does get it.
+  const _norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  function redundante(textoVisible, tip) {
+    const v = _norm(textoVisible);
+    return !!v && v === _norm(tip);
+  }
+
+  const _pure = { DEMORA_MS, SKIP_MS, OFFSET, MARGEN, demora, colocar, ladoInferido, debeConvertir, acordes, redundante };
   const api = { _pure };
   if (typeof document === 'undefined') return api;
 
@@ -248,6 +257,7 @@
 
   function _programar(trigger) {
     if (trigger === _trigger && (_visible || _timer)) return;
+    if (!trigger.hasAttribute('data-tip-kbd') && redundante(trigger.innerText, trigger.getAttribute('data-tip'))) return;
     clearTimeout(_timer);
     _timer = 0;
     if (_trigger && _trigger !== trigger) { _soltarDescribed(); }

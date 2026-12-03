@@ -489,6 +489,7 @@ button.row { width: 100%; }
 .tip[data-lado="left"] { translate: -2px 0; }
 .tip[data-lado="right"] { translate: 2px 0; }
 .tip[data-open] { opacity: 1; visibility: visible; translate: 0 0; transition: opacity 120ms var(--ease-out), translate 120ms var(--ease-out), visibility 0s; }
+.tip__txt { white-space: pre-line; }   /* multi-line titles (name\npath) keep their break */
 .tip__kbd { display: inline-flex; gap: 3px; flex: none; }
 .tip__kbd[hidden] { display: none; }
 .tip__kbd > kbd {

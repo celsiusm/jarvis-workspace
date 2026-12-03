@@ -3740,33 +3740,8 @@ window.toggleStrip = toggleStrip;
 // La puerta del header togglea el modo riel (franja ⇄ 58px de íconos).
 document.getElementById('jw-strip-hide')?.addEventListener('click', () => toggleStrip('toggle'));
 
-// ─── Tooltip flotante del riel: al hover sobre un tile, el nombre del
-// proyecto aparece fijo al lado (fixed → no lo recorta la franja). Solo
-// activo en modo riel; delegado en #sidebar-nav. ───────────────────
-(function wireRailTip() {
-  const nav = document.getElementById('sidebar-nav');
-  if (!nav) return;
-  let tip = null;
-  const ocultar = () => { if (tip) tip.classList.remove('on'); };
-  nav.addEventListener('mouseover', (e) => {
-    if (!document.body.classList.contains('jw-rail')) return;
-    const row = e.target.closest('.sb-row');
-    if (!row) return;
-    const nombre = row.querySelector('.sb-row-name')?.textContent?.trim()
-                || row.getAttribute('aria-label') || '';
-    if (!nombre) return;
-    if (!tip) { tip = document.createElement('div'); tip.className = 'jw-railtip'; document.body.appendChild(tip); }
-    tip.textContent = nombre;
-    const r = row.getBoundingClientRect();
-    tip.style.left = (r.right + 10) + 'px';
-    tip.style.top = (r.top + r.height / 2) + 'px';
-    tip.classList.add('on');
-  });
-  nav.addEventListener('mouseout', (e) => {
-    if (!e.relatedTarget || !e.target.closest('.sb-row')?.contains(e.relatedTarget)) ocultar();
-  });
-  nav.addEventListener('click', ocultar);
-})();
+// (The rail's own floating tooltip (.jw-railtip) is gone: shared/tip.js shows the
+// project row's title — upgraded to data-tip — on the right while in rail mode.)
 
 // Restaurar estado persistido al cargar.
 window.addEventListener('DOMContentLoaded', () => {
