@@ -57,6 +57,9 @@ def test_textos():
     assert '#1 «jarvis-workspace» ← trabajás acá' in t and 'terminal #7 «Backend» (claude) — trabajando' in t
     assert '(archivado)' in t and '(sin terminales abiertas)' in t
     assert D.texto_proyectos([]).startswith('La persona no tiene')
+    assert D.texto_proyectos(LISTA[:1], instalados=['claude', 'codex']).startswith(
+        'CLIs instalados para terminal_tarea: claude, codex.')
+    assert D.clis_instalados(lambda b: '/x' if b in ('claude', 'cursor-agent') else None) == ['claude']
     r = D.resultado_texto('Backend', 'claude', 7, 'Web', 'hecha', 'tests verdes', ['abc feat: x'], ['$ ok'])
     assert r.startswith('«Backend» (Claude Code, terminal #7 en «Web») cerró la tarea: TERMINADA.')
     assert 'Motivo: tests verdes' in r and '- abc feat: x' in r and '  $ ok' in r
@@ -113,6 +116,7 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(broadcaster, 'broadcast', bc)
     monkeypatch.setattr(broadcaster, '_listeners', [D.on_evento])
     monkeypatch.setattr(C, 'disponible', lambda p: True)
+    monkeypatch.setattr(D, 'clis_instalados', lambda which=None: list(D.CLIS))
 
     repo = tmp_path / 'web'
     repo.mkdir()
@@ -224,6 +228,9 @@ def test_errores_de_delegacion(entorno, monkeypatch):
         assert r['isError'] and 'CLI no soportado' in r['content'][0]['text']
         r = await H.llamar(A.motor, a, 'terminal_tarea', {'proyecto': 'otro', 'tarea': 'x'})
         assert r['isError'] and 'No encuentro el proyecto' in r['content'][0]['text']
+        monkeypatch.setattr(D, 'clis_instalados', lambda which=None: ['claude'])
+        r = await H.llamar(A.motor, a, 'terminal_tarea', {'proyecto': 1, 'tarea': 'x', 'cli': 'codex'})
+        assert r['isError'] and 'Codex no está instalado' in r['content'][0]['text'] and 'claude' in r['content'][0]['text']
         monkeypatch.setattr('plotspace.routers.terminals.MAX_TERMINALES', 0)
         r = await H.llamar(A.motor, a, 'terminal_tarea', {'proyecto': 1, 'tarea': 'x'})
         assert r['isError'] and 'tope' in r['content'][0]['text']

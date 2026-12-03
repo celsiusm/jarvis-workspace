@@ -20,6 +20,7 @@ pregunta por defecto) · terminal_estado (lectura).
 """
 import asyncio
 import os
+import shutil
 import subprocess
 import time
 from datetime import datetime
@@ -89,11 +90,13 @@ def fase_legible(fase: str, esperando: bool = False) -> str:
     return {'trabajando': 'trabajando', 'idle': 'libre', 'arrancando': 'arrancando'}.get(fase or '', 'sin datos')
 
 
-def texto_proyectos(lista: list, agente_pid=None) -> str:
+def texto_proyectos(lista: list, agente_pid=None, instalados: list = None) -> str:
     """Lo que ve el agente con proyectos_ver. `lista` trae `terminales`."""
     if not lista:
         return 'La persona no tiene proyectos en Jarvis.'
     lineas = ['Proyectos de la persona (usá el id o el nombre en terminal_tarea):']
+    if instalados is not None:
+        lineas.insert(0, 'CLIs instalados para terminal_tarea: ' + (', '.join(instalados) or 'ninguno') + '.')
     for p in lista:
         marca = ' (archivado)' if p.get('seccion') == 'archived' else ''
         tuyo = ' ← trabajás acá' if agente_pid and p['id'] == int(agente_pid) else ''
@@ -121,6 +124,18 @@ def resultado_texto(nombre: str, cli: str, tid: int, proyecto: str, estado: str,
 
 
 # ─── DB / entorno (impuras) ──────────────────────────────────────────────────
+
+def clis_instalados(which=shutil.which) -> list:
+    """Los CLIs de CLIS que están en el PATH (los binarios de core/clis.CATALOGO)."""
+    try:
+        from plotspace.core import clis
+        bins = {c['id']: tuple(c.get('binarios') or (c['binario'],)) for c in clis.CATALOGO
+                if c.get('binarios') or c.get('binario')}
+    except Exception:
+        bins = {}
+    bins.setdefault('gemini', ('gemini',))
+    return [c for c in CLIS if any(which(b) for b in bins.get(c, (c,)))]
+
 
 def proyectos() -> list:
     from plotspace.core.database import get_db
@@ -252,6 +267,11 @@ async def delegar(agente: dict, args: dict) -> str:
     cli = normalizar_cli(args.get('cli'))
     if not cli:
         raise RuntimeError(f'CLI no soportado: {args.get("cli")}. Usá uno de: {", ".join(CLIS)}.')
+    instalados = await asyncio.to_thread(clis_instalados)
+    if cli not in instalados:
+        # Sin el CLI el pane queda en una shell y la tarea se pegaría como comandos.
+        raise RuntimeError(f'{NOMBRES_CLI[cli]} no está instalado en esta computadora. Instalados: '
+                           f'{", ".join(instalados) or "ninguno"} (se instalan desde «Nuevo agente»).')
     proj, err = resolver_proyecto(args.get('proyecto'), await asyncio.to_thread(proyectos), agente.get('project_id'))
     if err:
         raise RuntimeError(err)
@@ -411,7 +431,8 @@ def _texto(t: str, error: bool = False) -> dict:
 async def llamar(agente: dict, nombre: str, args: dict) -> dict:
     if nombre == 'proyectos_ver':
         lista = await asyncio.to_thread(proyectos_con_terminales)
-        return _texto(texto_proyectos(lista, agente.get('project_id')))
+        instalados = await asyncio.to_thread(clis_instalados)
+        return _texto(texto_proyectos(lista, agente.get('project_id'), instalados))
     if nombre == 'terminal_tarea':
         return _texto(await delegar(agente, args))
     if nombre == 'terminal_estado':
