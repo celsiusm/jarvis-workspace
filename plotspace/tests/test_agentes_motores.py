@@ -214,6 +214,21 @@ def test_turno_con_opencode(oc):
     assert ll[0]['id'] == str(a['id'])
 
 
+def test_opencode_corrida_automatica_en_sesion_aparte(oc):
+    """Con OpenCode, una rutina tampoco retoma el chat (`--session`) ni lo pisa."""
+    async def correr():
+        a = A.crear({'nombre': 'Barato', 'cli': 'opencode', 'modelo': 'opencode/deepseek-v4.1-flash-free'})
+        A._set(a['id'], sesion='ses_chat')
+        await A.motor.enviar(a['id'], 'revisá', meta={'fuente': 'rutina', 'rutina': 'Diario'}, rol='rutina')
+        await _esperar(lambda: len(A.mensajes(a['id'])) == 2)
+        return a
+    a = asyncio.run(correr())
+    (ll,) = [json.loads(x) for x in oc.read_text().splitlines()]
+    assert '--session' not in ll['argv']
+    assert A.obtener(a['id'])['sesion'] == 'ses_chat'
+    assert A.mensajes(a['id'])[1]['meta']['aparte'] == {'fuente': 'rutina', 'nombre': 'Diario'}
+
+
 def test_validar_motor_equipo_y_cambio_de_motor(oc):
     a = A.crear({'nombre': 'Jefe', 'cli': 'opencode'})
     assert a['modelo'] == '' and a['equipo'] == []

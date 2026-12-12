@@ -51,19 +51,23 @@ FAKE = textwrap.dedent('''\
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
+    from plotspace.core import datadir
     fake = tmp_path / 'claude-fake'
     fake.write_text(FAKE.format(py=sys.executable))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     log = tmp_path / 'llamadas.jsonl'
     monkeypatch.setenv('JARVIS_AGENTES_CLAUDE', str(fake))
     monkeypatch.setenv('FAKE_LOG', str(log))
+    monkeypatch.setattr(datadir, 'DATA_DIR', str(tmp_path / 'data'))
     monkeypatch.setattr(A, 'CARPETA_BASE', str(tmp_path / 'agentes'))
     monkeypatch.setattr(A, 'motor', A.Motor())
     return {'log': log, 'tmp': tmp_path}
 
 
 def _llamadas(log):
-    return [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+    """Los turnos que corrió el CLI falso (sin la consulta de `--help`)."""
+    ll = [json.loads(l) for l in log.read_text().splitlines()] if log.exists() else []
+    return [x for x in ll if x['argv'] != ['--help']]
 
 
 async def _esperar(cond, t=10):
@@ -300,6 +304,111 @@ def test_pedido_entre_agentes(entorno):
     assert any('Pedido de otro agente' in ll['prompt'] for ll in _llamadas(entorno['log']))
     aviso = [x for x in A.mensajes(w['id']) if x['rol'] == 'aviso'][0]
     assert aviso['meta']['tipo'] == 'pedido' and aviso['meta']['a'] == 'Ops'
+
+
+# ─── Turnos automáticos: sesión aparte + puente al chat ──────────────────────
+
+def test_turnos_automaticos_corren_en_una_sesion_aparte(entorno):
+    """Una rutina/vigilancia/webhook o un pedido de otro agente NO retoma el chat de
+    la persona (`--resume`): corre en una sesión nueva con su identidad y memoria, y
+    la sesión del chat queda como estaba. La respuesta se ve en el chat igual."""
+    async def correr():
+        m = A.motor
+        a = A.crear({'nombre': 'Ops'})
+        A._set(a['id'], sesion='ses-persona')
+        for fuente in ('rutina', 'correo', 'pagina', 'webhook'):
+            await m.enviar(a['id'], f'corrida {fuente}', meta={'fuente': fuente, 'rutina': 'Diario'}, rol='rutina')
+        w = A.crear({'nombre': 'Writer'})
+        await m.pedir(w['id'], 'Ops', 'un pedido')
+        await _esperar(lambda: not m.trabajando(a['id']) and not m.en_cola(a['id']))
+        return a
+    a = asyncio.run(correr())
+    ll = _llamadas(entorno['log'])
+    assert len(ll) == 5
+    for x in ll:
+        assert '--resume' not in x['argv'], x['prompt']
+        assert '--append-system-prompt' in x['argv']               # identidad + memoria, igual
+    assert A.obtener(a['id'])['sesion'] == 'ses-persona'          # el chat no se pisó
+    resp = [x for x in A.mensajes(a['id']) if x['rol'] == 'agente']
+    assert len(resp) == 5 and all(x['meta'].get('aparte') for x in resp)
+    assert {x['meta']['aparte']['fuente'] for x in resp} == {'rutina', 'correo', 'pagina', 'webhook', 'agente'}
+    assert all(A.AVISO_APARTE in x['argv'][x['argv'].index('--append-system-prompt') + 1] for x in ll)
+
+
+def test_la_persona_recibe_lo_que_hicieron_las_corridas_aparte(entorno):
+    """Puente: el próximo mensaje de la PERSONA lleva un prefacio corto con lo que
+    respondieron las corridas automáticas desde su último mensaje (≤3, la más nueva
+    al final); el siguiente ya no lo repite. El chat guarda sólo lo que escribió."""
+    async def correr():
+        m = A.motor
+        a = A.crear({'nombre': 'Ops'})
+        await m.enviar(a['id'], 'hola')
+        await _esperar(lambda: len(A.mensajes(a['id'])) == 2)
+        for i in range(4):
+            await m.enviar(a['id'], f'revisá el server {i}', meta={'fuente': 'rutina', 'rutina': f'R{i}'}, rol='rutina')
+        await _esperar(lambda: len(A.mensajes(a['id'])) == 10)
+        await m.enviar(a['id'], 'contame más de eso')
+        await _esperar(lambda: len(A.mensajes(a['id'])) == 12)
+        await m.enviar(a['id'], 'gracias')
+        await _esperar(lambda: len(A.mensajes(a['id'])) == 14)
+        return a
+    a = asyncio.run(correr())
+    ll = _llamadas(entorno['log'])
+    puente = next(x for x in ll if x['prompt'].endswith('contame más de eso'))
+    p = puente['prompt']
+    assert 'R0' not in p and p.index('R1') < p.index('R2') < p.index('R3')     # las 3 últimas, en orden
+    assert 'Hecho: revisá el server 3' in p
+    assert '--resume' in puente['argv']                                        # el chat de la persona
+    assert next(x for x in ll if x['prompt'].endswith('gracias'))['prompt'] == 'gracias'
+    assert ll[0]['prompt'] == 'hola'
+    assert [x['texto'] for x in A.mensajes(a['id']) if x['rol'] == 'yo'] == ['hola', 'contame más de eso', 'gracias']
+
+
+def test_prefacio_puente_puro():
+    largo = 'x' * 5000
+    items = [{'fuente': 'rutina', 'nombre': f'R{i}', 'ts': '2026-12-12T10:0%d:00' % i, 'texto': largo} for i in range(5)]
+    p = A.prefacio_puente(items)
+    assert p.count('x' * (A.MAX_PUENTE_CHARS - 1) + '…') == A.MAX_PUENTE and 'x' * A.MAX_PUENTE_CHARS not in p
+    assert 'R0' not in p and 'R1' not in p and p.index('R2') < p.index('R4')
+    assert A.prefacio_puente([]) == ''
+    p = A.prefacio_puente([{'fuente': 'agente', 'nombre': 'Writer', 'ts': '', 'texto': 'listo'},
+                           {'fuente': 'correo', 'nombre': 'Banco', 'ts': '', 'texto': 'llegó'}])
+    assert '«Writer»' in p and '«Banco»' in p and p.index('listo') < p.index('llegó')
+
+
+def test_la_memoria_nueva_llega_a_la_sesion_del_chat(entorno, monkeypatch):
+    """`claude -p --resume` reusa el system prompt del PRIMER turno (snapshot, Claude
+    Code 2.1): un `recordar` no llegaba nunca. Si lo que sabe el agente cambió desde
+    que empezó la sesión — y el CLI tiene la opción — va `--system-prompt-snapshot off`
+    (y queda así en esa sesión). Sin cambios, el snapshot sigue (más barato)."""
+    from plotspace.core import agentes_motores as M
+    monkeypatch.setattr(M, 'soporta', lambda binario, opcion: opcion == '--system-prompt-snapshot')
+
+    async def correr():
+        m = A.motor
+        a = A.crear({'nombre': 'Ops'})
+        for i, texto in enumerate(('uno', 'dos', 'tres', 'cuatro')):
+            if texto == 'tres':
+                A.guardar_memoria(a['id'], [{'id': 'm1', 'texto': 'usa pnpm'}])
+            await m.enviar(a['id'], texto)
+            await _esperar(lambda: len(A.mensajes(a['id'])) == 2 * (i + 1))
+    asyncio.run(correr())
+    ll = _llamadas(entorno['log'])
+    flag = ['--system-prompt-snapshot' in x['argv'] for x in ll]
+    assert flag == [False, False, True, True]
+    tres = ll[2]['argv']
+    assert tres[tres.index('--system-prompt-snapshot') + 1] == 'off'
+    assert '[m1] usa pnpm' in tres[tres.index('--append-system-prompt') + 1]
+
+
+def test_soporta_lee_la_ayuda_del_cli(tmp_path):
+    from plotspace.core import agentes_motores as M
+    falso = tmp_path / 'cli'
+    falso.write_text('#!/bin/sh\necho "  --system-prompt-snapshot <on|off>  Record"\n')
+    falso.chmod(0o755)
+    assert M.soporta(str(falso), '--system-prompt-snapshot')
+    assert not M.soporta(str(falso), '--no-existe')
+    assert not M.soporta(str(tmp_path / 'no-hay'), '--system-prompt-snapshot')
 
 
 # ─── Permisos ─────────────────────────────────────────────────────────────────

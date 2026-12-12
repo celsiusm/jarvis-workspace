@@ -58,6 +58,30 @@ def instalado(cli: str) -> bool:
     return bool(shutil.which(binario(cli)))
 
 
+_ayudas: dict = {}              # (ruta, mtime) -> texto de `--help`
+
+
+def soporta(binario_: str, opcion: str) -> bool:
+    """¿El CLI instalado entiende `opcion`? Lee su `--help` una vez por versión
+    (ruta + mtime del ejecutable): un CLI viejo se NIEGA a arrancar con una opción
+    que no conoce, así que lo nuevo se pasa sólo si está."""
+    ruta = shutil.which(binario_)
+    if not ruta:
+        return False
+    try:
+        clave = (ruta, os.path.getmtime(ruta))
+    except OSError:
+        return False
+    if clave not in _ayudas:
+        try:
+            p = subprocess.run([ruta, '--help'], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=20)
+            _ayudas[clave] = (p.stdout or '') + '\n' + (p.stderr or '')
+        except (OSError, subprocess.SubprocessError):
+            _ayudas[clave] = ''
+    return re.search(r'(^|\s)' + re.escape(opcion) + r'(?=[\s=,]|$)', _ayudas[clave], re.M) is not None
+
+
 def modelo_valido(cli: str, modelo: str) -> bool:
     if cli == 'opencode' and modelo == '':
         return True
