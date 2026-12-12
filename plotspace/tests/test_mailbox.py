@@ -215,11 +215,33 @@ def test_armar_digest_corto_y_accionable():
     msgs = [{'de': 'Backend', 'msg': 'cambié el endpoint a /api/v2'},
             {'de': 'Frontend', 'msg': 'x' * 500}]
     d = armar_digest(msgs)
-    assert '2 mensajes' in d
-    assert 'de Backend: cambié el endpoint' in d
+    assert '2 messages' in d
+    assert 'from Backend: cambié el endpoint' in d
     assert 'jv msg' in d, 'la respuesta va por jv, no a mano en el archivo'
     assert len(d) < 800, 'el digest no puede ser un choclo'
     assert armar_digest([]) == ''
+
+
+def test_digest_no_invita_a_retomar_trabajo():
+    """Llega a un agente QUIETO (muchas veces con la tarea cerrada): contestá
+    si hace falta y pará. El viejo «…y seguí con lo tuyo» lo ponía a re-verificar
+    trabajo terminado."""
+    from plotspace.core.mailbox import armar_digest
+    d = armar_digest([{'de': 'Backend', 'msg': '¿usaste /api/v2?'}])
+    assert 'seguí con lo tuyo' not in d
+    assert 'only if needed' in d and 'stop' in d
+    assert "don't start or resume other work" in d
+    h = armar_digest([{'de': 'Backend', 'msg': 'HANDOFF: terminá el login'}])
+    assert 'do it' in h, 'un HANDOFF sí es trabajo para hacer'
+
+
+def test_es_momento_seguro_no_con_una_pantalla_que_no_es_el_prompt():
+    """B1: el selector de tema / el trust / un menú está «idle» para la fase,
+    pero el digest pegado ahí elige una opción y se pierde."""
+    from plotspace.core.mailbox import es_momento_seguro
+    pant = {'tipo': 'setup', 'pregunta': 'Choose the text style'}
+    assert es_momento_seguro({'fase': 'idle', 'esperando': False, 'pantalla': pant}) is False
+    assert es_momento_seguro({'fase': 'idle', 'esperando': False, 'pantalla': None}) is True
 
 
 def test_registro_y_pendientes_en_db():
@@ -261,8 +283,10 @@ def test_solo_se_tipea_lo_que_amerita_despertar(monkeypatch):
     monkeypatch.setattr(agent_watch, '_estados', {8: {'fase': 'idle', 'esperando': False}})
     tipeado = []
 
-    async def _fake_send(tid, texto):
+    async def _fake_send(tid, texto, registrar=True):
         tipeado.append((tid, texto))
+        assert registrar is False, 'un digest no es la tarea de la terminal'
+        return True
     monkeypatch.setattr(orch, 'send_to_agent', _fake_send)
 
     asyncio.run(mailbox._entregar_pendientes_idle(7))
@@ -274,6 +298,36 @@ def test_solo_se_tipea_lo_que_amerita_despertar(monkeypatch):
     pend = db.mensajes_pendientes_mailbox(7, 8)
     assert len(pend) == 1 and 'ya terminé' in pend[0]['msg'], \
         'lo que no despierta queda pendiente — no se pierde'
+
+
+def test_digest_que_no_se_pudo_pegar_queda_pendiente(monkeypatch):
+    """send_to_agent devolvió False (su CLI no estaba en su prompt): el
+    mensaje NO se marca entregado — antes se marcaba igual y moría."""
+    import asyncio
+    from plotspace.tests._harness import fresh_db
+    from plotspace.core import database as db, mailbox, agent_watch
+    import plotspace.routers.orchestrator as orch
+    fresh_db()
+    conn = db.get_db()
+    try:
+        conn.execute("INSERT INTO projects (id, nombre, ruta, fecha_creacion, ultimo_acceso) "
+                     "VALUES (7, 'p', '/tmp/p', '2026-07-19', '2026-07-19')")
+        conn.execute("INSERT INTO terminals (id, project_id, nombre, fecha_creacion) "
+                     "VALUES (8, 7, 'Frontend', '2026-07-19')")
+        conn.commit()
+    finally:
+        conn.close()
+    db.registrar_mensaje_mailbox(7, 'A', 'Frontend', '¿qué puerto usás?', 8, clase='ask')
+    monkeypatch.setattr(agent_watch, '_estados', {8: {'fase': 'idle', 'esperando': False}})
+
+    async def _no_llega(tid, texto, registrar=True):
+        orch._motivos_no_entrega[tid] = 'Frontend is on its setup screen'
+        return False
+    monkeypatch.setattr(orch, 'send_to_agent', _no_llega)
+
+    asyncio.run(mailbox._entregar_pendientes_idle(7))
+    assert len(db.mensajes_pendientes_mailbox(7, 8)) == 1
+    assert 8 not in orch._motivos_no_entrega
 
 
 def test_bloque_pendientes_para_tarea_marca_entregado():
@@ -342,8 +396,8 @@ def test_handoff_va_primero_y_entero():
             {'de': 'B', 'msg': largo}]
     d = armar_digest(msgs)
     lineas = d.splitlines()
-    assert 'de B' in lineas[1], 'el HANDOFF va primero'
-    assert 'contexto contexto' in d and len([l for l in lineas if 'de B' in l][0]) > 320, \
+    assert 'from B' in lineas[1], 'el HANDOFF va primero'
+    assert 'contexto contexto' in d and len([l for l in lineas if 'from B' in l][0]) > 320, \
         'el HANDOFF no se trunca a 300 (un handoff cortado es peor que ninguno)'
 
 

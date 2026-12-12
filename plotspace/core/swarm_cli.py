@@ -174,7 +174,7 @@ async def enviar(terminal_id, para, msg, espera=False):
         pass          # si falla, el watcher la re-entrega: duplicado > pérdida
 
     # `espera=True` (jv ask) marca el mensaje como 'ask': el que pregunta queda
-    # BLOQUEADO hasta 240s, así que este SÍ amerita despertar al destinatario
+    # BLOQUEADO hasta 100s, así que este SÍ amerita despertar al destinatario
     # aunque haya cerrado su tarea (ver mailbox.clase_de_mensaje).
     from plotspace.core.database import registrar_mensaje_mailbox
     from plotspace.core.mailbox import clase_de_mensaje
@@ -215,9 +215,25 @@ async def enviar(terminal_id, para, msg, espera=False):
     except Exception:
         estado_destino = None          # sin dato: se asume vivo (falla abierta)
 
+    # ¿Su CLI está en su prompt? En el selector de tema, el trust o un menú el
+    # digest no se le puede tipear (B1): el que pregunta lo sabe YA, en vez de
+    # esperar una respuesta que no puede llegar.
+    bloqueado = ''
+    try:
+        from plotspace.core import agent_watch
+        from plotspace.core.bandeja import motivo_bloqueo
+        pant = (agent_watch._estados.get(destino) or {}).get('pantalla')
+        if pant and pant.get('tipo') in ('setup', 'seleccion', 'continuar'):
+            nombre = next((t['nombre'] for t in _terminales_activas(pid)
+                           if t['id'] == destino), para)
+            bloqueado = motivo_bloqueo(pant, nombre)
+    except Exception:
+        bloqueado = ''
+
     return {'ok': True, 'para': para, 'terminal_destino': destino, 'linea': linea,
             'destino_estado': estado_destino,
-            'destino_vivo': estado_destino not in ('caido', 'sin_sesion')}
+            'destino_vivo': estado_destino not in ('caido', 'sin_sesion'),
+            'destino_bloqueado': bloqueado}
 
 
 # ─── Lectura: solo lo mío, solo lo nuevo ──────────────────────────────────────

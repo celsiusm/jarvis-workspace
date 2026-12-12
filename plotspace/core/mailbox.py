@@ -227,6 +227,10 @@ def es_momento_seguro(estado_watch, estado_vivo=None) -> bool:
         return False
     if estado_vivo in ('caido', 'sin_sesion'):
         return False
+    # Un CLI en su selector de tema, su trust o un menú está «idle» para la
+    # fase, pero el digest pegado ahí elige una opción y se pierde (B1).
+    if estado_watch.get('pantalla'):
+        return False
     return (estado_watch.get('fase') == 'idle'
             and not estado_watch.get('esperando'))
 
@@ -276,19 +280,29 @@ def _ordenar_mensajes(msgs: list) -> list:
 
 def armar_digest(msgs: list) -> str:
     """Digest de pendientes para tipear al destinatario en su momento idle.
-    Corto y accionable; la respuesta va por `jv msg`.
-    Los HANDOFF van primero y completos."""
+    Corto y accionable; la respuesta va por `jv msg`. Los HANDOFF van primero
+    y completos.
+
+    Llega a un agente QUIETO, muchas veces con su tarea ya cerrada: el cierre
+    dice «contestá si hace falta y pará» — el viejo «…y seguí con lo tuyo» lo
+    invitaba a retomar o re-verificar trabajo terminado (turnos de más). Un
+    HANDOFF sí es trabajo nuevo: ahí se le dice que lo haga."""
     if not msgs:
         return ''
     msgs = _ordenar_mensajes(msgs)
-    lineas = [f"📬 Mailbox — {len(msgs)} mensaje{'s' if len(msgs) != 1 else ''} "
-              "mientras trabajabas:"]
+    n = len(msgs)
+    lineas = [f"📬 Mailbox — {n} message{'s' if n != 1 else ''} for you:"]
     for m in msgs[:6]:
         tope = 1500 if _es_handoff(m['msg']) else 300
-        lineas.append(f"  - de {m['de']}: {m['msg'][:tope]}")
-    if len(msgs) > 6:
-        lineas.append(f"  (+{len(msgs) - 6} más: `.jarvis/jv inbox`)")
-    lineas.append("Respondé con `.jarvis/jv msg` si hace falta y seguí con lo tuyo.")
+        lineas.append(f"  - from {m['de']}: {m['msg'][:tope]}")
+    if n > 6:
+        lineas.append(f"  (+{n - 6} more: `.jarvis/jv inbox`)")
+    if any(_es_handoff(m['msg']) for m in msgs):
+        lineas.append("A HANDOFF is work handed to you: do it. Answer the rest with "
+                      "`.jarvis/jv msg` only if needed.")
+    else:
+        lineas.append("Answer with `.jarvis/jv msg` only if needed, then stop — "
+                      "don't start or resume other work.")
     return '\n'.join(lineas)
 
 
@@ -404,8 +418,16 @@ async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
         if not despiertan:
             continue
         try:
-            from plotspace.routers.orchestrator import send_to_agent
-            await send_to_agent(tid, armar_digest(despiertan))
+            from plotspace.routers import orchestrator
+            # registrar=False: un digest no es la TAREA de la terminal (el
+            # orquestador lo mostraba como «tarea: 📬 Mailbox…»).
+            ok = await orchestrator.send_to_agent(tid, armar_digest(despiertan),
+                                                  registrar=False)
+            if ok is False:
+                # No llegó (su CLI no está en su prompt, o la sesión no
+                # responde): queda pendiente para el próximo momento seguro.
+                orchestrator._motivos_no_entrega.pop(tid, None)
+                continue
             await asyncio.to_thread(marcar_mensajes_entregados,
                                     [m['id'] for m in despiertan])
             print(f'[mailbox] digest de {len(despiertan)} mensaje(s) entregado a terminal {tid} (idle)')

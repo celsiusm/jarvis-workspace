@@ -245,6 +245,39 @@ def test_enviar_a_un_vivo_no_avisa_nada(monkeypatch, tmp_path):
     assert asyncio.run(swarm_cli.enviar(10, 'Backend', 'hola'))['destino_vivo'] is True
 
 
+def test_enviar_avisa_si_el_destinatario_no_esta_en_su_prompt(monkeypatch, tmp_path):
+    """B1: un `jv ask` a un CLI parado en su selector de tema esperaba una
+    respuesta imposible (el digest no se le puede tipear ahí)."""
+    import asyncio
+    from plotspace.core import swarm_cli, liveness, agent_watch, idioma_ui
+    monkeypatch.setattr(idioma_ui, 'actual', lambda: 'en')
+    monkeypatch.setattr(swarm_cli, '_nombre_de',
+                        lambda tid: {'nombre': 'Frontend', 'project_id': 7,
+                                     'ruta': str(tmp_path)})
+    monkeypatch.setattr(swarm_cli, '_terminales_activas',
+                        lambda pid: [{'id': 11, 'nombre': 'Backend'}])
+    monkeypatch.setattr(swarm_cli, '_terminales_activas_detalle',
+                        lambda pid: [{'id': 11, 'nombre': 'Backend', 'tipo_ia': 'claude'}])
+    monkeypatch.setattr(liveness, 'panes_ahora', lambda *a, **k: {11: 'node'})
+    monkeypatch.setitem(agent_watch._estados, 11, {'fase': 'idle', 'pantalla': {
+        'tipo': 'setup', 'pregunta': 'Choose the text style'}})
+    r = asyncio.run(swarm_cli.enviar(10, 'Backend', '¿qué puerto?', espera=True))
+    assert r['ok'] is True and r['destino_vivo'] is True
+    assert r['destino_bloqueado'].startswith('Backend is on its setup screen')
+
+
+def test_jv_ask_espera_menos_que_el_timeout_del_bash_de_claude():
+    """El Bash de Claude Code corta a los 120 s: a 240 s el ask moría a mitad
+    de la espera y el agente volvía a preguntar (despertando dos veces al otro)."""
+    import importlib.util
+    import os
+    raiz = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    spec = importlib.util.spec_from_file_location('jv', os.path.join(raiz, 'scripts', 'jv.py'))
+    jv = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(jv)
+    assert jv.ESPERA_ASK_S <= 100
+
+
 def test_estado_declara_la_herencia_del_que_ya_no_esta(monkeypatch):
     """Un par caído con trabajo sucio a su nombre no se calla: se declara, para
     que el que llega sepa que eso está abandonado y no en vuelo."""

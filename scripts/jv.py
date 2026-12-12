@@ -34,7 +34,10 @@ import urllib.error
 import urllib.request
 
 TIMEOUT_S = 6
-ESPERA_ASK_S = 240          # how long `jv ask` waits for a reply
+# How long `jv ask` waits for a reply. Under Claude Code's Bash tool timeout
+# (120 s by default): at 240 s the call was killed mid-wait and the agent
+# re-asked, waking the recipient a second time.
+ESPERA_ASK_S = 100
 INTERVALO_ASK_S = 3
 
 
@@ -147,6 +150,10 @@ def _enviar(tid, para, texto, espera=False):
               f"blocks you, check `jv estado` (their territory is now free and "
               f"their uncommitted work shows up as inheritance).")
         return d
+    if d.get('destino_bloqueado'):
+        print(f"jv: ⚠ message saved, but {d['para']} can't read it yet: "
+              f"{d['destino_bloqueado']}.")
+        return d
     print(f"jv: message delivered to {d['para']}")
     return d
 
@@ -174,6 +181,10 @@ def cmd_ask(tid, args):
     # already written; what makes no sense is BLOCKING.
     if d.get('destino_vivo') is False:
         print(f'jv: do not keep waiting — {para} is not around to answer. Move on.')
+        return 2
+    if d.get('destino_bloqueado'):
+        print(f'jv: do not keep waiting — {para} is not at its prompt. Move on and '
+              f'check later with: jv inbox')
         return 2
     limite = time.time() + ESPERA_ASK_S
     print(f'jv: waiting for a reply from {para} (up to {ESPERA_ASK_S}s)…')
