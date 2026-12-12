@@ -17,7 +17,8 @@ plotspace/.env
 data/
 jarvis.db
 
-# Swarm coordination state, regenerated at runtime in each clone
+# Per-project runtime state Jarvis writes (terminal snapshots, swarm coordination)
+.workspace/
 .jarvis/LIVE.md
 .jarvis/MAILBOX.md
 .jarvis/MAILBOX-archivo.md
@@ -39,8 +40,7 @@ static_analysis_semgrep_*/
 .full-review/
 .superpowers/
 
-# Leftovers of removed features in older clones (build output, logs). Ignored so
-# they never get swept into a commit or a WIP snapshot.
+# Leftovers of removed features in older clones (build output). Ignored so they
+# never get swept into a commit or a WIP snapshot.
 desktop/
-.workspace/
 server.pid
