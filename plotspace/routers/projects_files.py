@@ -11,12 +11,32 @@ import zipfile
 from typing import List
 
 from fastapi import APIRouter, HTTPException, Query, UploadFile, File, Form
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
-from plotspace.core import datadir
+from plotspace.core import datadir, git_estado
 
-router = APIRouter(prefix="/api/projects", tags=["files"])
+
+class _RutaQueInvalidaGit(APIRoute):
+    """Every write of this router (save, upload, mkdir, delete…) drops the
+    shared `git status` cache (core/git_estado): the tree re-reads its git
+    marks right after a save and must see it, not a 2 s old answer."""
+
+    def get_route_handler(self):
+        original = super().get_route_handler()
+        if self.methods and self.methods <= {'GET', 'HEAD'}:
+            return original
+
+        async def _handler(request):
+            try:
+                return await original(request)
+            finally:
+                git_estado.invalidar()
+        return _handler
+
+
+router = APIRouter(prefix="/api/projects", tags=["files"], route_class=_RutaQueInvalidaGit)
 
 # Directorios a ignorar en el árbol de archivos
 IGNORE_DIRS = {
@@ -292,31 +312,14 @@ def _git_status_map(base: str) -> dict:
     except subprocess.TimeoutExpired:
         pass
 
-    # 4) status --porcelain -z (registros separados por NUL; R/C consumen DOS)
-    try:
-        st = _git_run(base, 'status', '--porcelain', '-z')
-    except subprocess.TimeoutExpired:
+    # 4) status --porcelain -z — the SHARED short-TTL cache (core/git_estado):
+    #    the sidebar badge and Review read the same run instead of their own.
+    rc, raw = git_estado.status_z(base)
+    if rc != 0:
         return {'git': True, 'branch': branch, 'files': {}}
-    if st.returncode != 0:
-        return {'git': True, 'branch': branch, 'files': {}}
-
-    raw = st.stdout.decode('utf-8', 'replace')
-    registros = raw.split('\x00')
     files: dict = {}
-    i = 0
-    while i < len(registros):
-        rec = registros[i]
-        if not rec:
-            i += 1
-            continue
-        xy = rec[:2]
-        path = rec[3:]  # formato: 'XY <path>'
-        code = _mapear_xy(xy)
-        # R (rename) y C (copy) emiten DOS registros: el segundo es el origen.
-        if 'R' in (xy[0], xy[1]) or 'C' in (xy[0], xy[1]):
-            i += 1  # saltar el path de origen (no lo pintamos)
-        files[path.replace('\\', '/')] = code
-        i += 1
+    for xy, path, _origen in git_estado.entradas(raw):
+        files[path.replace('\\', '/')] = _mapear_xy(xy)   # R/C: the new path (origin not painted)
 
     return {'git': True, 'branch': branch, 'files': files}
 
