@@ -34,7 +34,6 @@ TOPE_GIT = 1800
 TOPE_GUIA = 1800
 TOPE_EVENTOS = 1500
 TOPE_COORD = 1200
-TOPE_DEV = 600
 
 _ANSI_RE = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[@-Z\\-_]')
 # Líneas que son solo marco/decoración de TUI (bordes de cajas, separadores).
