@@ -38,6 +38,7 @@ from typing import Optional
 from plotspace.core import agentes_flujo as F
 from plotspace.core import agentes_motores as M
 from plotspace.core.database import get_db
+from plotspace.core.idioma_ui import L
 
 # ─── Identidad ────────────────────────────────────────────────────────────────
 # Doce colores (como los avatares de OpenBot) y las formas del avatar vivo.
@@ -98,7 +99,7 @@ def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> d
     if 'nombre' in datos or not parcial:
         nombre = str(datos.get('nombre') or '').strip()
         if not nombre:
-            raise ValueError('El agente necesita un nombre.')
+            raise ValueError(L('El agente necesita un nombre.', 'The agent needs a name.'))
         out['nombre'] = nombre[:MAX_NOMBRE]
     if 'instrucciones' in datos:
         out['instrucciones'] = str(datos.get('instrucciones') or '').strip()[:MAX_INSTRUCCIONES]
@@ -106,19 +107,19 @@ def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> d
     if 'cli' in datos:
         cli = str(datos.get('cli') or 'claude')
         if cli not in CLIS:
-            raise ValueError(f'Motor no soportado: {cli}')
+            raise ValueError(L(f'Motor no soportado: {cli}', f'Unsupported engine: {cli}'))
         out['cli'] = cli
         if 'modelo' not in datos and cli != cli_actual:
             out['modelo'] = M.modelo_por_defecto(cli)      # cambió de motor: su modelo de siempre
     if 'modelo' in datos:
         modelo = str(datos.get('modelo') or '').strip()
         if not M.modelo_valido(cli, modelo):
-            raise ValueError('Modelo inválido.')
+            raise ValueError(L('Modelo inválido.', 'Invalid model.'))
         out['modelo'] = modelo
     if 'equipo' in datos:
         eq = datos.get('equipo') or []
         if not isinstance(eq, list):
-            raise ValueError('El equipo tiene que ser una lista de agentes.')
+            raise ValueError(L('El equipo tiene que ser una lista de agentes.', 'The team must be a list of agents.'))
         ids = []
         for x in eq:
             try:
@@ -841,9 +842,9 @@ class Motor:
         aid = int(aid)
         texto = str(texto or '').strip()[:MAX_MENSAJE]
         if not texto:
-            raise ValueError('El mensaje está vacío.')
+            raise ValueError(L('El mensaje está vacío.', 'The message is empty.'))
         if not obtener(aid):
-            raise LookupError('No existe ese agente.')
+            raise LookupError(L('No existe ese agente.', 'No such agent.'))
         en_cola = self.trabajando(aid)
         meta = dict(meta or {})
         if en_cola:

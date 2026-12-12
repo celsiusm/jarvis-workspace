@@ -24,6 +24,7 @@ from plotspace.core import agentes_delegar as DEL
 from plotspace.core.agentes_escritorio import escritorios
 from plotspace.core.agentes_pc import computadoras
 from plotspace.core.events import broadcaster
+from plotspace.core.idioma_ui import L
 
 router = APIRouter(tags=['agentes'])
 C.registrar()
@@ -32,7 +33,7 @@ C.registrar()
 def _agente(aid) -> dict:
     a = A.obtener(aid)
     if not a:
-        raise HTTPException(404, 'No existe ese agente.')
+        raise HTTPException(404, L('No existe ese agente.', 'No such agent.'))
     return a
 
 
@@ -76,7 +77,7 @@ async def escritorio_propio_accion(aid: int, datos: dict = Body(...)):
     e = escritorios.de(aid)
     if accion == 'iniciar':
         if not C.parte_activa('escritorio'):
-            raise HTTPException(409, 'El escritorio virtual está apagado en «Esta computadora».')
+            raise HTTPException(409, L('El escritorio virtual está apagado en «Esta computadora».', 'The virtual desktop is off in «This computer».'))
         try:
             await e.asegurar()
         except RuntimeError as ex:
@@ -96,7 +97,7 @@ async def navegador_dialogo(aid: int, datos: dict = Body(...)):
     _agente(aid)
     nav = computadoras.navs.get(aid)
     if not nav or not nav.dialogo:
-        raise HTTPException(404, 'No hay ningún diálogo abierto.')
+        raise HTTPException(404, L('No hay ningún diálogo abierto.', 'There is no open dialog.'))
     texto = datos.get('texto')
     r = await nav.responder_dialogo(str(datos.get('accion') or 'cancelar'), None if texto is None else str(texto))
     return {'ok': True, 'texto': r}
@@ -107,7 +108,7 @@ async def navegador_pestana(aid: int, datos: dict = Body(...)):
     _agente(aid)
     nav = computadoras.navs.get(aid)
     if not nav or not nav.abierto:
-        raise HTTPException(409, 'El navegador del agente está cerrado.')
+        raise HTTPException(409, L('El navegador del agente está cerrado.', "The agent's browser is closed."))
     try:
         await nav.usar_pestana(int(datos.get('n')))
     except (TypeError, ValueError, RuntimeError) as ex:
@@ -128,7 +129,7 @@ async def recibo(aid: int, turno: int, imagenes: bool = False):
     _agente(aid)
     r = C.recibo(aid, turno, imagenes)
     if not r:
-        raise HTTPException(404, 'No hay recibo de ese turno.')
+        raise HTTPException(404, L('No hay recibo de ese turno.', 'There is no receipt for that turn.'))
     return r
 
 
@@ -136,7 +137,7 @@ async def recibo(aid: int, turno: int, imagenes: bool = False):
 async def recibo_imagen(aid: int, turno: int, archivo: str):
     ruta = C.ruta_imagen(aid, turno, archivo)
     if not ruta:
-        raise HTTPException(404, 'No existe esa captura.')
+        raise HTTPException(404, L('No existe esa captura.', 'No such capture.'))
     return FileResponse(ruta, media_type='image/jpeg', headers={'Cache-Control': 'private, max-age=86400'})
 
 
