@@ -2106,3 +2106,11 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Conectar una cuenta": "Connect an account",
   "Esta carpeta ya es un proyecto (git): tocá «Abrir esta carpeta».": "This folder is already a project (git): press «Open this folder».",
 });
+
+// «Seguir solo después de rotar» (⚙ → Cuentas y uso): the agent keeps going on the new account.
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  "Seguir solo después de rotar": "Keep going after rotating",
+  "El agente que se quedó sin cuota sigue con la cuenta nueva sin que le escribas. Gasta cuota de esa cuenta.": "The agent that ran out of quota continues on the new account without you writing to it. Uses that account's quota.",
+  "{n} llegó al límite de uso: rotado de {de} a {a}. Sigue solo con la cuenta nueva.": "{n} hit its usage limit: rotated from {de} to {a}. It keeps going on the new account.",
+  "{n} cambió de cuenta pero no pudo seguir solo: {m}. Escribile vos.": "{n} switched accounts but couldn't keep going on its own: {m}. Write to it yourself.",
+});

@@ -591,6 +591,89 @@ def _auto_rotacion_on() -> bool:
     return os.getenv(AUTO_ROTACION_ENV, 'on').lower() != 'off'
 
 
+# ─── «Seguir solo después de rotar» (opt-in, ⚙ → Cuentas y uso) ───────────────
+# Tras rotar, el CLI queda parado en el mensaje de límite hasta que alguien le
+# escriba: el siguiente mensaje ya sale con la cuenta nueva (el CLI relee la
+# credencial), pero nadie se lo manda. Con esto prendido Jarvis le escribe
+# «seguí» a ESA terminal — solo con su CLI en el prompt de entrada (nunca a un
+# menú: B1) — y si no puede, avisa por qué. Apagado por defecto: gasta cuota.
+
+SEGUIR_ESPERA_S = 3       # deja que el CLI termine de pintar el límite
+SEGUIR_VENTANA_S = 120    # cuánto espera a que el CLI vuelva a su prompt
+SEGUIR_PASO_S = 2
+MENSAJE_SEGUIR = ('Jarvis switched this CLI to another account because the previous one hit '
+                  'its usage limit. Continue the task exactly where you left off.')
+_tareas_seguir: set = set()   # referencias a las tareas en vuelo (que el GC no las corte)
+
+
+def _ruta_ajuste_seguir() -> str:
+    return ruta_data('auto-seguir')
+
+
+def seguir_guardado() -> bool:
+    """¿La persona prendió «seguir solo»? Cualquier otra cosa (sin archivo,
+    archivo raro) = apagado: es opt-in."""
+    try:
+        with open(_ruta_ajuste_seguir(), encoding='utf-8') as f:
+            return f.read().strip().lower() in ('on', '1', 'true')
+    except OSError:
+        return False
+
+
+def guardar_seguir(activa: bool) -> None:
+    ruta = _ruta_ajuste_seguir()
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    tmp = ruta + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write('on' if activa else 'off')
+    os.replace(tmp, ruta)
+
+
+def _seguir_tras_rotar_on() -> bool:
+    return _auto_rotacion_on() and seguir_guardado()
+
+
+async def _enviar_texto(terminal_id: int, texto: str):
+    """(entregado, motivo). Por el mismo camino que las tareas de Jarvis
+    (send_to_agent: se niega si el CLI no está en su prompt) pero sin pisar la
+    «tarea» de la terminal."""
+    from plotspace.routers import orchestrator as orq
+    ok = await orq.send_to_agent(terminal_id, texto, registrar=False)
+    return ok, ('' if ok else orq._motivos_no_entrega.pop(terminal_id, ''))
+
+
+async def _seguir_tras_rotar(row) -> bool:
+    """Le escribe MENSAJE_SEGUIR a la terminal que pegó el límite, cuando deja de
+    trabajar y no tiene un menú en pantalla. Una sola vez; si no se pudo en
+    SEGUIR_VENTANA_S, WS `agente_no_siguio` con el motivo."""
+    tid = row['tid']
+    await asyncio.sleep(SEGUIR_ESPERA_S)
+    fin = time.monotonic() + SEGUIR_VENTANA_S
+    motivo = ''
+    while True:
+        st = _estados.get(tid) or {}
+        if st.get('fase') != 'trabajando' and not st.get('pantalla'):
+            try:
+                ok, motivo = await _enviar_texto(tid, MENSAJE_SEGUIR)
+            except Exception as e:
+                ok, motivo = False, str(e)
+            if ok:
+                _logs.evento('auto_seguir_enviado', terminal_id=tid)
+                return True
+        if time.monotonic() >= fin:
+            break
+        await asyncio.sleep(SEGUIR_PASO_S)
+    from plotspace.core.idioma_ui import L
+    pant = (_estados.get(tid) or {}).get('pantalla')
+    if pant:
+        motivo = bandeja.motivo_bloqueo(pant, row.get('tnombre') or '') or motivo
+    motivo = motivo or L('no volvió a su prompt', "it didn't get back to its prompt")
+    _logs.evento('auto_seguir_no_entregado', nivel='warn', terminal_id=tid, motivo=motivo[:200])
+    await broadcaster.broadcast(row['pid'], {'type': 'agente_no_siguio', 'terminal_id': tid,
+                                             'motivo': motivo})
+    return False
+
+
 def _label_cuenta(cuentas, cid) -> str:
     """Nombre legible de una cuenta para el toast (label > email > #id)."""
     if cid is None:
@@ -628,11 +711,9 @@ def _rotar_cuenta_sync(tipo_ia: str):
 async def _quizas_rotar(row, texto):
     """ADITIVO al ciclo del poller: si el pane muestra una firma de límite y venció
     el cooldown de la terminal, rota a otra cuenta sana del mismo tipo_ia y avisa
-    por WS. NO toca la máquina de estados ni los sonidos.
-
-    # TODO v2: re-inyectar/retry en la terminal del agente (hoy v1 = switch +
-    #          aviso; el re-login/retry lo dispara el usuario o el próximo arranque
-    #          del CLI, que ya levanta con la cuenta nueva)."""
+    por WS. NO toca la máquina de estados ni los sonidos. El CLI abierto usa la
+    cuenta nueva en su siguiente mensaje; con «seguir solo» prendido, Jarvis le
+    escribe ese mensaje (_seguir_tras_rotar)."""
     if not _auto_rotacion_on():
         return
     tipo_ia = (row.get('tipo_ia') or '').strip()
@@ -674,6 +755,7 @@ async def _quizas_rotar(row, texto):
         _logs.evento('auto_rotacion_sin_cuenta', nivel='warn',
                      terminal_id=tid, tipo_ia=tipo_ia)
         return
+    seguira = _seguir_tras_rotar_on()
     await broadcaster.broadcast(row['pid'], {
         'type': 'cuenta_rotada',
         'terminal_id': tid,
@@ -682,9 +764,14 @@ async def _quizas_rotar(row, texto):
         'a': res['a'],
         'de_label': res['de_label'],
         'a_label': res['a_label'],
+        'seguira': seguira,
     })
     _logs.evento('auto_rotacion_rotada', terminal_id=tid, tipo_ia=tipo_ia,
-                 de=res['de_label'], a=res['a_label'])
+                 de=res['de_label'], a=res['a_label'], seguira=seguira)
+    if seguira:
+        t = asyncio.create_task(_seguir_tras_rotar(row))
+        _tareas_seguir.add(t)
+        t.add_done_callback(_tareas_seguir.discard)
 
 
 # ─── Poller ────────────────────────────────────────────────────────────────────

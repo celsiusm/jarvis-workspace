@@ -329,14 +329,14 @@ def test_endpoint_rotacion_get_put():
     app.include_router(cuentas.router)
     c = TestClient(app)
     with _ajuste_aislado(env='on') as ruta:
-        assert c.get('/api/cuentas/rotacion').json() == {'activa': True}
+        assert c.get('/api/cuentas/rotacion').json()['activa'] is True
         # PUT /rotacion NO cae en PUT /{account_id} (eso sería un 422).
         r = c.put('/api/cuentas/rotacion', json={'activa': False})
-        assert r.status_code == 200 and r.json() == {'activa': False}
+        assert r.status_code == 200 and r.json()['activa'] is False
         with open(ruta, encoding='utf-8') as f:
             assert f.read() == 'off'
-        assert c.get('/api/cuentas/rotacion').json() == {'activa': False}   # pese a la env 'on'
-        assert c.put('/api/cuentas/rotacion', json={'activa': True}).json() == {'activa': True}
+        assert c.get('/api/cuentas/rotacion').json()['activa'] is False   # pese a la env 'on'
+        assert c.put('/api/cuentas/rotacion', json={'activa': True}).json()['activa'] is True
         assert c.put('/api/cuentas/rotacion', json={}).status_code == 422
 
 

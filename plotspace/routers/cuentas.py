@@ -8,6 +8,8 @@
 import asyncio
 
 from fastapi import APIRouter, HTTPException
+from typing import Optional
+
 from pydantic import BaseModel
 
 from plotspace.core import cli_accounts as ca
@@ -85,27 +87,39 @@ async def uso(refrescar: bool = False):
 # `PUT /{account_id}` (422 por el id no numérico).
 
 class AjusteRotacion(BaseModel):
-    activa: bool
+    activa: Optional[bool] = None    # rotar de cuenta al pegar el límite
+    seguir: Optional[bool] = None    # …y que el agente siga solo (opt-in)
+
+
+def _estado_rotacion() -> dict:
+    from plotspace.core import agent_watch
+    return {"activa": agent_watch._auto_rotacion_on(), "seguir": agent_watch.seguir_guardado()}
 
 
 @router.get("/rotacion")
 def rotacion():
-    """¿Está prendida la auto-rotación? (el archivo de ⚙ gana sobre AUTO_ROTACION)."""
-    from plotspace.core import agent_watch
-    return {"activa": agent_watch._auto_rotacion_on()}
+    """¿Está prendida la auto-rotación? (el archivo de ⚙ gana sobre AUTO_ROTACION)
+    y ¿«seguir solo después de rotar»? (apagado salvo que la persona lo prenda)."""
+    return _estado_rotacion()
 
 
 @router.put("/rotacion")
 async def fijar_rotacion(body: AjusteRotacion):
     from plotspace.core import agent_watch
     from plotspace.core.idioma_ui import L
+    if body.activa is None and body.seguir is None:
+        raise HTTPException(status_code=422, detail=L("Falta qué cambiar (activa o seguir)",
+                                                      "Nothing to change (activa or seguir)"))
     try:
-        await asyncio.to_thread(agent_watch.guardar_rotacion, body.activa)
+        if body.activa is not None:
+            await asyncio.to_thread(agent_watch.guardar_rotacion, body.activa)
+        if body.seguir is not None:
+            await asyncio.to_thread(agent_watch.guardar_seguir, body.seguir)
     except OSError:
         raise HTTPException(status_code=500, detail=L("No se pudo guardar el ajuste",
                                                       "Couldn't save the setting"))
     await _avisar()
-    return {"activa": agent_watch._auto_rotacion_on()}
+    return _estado_rotacion()
 
 
 @router.post("")

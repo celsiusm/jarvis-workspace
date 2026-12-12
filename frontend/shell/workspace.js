@@ -454,7 +454,7 @@ let _wsAvisoTope = false;   // ya avisamos del tope global (1013) en esta ráfag
 // (Bandeja / Recientes / Agentes) se refresca al instante.
 const _EVENTOS_AGENTES = new Set([
   'agente_termino', 'agente_espera', 'agente_trabajando', 'task_event',
-  'cuenta_rotada', 'limite_sin_cuenta', 'dev_server_detectado', 'dev_server_caido',
+  'cuenta_rotada', 'limite_sin_cuenta', 'agente_no_siguio', 'dev_server_detectado', 'dev_server_caido',
   'live_update', 'agentes_update',
 ]);
 
@@ -636,9 +636,18 @@ function conectarEventosWs() {
         .replace('{cli}', data.tipo_ia || 'CLI'), 'warning', 9000);
     } else if (data.type === 'cuenta_rotada') {
       // Auto-rotación: el agente llegó al límite y se pasó solo a otra cuenta.
-      toast(_sbT('{n} llegó al límite de uso: rotado de {de} a {a}.')
+      // Con «seguir solo» (⚙ → Cuentas y uso) Jarvis además le escribe que siga.
+      toast(_sbT(data.seguira
+        ? '{n} llegó al límite de uso: rotado de {de} a {a}. Sigue solo con la cuenta nueva.'
+        : '{n} llegó al límite de uso: rotado de {de} a {a}.')
         .replace('{n}', _nombreTerm(data.terminal_id) || `Terminal ${data.terminal_id}`)
         .replace('{de}', data.de_label || '?').replace('{a}', data.a_label || '?'), 'info', 6000);
+    } else if (data.type === 'agente_no_siguio') {
+      // «Seguir solo» no pudo escribirle (un menú en pantalla, el CLI caído…).
+      _marcarAviso(data.terminal_id, 'espera');
+      toast(_sbT('{n} cambió de cuenta pero no pudo seguir solo: {m}. Escribile vos.')
+        .replace('{n}', _nombreTerm(data.terminal_id) || `Terminal ${data.terminal_id}`)
+        .replace('{m}', data.motivo || '?'), 'warning', 9000);
     } else if (data.type === 'agente_trabajando') {
       // El agente retomó actividad: el aura vieja ya no informa nada.
       _faseTerminales[data.terminal_id] = 'trabajando';
