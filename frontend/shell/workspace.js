@@ -3581,16 +3581,41 @@ function _aplicarEstadoStrip(oculta) {
   }
 }
 
+// B10: at phone width (< JarvisStrip.ANCHO_ANGOSTO CSS px) the sidebar folds
+// to the rail on its own; Ctrl+B there expands it for the moment without
+// touching the saved preference (which rules again on a wide window).
+let _expandidaAngosto = false;
+const _anchoCss = () => window.innerWidth / (window.JarvisEscala?.zoom?.() || 1);
+const _stripGuardada = () => { try { return localStorage.getItem(_STRIP_KEY) === '1'; } catch { return false; } };
+const _esAngosto = () => _anchoCss() < (window.JarvisStrip?.ANCHO_ANGOSTO || 720);
+function _railAhora() {
+  return window.JarvisStrip?.railEfectivo
+    ? window.JarvisStrip.railEfectivo(_stripGuardada(), _anchoCss(), _expandidaAngosto)
+    : _stripGuardada();
+}
+
 function toggleStrip(action = 'toggle') {
+  if (_esAngosto()) {               // narrow: a temporary expand/fold, not saved
+    _expandidaAngosto = !window.JarvisStrip.nextStripHidden(!_expandidaAngosto, action);
+    _aplicarEstadoStrip(_railAhora());
+    return;
+  }
   // try/catch: localStorage puede lanzar en modo privado/cookies bloqueadas
   // (mismo patrón defensivo que los bindings PTT).
-  let actual = false;
-  try { actual = localStorage.getItem(_STRIP_KEY) === '1'; } catch {}
-  const oculta = window.JarvisStrip.nextStripHidden(actual, action);
+  const oculta = window.JarvisStrip.nextStripHidden(_stripGuardada(), action);
   try { localStorage.setItem(_STRIP_KEY, oculta ? '1' : '0'); } catch {}
   _aplicarEstadoStrip(oculta);
 }
 window.toggleStrip = toggleStrip;
+let _railRaf = 0;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(_railRaf);
+  _railRaf = requestAnimationFrame(() => {
+    if (!_esAngosto()) _expandidaAngosto = false;
+    const rail = _railAhora();
+    if (rail !== document.body.classList.contains('jw-rail')) _aplicarEstadoStrip(rail);
+  });
+});
 
 // La puerta del header togglea el modo riel (franja ⇄ 58px de íconos).
 document.getElementById('jw-strip-hide')?.addEventListener('click', () => toggleStrip('toggle'));
@@ -3600,9 +3625,7 @@ document.getElementById('jw-strip-hide')?.addEventListener('click', () => toggle
 
 // Restaurar estado persistido al cargar.
 window.addEventListener('DOMContentLoaded', () => {
-  let oculta = false;
-  try { oculta = localStorage.getItem(_STRIP_KEY) === '1'; } catch {}
-  _aplicarEstadoStrip(oculta);
+  _aplicarEstadoStrip(_railAhora());
 });
 
 // Ctrl+B / ⌘B → toggle de la franja (no interferir si se escribe en input).

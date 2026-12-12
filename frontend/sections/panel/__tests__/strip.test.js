@@ -17,4 +17,18 @@ assert.strictEqual(S.nextStripHidden(false, 'wat'), false, 'acción rara no toca
 assert.strictEqual(S.nextStripHidden(true,  'wat'), true,  'acción rara no toca oculto');
 console.log('OK nextStripHidden');
 
+// railEfectivo (B10): at phone width the sidebar folds to the rail on its own
+// (the 248 px sidebar left ~140 px for the workspace); Ctrl+B there expands it
+// for the moment without touching the saved preference.
+assert.strictEqual(S.ANCHO_ANGOSTO, 720);
+assert.strictEqual(S.railEfectivo(false, 390, false), true, 'phone → rail');
+assert.strictEqual(S.railEfectivo(false, 390, true), false, 'phone + Ctrl+B → expanded for now');
+assert.strictEqual(S.railEfectivo(false, 1440, false), false, 'desktop: the saved preference');
+assert.strictEqual(S.railEfectivo(true, 1440, false), true);
+assert.strictEqual(S.railEfectivo(true, 1440, true), true, 'the narrow override only applies when narrow');
+assert.strictEqual(S.railEfectivo(false, 719, false), true);
+assert.strictEqual(S.railEfectivo(false, 720, false), false);
+assert.strictEqual(S.railEfectivo(false, NaN, false), false, 'unknown width: the preference');
+console.log('OK railEfectivo');
+
 console.log('OK ALL');
