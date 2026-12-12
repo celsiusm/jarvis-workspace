@@ -138,8 +138,25 @@
   const DISPOSITIVOS = { escritorio: 0, tablet: 768, telefono: 390 };
   function dispositivoValido(d) { return Object.prototype.hasOwnProperty.call(DISPOSITIVOS, d) ? d : 'escritorio'; }
 
+  // B4: the server says Chromium (or Playwright) is missing → the command to
+  // install it, else null. The server's message ends with «…: <command>»; an
+  // older server's raw Playwright box gets the default command. PURA.
+  const CMD_CHROMIUM = 'python -m playwright install chromium';
+  function faltaNavegador(msg) {
+    const t = String(msg || '');
+    if (!/playwright install|Executable doesn't exist/i.test(t)) return null;
+    const m = t.match(/(?:Instalalo con|Install it with):\s*(.+?playwright install chromium)/i);
+    return { comando: m ? m[1].trim() : CMD_CHROMIUM };
+  }
+  // B5: the three device sizes live in ONE menu button. PURA.
+  const _NOMBRES_DISP = { escritorio: 'Escritorio', tablet: 'Tablet · 768 px', telefono: 'Teléfono · 390 px' };
+  function opcionesDispositivo(actual) {
+    const a = dispositivoValido(actual);
+    return Object.keys(DISPOSITIVOS).map((id) => ({ id, label: _NOMBRES_DISP[id], checked: id === a }));
+  }
+
   const _pure = { normalizarUrl, interpretarEntrada, urlBusqueda, linkAlPreview, faviconSrc, DISPOSITIVOS, dispositivoValido,
-    disposicion, mayorQueEntra, asignarSlots, elegirTab, CELDA_MIN };
+    disposicion, mayorQueEntra, asignarSlots, elegirTab, CELDA_MIN, faltaNavegador, opcionesDispositivo };
 
   // Bilingüe para strings COMPUESTAS (números/valores adentro → el observer de
   // i18n no las matchea por clave). Las estáticas van en español y las traduce
@@ -242,11 +259,8 @@
             <div class="br-dd" id="br-dd" hidden></div>
           </div>
           <button class="br-nav" id="br-reload" data-tip="Recargar" aria-label="Recargar">${SVG.reload}</button>
-          <div class="seg br-disp" role="radiogroup" aria-label="Tamaño de pantalla" id="br-disp">
-            <button type="button" role="radio" data-disp="escritorio" data-device="desktop" aria-label="Escritorio" data-tip="Escritorio">${SVG.monitor}</button>
-            <button type="button" role="radio" data-disp="tablet" data-device="tablet" aria-label="Tablet · 768 px" data-tip="Tablet · 768 px">${SVG.tablet}</button>
-            <button type="button" role="radio" data-disp="telefono" data-device="phone" aria-label="Teléfono · 390 px" data-tip="Teléfono · 390 px">${SVG.telefono}</button>
-          </div>
+          <button class="br-nav br-disp-btn" id="br-disp" type="button" aria-haspopup="menu"
+                  data-tip="Tamaño de pantalla" aria-label="Tamaño de pantalla">${SVG.monitor}</button>
           <button class="br-nav wp-localhosts" id="jw-localhosts-btn" type="button" hidden
                   title="Localhost activos" aria-label="Localhost activos" aria-haspopup="menu" aria-expanded="false"></button>
         </div>
@@ -266,9 +280,13 @@
     _btnBack.addEventListener('click', () => _accionFoco({ t: 'back' }));
     _btnFwd.addEventListener('click', () => _accionFoco({ t: 'fwd' }));
     $('#br-reload').addEventListener('click', refresh);
+    // Device sizes: one button (the current size's icon) → a menu. Three
+    // buttons left the URL field ~50 px wide in the default 360 px dock.
     $('#br-disp').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-disp]');
-      if (b) _setDispositivo(b.dataset.disp);
+      if (!root.ui?.menu) return;
+      root.ui.menu(e.currentTarget, opcionesDispositivo(_disp).map((o) => ({
+        label: root.JarvisI18n?.t?.(o.label) ?? o.label, checked: o.checked, onSelect: () => _setDispositivo(o.id),
+      })), { lado: 'bottom', alinear: 'end', teclado: e.detail === 0 });
     });
     _setDispositivo(_disp, true);
     $('#br-new').addEventListener('click', () => { _nuevaTab(null, true); });
@@ -450,7 +468,11 @@
       _grid.dataset.disp = _disp;
       _grid.style.setProperty('--br-disp-w', DISPOSITIVOS[_disp] ? DISPOSITIVOS[_disp] + 'px' : 'none');
     }
-    _cont?.querySelectorAll('#br-disp [data-disp]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.disp === _disp)));
+    const bd = _cont?.querySelector('#br-disp');
+    if (bd) {
+      bd.innerHTML = SVG[_disp === 'escritorio' ? 'monitor' : _disp] || SVG.monitor;
+      bd.classList.toggle('activo', _disp !== 'escritorio');   // a non-default size is visible at a glance
+    }
     if (!inicial) { _pedirLayout(); _programarResize(); }
   }
 
@@ -584,8 +606,10 @@
       _recordar(m.url);
       _renderTabs(); _setNav(_activa());
     } else if (m.t === 'err') {
-      _estado(m.msg || _L('Error', 'Error'), true);
       tab.cargando = false; _setSpin(false);
+      const falta = faltaNavegador(m.msg);
+      if (falta) { _mostrarSinNavegador(tab, falta.comando); return; }
+      _estado(m.msg || _L('Error', 'Error'), true);
     }
   }
 
@@ -715,6 +739,27 @@
   }
   function _pintarDD() { _dd.querySelectorAll('.br-dd-item').forEach((el, i) => el.classList.toggle('sel', i === _ddSel)); }
   function _cerrarDD() { if (_dd) { _dd.hidden = true; _dd.innerHTML = ''; _sugerencias = []; _ddSel = -1; } }
+
+  // B4: no Chromium yet (fresh native install): say it plainly in the pane,
+  // with the exact command and a copy button — not a raw Playwright box.
+  function _mostrarSinNavegador(tab, comando) {
+    _estado('');
+    if (!tab.start) return;
+    if (tab.img) tab.img.hidden = true;
+    tab.start.hidden = false;
+    tab.start.innerHTML = `
+          <div class="logo">${SVG.monitor}</div>
+          <h2>${_esc(_L('Falta el navegador del preview', "The preview's browser is missing"))}</h2>
+          <p>${_esc(_L('El Web Preview usa un Chromium propio que todavía no está instalado. Corré esto en una terminal y volvé a abrir la página:',
+                       'The Web Preview uses its own Chromium, which isn\'t installed yet. Run this in a terminal, then open the page again:'))}</p>
+          <div class="br-cmd"><code data-i18n-skip>${_esc(comando)}</code>
+            <button class="btn btn--sm" type="button" data-copiar>${_esc(_L('Copiar', 'Copy'))}</button></div>`;
+    tab.start.querySelector('[data-copiar]')?.addEventListener('click', async (e) => {
+      try { await navigator.clipboard.writeText(comando); root.toast?.(_L('Comando copiado', 'Command copied'), 'success'); }
+      catch { root.toast?.(_L('No se pudo copiar', "Couldn't copy"), 'error'); }
+      e.stopPropagation();
+    });
+  }
 
   function _estado(txt, esErr) {
     if (!_status) return;
