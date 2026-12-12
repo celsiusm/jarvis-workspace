@@ -2870,37 +2870,6 @@ async function _traducirAIngles(texto) {
   return texto;
 }
 
-// ─── Helpers: detección y lectura de archivos mencionados ────────
-
-function _detectarRutasEnTexto(texto) {
-  const re = /(?:^|[\s"'`(,])([./][a-zA-Z0-9_./-]{2,}|src\/[a-zA-Z0-9_./-]+|[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+\.[a-z]{1,6})/gm;
-  const rutas = new Set();
-  let m;
-  while ((m = re.exec(texto)) !== null) {
-    const p = m[1].trim();
-    // «/status», «/clear»: a chat command, not a file (it cost a 404 per send).
-    if (/^\/[A-Za-z][\w-]*$/.test(p)) continue;
-    if (p.length > 3 && !p.endsWith('/')) rutas.add(p);
-  }
-  return [...rutas].slice(0, 5);
-}
-
-async function _leerArchivosParaContexto(rutas) {
-  const partes = [];
-  for (const ruta of rutas) {
-    try {
-      const res = await fetch(`/api/projects/${projectId}/files/read?path=${encodeURIComponent(ruta)}`);
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (data.content) {
-        const ext = ruta.split('.').pop() || '';
-        partes.push(`Archivo \`${ruta}\`:\n\`\`\`${ext}\n${data.content.slice(0, 3000)}\n\`\`\``);
-      }
-    } catch { continue; }
-  }
-  return partes.join('\n\n');
-}
-
 // ─── Enviar mensaje al orquestador ───────────────────────────────
 // texto + opcional imagenBase64/mediaType vienen del OrchestratorPanel
 
@@ -2927,17 +2896,11 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
   _panel()?.setBusy?.(true);
 
   try {
-    // Detectar rutas de archivos en el mensaje e inyectarlas como contexto
-    let textoFinal = texto || '';
-    if (texto) {
-      const rutas = _detectarRutasEnTexto(texto);
-      if (rutas.length > 0) {
-        const ctx = await _leerArchivosParaContexto(rutas);
-        if (ctx) textoFinal = ctx + '\n\nMensaje: ' + texto;
-      }
-    }
-
-    const body = { project_id: parseInt(pid), message: textoFinal };
+    // The message goes as written: paths the person mentions are already in it
+    // and the orchestrator reads them itself (Read/Glob/Grep in the project).
+    // (The browser used to paste the first 3,000 chars of up to 5 mentioned
+    // files — up to 15 KB more per message, rarely the relevant part.)
+    const body = { project_id: parseInt(pid), message: texto || '' };
     if (historial.length) body.historial = historial;
     // Idioma de la interfaz: Jarvis responde (y avisa) en el mismo idioma.
     body.lang = window.JarvisI18n?.lang?.() === 'es' ? 'es' : 'en';
