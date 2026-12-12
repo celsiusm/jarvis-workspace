@@ -83,7 +83,7 @@ Details: [Windows](docs/install/windows.md).
 - **Accounts.** Several logins per CLI, switch between them without logging in again,
   usage bars, and automatic rotation to the next account when one hits its rate limit.
 - **Voice.** Hold a key (Left Alt by default) and talk: the text goes to the terminal or
-  chat under your mouse.
+  chat you are working in.
 - **Inbox and Activity.** Every terminal or agent that is waiting for you, in one list
   you can answer from, plus a timeline of finished tasks, errors and commits.
 
