@@ -117,7 +117,7 @@
   }
 
   function setSeccion(sec) {
-    if (!sec || sec === _seccion) return;
+    if (!sec || sec === _seccion || !_itemDe(sec)) return;
     _seccion = sec;
     _root()?.querySelectorAll('.sx-item').forEach(b => {
       if (b.dataset.sec === sec) b.setAttribute('aria-current', 'page');
@@ -237,7 +237,10 @@
 
   /* ── Open / close ── */
   function open(seccion) {
-    if (seccion) _seccion = seccion;
+    // An unknown id (stale link, renamed section) falls back to the first
+    // section instead of a blank page with nothing selected.
+    if (seccion) _seccion = _itemDe(seccion) ? seccion : SECCIONES[0].items[0].id;
+    else if (!_itemDe(_seccion)) _seccion = SECCIONES[0].items[0].id;
     if (_abierta) { _render(); return; }
     _prevFocus = document.activeElement;
     _abierta = true;

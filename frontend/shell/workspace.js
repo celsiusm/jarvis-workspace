@@ -1619,6 +1619,7 @@ function _sbRowById(id) {
   return elSidebarNav?.querySelector(`.sb-row[data-id="${CSS.escape(String(id))}"]`);
 }
 async function _sbFetchTree(id) {
+  if (id == null || id === '' || id === 'null') return null;   // no workspace open (?agente=…)
   if (_sbTreeCache[id]) return _sbTreeCache[id];
   try {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/files/tree`);
