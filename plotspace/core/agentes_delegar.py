@@ -271,7 +271,7 @@ async def delegar(agente: dict, args: dict) -> str:
     if cli not in instalados:
         # Sin el CLI el pane queda en una shell y la tarea se pegaría como comandos.
         raise RuntimeError(f'{NOMBRES_CLI[cli]} no está instalado en esta computadora. Instalados: '
-                           f'{", ".join(instalados) or "ninguno"} (se instalan desde «Nuevo agente»).')
+                           f'{", ".join(instalados) or "ninguno"} (se instalan desde «Nueva terminal»).')
     proj, err = resolver_proyecto(args.get('proyecto'), await asyncio.to_thread(proyectos), agente.get('project_id'))
     if err:
         raise RuntimeError(err)
