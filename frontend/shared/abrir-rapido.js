@@ -141,3 +141,37 @@
 
   Object.assign(global.JarvisAbrirRapido, { abrir, cerrar, abierto: () => !!_overlay });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+
+/* ── cuenta_rotada honesty (v1 restart contract) ─────────────────────────
+   workspace.js still emits the short rotation toast; until that file can be
+   rewritten in one MCP write (~250KB limit), rewrite the toast text here so
+   the UI matches agent_watch's accion_sugerida=reiniciar_cli (no silent
+   reinject). Loads after shell/workspace.js via workspace.html order. */
+(function (global) {
+  'use strict';
+  var NEW_ES_KEY = '{n} llegó al límite de uso: rotado de {de} a {a}. Reiniciá esa terminal para usar la cuenta nueva.';
+  var NEW_EN = '{n} hit its usage limit: rotated from {de} to {a}. Restart that terminal to use the new account.';
+  if (global.JarvisI18n && typeof global.JarvisI18n.agregar === 'function') {
+    global.JarvisI18n.agregar({
+      [NEW_ES_KEY]: NEW_EN,
+      '{n} llegó al límite de uso: rotado de {de} a {a}.': NEW_EN
+    });
+  }
+  var prev = global.toast;
+  if (typeof prev !== 'function') return;
+  global.toast = function (msg, kind, ms) {
+    if (typeof msg === 'string') {
+      if (/llegó al límite de uso: rotado de /.test(msg) && msg.indexOf('Reiniciá esa terminal') < 0) {
+        msg = msg.replace(/\s*$/, '') + '. Reiniciá esa terminal para usar la cuenta nueva.';
+        msg = msg.replace(/\.\. Reiniciá/, '. Reiniciá');
+        if (kind === 'info' && (ms == null || ms === 6000)) ms = 9000;
+      } else if (/hit its usage limit: rotated from /.test(msg) && msg.indexOf('Restart that terminal') < 0) {
+        msg = msg.replace(/\s*$/, '') + '. Restart that terminal to use the new account.';
+        msg = msg.replace(/\.\. Restart/, '. Restart');
+        if (kind === 'info' && (ms == null || ms === 6000)) ms = 9000;
+      }
+    }
+    return prev.call(this, msg, kind, ms);
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
