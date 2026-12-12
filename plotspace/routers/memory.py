@@ -82,8 +82,9 @@ def _sin_comillas(v: str) -> str:
     return v
 
 
-def _parsear(slug: str, src: str) -> dict:
-    """Extrae frontmatter laxo + resumen + wikilinks de una memoria."""
+def _parsear(slug: str, src: str, project_path: str = None) -> dict:
+    """Extrae frontmatter laxo + resumen + wikilinks de una memoria. La
+    categoría se valida contra las del PROYECTO (memoria_categorias)."""
     meta = {'titulo': slug, 'tags': [], 'creado': '', 'autor': '',
             'actualizado': '', 'estado': 'vigente'}
     categoria_raw = ''
@@ -112,8 +113,9 @@ def _parsear(slug: str, src: str) -> dict:
             elif k == 'categoria' and v:
                 categoria_raw = v.lower()
     # categoría explícita del frontmatter, o inferida (fallback determinista)
-    explicita = bool(categoria_raw) and mcat.es_valida(categoria_raw)
-    meta['categoria'] = categoria_raw if explicita else mcat.clasificar(meta['tags'], slug)
+    explicita = bool(categoria_raw) and mcat.es_valida(categoria_raw, project_path)
+    meta['categoria'] = (categoria_raw if explicita
+                         else mcat.clasificar(meta['tags'], slug, project_path))
     meta['categoria_explicita'] = explicita
     resumen = next((l.strip() for l in cuerpo.splitlines() if l.strip() and not l.startswith('#')), '')
     links = []
@@ -141,7 +143,7 @@ def _listar(project_path: str) -> list:
         slug = nombre[:-3]
         try:
             with open(os.path.join(d, nombre), encoding='utf-8') as f:
-                memorias.append(_parsear(slug, f.read()))
+                memorias.append(_parsear(slug, f.read(), project_path))
         except Exception:
             continue
     return memorias
@@ -190,12 +192,13 @@ def _regenerar_index(project_path: str, memorias: Optional[list] = None):
         por_cat = {}
         for m in activas:
             por_cat.setdefault(m.get('categoria') or mcat.SIN_CLASIFICAR, []).append(m)
-        orden = mcat.ORDEN + [mcat.SIN_CLASIFICAR]
+        orden = mcat.ids(project_path) + [mcat.SIN_CLASIFICAR]
+        orden += sorted(c for c in por_cat if c not in orden)
         for cid in orden:
             grupo = por_cat.get(cid)
             if not grupo:
                 continue
-            lineas.append(f"\n## {mcat.NOMBRE.get(cid, cid)} ({len(grupo)})\n")
+            lineas.append(f"\n## {mcat.nombre(cid, project_path)} ({len(grupo)})\n")
             for m in sorted(grupo, key=lambda x: x['slug']):
                 lineas.append(_linea_index(m))
     if archivadas:
@@ -215,22 +218,14 @@ def _regenerar_index(project_path: str, memorias: Optional[list] = None):
 
 def asegurar_memoria_proyecto(project_path: str):
     """Hook para _preparar_proyecto (terminals.py): crea .jarvis/memory/ con
-    su INDEX y siembra las memorias de entorno + el scan del repo. Idempotente.
-    (Las instrucciones para los agentes van en el bloque único de
-    core/protocolo_proyecto.py.)"""
+    su INDEX y siembra el scan del repo. Idempotente. (Las instrucciones para
+    los agentes van en el bloque único de core/protocolo_proyecto.py.)
+
+    Ya no siembra la «memoria global»: eran notas del dueño (en castellano, de
+    WSL) escritas en los proyectos de cualquiera."""
     d = _mem_dir(project_path)
     if not os.path.isdir(d):
         os.makedirs(d, exist_ok=True)
-        _regenerar_index(project_path, [])
-
-    # Semilla global: las lecciones de entorno (WSL/puertos/git) que valen para
-    # CUALQUIER repo — así un proyecto nuevo no arranca amnésico. Idempotente y
-    # sin pisar: en el propio Jarvis esos slugs ya existen, no duplica.
-    try:
-        from plotspace.core.memoria_global import sembrar
-        sembrar(project_path)
-    except Exception as e:
-        print(f'[memoria] No pude sembrar la memoria global: {e}')
 
     # Repo Knowledge determinista: stack + comandos reales del repo como
     # memoria inicial (solo proyectos con corpus chico; nunca pisa).
@@ -240,6 +235,10 @@ def asegurar_memoria_proyecto(project_path: str):
             print(f'[memoria] Scan del repo sembrado en {project_path}')
     except Exception as e:
         print(f'[memoria] No pude sembrar el scan del repo: {e}')
+
+    # El INDEX se rehace YA (compare-before-write): antes decía «Vacía
+    # todavía» con el scan ya escrito hasta que pasara el janitor (B8).
+    _regenerar_index(project_path)
 
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
@@ -288,7 +287,8 @@ async def listar_memorias(project_id: int):
         for destino in m['links']:
             if destino in slugs and destino != m['slug']:
                 edges.append({'from': m['slug'], 'to': destino})
-    return {'memorias': memorias, 'edges': edges}
+    cats = [{'id': c['id'], 'nombre': c['nombre']} for c in mcat.categorias(path)]
+    return {'memorias': memorias, 'edges': edges, 'categorias': cats}
 
 
 def _slugs_usados() -> set:
@@ -340,7 +340,7 @@ async def leer_memoria(project_id: int, slug: str):
         raise HTTPException(status_code=404, detail="Memoria no encontrada")
     with open(archivo, encoding='utf-8') as f:
         contenido = f.read()
-    return {'slug': slug, 'contenido': contenido, **_parsear(slug, contenido)}
+    return {'slug': slug, 'contenido': contenido, **_parsear(slug, contenido, path)}
 
 
 @router.post("/projects/{project_id}/memory", status_code=201)
@@ -361,7 +361,8 @@ async def crear_memoria(project_id: int, datos: MemoriaCreate):
     # Contrato de admisión (scripts/guard_memoria.py): categoria + resumen +
     # actualizado + estado — sin eso el pre-commit bloquea la memoria.
     elegida = (datos.categoria or '').strip().lower()
-    categoria = elegida if mcat.es_valida(elegida) else mcat.clasificar(lista_tags, slug)
+    categoria = (elegida if mcat.es_valida(elegida, path)
+                 else mcat.clasificar(lista_tags, slug, path))
     # Sin tags el guard también la rechaza (`tags:` vacío): la categoría
     # inferida sirve de tag mínimo.
     if not lista_tags and categoria:

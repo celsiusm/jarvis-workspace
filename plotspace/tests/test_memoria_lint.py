@@ -134,13 +134,37 @@ def test_mantener_memorias_regenera_index():
         assert '[[nueva-memoria]]' in idx
 
 
+def test_el_janitor_no_archiva_solo_por_default(monkeypatch):
+    """MEMORIA_AUTOARCHIVO arranca APAGADO: el janitor no reescribe por su
+    cuenta archivos en el repo de la gente. Con =on vuelve a archivar."""
+    from plotspace.core.mantenimiento import mantener_memorias
+    monkeypatch.delenv('MEMORIA_AUTOARCHIVO', raising=False)
+    fresh_db()
+    with tempfile.TemporaryDirectory() as d:
+        conn = get_db()
+        try:
+            conn.execute("INSERT INTO projects (id, nombre, ruta, fecha_creacion, ultimo_acceso) "
+                         "VALUES (1, 'p', ?, '2026-07-10', '2026-07-10')", (d,))
+            conn.commit()
+        finally:
+            conn.close()
+        _mem(d, 'anciana', 'cuerpo', front='creado: 2020-01-01\ntags: [a]\nestado: vigente\n')
+        archivo = os.path.join(d, '.jarvis', 'memory', 'anciana.md')
+        antes = open(archivo).read()
+        mantener_memorias()
+        assert open(archivo).read() == antes
+        monkeypatch.setenv('MEMORIA_AUTOARCHIVO', 'on')
+        mantener_memorias()
+        assert 'estado: archivo' in open(archivo).read()
+
+
 # ─── Contrato de admisión ────────────────────────────────────────────────────
 
 def test_contrato_detecta_memorias_flojas():
     with tempfile.TemporaryDirectory() as d:
         _mem(d, 'sin-tags', 'cuerpo decente con contenido real', front='tags: []\nestado: vigente\n')
         _mem(d, 'buena-con-titulo-decente', 'cuerpo decente',
-             front='tags: [terminales]\ncreado: 2026-07-01\nestado: vigente\n')
+             front='tags: [backend]\ncreado: 2026-07-01\nestado: vigente\n')
         mdir = os.path.join(d, '.jarvis', 'memory')
         with open(os.path.join(mdir, 'gigante.md'), 'w') as f:
             f.write('---\ntitulo: Informe enorme\ntags: [x]\ncreado: 2026-07-01\nestado: vigente\n---\n\n'
@@ -218,11 +242,27 @@ def test_contrato_marca_sin_clasificar():
     with tempfile.TemporaryDirectory() as d:
         _mem(d, 'sin-cat-clara-xyz', 'cuerpo real', front='tags: [banana]\ncreado: 2026-07-01\n')
         _mem(d, 'cosa-de-terminal', 'cuerpo real',
-             front='tags: [terminales]\ncreado: 2026-07-01\ncategoria: terminales\nestado: vigente\n')
+             front='tags: [api]\ncreado: 2026-07-01\ncategoria: backend\nestado: vigente\n')
         r = lint_memorias(d)
         faltas = {c['slug']: c['faltas'] for c in r['contrato']}
         assert 'sin-clasificar' in str(faltas.get('sin-cat-clara-xyz', []))
         assert 'cosa-de-terminal' not in faltas
+
+
+def test_las_categorias_son_las_del_proyecto():
+    """Un proyecto con su .jarvis/categorias.json valida con SU lista; las de
+    Jarvis (terminales, voz…) no existen en el proyecto de otra persona."""
+    import json
+    with tempfile.TemporaryDirectory() as d:
+        _mem(d, 'nota-de-tmux', 'cuerpo real',
+             front='tags: [tmux]\ncreado: 2026-07-01\ncategoria: terminales\nestado: vigente\n')
+        faltas = {c['slug']: str(c['faltas']) for c in lint_memorias(d)['contrato']}
+        assert 'sin-clasificar' in faltas.get('nota-de-tmux', '')
+        with open(os.path.join(d, '.jarvis', 'categorias.json'), 'w') as f:
+            json.dump([{'id': 'terminales', 'nombre': 'Terminals', 'keywords': ['tmux']}], f)
+        r = lint_memorias(d)
+        assert 'nota-de-tmux' not in {c['slug'] for c in r['contrato']}
+        assert r['por_categoria']['terminales']['nombre'] == 'Terminals'
 
 
 def test_contrato_sin_estado():
@@ -315,16 +355,16 @@ def test_similares_texto_nuevo_devuelve_vacio():
 
 def test_salud_por_categoria():
     with tempfile.TemporaryDirectory() as d:
-        _mem(d, 'term-a', 'cuerpo', front='categoria: terminales\ntags: [t]\ncreado: 2026-07-01\n')
-        _mem(d, 'term-b', 'cuerpo', front='categoria: terminales\ntags: [t]\ncreado: 2026-07-01\n')
+        _mem(d, 'term-a', 'cuerpo', front='categoria: backend\ntags: [t]\ncreado: 2026-07-01\n')
+        _mem(d, 'term-b', 'cuerpo', front='categoria: backend\ntags: [t]\ncreado: 2026-07-01\n')
         _mem(d, 'voz-a', 'ver [[fantasma]]',
-             front='categoria: voz\ntags: [v]\ncreado: 2026-07-01\n')
+             front='categoria: frontend\ntags: [v]\ncreado: 2026-07-01\n')
         r = lint_memorias(d)
-        assert r['por_categoria']['terminales']['total'] == 2
-        assert r['por_categoria']['voz']['total'] == 1
+        assert r['por_categoria']['backend']['total'] == 2
+        assert r['por_categoria']['frontend']['total'] == 1
         # el link roto de voz-a se contabiliza en su categoría
-        assert r['por_categoria']['voz']['rotos'] == 1
-        assert r['por_categoria']['terminales']['rotos'] == 0
+        assert r['por_categoria']['frontend']['rotos'] == 1
+        assert r['por_categoria']['backend']['rotos'] == 0
 
 
 if __name__ == '__main__':
