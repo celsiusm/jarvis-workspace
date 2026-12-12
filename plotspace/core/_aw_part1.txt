@@ -1,0 +1,203 @@
+erminal_id] = time.monotonic() if ts is None else ts
+
+
+def cooldown_rotacion_vencido(terminal_id: int, ahora: float = None) -> bool:
+    """¿Pasó COOLDOWN_ROTACION_S desde la última rotación de esta terminal?
+    (True también si nunca rotó: no hay cooldown que esperar.)"""
+    t = _rotacion_terminal.get(terminal_id)
+    if t is None:
+        return True
+    ahora = time.monotonic() if ahora is None else ahora
+    return ahora - t >= COOLDOWN_ROTACION_S
+
+
+def registrar_limite_cuenta(account_id: int, ts: float = None):
+    """Marca que una cuenta pegó su límite (para evitarla al elegir la próxima)."""
+    _limite_cuenta[account_id] = time.monotonic() if ts is None else ts
+
+
+def cuentas_limitadas(ahora: float = None) -> set:
+    """Ids de cuentas que pegaron su límite dentro de LIMITE_CUENTA_TTL_S (las que
+    NO conviene reusar todavía). Las vencidas se ignoran (vuelven a entrar)."""
+    ahora = time.monotonic() if ahora is None else ahora
+    return {cid for cid, t in _limite_cuenta.items()
+            if ahora - t < LIMITE_CUENTA_TTL_S}
+
+
+def estado_inicial(ts: float = None) -> dict:
+    """Estado de la máquina para una terminal recién vista. Arranca en
+    'arrancando': el boot de la CLI (banner/loading) NO es trabajo — recién
+    se arma (pasa a 'idle') cuando el pane se observó estable una vez.
+    `ts` (monotonic) = nacimiento para la gracia de arranque; None = sin gracia
+    (tests de la máquina pura)."""
+    return {'fase': 'arrancando', 'hash': None, 'cambios': 0, 'quietos': 0,
+            'nacido': ts, 'esperando': False, 'fase_desde': ts}
+
+
+def actualizar_esperando(st: dict, evento, texto) -> dict:
+    """Mantiene st['esperando']: el agente cerró su ciclo de trabajo con un
+    prompt interactivo a la vista → sigue a mitad de tarea (gate del updater).
+    Se setea al 'evaluar' ANTES de la supresión de sonidos (la supresión calla
+    la campana, no el estado) y se limpia al volver a trabajar o cuando la
+    pregunta desaparece de la cola del pane (el usuario respondió y el agente
+    cerró sin llegar a re-armar la máquina — sin esto quedaba True para
+    siempre y el banner no salía nunca)."""
+    if evento == 'evaluar':
+        esperando = hay_pregunta(texto)
+    elif evento == 'trabajando':
+        esperando = False
+    else:
+        esperando = bool(st.get('esperando')) and hay_pregunta(texto)
+    return dict(st, esperando=esperando)
+
+
+def hay_agentes_ocupados(estados: dict = None, terminal_ids=None) -> bool:
+    """¿Algún agente está a mitad de tarea? Trabajando, o quieto con un prompt
+    esperando respuesta del usuario. Lo consume /api/system/version (gate del
+    banner "Actualizar ahora"). `terminal_ids` (set) acota a esas terminales:
+    el gate del update solo mira el proyecto de Jarvis, no otros proyectos."""
+    if estados is None:
+        estados = _estados
+    items = estados.items()
+    if terminal_ids is not None:
+        items = [(k, v) for k, v in items if k in terminal_ids]
+    return any(st.get('fase') == 'trabajando' or st.get('esperando')
+               for _, st in items)
+
+
+def terminales_trabajando(estados: dict = None, pendientes=None) -> list:
+    """IDs de terminal que están 'trabajando' EN NIVEL (no edge) — la fuente
+    única del brillo Liquid Glass de la card Y del indicador 'trabajando' de la
+    pestaña Live. Incluye:
+      - fase == 'trabajando' (activa), y
+      - las que están CONFIRMANDO su fin (`_fin_pendiente`): la máquina ya vio
+        quietud pero el 'terminé' todavía no se confirmó. Mantenerlas acá hace
+        que el brillo/Live NO se apaguen a los ~4s de quietud y después el sonido
+        12s más tarde (desconectados), sino que el brillo, el indicador Live y el
+        sonido se apaguen/suenen TODOS JUNTOS cuando el fin se confirma (o sigan
+        encendidos si el agente retoma). Así "conectado" al Live, como pidió el
+        usuario. El frontend también lo pollea junto con los títulos → recupera
+        el estado tras un reload (el WS agente_trabajando es solo edge)."""
+    if estados is None:
+        estados = _estados
+    if pendientes is None:
+        pendientes = _fin_pendiente
+    return [tid for tid, st in estados.items()
+            if st.get('fase') == 'trabajando'
+            or tid in pendientes
+            # Re-armando desde idle (volvió a producir output tras una pausa/fin
+            # cancelado): mantener el brillo encendido AHORA — sin esperar los 4
+            # polls que tarda en re-armar a 'trabajando' → no parpadea al retomar.
+            or (st.get('fase') == 'idle' and st.get('cambios', 0) > 0)]
+
+
+# Estado de trabajo por PROYECTO (para el anillo verde del orbe en la franja).
+# Se emite GLOBAL (broadcast_global) — así TODOS los clientes ven encenderse el
+# anillo del workspace que arrancó a trabajar, no solo el del proyecto activo
+# (los eventos agente_* son por-proyecto). Dedupe: solo se emite en el EDGE
+# busy↔idle del proyecto, no en cada tick.
+_proyecto_trabajo_last: dict = {}   # project_id → bool ya emitido
+
+
+async def _emitir_trabajo_proyecto(pid, rows):
+    """Si el estado de trabajo del proyecto `pid` cambió (algún agente trabajando
+    ⇄ ninguno), lo avisa GLOBAL. `rows` son las terminales activas de este tick
+    (traen tid + pid), así se sabe qué terminales son del proyecto."""
+    try:
+        pid_tids = {r['tid'] for r in rows if r['pid'] == pid}
+        trabajando = bool(pid_tids & set(terminales_trabajando()))
+        if _proyecto_trabajo_last.get(pid) == trabajando:
+            return
+        _proyecto_trabajo_last[pid] = trabajando
+        await broadcaster.broadcast_global({
+            'type': 'proyecto_trabajo',
+            'project_id': pid,
+            'trabajando': trabajando,
+        })
+    except Exception:
+        pass
+
+
+def edad_desde_creacion(fecha_creacion_iso, ahora_wall: float) -> float:
+    """Segundos desde que se creó la terminal (fecha_creacion ISO de la DB) hasta
+    `ahora_wall` (timestamp de reloj). Robusto a None / formato inválido → 0.0.
+    Sirve para reconstruir la gracia de arranque tras un restart del server."""
+    if not fecha_creacion_iso:
+        return 0.0
+    try:
+        from datetime import datetime
+        creado = datetime.fromisoformat(str(fecha_creacion_iso)).timestamp()
+    except (ValueError, TypeError):
+        return 0.0
+    return max(0.0, ahora_wall - creado)
+
+
+def sembrar_estado(activo: bool, hash_actual, edad_seg: float, ahora: float) -> dict:
+    """Estado con el que se SIEMBRA una terminal viva tras un restart del server
+    (cuando _estados quedó vacío). Clave del fix: NUNCA 'arrancando' — su única
+    salida es la estabilidad que un pane activo jamás da, así que una terminal
+    que venía trabajando quedaría atrapada ahí y `terminales_trabajando()` la
+    dejaría afuera. En cambio:
+      activo=True  (el pane cambió entre dos capturas) → 'trabajando' directo
+      activo=False (pane quieto en el arranque)        → 'idle' (arma normal si
+                    retoma; sin trampa)
+    `nacido` se reconstruye de la edad real (ahora - edad_seg): una terminal
+    vieja queda SIN gracia (para no callar un 'terminó' real 60s post-restart);
+    una recién creada conserva la gracia residual (podía estar booteando)."""
+    st = estado_inicial(ts=ahora - min(edad_seg, 3600.0))
+    st['hash'] = hash_actual
+    if activo:
+        st.update(fase='trabajando', cambios=POLLS_PARA_TRABAJANDO, quietos=0)
+    else:
+        st.update(fase='idle', cambios=0, quietos=0)
+    return st
+
+
+def en_gracia(st: dict, ahora: float = None) -> bool:
+    """¿La terminal es demasiado joven para emitir? El boot de las CLIs es
+    multifase (banner → quieto → ráfaga final): 'arrancando' sola no alcanza,
+    porque la máquina se arma en la primera ventana estable y la ráfaga final
+    del boot dispara un falso 'terminé'. Mientras dura la gracia, la máquina
+    corre igual pero el poller no emite."""
+    nacido = st.get('nacido')
+    if nacido is None:
+        return False
+    ahora = time.monotonic() if ahora is None else ahora
+    return ahora - nacido < GRACIA_ARRANQUE_S
+
+
+def transicionar(st: dict, hash_pane) -> tuple:
+    """Avanza la máquina con el hash del contenido del pane de este poll.
+    Devuelve (nuevo_estado, evento) — evento ∈ {None, 'trabajando', 'evaluar'}.
+    'trabajando' = se armó (idle→trabajando): el caller emite agente_trabajando
+    (el frontend apaga el aura de esa card). 'evaluar' = venía trabajando y se
+    quedó quieto: el caller clasifica pregunta/fin con el texto del pane y
+    emite el WS que corresponda."""
+    cambio = st['hash'] is not None and hash_pane != st['hash']
+    nuevo = dict(st, hash=hash_pane)
+
+    if st['fase'] == 'arrancando':
+        # El boot de la CLI (banner/loading) churnea unos polls y se asienta:
+        # esperamos POLLS_PARA_QUIETO polls estables antes de armar → ese churn
+        # no cuenta como trabajo. PERO si el pane cambia SIN PARAR (nunca se
+        # asienta) NO podemos quedarnos acá para siempre: un agente que arranca
+        # trabajando ya (el orquestador le inyecta la tarea al instante, o el
+        # server reinició mientras generaba) se quedaría atrapado y nunca
+        # emitiría 'trabajando'. Si el churn se sostiene POLLS_PARA_TRABAJANDO
+        # polls, es trabajo real → armamos igual (el falso 'terminó' del boot
+        # que esto podría destapar lo tapa la gracia de arranque de 60s).
+        if cambio:
+            nuevo['quietos'] = 0
+            nuevo['cambios'] = st['cambios'] + 1
+            if nuevo['cambios'] >= POLLS_PARA_TRABAJANDO:
+                nuevo.update(fase='trabajando', quietos=0)
+                return nuevo, 'trabajando'
+        else:
+            nuevo['cambios'] = 0
+            nuevo['quietos'] = st['quietos'] + 1
+            if nuevo['quietos'] >= POLLS_PARA_QUIETO:
+                nuevo.update(fase='idle', cambios=0, quietos=0)
+        return nuevo, None
+
+    if st['fase'] == 'idle':
+        nuevo['cambios'] = st['cambios'] + 1 if cambio else 0
