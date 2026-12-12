@@ -97,7 +97,7 @@ def _citas_muertas_de(cuerpo: str, project_path: str) -> list:
     return muertas
 
 
-def _meta_de(src: str) -> dict:
+def _meta_de(src: str, project_path: str = None) -> dict:
     """Metadatos livianos del frontmatter para los chequeos de coherencia."""
     m = _FRONT_RE.match(src)
     front = m.group(1) if m else ''
@@ -116,7 +116,8 @@ def _meta_de(src: str) -> dict:
         'titulo': (mti.group(1).strip().strip('"\'') if mti else ''),
         'reemplazada_por': (mr.group(1).strip() if mr else ''),
         # categoría explícita del frontmatter (o '' → el caller la infiere con el slug)
-        'categoria_raw': (mc.group(1).strip().lower() if mc and mcat.es_valida(mc.group(1).strip().lower())
+        'categoria_raw': (mc.group(1).strip().lower()
+                          if mc and mcat.es_valida(mc.group(1).strip().lower(), project_path)
                           else ''),
         'fecha': max(fechas) if fechas else '',
         'lineas_cuerpo': len([l for l in cuerpo.splitlines() if l.strip()]),
@@ -156,9 +157,10 @@ def lint_memorias(project_path: str, hoy: str = None, usados: set = None) -> dic
                                      'huerfanas': 0, 'contrato': 0})
 
     for slug, src in fuentes.items():
-        meta = _meta_de(src)
+        meta = _meta_de(src, project_path)
         # categoría final: explícita, o inferida por tags+slug (como el parser)
-        meta['categoria'] = meta['categoria_raw'] or mcat.clasificar(meta['tags'], slug)
+        meta['categoria'] = (meta['categoria_raw']
+                             or mcat.clasificar(meta['tags'], slug, project_path))
         metas[slug] = meta
         destinos = {_slugificar(x) for x in _WIKILINK_RE.findall(src)}
         destinos.discard(slug)
@@ -282,8 +284,8 @@ def lint_memorias(project_path: str, hoy: str = None, usados: set = None) -> dic
 
     # salud por categoría, en el orden canónico + nombre legible
     out['por_categoria'] = {
-        cid: {'nombre': mcat.NOMBRE.get(cid, cid), **cats[cid]}
-        for cid in (mcat.ORDEN + [mcat.SIN_CLASIFICAR]) if cid in cats
+        cid: {'nombre': mcat.nombre(cid, project_path), **cats[cid]}
+        for cid in (mcat.ids(project_path) + [mcat.SIN_CLASIFICAR]) if cid in cats
     }
     return out
 

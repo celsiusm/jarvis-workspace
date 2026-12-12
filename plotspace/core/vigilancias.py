@@ -24,8 +24,9 @@ Qué pasa con un hallazgo (`accion` de la rutina):
               `agente_vigilancia` y deja una entrada en Actividad.
   agente      se despierta al agente con una corrida de la rutina (los correos
               se agrupan 90 s: una ráfaga = un turno; tope 12 por hora por rutina).
-  si_importa  igual, pero el agente decide; si responde NADA el server se lo
-              traga (marcador callado `nada_importante`, core/rutinas.py).
+  si_importa  primero un FILTRO barato (sin herramientas ni sesión; Claude con
+              haiku) decide: NADA → marcador callado `nada_importante`, ningún
+              turno; importa → la corrida del agente con los datos (core/rutinas.filtrar).
 
 Los textos de terceros llegan al agente envueltos como DATOS (<correos-nuevos>,
 <cambio-de-pagina>) y en esos turnos lo que actúa siempre pregunta (core/agentes.py).
@@ -38,7 +39,7 @@ import ipaddress
 import json
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from plotspace.core import agentes as A
@@ -416,6 +417,14 @@ def _cupo_despertar(rid) -> bool:
     return len(dq) < MAX_DESPERTARES_HORA
 
 
+async def _despertar(r: dict, disparo: str, payload, n: int) -> dict:
+    """«Solo si importa» pasa primero por el filtro barato (core/rutinas.filtrar);
+    «Despertar al agente» encola la corrida directo."""
+    if r.get('accion') == 'si_importa':
+        return await R.filtrar(r, disparo, payload=payload, n=n)
+    return await R.disparar(r, disparo, payload=payload, n=n)
+
+
 async def entregar_pendientes(momento: datetime = None) -> int:
     """Despierta al agente con lo juntado (rutinas 'agente' / 'si_importa'): los
     correos se agrupan DEBOUNCE_S desde el último (tope DEBOUNCE_MAX_S desde el
@@ -435,7 +444,7 @@ async def entregar_pendientes(momento: datetime = None) -> int:
                 continue
             if not _cupo_despertar(r['id']):
                 continue                # se sigue juntando: sale en la próxima ventana
-        if R._en_curso(r['id']):
+        if R._en_curso(r['id']) or r['id'] in R._triando:
             continue                    # la corrida anterior sigue: se entrega después
         if r['disparador'] == 'correo':
             cid = (r.get('config') or {}).get('conexion_id')
@@ -445,7 +454,7 @@ async def entregar_pendientes(momento: datetime = None) -> int:
             payload = hs[-1]['resumen']
             disparo = 'pagina'
         _despertares.setdefault(r['id'], collections.deque()).append(time.monotonic())
-        await R.disparar(r, disparo, payload=payload, n=len(hs))
+        await _despertar(r, disparo, payload, len(hs))
         marcar_entregados([h['id'] for h in hs])
         await _emitir_hallazgo(r, r['disparador'], len(hs),
                                [_item_correo(h) for h in hs] if r['disparador'] == 'correo' else [hs[-1]['resumen']])
@@ -661,7 +670,7 @@ async def probar_rutina(r: dict) -> dict:
         if r.get('accion') == 'avisar':
             await avisar_correos(r, [{'id': None, 'resumen': it} for it in items], prueba=True)
             return {'estado': 'ok', 'n': len(items)}
-        e = await R.disparar(r, 'manual', payload=_para_agente(cid, items), n=len(items))
+        e = await _despertar(r, 'manual', _para_agente(cid, items), len(items))
         return {'estado': e['estado'], 'ejecucion': e}
     res = await revisar_pagina(r, prueba=True)
     if res['estado'] in ('bloqueada', 'error'):
@@ -677,7 +686,7 @@ async def probar_rutina(r: dict) -> dict:
     if res['estado'] == 'cambio':
         hs = pendientes(r['id'])
         marcar_entregados([h['id'] for h in hs])
-    e = await R.disparar(r, 'manual', payload=cambio, n=1)
+    e = await _despertar(r, 'manual', cambio, 1)
     return {'estado': e['estado'], 'ejecucion': e, 'resultado': res['estado']}
 
 

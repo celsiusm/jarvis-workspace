@@ -28,7 +28,7 @@ Rendering of the terminals (xterm.js) + dashboard-like layout engine.
       = chrome + 5 rows), same reading order. Never persisted; walls and drag are off
       while it shows; the saved layout returns when there is room. The grid lays out as
       soon as it is measurable (> 0), not from a cell's minimum.
-  - `quick-picker.js` — «Nuevo agente» (`.qp-overlay`). Exposes
+  - `quick-picker.js` — «Nueva terminal» (`.qp-overlay`). Exposes
     `window.QuickPicker` with `abrir()`, `cerrar()`, `init()`. Opens with Ctrl+\\
     (binding `jarvis.control.quick-terminal`), the sidebar and the empty-project
     start screen. A palette-style searchable LIST (same recipe as the Ctrl+K palette)

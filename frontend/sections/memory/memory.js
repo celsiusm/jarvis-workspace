@@ -68,6 +68,7 @@
       if (gen !== _gen) return false;
       _memorias = data.memorias || [];
       _edges = data.edges || [];
+      M().fijarCategorias?.(data.categorias);   // the PROJECT's categories (fallback: the built-in list)
     } catch (e) { if (gen === _gen) _error = String((e && e.message) || e); }
     try {
       const rs = await pSalud;
@@ -502,7 +503,7 @@
       window.ui.menu(btnCat, [
         { label: _t('Automática (por los tags)'), checked: !categoria, onSelect: () => elegirCat('') },
         '-',
-        ...M().CATEGORIAS.map(c => ({ label: _t(c.nombre), checked: categoria === c.id, onSelect: () => elegirCat(c.id) })),
+        ...(M().categorias?.() || M().CATEGORIAS).map(c => ({ label: _t(c.nombre), checked: categoria === c.id, onSelect: () => elegirCat(c.id) })),
       ], { lado: 'bottom', alinear: 'start', teclado: e.detail === 0 });
     });
     const elegirCat = (id) => {

@@ -68,7 +68,13 @@ URL_AGY_RESUMEN = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieve
 URL_AGY_CUOTA = "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota"
 URL_AGY_PLAN = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
 TIPOS_SOPORTADOS = ("claude", "codex", "grok", "antigravity", "cursor")
-TTL_CACHE = 60.0
+# Usage is read from the vendors' own (undocumented) endpoints: ask rarely.
+# 5 min cache (the sidebar polls every 5 min too); a forced refresh
+# (`?refrescar=1`, the ⟳ in Settings) is honored at most every FORZAR_MIN_S
+# per account, so nothing — not even a page looping the GET — can hammer
+# them and get the accounts rate-limited.
+TTL_CACHE = 300.0
+FORZAR_MIN_S = 30.0
 _TIMEOUT = 8.0
 _UA = "jarvis-workspace"
 
@@ -843,8 +849,10 @@ async def uso_de(perfil: dict, forzar: bool = False) -> dict:
         return _resultado("no_soportado")
     ahora = time.monotonic()
     hit = _cache.get(perfil["id"])
-    if hit and not forzar and ahora - hit[0] < TTL_CACHE:
-        return hit[1]
+    if hit:
+        edad = ahora - hit[0]
+        if edad < (FORZAR_MIN_S if forzar else TTL_CACHE):
+            return hit[1]
     try:
         res = await _CONSULTAS[tipo](perfil)
     except Exception:

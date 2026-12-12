@@ -598,3 +598,89 @@ def test_ciclo_un_resize_no_cancela_un_fin_que_se_confirma(monkeypatch):
     asyncio.run(aw._ciclo())
     assert emitidos.count('agente_termino') == 1
     aw._estados.clear(); aw._fin_pendiente.clear(); aw._ultimo_resize.clear()
+
+
+# ─── B11: una shell con un dev server que loguea no «trabaja» ────────────────
+
+def test_puede_trabajar_regla_de_las_shells():
+    from plotspace.core.agent_watch import puede_trabajar
+    # terminales de IA: la regla de siempre
+    assert puede_trabajar('claude', 'bash', True) is True
+    # shells: solo un programa propio en primer plano, sin dev server
+    assert puede_trabajar('manual', 'bash', False) is False        # prompt / tipeo
+    assert puede_trabajar('shell', '-zsh', False) is False
+    assert puede_trabajar('manual', 'python3', True) is False      # el log de su server
+    assert puede_trabajar('manual', 'tail', False) is False        # mirando un log
+    assert puede_trabajar('manual', 'npm', False) is True          # un build / tests
+    assert puede_trabajar('', 'pytest', False) is True
+    assert puede_trabajar('manual', None, False) is True           # sin dato: falla abierta
+
+
+def _ciclos_de_shell(monkeypatch, aw, comando, con_server, polls=8, tipo='manual'):
+    """N ticks de una terminal cuyo pane cambia en cada uno (un log)."""
+    import asyncio
+    import time as _t
+    from plotspace.core import pane_capture
+    aw._estados.clear(); aw._fin_pendiente.clear(); aw._ultimo_resize.clear()
+    aw._estados[1] = {'fase': 'idle', 'hash': hash('inicio'), 'cambios': 0, 'quietos': 0,
+                      'nacido': _t.monotonic() - 999, 'esperando': False,
+                      'fase_desde': _t.monotonic() - 999}
+    emitidos = []
+    n = {'i': 0}
+
+    async def cap(tid, ttl=None):
+        n['i'] += 1
+        return f'INFO: 127.0.0.1 - "GET /?v={n["i"]} HTTP/1.1" 200'
+
+    async def broadcast(pid, data):
+        emitidos.append(data['type'])
+
+    async def broadcast_global(data):
+        emitidos.append(data['type'])
+
+    async def norotar(row, texto):
+        return None
+
+    async def contexto(rows):
+        return {1: comando}, ({1} if con_server else set())
+    monkeypatch.setattr(aw, '_rows_activas',
+                        lambda: [{'tid': 1, 'tnombre': 'Shell', 'pid': 9, 'tipo_ia': tipo,
+                                  'creada': None}])
+    monkeypatch.setattr(pane_capture, 'capturar', cap)
+    monkeypatch.setattr(aw.broadcaster, 'broadcast', broadcast)
+    monkeypatch.setattr(aw.broadcaster, 'broadcast_global', broadcast_global)
+    monkeypatch.setattr(aw, '_quizas_rotar', norotar)
+    monkeypatch.setattr(aw, '_contexto_shells', contexto)
+    aw._proyecto_trabajo_last.clear()
+    for _ in range(polls):
+        asyncio.run(aw._ciclo())
+    return emitidos
+
+
+def test_shell_con_dev_server_que_loguea_no_prende_el_proyecto(monkeypatch):
+    from plotspace.core import agent_watch as aw
+    emitidos = _ciclos_de_shell(monkeypatch, aw, 'python3', con_server=True)
+    assert 'agente_trabajando' not in emitidos
+    assert 'proyecto_trabajo' not in emitidos or aw._proyecto_trabajo_last.get(9) is False
+    assert aw.terminales_trabajando() == []
+    aw._estados.clear()
+
+
+def test_shell_con_un_build_largo_si_trabaja(monkeypatch):
+    from plotspace.core import agent_watch as aw
+    emitidos = _ciclos_de_shell(monkeypatch, aw, 'npm', con_server=False)
+    assert 'agente_trabajando' in emitidos and aw.terminales_trabajando() == [1]
+    aw._estados.clear()
+
+
+def test_un_agente_de_ia_con_pane_que_cambia_trabaja_igual(monkeypatch):
+    from plotspace.core import agent_watch as aw
+    emitidos = _ciclos_de_shell(monkeypatch, aw, 'bash', con_server=True, tipo='claude')
+    assert 'agente_trabajando' in emitidos
+    aw._estados.clear()
+
+
+def test_contexto_shells_no_lee_tmux_sin_shells():
+    import asyncio
+    from plotspace.core import agent_watch as aw
+    assert asyncio.run(aw._contexto_shells([{'tid': 1, 'tipo_ia': 'claude'}])) == ({}, set())

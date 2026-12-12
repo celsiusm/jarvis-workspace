@@ -127,10 +127,10 @@ def test_fence_dentro_del_message_no_se_strippea():
 def test_tarea_del_agente_usa_su_terminal_y_refuerza_ownership():
     from plotspace.routers.orchestrator import _tarea_para_agente
 
-    txt = _tarea_para_agente("OBJETIVO: arreglar el bug.",
+    txt = _tarea_para_agente("Goal: fix the bug.",
                              ["plotspace/routers/orchestrator.py"], 42)
 
-    assert "OBJETIVO: arreglar el bug." in txt
-    assert "ARCHIVOS DE TU PROPIEDAD EXCLUSIVA" in txt
+    assert "Goal: fix the bug." in txt
+    assert "Your files (exclusive" in txt
     assert "plotspace/routers/orchestrator.py" in txt
     assert "terminal_42.json" in txt

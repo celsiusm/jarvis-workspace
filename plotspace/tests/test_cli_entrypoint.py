@@ -88,3 +88,33 @@ def test_la_raiz_contiene_el_producto():
 if __name__ == '__main__':
     import pytest
     raise SystemExit(pytest.main([__file__, '-q']))
+
+
+# ─── Access log: off by default ───────────────────────────────────────────────
+# One line per request (the workspace polls several endpoints) buried the real
+# errors in the console and in `docker logs` (~94k lines/day per open tab).
+
+def test_access_log_apagado_por_defecto(monkeypatch):
+    monkeypatch.delenv('JARVIS_ACCESS_LOG', raising=False)
+    assert cli.construir_parser().parse_args([]).access_log is False
+
+
+def test_access_log_se_prende_con_flag_o_env(monkeypatch):
+    assert cli.construir_parser().parse_args(['--access-log']).access_log is True
+    monkeypatch.setenv('JARVIS_ACCESS_LOG', 'on')
+    assert cli.construir_parser().parse_args([]).access_log is True
+
+
+def test_uvicorn_recibe_access_log(monkeypatch):
+    visto = {}
+    import uvicorn
+    monkeypatch.setattr(uvicorn, 'run', lambda *a, **k: visto.update(k))
+    monkeypatch.delenv('JARVIS_ACCESS_LOG', raising=False)
+    # main() exports these for the re-exec: let monkeypatch restore them after.
+    for k in ('JARVIS_PORT', 'JARVIS_BIND_HOST', 'JARVIS_DATA_DIR'):
+        monkeypatch.setenv(k, os.environ.get(k, ''))
+        if not os.environ[k]:
+            monkeypatch.delenv(k)
+    monkeypatch.setattr(cli.os, 'chdir', lambda *_: None)
+    cli.main(['--sin-browser', '--puerto', '5999'])
+    assert visto.get('access_log') is False

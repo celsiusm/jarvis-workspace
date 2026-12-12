@@ -47,25 +47,6 @@
        url("/static/vendor/fonts/jetbrains-mono/jetbrains-mono-wght.woff2") format("woff2");
 }
 
-/* DEPRECATED (one release): sections not yet restyled still ask for
-   `italic … var(--font-display)` (the removed serif). This family maps BOTH
-   styles to the upright Inter files, so those titles render as plain Inter
-   instead of a synthesized fake italic. New code: var(--font-ui), 600. */
-@font-face {
-  font-family: "Jarvis Display";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Jarvis Display";
-  font-style: italic;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2");
-}
-
 :root {
   color-scheme: dark;
 
@@ -106,7 +87,6 @@
   --ob-accent:      #336fe6;  /* blue (default) — fill */
   --ob-accent-fg:   #8ab4ff;  /* accent as TEXT (links) */
   --ob-on-accent:   #ffffff;  /* text/icon ON an accent fill */
-  --ob-accent-dim:  color-mix(in oklch, var(--ob-accent) 85%, black);       /* pressed */
   --ob-accent-08:   color-mix(in oklch, var(--ob-accent) 8%,  transparent);
   --ob-accent-14:   color-mix(in oklch, var(--ob-accent) 14%, transparent);
   --ob-accent-24:   color-mix(in oklch, var(--ob-accent) 24%, transparent);
@@ -174,8 +154,6 @@
   --text-xl:  20px;  --leading-xl:  28px;   /* page titles (600, -0.01em) */
   --text-2xl: 24px;  --leading-2xl: 32px;   /* onboarding title (600, -0.015em) */
   --text-3xl: 32px;  --leading-3xl: 40px;   /* welcome only (600, -0.02em) */
-  --lh-tight: 1.2;  --lh-snug: 1.4;  --lh-base: 1.55;   /* unitless multipliers (legacy users) */
-  --ls-tight: -0.01em;
 
   /* ═══ SPACING (4px grid) ═══ */
   --sp-0_5: 2px; --sp-1: 4px; --sp-1_5: 6px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
@@ -211,7 +189,6 @@
   --dur-1: 100ms;   /* hover, color */
   --dur-2: 150ms;   /* tooltip, menu, popover, toast in */
   --dur-3: 200ms;   /* dialog, palette, dock open */
-  --transition: var(--dur-1) var(--ease-out);   /* shorthand (legacy users) */
 
   /* ═══ Z-INDEX ═══ */
   --z-panel: 100; --z-dropdown: 500; --z-modal: 1000; --z-popover: 1050;
@@ -300,76 +277,16 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   DEPRECATED — one-release shim (spec §4.8). Keeps declarations in
-   sections that are not restyled yet valid, resolving the removed
-   Liquid Glass / aurora / serif / glow tokens to FLAT values.
-   Image-typed tokens → a transparent gradient, shadow-typed → a null
-   shadow (`none` inside a comma list would invalidate the declaration).
-   DO NOT use in new code. Delete after the Phase-2 restyle (grep first).
+   DEPRECATED — the last shim tokens, read only by shared/abrir-rapido.css
+   (--lg-blur: none also cancels the blur fallback there). Use --shadow-pop,
+   --ease-out and --leading-* in new code.
 ═══════════════════════════════════════════════════════════════ */
 :root {
-  --ob-glass: var(--ob-bg-2); --ob-glass-hi: transparent; --ob-glass-lo: transparent;
-  --lg-body-hi: var(--ob-bg-2); --lg-body-lo: var(--ob-bg-2);
-  --lg-body: linear-gradient(var(--ob-bg-2), var(--ob-bg-2)); --lg-body-float: var(--lg-body);
-  --lg-rim: linear-gradient(transparent, transparent); --lg-rim-accent: var(--lg-rim);
-  --lg-gloss: var(--lg-rim); --lg-spec: var(--lg-rim);
-  --lg-inset: 0 0 #0000; --lg-ring: inset 0 0 0 1px var(--ob-line-1); --lg-glow: 0 0 #0000;
-  --lg-drop: var(--shadow-pop); --lg-drop-lg: var(--shadow-dialog); --lg-blur: none;
-  --lg-accent-body: var(--ob-fg-0);
-  --ob-aurora-1: transparent; --ob-aurora-2: transparent;
-  --ob-magenta: var(--ob-fg-3);             /* was a hot pink; now a muted content grey (Cline tint) */
-  --ob-accent-glow: transparent;            /* glows are gone */
-  --ob-bevel-accent: transparent;           /* bevels are gone (a color token: `none` would break shadows) */
-  --font-display: "Jarvis Display", var(--font-ui);   /* no serif: upright Inter even when asked italic */
-  --ls-wide: 0; --ls-caps: 0;               /* no letter-spaced caps */
-  --radius-btn: var(--radius-sm);
-  --shadow-1: 0 0 #0000; --shadow-2: var(--shadow-pop); --shadow-3: var(--shadow-dialog);
+  --lg-blur: none;
+  --shadow-2: var(--shadow-pop);
   --ease-snap: var(--ease-out);
-  --dur-glow: var(--dur-2);
+  --lh-snug: 1.4;
 }
-
-/* ═══════════════════════════════════════════════════════════════
-   LEGACY ALIASES — old names resolve to the system. NOT for new code.
-═══════════════════════════════════════════════════════════════ */
-:root {
-  /* base.css set */
-  --bg-app:var(--ob-bg-0); --bg-panel:var(--ob-bg-1); --bg-card:var(--ob-bg-2);
-  --bg-hover:var(--ob-bg-3); --bg-input:var(--ob-bg-2); --border:var(--ob-line-1);
-  --border-focus:var(--ob-line-3); --accent:var(--ob-accent); --accent-hover:var(--ob-accent-dim);
-  --accent-soft:var(--ob-accent-14); --accent-text:var(--ob-accent-fg);
-  --text-primary:var(--ob-fg-1); --text-secondary:var(--ob-fg-2); --text-muted:var(--ob-fg-3);
-  --success:var(--ob-run); --warning:var(--ob-work); --danger:var(--ob-err);
-
-  /* sidebar set */
-  --sb-bg-0:var(--ob-bg-0); --sb-bg-1:var(--ob-bg-1); --sb-bg-2:var(--ob-bg-2);
-  --sb-bg-3:var(--ob-bg-3); --sb-bg-4:var(--ob-bg-4);
-  --sb-line-1:var(--ob-line-1); --sb-line-2:var(--ob-line-2); --sb-line-3:var(--ob-line-3);
-  --sb-fg-0:var(--ob-fg-0); --sb-fg-1:var(--ob-fg-1); --sb-fg-2:var(--ob-fg-2);
-  --sb-fg-3:var(--ob-fg-3); --sb-fg-4:var(--ob-fg-4);
-  --sb-violet:var(--ob-accent); --sb-violet-soft:var(--ob-accent-14); --sb-violet-line:var(--ob-accent-24);
-  --sb-signal-run:var(--ob-run); --sb-signal-work:var(--ob-work); --sb-signal-err:var(--ob-err);
-  --sb-mono:var(--font-mono); --sb-serif:var(--font-ui);
-
-  /* home set (--hc-*) */
-  --hc-bg-0:var(--ob-bg-0); --hc-bg-1:var(--ob-bg-1); --hc-bg-2:var(--ob-bg-2);
-  --hc-bg-3:var(--ob-bg-3); --hc-bg-4:var(--ob-bg-4);
-  --hc-line-1:var(--ob-line-1); --hc-line-2:var(--ob-line-2); --hc-line-3:var(--ob-line-3);
-  --hc-fg-0:var(--ob-fg-0); --hc-fg-1:var(--ob-fg-1); --hc-fg-2:var(--ob-fg-2);
-  --hc-fg-3:var(--ob-fg-3); --hc-fg-4:var(--ob-fg-4);
-  --hc-violet:var(--ob-accent); --hc-violet-soft:var(--ob-accent-14); --hc-violet-line:var(--ob-accent-24);
-  --hc-green:var(--ob-run); --hc-amber:var(--ob-work); --hc-rose:var(--ob-err);
-  --hc-mono:var(--font-mono); --hc-serif:var(--font-ui); --hc-sans:var(--font-ui);
-
-  /* orchestrator set (no prefix) */
-  --bg-0:var(--ob-bg-0); --bg-1:var(--ob-bg-1); --bg-2:var(--ob-bg-2);
-  --bg-3:var(--ob-bg-3); --bg-4:var(--ob-bg-4);
-  --line-1:var(--ob-line-1); --line-2:var(--ob-line-2); --line-3:var(--ob-line-3);
-  --fg-0:var(--ob-fg-0); --fg-1:var(--ob-fg-1); --fg-2:var(--ob-fg-2);
-  --fg-3:var(--ob-fg-3); --fg-4:var(--ob-fg-4);
-  --violet:var(--ob-accent); --violet-soft:var(--ob-accent-14); --violet-line:var(--ob-accent-24);
-  --cyan:var(--ob-info); --green:var(--ob-run); --amber:var(--ob-work); --rose:var(--ob-err);
-}
-:root[data-mode="light"] { --bg-input: var(--ob-bg-void); }
 
 /* ═══════════════════════════════════════════════════════════════
    GLOBALS — base type, focus, reduced motion, scrollbars, selection
@@ -418,35 +335,8 @@ body {
 :root[data-mode="light"] .cli-logo-inv { filter: none; }
 
 /* ═══════════════════════════════════════════════════════════════
-   UTILITIES (kept for existing callers — now flat)
+   UTILITIES
 ═══════════════════════════════════════════════════════════════ */
-
-/* Deprecated: was a blurred glass sheet. Now an opaque raised float. */
-.ob-glass {
-  background: var(--ob-bg-2);
-  border: 0;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-pop);
-}
-
-/* Deprecated: was a gradient border. Now a hairline. */
-.ob-edge {
-  background: var(--ob-bg-2);
-  border: 1px solid var(--ob-line-1);
-  border-radius: var(--radius);
-}
-
-/* Status pip: a flat 6px dot. JS toggles data-state. No glow, no pulse. */
-.ob-pip {
-  width: 6px; height: 6px; border-radius: 50%;
-  background: var(--ob-fg-4);
-  flex-shrink: 0;
-  transition: background var(--dur-2) var(--ease-out);
-}
-.ob-pip[data-state="thinking"] { background: var(--ob-fg-2); }
-.ob-pip[data-state="running"]  { background: var(--ob-run); }
-.ob-pip[data-state="working"]  { background: var(--ob-work); }
-.ob-pip[data-state="error"]    { background: var(--ob-err); }
 
 /* Skeleton: a static block with a slow opacity pulse (no shimmer gradient). */
 .skeleton {
@@ -454,36 +344,6 @@ body {
   background: var(--ob-hover);
   animation: ob-skeleton 1.2s var(--ease-in-out) infinite alternate;
 }
-
-/* Spinner: neutral 1.5px ring with a 90° arc, steps(8) (low raster cost). */
-.ob-spinner {
-  display: inline-block;
-  width: 16px; height: 16px; border-radius: 50%;
-  border: 1.5px solid color-mix(in oklch, var(--ob-fg-2) 25%, transparent);
-  border-top-color: var(--ob-fg-2);
-  animation: ob-spin .8s steps(8) infinite;
-  flex: none;
-}
-.ob-spinner.lg { width: 24px; height: 24px; border-width: 2px; }
-
-/* Section label: sentence case, 12/500, muted (no mono caps). */
-.ob-label {
-  font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui);
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--ob-fg-3);
-}
-
-/* Deprecated: use .btn-icon (controls.css). */
-.ob-icon-btn {
-  width: 28px; height: 28px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; border: 0; border-radius: var(--radius-sm);
-  color: var(--ob-fg-2); cursor: default; flex: none;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.ob-icon-btn:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
-.ob-icon-btn svg { flex-shrink: 0; }
 
 /* ═══════════════════════════════════════════════════════════════
    SHARED KEYFRAMES — entrances + spinner only
@@ -493,9 +353,6 @@ body {
 @keyframes ob-fade-in  { from { opacity: 0 } to { opacity: 1 } }
 @keyframes ob-pop-in   { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
 @keyframes ob-modal-in { from { opacity: 0; transform: scale(.98) } to { opacity: 1; transform: none } }
-/* Deprecated names kept so old `animation:` declarations stay valid (now static). */
-@keyframes ob-pulse    { from { opacity: 1 } to { opacity: 1 } }
-@keyframes ob-shimmer  { from { opacity: 1 } to { opacity: 1 } }
 
 /* ═══ LIGHT TERMINAL (opt-in, shell redesign 2026-12) ═══
    By default the terminal stays graphite in light mode: Claude Code / Codex

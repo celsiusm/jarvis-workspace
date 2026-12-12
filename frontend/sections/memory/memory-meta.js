@@ -25,8 +25,11 @@
   }
 
   // ── Categorías ────────────────────────────────────────────────────────────
-  // La taxonomía canónica vive en plotspace/protocolos/categorias.json; acá
-  // solo el nombre que se muestra (agrupa la lista).
+  // Each project has its OWN list: GET /api/projects/{id}/memory returns it as
+  // `categorias` ([{id, nombre}] — a generic default, or the project's
+  // .jarvis/categorias.json) and memory.js passes it to fijarCategorias().
+  // CATEGORIAS (Jarvis's own boxes) is only the fallback for an older server
+  // that doesn't send the field.
   const CATEGORIAS = [
     { id: 'terminales', nombre: 'Terminales & tmux' },
     { id: 'ui',         nombre: 'UI · Workspace' },
@@ -41,8 +44,20 @@
   ];
   const SIN_CAT = { id: 'sin-clasificar', nombre: 'Sin clasificar', neutra: true };
 
+  let _activas = CATEGORIAS;
+  /** The project's categories from the server; anything else → the fallback. */
+  function fijarCategorias(lista) {
+    const ok = Array.isArray(lista)
+      ? lista.filter(c => c && typeof c.id === 'string' && c.id)
+          .map(c => ({ id: c.id, nombre: String(c.nombre || c.id) }))
+      : null;
+    _activas = ok || CATEGORIAS;
+    return _activas;
+  }
+  function categorias() { return _activas.slice(); }
+
   function categoria(id) {
-    return CATEGORIAS.find(c => c.id === id) || (id && id !== SIN_CAT.id
+    return _activas.find(c => c.id === id) || (id && id !== SIN_CAT.id
       ? { id: id, nombre: id, neutra: true } : SIN_CAT);
   }
 
@@ -54,7 +69,7 @@
       const id = (m && m.categoria) || SIN_CAT.id;
       n[id] = (n[id] || 0) + 1;
     }
-    const orden = CATEGORIAS.map(c => c.id);
+    const orden = _activas.map(c => c.id);
     return Object.keys(n)
       .sort((a, b) => {
         const ia = orden.indexOf(a), ib = orden.indexOf(b);
@@ -252,7 +267,7 @@
     return s.slice(0, 64) || 'memoria';
   }
 
-  const api = { problemasSalud, slugDeLink, CATEGORIAS, categoria, contarCategorias, estadoDe, esLeccion,
+  const api = { problemasSalud, slugDeLink, CATEGORIAS, categorias, fijarCategorias, categoria, contarCategorias, estadoDe, esLeccion,
     filtrar, contarEstados, conexiones, marcasSalud, slugsDe, puntajeSalud, esProblema, fechaRelativa, escHTML, markdown };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.JarvisMemoryMeta = api;

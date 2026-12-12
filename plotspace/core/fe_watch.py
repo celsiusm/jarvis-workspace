@@ -24,6 +24,11 @@ Dos señales, un mismo destino (location.reload() en workspace.js):
      (sin red, hook), backoff de PUSH_BACKOFF_S y reintento. AUTO_PUSH=off lo
      apaga.
 
+  4. UPSTREAM (public installs): 5 min after boot and then every 6 h,
+     `system.revisar_upstream()` fetches the tracked upstream; when it has new
+     commits the browser gets `actualizacion_disponible` and the sidebar row
+     reads «Actualización disponible». JARVIS_UPSTREAM_CHECK=off turns it off.
+
 Historia (2026-07-03): el poller también escaneaba mtimes de frontend/** y
 emitía `frontend_actualizado` para recargar solo ante ediciones SIN commit.
 Se sacó: parpadeaba el workspace (reload → re-attach de TODAS las terminales,
@@ -75,6 +80,37 @@ def cambio_de_commit(estado: dict, head: str) -> bool:
 
 
 PUSH_BACKOFF_S = 300   # tras un push fallido (sin red, hook), esperar 5 min
+
+UPSTREAM_PRIMERO_S = 300          # first upstream check: 5 min after boot
+UPSTREAM_CADA_S = 6 * 3600        # then every 6 h
+
+
+def debe_revisar_upstream(estado: dict, ahora: float) -> bool:
+    """Is it time to fetch the upstream? PURE. estado = {'proximo': float|None};
+    the first call only arms the first check (the server settles first)."""
+    if estado.get('proximo') is None:
+        estado['proximo'] = ahora + UPSTREAM_PRIMERO_S
+        return False
+    if ahora < estado['proximo']:
+        return False
+    estado['proximo'] = ahora + UPSTREAM_CADA_S
+    return True
+
+
+def hay_novedad_upstream(detras_antes: int, resultado) -> bool:
+    """Tell the browser only when the upstream count CHANGED to something new."""
+    n = (resultado or {}).get('detras') or 0
+    return bool(n) and n != detras_antes
+
+
+def _revisar_upstream() -> dict:
+    """system.revisar_upstream (lazy import core → routers); never raises."""
+    try:
+        from plotspace.routers.system import revisar_upstream
+        return revisar_upstream(True)
+    except Exception as e:
+        print(f'[fe-watch] upstream: {e}')
+        return {}
 
 
 def auto_push_habilitado() -> bool:
@@ -165,11 +201,24 @@ async def poller_frontend():
     commit (ver docstring del módulo)."""
     estado_head = {'head': None}
     estado_push = {'pusheado': None, 'fallo_hasta': 0.0}
+    estado_upstream = {'proximo': None}
+    detras = 0
     loop = asyncio.get_event_loop()
     tick = 0
     while True:
         await asyncio.sleep(INTERVALO_S)
         tick += 1
+        try:
+            # Upstream (public installs): fetch now and then; say so only when
+            # it has something NEW (no network on the browser's /version poll).
+            if debe_revisar_upstream(estado_upstream, time.monotonic()):
+                res = await loop.run_in_executor(None, _revisar_upstream)
+                if hay_novedad_upstream(detras, res):
+                    await broadcaster.broadcast_global({'type': 'actualizacion_disponible',
+                                                        'detras': res.get('detras')})
+                detras = (res or {}).get('detras') or 0
+        except Exception as e:
+            print(f'[fe-watch] upstream: {e}')
         try:
             # Commit nuevo (HEAD se movió) = una tarea TERMINADA → re-chequear el
             # banner "Actualizar ahora" YA, sin esperar el poll de 120s ni que el

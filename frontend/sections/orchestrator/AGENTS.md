@@ -35,8 +35,10 @@ sending, recording and TTS lives in the shell (`workspace.js`) via callbacks
   or re-tasked from this chat) `workspace.js` adds one Jarvis line per closure —
   «{n} terminó su tarea.» / «{n} se trabó: {m}» / «{n} tuvo un error: {m}» — and badges
   the tab. Terminals the person opened stay out of the chat (Inbox/Activity cover them).
-- **`/` menu**: `/clear` = new thread; `/status` is SENT on pick (no second Enter). The
-  path sniffer in `workspace.js` (`_detectarRutasEnTexto`) ignores bare `/command`s.
+- **`/` menu**: `/clear` = new thread; `/status` is SENT on pick (no second Enter).
+- **Mentioned files**: the message goes as written — the orchestrator reads files
+  itself (Read/Glob/Grep, cwd = the project). The browser does NOT paste file
+  contents into the prompt any more (it used to add up to 15 KB per message).
 - **Composer**: one box (`--ob-bg-2`, 1 px `--ob-line-2`, radius 12; focus-within
   `--ob-line-3`; recording → `--ob-info` border). Textarea 14/22, 1–8 lines; toolbar
   row: attach · @ file · / command (`.btn-icon--sm` with `data-tip`) and a 28 px

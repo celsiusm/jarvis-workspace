@@ -1,28 +1,20 @@
-/* ═══════════════════════════════════════════════════════════════
-   JARVIS — Sistema de diseño premium
-═══════════════════════════════════════════════════════════════ */
+/* JARVIS — base layout. Colors, type and motion live in shared/tokens.css;
+   the UI primitives (.btn, .kbd, dialogs…) in shared/controls.css. */
 
-/* Tokens de color/tipografía/motion: viven en shared/tokens.css
-   (sistema canónico --ob-* + alias legacy). Acá solo layout. */
 /* ─── Reset ──────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-/* ─── Foco/selección: NUNCA un rectángulo de outline ─────────────
-   Regla de diseño del proyecto (pedido del usuario 2026-07-10): al seleccionar
-   o enfocar CUALQUIER cosa —un chat, una card, un item, un input, un botón, un
-   div con tabindex— jamás debe aparecer el rectángulo de outline: ni el nativo
-   del browser ni los anillos `:focus-visible` de 2px. La selección/el foco se
-   indican con el DISEÑO (fondo, borde o glow intencional — ej. la barra de
-   acento de un item seleccionado), nunca con un outline. `!important` para pisar
-   las reglas `:focus-visible` por-componente sin editar cada archivo.
-   Ver memoria [[sin-rectangulo-de-foco]]. */
+/* ─── Focus: never an outline rectangle ──────────────────────────
+   Selection and focus show through the design (background, border, the
+   keyboard-only ring in tokens.css), never an outline. `!important` beats the
+   per-component `:focus-visible` rules. Memory: [[sin-rectangulo-de-foco]]. */
 :focus, :focus-visible { outline: none !important; }
 
 html, body { height: 100%; }
 
 body {
-  background:  var(--bg-app);
-  color:       var(--text-primary);
+  background:  var(--ob-bg-0);
+  color:       var(--ob-fg-1);
   font-family: var(--font-ui);
   font-size:   var(--text-base);
   line-height: 1.5;
@@ -31,212 +23,30 @@ body {
   overflow: hidden;
 }
 
-/* Scrollbar global: definida en shared/tokens.css */
-
-/* ─── Botones ────────────────────────────────────────────────── */
-.btn {
-  display:        inline-flex;
-  align-items:    center;
-  gap:            6px;
-  padding:        6px 12px;
-  border:         none;
-  border-radius:  var(--radius);
-  font-size:      12px;
-  font-weight:    500;
-  font-family:    var(--font-ui);
-  cursor:         pointer;
-  white-space:    nowrap;
-  letter-spacing: 0.2px;
-  transition:     background var(--transition), opacity var(--transition),
-                  border-color var(--transition);
-}
-.btn:disabled { opacity: .4; cursor: not-allowed; }
-
-/* ─── Modal (Obsidian Glass: lámina de vidrio + entrada animada) ── */
-.modal-overlay {
-  position:        fixed;
-  inset:           0;
-  background:      oklch(0% 0 0 / 0.55);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  display:         flex;
-  align-items:     center;
-  justify-content: center;
-  z-index:         var(--z-modal);
-  animation:       ob-fade-in var(--dur-2) var(--ease-out);
-}
-
-.modal {
-  border:        1px solid transparent;
-  border-radius: var(--radius-xl);
-  width:         100%;
-  max-width:     440px;
-  overflow:      hidden;
-  background-image:
-    linear-gradient(var(--ob-glass), var(--ob-glass)),
-    linear-gradient(160deg, var(--ob-glass-hi), transparent 40%, transparent 60%, var(--ob-glass-lo));
-  background-origin: border-box;
-  background-clip:   padding-box, border-box;
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  box-shadow:    0 1px 0 var(--ob-glass-hi) inset, var(--shadow-3);
-  animation:     ob-modal-in var(--dur-3) var(--ease-out);
-}
-
-.modal-header {
-  display:         flex;
-  align-items:     center;
-  gap:             10px;
-  padding:         16px 20px;
-  border-bottom:   1px solid var(--ob-line-1);
-}
-.modal-header h2 {
-  font:           600 var(--text-lg)/var(--leading-lg) var(--font-ui);
-  color:          var(--ob-fg-0);
-  letter-spacing: -0.01em;
-  margin-right:   auto;
-}
-.modal-header .modal-icon {
-  display:     inline-flex;
-  align-items: center;
-  color:       var(--ob-fg-3);
-  flex-shrink: 0;
-}
-
-.modal-close {
-  display:       inline-flex;
-  align-items:   center;
-  justify-content: center;
-  width:         28px;
-  height:        28px;
-  background:    none;
-  border:        1px solid var(--ob-line-1);
-  color:         var(--ob-fg-2);
-  cursor:        pointer;
-  border-radius: var(--radius-sm);
-  transition:    color var(--transition), background var(--transition),
-                 border-color var(--transition);
-}
-.modal-close:hover {
-  color:        var(--ob-fg-0);
-  background:   var(--ob-bg-3);
-  border-color: var(--ob-line-3);
-}
-
-.modal-body {
-  padding:        20px;
-  display:        flex;
-  flex-direction: column;
-  gap:            16px;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   WORKSPACE — Sidebar (52px)
-═══════════════════════════════════════════════════════════════ */
-
-/* Tokens del sidebar (--sb-*): ahora son alias del sistema --ob-*
-   en shared/tokens.css (incluye los fixes de --sb-bg-4 y
-   --sb-violet-line, que se usaban pero nunca existieron). */
-
-/* ── kbd badge reutilizable ─────────────────────────────────── */
-.kbd {
-  font: 500 10px var(--sb-mono);
-  color: var(--sb-fg-3);
-  background: var(--sb-bg-2);
-  border: 1px solid var(--sb-line-2);
-  padding: 1px 5px;
-  border-radius: 3px;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  user-select: none;
-}
-
-/* (La franja de proyectos —filas, riel, buscador, árbol de archivos— vive en
-   sections/sidebar/sidebar.css desde el rediseño 2026-12.) */
-
-/* Tones para los íconos de proyecto */
-.tone-violet { --ic-bg: #1e1a2b; --ic-fg: #c4b5fd; --ic-edge: rgba(196,181,253,0.18); }
-.tone-blue   { --ic-bg: #18202b; --ic-fg: #93c5fd; --ic-edge: rgba(147,197,253,0.18); }
-.tone-teal   { --ic-bg: #182622; --ic-fg: #5eead4; --ic-edge: rgba(94,234,212,0.18); }
-.tone-cyan   { --ic-bg: #182529; --ic-fg: #67e8f9; --ic-edge: rgba(103,232,249,0.18); }
-.tone-amber  { --ic-bg: #2a2218; --ic-fg: #fcd34d; --ic-edge: rgba(252,211,77,0.18); }
-.tone-rose   { --ic-bg: #2a1a1d; --ic-fg: #fda4af; --ic-edge: rgba(253,164,175,0.18); }
-.tone-green  { --ic-bg: #1a2620; --ic-fg: #86efac; --ic-edge: rgba(134,239,172,0.18); }
-
-/* ── CTA premium (acento + bevel + glow + lift) ──────────────────────────────
-   Base de la CTA de Memoria (.mem-nueva): solo las props estables. Lo que varía (gap,
-   padding, height, box-shadow/glow, transition, :hover-glow, :active) queda como
-   override en cada clase, en su archivo. NUNCA animar width (regla xterm).
-   .mem-nueva (memory.css) carga DESPUÉS y hereda de acá. */
-.mem-nueva {
-  display:       inline-flex;
-  align-items:   center;
-  background:    var(--ob-accent);
-  color:         var(--ob-on-accent);
-  border:        none;
-  border-radius: var(--radius);
-  font:          600 var(--text-sm) var(--font-ui);
-  cursor:        pointer;
-}
-.mem-nueva:hover {
-  background: var(--ob-accent-dim);
-  transform:  translateY(-1px);
-}
-
-/* Drag & drop visual feedback (orquestador). The shell, terminal, sidebar,
-   voice-HUD and empty-state styles that lived in this file moved to
-   shell/shell.css, sections/terminals/terminals.css and
-   sections/sidebar/sidebar.css (shell redesign 2026-12). */
+/* Files dragged over the Jarvis chat. */
 .orch-panel.drag-over {
   outline: 2px dashed var(--ob-accent);
   outline-offset: -3px;
   background-color: var(--ob-accent-08);
 }
 
-/* ═══════════════════════════════════════════════════════════════════
-   PANELES TOGGLEABLES (Editor / Orquestador)
-═══════════════════════════════════════════════════════════════════ */
-
-/* Transiciones suaves en los paneles principales.
-   OJO: NO animar width/flex-basis al togglear — reflowea el canvas de xterm
-   en cada frame (carísimo). La entrada anima con transform/opacity (compositor);
-   la salida es instantánea (responsive). */
+/* Main panels. NEVER animate width/flex-basis: it reflows the xterm canvas on
+   every frame. */
 .panel-terminales,
 .panel-orquestador {
   transition: opacity 180ms ease;
 }
-@keyframes ob-panel-in {
-  from { opacity: 0; transform: translateX(14px); }
-  to   { opacity: 1; transform: translateX(0); }
-}
 
-/* Panel orquestador (cuando se oculta).
-   El componente OrchestratorPanel renderiza .orch-panel adentro de #orch-panel,
-   así que tenemos que ocultar ambos contenedores. */
-.panel-orquestador.hidden,
-#orch-panel.hidden,
-#orch-panel.hidden .orch-panel {
-  display: none !important;
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   MODALES anchos + acciones de formulario
-   (el markup .ps-* de Plugins & Skills se retiró: Extensiones vive en
-   sections/settings/extensions.css)
-═══════════════════════════════════════════════════════════════════ */
-
-.modal-wide { width: min(900px, calc(var(--jw-vw, 100vw) * .92)); max-width: 900px; }
-
-/* Botón keybind: 2 estados — normal (muestra tecla) y capturando (escuchando input) */
+/* Keybind button: normal (shows the key) and .capturando (listening). */
 .settings-keybind {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
-  background: var(--sb-bg-1);
-  border: 1px solid var(--sb-line-2);
+  background: var(--ob-bg-1);
+  border: 1px solid var(--ob-line-2);
   border-radius: var(--radius);
-  color: var(--sb-fg-1);
+  color: var(--ob-fg-1);
   font: 500 12.5px var(--font-ui);
   cursor: pointer;
   min-width: 180px;
@@ -245,10 +55,10 @@ body {
   white-space: nowrap;
 }
 .settings-keybind:hover {
-  border-color: var(--sb-violet-line);
-  background: var(--sb-bg-2);
+  border-color: var(--ob-accent-24);
+  background: var(--ob-bg-2);
 }
-.settings-keybind.capturando {   /* capturing a key: accent border, static (no violet pulse — 2026-12) */
+.settings-keybind.capturando {
   border-color: var(--ob-accent);
   background: var(--ob-accent-08);
 }
@@ -258,73 +68,35 @@ body {
   font-family: 'JetBrains Mono', monospace;
   font-size: 11px;
   font-weight: 600;
-  color: var(--sb-fg-0);
-  background: var(--sb-bg-3);
-  border: 1px solid var(--sb-line-3);
+  color: var(--ob-fg-0);
+  background: var(--ob-bg-3);
+  border: 1px solid var(--ob-line-3);
   border-radius: 5px;
   padding: 2px 8px;
   letter-spacing: 0.02em;
-  box-shadow: inset 0 -1px 0 var(--sb-line-2);
+  box-shadow: inset 0 -1px 0 var(--ob-line-2);
 }
 
 .settings-keybind-listening {
   font: 500 12px var(--font-ui);
-  color: var(--sb-violet);
+  color: var(--ob-accent);
   letter-spacing: -0.005em;
 }
 .settings-keybind-hint {
   font: 500 10px 'JetBrains Mono', monospace;
-  color: var(--sb-fg-3);
+  color: var(--ob-fg-3);
   letter-spacing: 0.04em;
   margin-left: auto;
 }
-/* ── Logos de CLIs (rediseño 2026-06) ── */
+
+/* ── CLI logos (window.cliLogo) ── */
 .cli-logo        { display: inline-block; flex: none; border-radius: 4px; }
 .cli-logo-inv    { filter: invert(1) brightness(0.85); }
 .cli-logo-shell  { display: inline-flex; align-items: center; justify-content: center;
                    font: 800 0.8em var(--font-mono); color: var(--ob-fg-3); }
 
-/* ── Desactivar pointer-events en iframes durante resizes ── */
+/* ── No pointer events on iframes while a divider is dragged ── */
 body.jw-resizing iframe,
 body.tl-resizing iframe {
   pointer-events: none !important;
-}
-
-/* ── «Instalar» un CLI que falta (picker de Nueva terminal + modal Agregar proyecto) ──
-   Los CLIs sin instalar YA NO se esconden: se ven en su lugar, atenuados, y al pasar el
-   mouse (o enfocar la fila) la pastilla del ícono de descarga se abre en «Instalar».
-   cli-instalar.js decide qué hace el clic. La pastilla es un <span role="button"> dentro
-   de la fila (`.cli-fila`), igual que el stepper. Solo tokens --ob-*. */
-.cli-inst {
-  display: inline-flex; align-items: center; flex: none; height: 24px; padding: 0 7px;
-  border-radius: var(--radius-pill); cursor: pointer; user-select: none; white-space: nowrap;
-  font: 600 var(--text-2xs) var(--font-ui); letter-spacing: .01em;
-  color: var(--ob-accent-fg); background: var(--ob-accent-08);
-  box-shadow: inset 0 0 0 1px var(--ob-accent-24);
-  transition: background var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out),
-              transform var(--dur-1) var(--ease-out);
-}
-.cli-inst[hidden] { display: none; }
-.cli-inst svg { width: 12px; height: 12px; flex: none; }
-/* el texto vive colapsado (solo el ícono) y se abre con la fila */
-.cli-inst-t { max-width: 0; opacity: 0; margin-left: 0; overflow: hidden;
-  transition: max-width var(--dur-2) var(--ease-out), opacity var(--dur-2) var(--ease-out),
-              margin-left var(--dur-2) var(--ease-out); }
-.cli-fila:hover .cli-inst-t, .cli-fila:focus-within .cli-inst-t, .cli-inst:focus-visible .cli-inst-t,
-.cli-inst[data-estado="instalando"] .cli-inst-t { max-width: 96px; opacity: 1; margin-left: 6px; }
-.cli-inst:hover, .cli-inst:focus-visible {
-  background: var(--ob-accent-14); box-shadow: inset 0 0 0 1px var(--ob-accent), 0 0 14px -6px var(--ob-accent-glow);
-}
-.cli-inst:active { transform: scale(.97); }
-.cli-inst:focus-visible { outline: none; }
-/* instalando: gira, queda a la vista y no se puede pulsar de nuevo */
-.cli-inst[data-estado="instalando"] { cursor: progress; pointer-events: none; color: var(--ob-fg-2);
-  background: var(--ob-bg-3); box-shadow: inset 0 0 0 1px var(--ob-line-2); }
-.cli-inst-spin { width: 12px; height: 12px; flex: none; border-radius: 50%;
-  border: 2px solid var(--ob-line-3); border-top-color: var(--ob-accent);
-  animation: cli-inst-giro .8s linear infinite; }
-@keyframes cli-inst-giro { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) {
-  .cli-inst-spin { animation: none; }
-  .cli-inst-t { transition: none; }
 }

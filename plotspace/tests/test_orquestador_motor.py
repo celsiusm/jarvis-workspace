@@ -27,7 +27,7 @@ def test_prompt_cli_sin_tool_responder():
 
 def test_prompt_cli_instruye_exploracion_solo_lectura():
     s = _system_prompt_cli()
-    assert 'OJOS PROPIOS' in s
+    assert '## Read-only tools' in s
     assert 'Read' in s and 'Grep' in s
     # y el prompt base NO la trae (va solo en el bloque del CLI)
-    assert 'OJOS PROPIOS' not in SYSTEM_PROMPT
+    assert '## Read-only tools' not in SYSTEM_PROMPT

@@ -9,7 +9,7 @@ import re
 import subprocess
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from plotspace.core import politica_commit
+from plotspace.core import git_estado, politica_commit
 from plotspace.core.idioma_ui import L
 from plotspace.core.database import get_db
 
@@ -52,6 +52,10 @@ def _git_full(cwd: str, *args: str, timeout: int = GIT_TIMEOUT) -> tuple[int, st
         return -1, '', 'git timeout'
     except Exception as e:
         return -1, '', str(e)
+    finally:
+        # commit / restore / clean / add / apply: the shared status cache
+        # (core/git_estado) must not serve the pre-write answer after this.
+        git_estado.invalidar_si_escribe(cwd, args)
 
 
 def _git(cwd: str, *args: str) -> tuple[int, str]:
@@ -296,7 +300,8 @@ def review_por_agente(project_id: int):
                                    'diff': _cap_diff(diff)})
 
     # Untracked: archivos nuevos completos (status '??', como en git status --porcelain).
-    rc_status, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
+    # Shared ~2 s cache with the sidebar badge and «Archivos» (core/git_estado).
+    rc_status, porcelain = git_estado.porcelain_v1(cwd)
     untracked = [l[3:].strip() for l in porcelain.splitlines()
                  if l.startswith('??') and len(l) > 3]
     # La autoría de lo que ya no está cambiado (commiteado o revertido) se va:
@@ -744,8 +749,8 @@ def estado_review(project_id: int):
     if rc != 0:
         raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
-    # Lista de archivos con su estado
-    _, porcelain = _git(cwd, 'status', '--porcelain')
+    # Lista de archivos con su estado (shared ~2 s cache, core/git_estado)
+    _, porcelain = git_estado.porcelain_v1(cwd)
     archivos = []
     untracked = []
     for linea in porcelain.splitlines():
@@ -816,10 +821,11 @@ def estado_review(project_id: int):
 @router.get("/projects/{project_id}/review/conteo")
 def conteo_review(project_id: int):
     """Cuántos archivos cambiaron, para el badge «Revisar cambios» de la barra
-    lateral. Barato: UN `git status --porcelain` (sin diff, sin numstat); cuenta
-    igual que la lista de GET /review. → {git: bool, n: int}"""
+    lateral. Barato: UN `git status --porcelain` (sin diff, sin numstat) — and
+    the SAME cached run «Archivos» and Review read (core/git_estado, ~2 s);
+    cuenta igual que la lista de GET /review. → {git: bool, n: int}"""
     cwd = _ruta_proyecto(project_id)
-    rc, porcelain = _git(cwd, 'status', '--porcelain')
+    rc, porcelain = git_estado.porcelain_v1(cwd)
     if rc != 0:
         return {'git': False, 'n': 0}
     return {'git': True, 'n': sum(1 for linea in porcelain.splitlines() if len(linea) >= 4)}

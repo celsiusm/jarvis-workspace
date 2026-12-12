@@ -195,3 +195,13 @@ def test_el_pane_recibe_el_puerto_real_de_jarvis(monkeypatch):
                                      '--host', '127.0.0.1', '--port', '5831'])
     ns = _new_session_con_global('PATH=/usr/bin\n')
     assert 'JARVIS_PORT=5831' in ns, ns
+
+
+@pytest.mark.usefixtures('motor_tmux')
+def test_el_pane_lleva_su_terminal_id():
+    """Los hooks globales de los CLIs salen sin lanzar python si el pane no
+    tiene JARVIS_TERMINAL_ID (hooks_cli.GUARDIA_FUERA_DE_JARVIS): cada pane de
+    Jarvis lo lleva como `-e` — también el que el reconcile recrea tras un
+    reinicio (pasa por el mismo _crear_sesion_tmux)."""
+    ns = _new_session_con_global('PATH=/usr/bin\n')
+    assert ns[ns.index('JARVIS_TERMINAL_ID=999') - 1] == '-e', ns

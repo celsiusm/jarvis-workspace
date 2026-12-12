@@ -10,6 +10,7 @@
   flex: 0 0 auto;
   width: 360px;             /* default; panel.js writes the real width */
   min-width: 180px;         /* «Archivos» goes down to 180 (compact mode) */
+  max-width: 100%;          /* phone width: never wider than the content row (no clipped ✕) */
   display: flex; flex-direction: column;
   background: var(--ob-bg-1);
   border-left: 1px solid var(--ob-line-1);

@@ -4,9 +4,9 @@ const assert = require('assert');
 require('../updater.js');
 const { debeMostrar, etiquetaBanner, lineaVersion, esHotfix, etiquetaVersionNueva,
         mostrarVersion, debeAvisarCaida, textosCaida, estadoBanner, lineaAlDia,
-        debeAvisarLoop, novedadesFaltantes, novedadesTraducidas,
-        novedadesRender, planAplicar, decidirRecargaReady,
+        debeAvisarLoop, planAplicar, decidirRecargaReady, novedadesDe, etiquetaFila,
         decidirOverlayPostReload, tilesOverlay, estadoVersion } = globalThis.JarvisUpdater._pure;
+const P = globalThis.JarvisUpdater._pure;
 
 // debeMostrar: solo con hay_update true
 assert.strictEqual(debeMostrar({ hay_update: true }), true);
@@ -110,59 +110,34 @@ assert.strictEqual(debeAvisarLoop({ loop_degradado: true }), true);   // sin upd
 assert.strictEqual(debeAvisarLoop({}), false);
 assert.strictEqual(debeAvisarLoop(null), false);
 
-// ── Novedades en inglés (los ítems son texto libre de commits: no los cubre el
-//    diccionario i18n, se traducen vía red y se cachean por texto normalizado) ──
+// ── Release notes are shown AS THEY ARE (commit subjects): nothing is sent to
+//    a translation service any more ──
+assert.strictEqual(P.novedadesFaltantes, undefined);
+assert.strictEqual(P.novedadesTraducidas, undefined);
+assert.strictEqual(P.novedadesRender, undefined);
 
-// novedadesFaltantes: solo los que NO están en la cache, únicos y sin vacíos.
-// Es lo único que se manda a la red (ahorra llamadas al re-abrir el modal).
-assert.deepStrictEqual(
-  novedadesFaltantes(['Arreglé el login', 'Nuevo dock'], {}),
-  ['Arreglé el login', 'Nuevo dock']);
-assert.deepStrictEqual(
-  novedadesFaltantes(['Arreglé el login', 'Nuevo dock'], { 'Arreglé el login': 'Fixed login' }),
-  ['Nuevo dock']);
-// Duplicados (misma novedad en dos áreas) se piden una sola vez; normaliza espacios.
-assert.deepStrictEqual(
-  novedadesFaltantes(['Dock nuevo', 'Dock  nuevo', '  Dock nuevo  '], {}),
-  ['Dock nuevo']);
-// Vacíos / null se ignoran; lista rara no rompe.
-assert.deepStrictEqual(novedadesFaltantes(['', '  ', null], {}), []);
-assert.deepStrictEqual(novedadesFaltantes(null, {}), []);
-assert.deepStrictEqual(novedadesFaltantes(['x'], null), ['x']);
-
-// novedadesTraducidas: cada ítem → su traducción cacheada, o el ORIGINAL si falta
-// (degradación elegante: sin red, la novedad queda en español).
-assert.deepStrictEqual(
-  novedadesTraducidas(['Nuevo dock', 'Sin traducir'], { 'Nuevo dock': 'New dock' }),
-  ['New dock', 'Sin traducir']);
-assert.deepStrictEqual(novedadesTraducidas(['Nuevo dock'], {}), ['Nuevo dock']);
-assert.deepStrictEqual(novedadesTraducidas(null, {}), []);
-// Preserva el orden y usa el texto normalizado como clave.
-assert.deepStrictEqual(
-  novedadesTraducidas(['  Dock  nuevo  '], { 'Dock nuevo': 'New dock' }),
-  ['New dock']);
-
-// novedadesRender: texto del PRIMER render (mata el flash). En inglés = traducción
-// cacheada (o el original si aún no está); en español = SIEMPRE el original, aunque
-// haya traducción en la cache. Preserva orden y longitud (1:1 con items).
-assert.deepStrictEqual(
-  novedadesRender(['Nuevo dock', 'Sin traducir'], { 'Nuevo dock': 'New dock' }, 'en'),
-  ['New dock', 'Sin traducir']);
-// Español: el original aunque la traducción exista en la cache.
-assert.deepStrictEqual(
-  novedadesRender(['Nuevo dock'], { 'Nuevo dock': 'New dock' }, 'es'),
-  ['Nuevo dock']);
-// Cache fría en inglés → cae al original (después lo completa la red sin flash extra).
-assert.deepStrictEqual(novedadesRender(['Nuevo dock'], {}, 'en'), ['Nuevo dock']);
-// Robustez: lista vacía / null no rompe.
-assert.deepStrictEqual(novedadesRender(null, {}, 'en'), []);
-assert.deepStrictEqual(novedadesRender([], {}, 'es'), []);
+// ── Upstream (public installs): the upstream has new commits ──
+const UP = { corriendo: '1.7.2', hay_update: false,
+  upstream: { detras: 3, disponible: '1.7.3', novedades: [{ area: 'Interfaz', items: ['La barra nueva'] }] } };
+assert.strictEqual(estadoBanner(UP), 'upstream');
+assert.strictEqual(estadoBanner({ ...UP, hay_update: true }), 'update', 'a local commit wins (it applies without a download)');
+assert.strictEqual(estadoBanner({ corriendo: '1.7.2', upstream: { detras: 0 } }), 'aldia');
+assert.deepStrictEqual(estadoVersion(UP), { version: 'v1.7.2', update: true });
+assert.deepStrictEqual(planAplicar(UP), { server: false, upstream: true });
+assert.deepStrictEqual(planAplicar({ ...UP, hay_update: true }), { server: true, upstream: false });
+assert.deepStrictEqual(novedadesDe(UP), [{ area: 'Interfaz', items: ['La barra nueva'] }]);
+assert.deepStrictEqual(novedadesDe({ hay_update: true, novedades: [{ area: 'Motor', items: ['x'] }], upstream: UP.upstream }),
+  [{ area: 'Motor', items: ['x'] }]);
+assert.deepStrictEqual(novedadesDe(null), []);
+assert.strictEqual(etiquetaFila(UP), 'Actualización disponible');
+assert.strictEqual(etiquetaFila({ hay_update: true }), 'Actualización lista');
+assert.strictEqual(lineaVersion(UP), 'v1.7.2 → v1.7.3');
 
 // planAplicar: qué hace falta para aplicar. Con update = restart del server;
 // sin update (o sin info) = nada. El botón nunca queda inerte.
-assert.deepStrictEqual(planAplicar({ hay_update: true }), { server: true });
-assert.deepStrictEqual(planAplicar({ hay_update: false }), { server: false });
-assert.deepStrictEqual(planAplicar(null), { server: false });
+assert.deepStrictEqual(planAplicar({ hay_update: true }), { server: true, upstream: false });
+assert.deepStrictEqual(planAplicar({ hay_update: false }), { server: false, upstream: false });
+assert.deepStrictEqual(planAplicar(null), { server: false, upstream: false });
 
 // decidirRecargaReady: gate del reload post-update. El frontend NO recarga apenas
 // el server acepta conexiones (health=200 / boot_id nuevo) sino cuando terminó de

@@ -3,8 +3,11 @@
 Viven aparte de core/agentes_herramientas.py (que sólo las suma al catálogo y
 les pasa la llamada): así un agente puede crear, listar, editar, pausar y
 borrar SUS rutinas, y leer — sin marcar nada como leído — el correo que vigila
-alguna de sus rutinas. Como en OpenBot, ninguna pide aprobación (categoría
-'lectura'): las rutinas son suyas y corren con sus mismos permisos.
+alguna de sus rutinas. En los turnos de la persona ninguna pide aprobación: las
+rutinas son suyas y corren con sus mismos permisos. En un turno que disparó un
+tercero no confiable (correo, página, webhook), crear, editar o borrar una rutina
+SÍ pregunta (categoría 'automatizacion', core/agentes_flujo) — y un horario nunca
+corre más seguido que cada 5 minutos (core/rutinas.MIN_INTERVALO_MIN).
 
   rutina_crear{nombre, cuando, que_hacer, accion?}   «elegí vos el disparador» (Grok)
   rutina_listar · rutina_editar{id,…} · rutina_pausar{id, pausada} · rutina_borrar{id}
@@ -49,7 +52,7 @@ _CUANDO = {
 _ACCION = {'type': 'string', 'enum': ['avisar', 'agente', 'si_importa'],
            'description': 'Sólo correo/página. avisar = Jarvis le avisa a la persona sin despertarte (cero tokens, '
                           'el default) · agente = te despierta con lo nuevo para que hagas «que_hacer» · '
-                          'si_importa = te despierta para que decidas si importa (respondé NADA si no).'}
+                          'si_importa = un filtro rápido mira lo nuevo y te despierta sólo si importa.'}
 
 CATALOGO = [
     _t('rutina_crear',
@@ -242,7 +245,7 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
                 txt += (' Jarvis la vigila sin gastar tokens; acción: '
                         + {'avisar': 'le avisa a la persona sin despertarte',
                            'agente': 'te despierta con lo nuevo',
-                           'si_importa': 'te despierta para que decidas si importa'}[r['accion']] + '.')
+                           'si_importa': 'un filtro rápido mira lo nuevo y te despierta sólo si importa'}[r['accion']] + '.')
             return _texto(txt)
 
         if nombre == 'rutina_listar':

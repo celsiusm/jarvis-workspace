@@ -26,8 +26,9 @@ puro: el repo no usa uvloop). Un Chromium se comparte entre sesiones; cada WS
 abre un contexto aislado (cookies/storage propios).
 """
 import asyncio
-import base64
 import os
+import shlex
+import sys
 from typing import Optional
 
 from plotspace.core import ssrf
@@ -68,8 +69,39 @@ _UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
        '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36')
 
 
+def comando_instalar_chromium(sin_paquete: bool = False) -> str:
+    """The command that installs the Web Preview's Chromium — the same one
+    ⚙ → Computadora knows (core/agentes_computadora.INSTALAR_CHROMIUM), with
+    THIS server's interpreter so it lands in the right venv."""
+    try:
+        from plotspace.core.agentes_computadora import INSTALAR_CHROMIUM as base
+    except Exception:
+        base = 'python -m playwright install chromium'
+    py = shlex.quote(sys.executable or 'python')
+    cmd = py + base[len('python'):] if base.startswith('python ') else base
+    if sin_paquete:
+        cmd = f'{py} -m pip install playwright && {cmd}'
+    return cmd
+
+
+def _es_falta_de_chromium(err) -> bool:
+    t = str(err or '')
+    return "Executable doesn't exist" in t or 'playwright install' in t
+
+
+def _msg_sin_chromium(sin_paquete: bool = False) -> str:
+    from plotspace.core.idioma_ui import L
+    cmd = comando_instalar_chromium(sin_paquete)
+    return L(f'Falta el navegador del Web Preview (Chromium). Instalalo con: {cmd}',
+             f"The Web Preview's browser (Chromium) isn't installed. Install it with: {cmd}")
+
+
 class BrowserError(Exception):
     """No se pudo abrir/navegar la sesión de browser."""
+
+
+class SinChromium(BrowserError):
+    """Playwright or its Chromium is missing: the message carries the command."""
 
 
 class _Pool:
@@ -93,8 +125,11 @@ class _Pool:
     async def browser(self):
         async with self._lock:
             if self._browser is None or not self._browser.is_connected():
-                from playwright.async_api import async_playwright
                 if self._pw is None:
+                    try:
+                        from playwright.async_api import async_playwright
+                    except ImportError:
+                        raise SinChromium(_msg_sin_chromium(sin_paquete=True))
                     self._pw = await async_playwright().start()
                 exe = os.environ.get('JARVIS_CHROMIUM')   # un Chromium propio, igual que los Agentes
                 if exe:
@@ -106,9 +141,16 @@ class _Pool:
                         headless=True, channel=_CHANNEL, args=_args_chromium())
                 except Exception:
                     # Sin el build `chromium` full: default (peor fingerprint,
-                    # pero el motor no se cae).
-                    self._browser = await self._pw.chromium.launch(
-                        headless=True, args=_args_chromium())
+                    # pero el motor no se cae). Without ANY Chromium (a fresh
+                    # native install), say how to install it instead of
+                    # Playwright's raw ASCII box.
+                    try:
+                        self._browser = await self._pw.chromium.launch(
+                            headless=True, args=_args_chromium())
+                    except Exception as e:
+                        if _es_falta_de_chromium(e):
+                            raise SinChromium(_msg_sin_chromium()) from None
+                        raise
             return self._browser
 
     async def cerrar_todo(self):

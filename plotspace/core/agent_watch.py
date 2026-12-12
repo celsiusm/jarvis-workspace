@@ -33,6 +33,7 @@ from plotspace.core.events import broadcaster
 from plotspace.core import logs as _logs
 from plotspace.core import pane_capture
 from plotspace.core import cli_accounts
+from plotspace.core import bandeja
 
 INTERVALO_S = 1
 TTL_CAPTURA_PROPIA = 0.9    # < INTERVALO_S SIEMPRE: la máquina de estados compara
@@ -82,11 +83,30 @@ _PATRONES_PREGUNTA = [
 
 def hay_pregunta(texto) -> bool:
     """¿Las últimas líneas del pane muestran un prompt interactivo esperando
-    al usuario?"""
+    al usuario? Incluye lo que no es el prompt de entrada del CLI (menús sin
+    número, pantallas de primer arranque — ver bandeja.pantalla_bloqueante)."""
     limpio = _ANSI_RE.sub('', texto or '')
     lineas = [l.strip() for l in limpio.splitlines() if l.strip()]
     cola = '\n'.join(lineas[-_LINEAS_COLA:])
-    return any(p.search(cola) for p in _PATRONES_PREGUNTA)
+    if any(p.search(cola) for p in _PATRONES_PREGUNTA):
+        return True
+    return bandeja.pantalla_bloqueante(texto) is not None
+
+
+def con_pantalla(nuevo: dict, previo: dict, texto, h=None) -> dict:
+    """`nuevo` con st['pantalla'] al día: lo que el pane muestra en vez del
+    prompt de entrada del CLI (bandeja.pantalla_bloqueante) o None. Solo se
+    recalcula si el pane cambió (`h`, el hash real de esta captura; default
+    el de la máquina): es lo que miran es_libre, el mailbox y la entrega de
+    tareas para no pegarle texto a un menú (bug B1)."""
+    h = nuevo.get('hash') if h is None else h
+    if 'pantalla' in previo and previo.get('hash_pantalla') == h and h is not None:
+        return dict(nuevo, pantalla=previo['pantalla'], hash_pantalla=h)
+    try:
+        pantalla = bandeja.pantalla_bloqueante(texto)
+    except Exception:
+        pantalla = None
+    return dict(nuevo, pantalla=pantalla, hash_pantalla=h)
 
 
 # ─── Auto-rotación de cuentas al pegar contra el rate-limit (lógica PURA) ──────
@@ -253,6 +273,36 @@ def actualizar_esperando(st: dict, evento, texto) -> dict:
     else:
         esperando = bool(st.get('esperando')) and hay_pregunta(texto)
     return dict(st, esperando=esperando)
+
+
+# ─── Shells: cuándo una pantalla que cambia es trabajo (B11) ─────────────────
+# En una terminal de IA, un pane que cambia sin parar es el agente trabajando.
+# En una SHELL no: un dev server que loguea cada pedido (los del propio Web
+# Preview incluidos) prendía el «trabajando» del proyecto en cada línea.
+TIPOS_SHELL = frozenset({'shell', 'manual', 'bash', 'zsh', ''})
+_SHELLS = frozenset({'bash', 'sh', 'zsh', 'fish', 'dash', 'ash'})
+# Programas que solo MUESTRAN algo que cambia (logs, monitores): no es trabajo.
+_OBSERVADORES = frozenset({'tail', 'less', 'more', 'watch', 'top', 'htop', 'btop',
+                           'journalctl', 'man', 'multitail', 'lnav'})
+
+
+def puede_trabajar(tipo_ia, comando_fg, con_dev_server: bool) -> bool:
+    """¿Los cambios de este pane pueden contar como trabajo? PURA.
+
+    · Terminal de IA: sí (la regla de siempre).
+    · Shell: solo si en primer plano corre un programa que NO es el shell (el
+      prompt, el tipeo, la salida de un `ls`), NI un observador de logs, NI
+      hay un dev server detectado en esa terminal (su log de pedidos). Un
+      `npm test` o un build largo siguen contando.
+    `comando_fg` None = no se pudo leer tmux: cuenta (falla abierta)."""
+    if (tipo_ia or '').strip().lower() not in TIPOS_SHELL:
+        return True
+    if con_dev_server:
+        return False
+    if comando_fg is None:
+        return True
+    cmd = os.path.basename(comando_fg.strip().lower().lstrip('-'))
+    return bool(cmd) and cmd not in _SHELLS and cmd not in _OBSERVADORES
 
 
 def hay_agentes_ocupados(estados: dict = None, terminal_ids=None) -> bool:
@@ -716,6 +766,31 @@ async def reconciliar_al_boot():
         print(f'[agent-watch] reconciliar_al_boot falló: {e}')
 
 
+async def _contexto_shells(rows) -> tuple:
+    """(comandos en primer plano por terminal, terminales con dev server) —
+    solo si hay shells en el tick (las de IA no los necesitan). comandos None =
+    no se pudo leer tmux. La foto de tmux es la misma que acaba de refrescar la
+    captura (sin fork extra)."""
+    if not any((r.get('tipo_ia') or '').strip().lower() in TIPOS_SHELL for r in rows):
+        return {}, set()
+    comandos = None
+    try:
+        from plotspace.core.terminal_backend import backend
+        motor = backend()
+        vivos = await asyncio.to_thread(motor.comandos_vivos)
+        if vivos is not None:
+            comandos = {r['tid']: vivos.get(motor.nombre_sesion(r['tid'])) or ''
+                        for r in rows}
+    except Exception:
+        comandos = None
+    try:
+        from plotspace.core import dev_detect
+        con_server = dev_detect.terminales_con_server()
+    except Exception:
+        con_server = set()
+    return comandos, con_server
+
+
 def _norm_pane(texto: str) -> str:
     """Limpia ANSI para comparar dos capturas por CONTENIDO (no por bytes de
     escape/cursor que cambian sin que el agente trabaje)."""
@@ -749,6 +824,7 @@ async def _ciclo():
     # terminales el ciclo tardaba N×captura y agregaba latencia constante. gather
     # corta el wall-clock al de la captura más lenta (auditoría perf #7).
     textos = await asyncio.gather(*[_capture_pane(r['tid']) for r in rows])
+    comandos, con_server = await _contexto_shells(rows)
     for row, texto in zip(rows, textos):
         tid = row['tid']
         if not texto:
@@ -762,11 +838,19 @@ async def _ciclo():
             # Recién redimensionada: la pantalla nueva es la línea de base (ni
             # cambio ni quietud — la fase queda como estaba). Un «terminé» que se
             # estaba confirmando sigue, contra la pantalla redibujada.
-            _estados[tid] = dict(st, hash=hash(texto))
+            _estados[tid] = con_pantalla(dict(st, hash=hash(texto)), st, texto)
             if tid in _fin_pendiente:
                 _fin_pendiente[tid] = (_fin_pendiente[tid][0], hash(texto))
             continue
-        nuevo, evento = transicionar(st, hash(texto))
+        h = hash(texto)
+        # Una shell cuyo pane cambia sin que eso sea trabajo (su prompt, el log
+        # de su dev server): para la máquina el pane NO cambió — nunca arma
+        # «trabajando», y si venía trabajando termina como siempre (B11).
+        puede = puede_trabajar(row.get('tipo_ia'),
+                               comandos.get(tid) if comandos is not None else None,
+                               tid in con_server)
+        h_maquina = h if (puede or st.get('hash') is None) else st['hash']
+        nuevo, evento = transicionar(st, h_maquina)
         # Sello de cuándo entró a la fase ACTUAL ("lleva N min trabajando"). transicionar es pura (no ve el reloj),
         # así que el timestamp se pone acá, en la capa impura.
         if nuevo.get('fase') != st.get('fase'):
@@ -774,6 +858,7 @@ async def _ciclo():
         elif nuevo.get('fase_desde') is None:
             nuevo['fase_desde'] = st.get('fase_desde', time.monotonic())
         nuevo = actualizar_esperando(nuevo, evento, texto)
+        nuevo = con_pantalla(nuevo, st, texto, h)
         _estados[tid] = nuevo
         if evento == 'trabajando':
             # El agente retomó actividad: el frontend apaga el aura de esa
@@ -792,7 +877,7 @@ async def _ciclo():
         # si volvió a cambiar (el agente retomó tras un commit/pausa), se cancela.
         pend = _fin_pendiente.get(tid)
         if pend is not None:
-            accion = confirmar_fin(pend, hash(texto), time.monotonic())
+            accion = confirmar_fin(pend, h_maquina, time.monotonic())
             if accion == 'esperar':
                 continue
             _fin_pendiente.pop(tid, None)
@@ -822,7 +907,7 @@ async def _ciclo():
         else:
             # Candidato a 'terminé': NO suena todavía. Queda pendiente de que el
             # pane siga quieto CONFIRMACION_FIN_S (se confirma/cancela arriba).
-            _fin_pendiente[tid] = (time.monotonic(), hash(texto))
+            _fin_pendiente[tid] = (time.monotonic(), h_maquina)
 
     # Anillo verde del orbe por PROYECTO (franja): recomputar el estado de trabajo
     # de cada proyecto de este tick y avisar GLOBAL solo si CAMBIÓ (dedupe adentro).

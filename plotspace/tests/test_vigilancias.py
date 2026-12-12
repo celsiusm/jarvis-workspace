@@ -164,6 +164,7 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(A, 'motor', A.Motor())
     monkeypatch.setattr(R, '_zona_cache', 'UTC')
     monkeypatch.setattr(R, '_disparos', {})
+    monkeypatch.setattr(R, '_triando', set())
     for nombre in ('_prox_correo', '_fallas_red', '_despertares'):
         monkeypatch.setattr(V, nombre, {})
     monkeypatch.setattr(V, '_sem', None)
@@ -553,7 +554,9 @@ def test_pagina_bloqueada_tres_veces_se_pausa(entorno, monkeypatch):
     assert R.actualizar(r['id'], {'activa': True})['estado'] == 'ok'
 
 
-def test_pagina_si_importa_despierta_al_agente(entorno, monkeypatch):
+def test_pagina_si_importa_pasa_por_el_filtro(entorno, monkeypatch):
+    """«Solo si importa» en una página: el filtro barato ve el cambio y dice NADA →
+    un marcador callado, sin despertar al agente (ningún turno, nada en su sesión)."""
     url = 'https://news.example.com/'
     _pagina(monkeypatch, {url: ['<p>uno</p>', '<p>dos</p>']})
 
@@ -565,12 +568,17 @@ def test_pagina_si_importa_despierta_al_agente(entorno, monkeypatch):
         await V.revisar_pagina(R.obtener(r['id']), t)
         await V.revisar_pagina(R.obtener(r['id']), t + timedelta(hours=1))
         assert await V.entregar_pendientes() == 1
-        await _esperar(lambda: not A.motor.trabajando(a['id']) and len(A.mensajes(a['id'])) == 2)
-        return a
-    a = asyncio.run(correr())
-    entrada, marca = A.mensajes(a['id'])
-    assert '<cambio-de-pagina>' in entrada['texto'] and entrada['meta']['fuente'] == 'pagina'
+        assert await V.entregar_pendientes() == 0             # el filtro sigue: no se entrega dos veces
+        await _esperar(lambda: len(A.mensajes(a['id'])) == 1 and not R._triando)
+        return a, r
+    a, r = asyncio.run(correr())
+    (marca,) = A.mensajes(a['id'])
     assert marca['rol'] == 'rutina' and marca['meta']['tipo'] == 'nada_importante'
+    assert marca['meta']['fuente'] == 'pagina' and marca['meta']['filtro'] is True
+    (ll,) = _llamadas(entorno)
+    assert '<datos>' in ll['prompt'] and 'Fijate si hay algo de IA' in ll['prompt'] and 'dos' in ll['prompt']
+    (ej,) = R.ejecuciones(r['id'])
+    assert ej['estado'] == 'ok' and ej['detalle'] == 'Nada importante.'
 
 
 def test_pagina_solo_destinos_publicos(entorno, monkeypatch):

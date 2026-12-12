@@ -129,35 +129,17 @@ def leer_lineas_nuevas(archivo: str, offset: int) -> tuple:
 
 
 def asegurar_mailbox(project_path: str):
-    """Crea el MAILBOX seed (el canal que escribe `jv msg`) y gitignorea lo
-    efímero. Idempotente. (Las instrucciones para los agentes viven en el
-    bloque único de core/protocolo_proyecto.py.)"""
+    """Crea el MAILBOX seed (el canal que escribe `jv msg`). Idempotente. Ya
+    no toca el `.gitignore` de la persona: el runtime de Jarvis va al
+    `.git/info/exclude` del proyecto (protocolo_proyecto.asegurar_exclusiones).
+    (Las instrucciones para los agentes viven en el bloque único de
+    core/protocolo_proyecto.py.)"""
     archivo = os.path.join(project_path, MAILBOX_NOMBRE)
     if not os.path.exists(archivo):
         os.makedirs(os.path.dirname(archivo), exist_ok=True)
         with open(archivo, 'w', encoding='utf-8') as f:
-            f.write('# Mailbox del workspace\n'
-                    '<!-- - @De -> @Para: mensaje  ·  canal por archivo: leé .jarvis/MAILBOX.md -->\n')
-
-    # Estado efímero del mailbox v2 → .gitignore (no se versiona)
-    try:
-        gi = os.path.join(project_path, '.gitignore')
-        actual = ''
-        if os.path.exists(gi):
-            with open(gi, encoding='utf-8') as f:
-                actual = f.read()
-        # .workspace/ = artefactos de Jarvis (snapshots del scrollback de las
-        # shells): sin esta línea aparecía como cambio sin commitear en Review.
-        ya = set(actual.splitlines())
-        faltan = [e for e in ('.jarvis/mailbox-pendientes.json', '.workspace/')
-                  if e not in ya]
-        if faltan:
-            with open(gi, 'a', encoding='utf-8') as f:
-                if actual and not actual.endswith('\n'):
-                    f.write('\n')
-                f.write('\n'.join(faltan) + '\n')
-    except Exception:
-        pass
+            f.write('# Mailbox\n'
+                    '<!-- - @From -> @To: message  ·  written by `.jarvis/jv msg` -->\n')
 
 
 def _proyectos_con_terminales() -> list:
@@ -227,6 +209,10 @@ def es_momento_seguro(estado_watch, estado_vivo=None) -> bool:
         return False
     if estado_vivo in ('caido', 'sin_sesion'):
         return False
+    # Un CLI en su selector de tema, su trust o un menú está «idle» para la
+    # fase, pero el digest pegado ahí elige una opción y se pierde (B1).
+    if estado_watch.get('pantalla'):
+        return False
     return (estado_watch.get('fase') == 'idle'
             and not estado_watch.get('esperando'))
 
@@ -276,19 +262,29 @@ def _ordenar_mensajes(msgs: list) -> list:
 
 def armar_digest(msgs: list) -> str:
     """Digest de pendientes para tipear al destinatario en su momento idle.
-    Corto y accionable; la respuesta va por `jv msg`.
-    Los HANDOFF van primero y completos."""
+    Corto y accionable; la respuesta va por `jv msg`. Los HANDOFF van primero
+    y completos.
+
+    Llega a un agente QUIETO, muchas veces con su tarea ya cerrada: el cierre
+    dice «contestá si hace falta y pará» — el viejo «…y seguí con lo tuyo» lo
+    invitaba a retomar o re-verificar trabajo terminado (turnos de más). Un
+    HANDOFF sí es trabajo nuevo: ahí se le dice que lo haga."""
     if not msgs:
         return ''
     msgs = _ordenar_mensajes(msgs)
-    lineas = [f"📬 Mailbox — {len(msgs)} mensaje{'s' if len(msgs) != 1 else ''} "
-              "mientras trabajabas:"]
+    n = len(msgs)
+    lineas = [f"📬 Mailbox — {n} message{'s' if n != 1 else ''} for you:"]
     for m in msgs[:6]:
         tope = 1500 if _es_handoff(m['msg']) else 300
-        lineas.append(f"  - de {m['de']}: {m['msg'][:tope]}")
-    if len(msgs) > 6:
-        lineas.append(f"  (+{len(msgs) - 6} más: `.jarvis/jv inbox`)")
-    lineas.append("Respondé con `.jarvis/jv msg` si hace falta y seguí con lo tuyo.")
+        lineas.append(f"  - from {m['de']}: {m['msg'][:tope]}")
+    if n > 6:
+        lineas.append(f"  (+{n - 6} more: `.jarvis/jv inbox`)")
+    if any(_es_handoff(m['msg']) for m in msgs):
+        lineas.append("A HANDOFF is work handed to you: do it. Answer the rest with "
+                      "`.jarvis/jv msg` only if needed.")
+    else:
+        lineas.append("Answer with `.jarvis/jv msg` only if needed, then stop — "
+                      "don't start or resume other work.")
     return '\n'.join(lineas)
 
 
@@ -404,8 +400,16 @@ async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
         if not despiertan:
             continue
         try:
-            from plotspace.routers.orchestrator import send_to_agent
-            await send_to_agent(tid, armar_digest(despiertan))
+            from plotspace.routers import orchestrator
+            # registrar=False: un digest no es la TAREA de la terminal (el
+            # orquestador lo mostraba como «tarea: 📬 Mailbox…»).
+            ok = await orchestrator.send_to_agent(tid, armar_digest(despiertan),
+                                                  registrar=False)
+            if ok is False:
+                # No llegó (su CLI no está en su prompt, o la sesión no
+                # responde): queda pendiente para el próximo momento seguro.
+                orchestrator._motivos_no_entrega.pop(tid, None)
+                continue
             await asyncio.to_thread(marcar_mensajes_entregados,
                                     [m['id'] for m in despiertan])
             print(f'[mailbox] digest de {len(despiertan)} mensaje(s) entregado a terminal {tid} (idle)')
@@ -432,10 +436,10 @@ def bloque_pendientes_para_tarea(terminal_id: int) -> str:
         if not msgs:
             return ''
         marcar_mensajes_entregados([m['id'] for m in msgs])
-        lineas = ["\n\nMENSAJES DEL MAILBOX para vos (leelos antes de empezar):"]
+        lineas = ["\n\nMailbox messages for you (read them before starting):"]
         for m in _ordenar_mensajes(msgs)[:6]:
             tope = 1500 if _es_handoff(m['msg']) else 300
-            lineas.append(f"  - de {m['de']}: {m['msg'][:tope]}")
+            lineas.append(f"  - from {m['de']}: {m['msg'][:tope]}")
         return '\n'.join(lineas)
     except Exception:
         return ''

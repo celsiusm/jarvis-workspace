@@ -57,10 +57,16 @@ def test_by_agent_trae_clase(repo):
     assert clases['.workspace/'] == 'artefacto'
 
 
-def test_asegurar_mailbox_ignora_workspace(tmp_path):
+def test_workspace_va_al_exclude_de_git_no_al_gitignore(tmp_path):
+    """.workspace/ (snapshots de las shells) no aparece como cambio en Review,
+    pero sin tocar el .gitignore de la persona: va al .git/info/exclude."""
+    import subprocess
+    from plotspace.core import protocolo_proyecto
+    subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
     mailbox.asegurar_mailbox(str(tmp_path))
-    gi = (tmp_path / '.gitignore').read_text()
-    assert '.workspace/' in gi.splitlines()
-    # idempotente: no la duplica
-    mailbox.asegurar_mailbox(str(tmp_path))
-    assert (tmp_path / '.gitignore').read_text().splitlines().count('.workspace/') == 1
+    protocolo_proyecto.asegurar_exclusiones(str(tmp_path))
+    assert not (tmp_path / '.gitignore').exists()
+    excl = (tmp_path / '.git' / 'info' / 'exclude').read_text().splitlines()
+    assert '/.workspace/' in excl
+    protocolo_proyecto.asegurar_exclusiones(str(tmp_path))   # idempotente
+    assert (tmp_path / '.git' / 'info' / 'exclude').read_text().splitlines().count('/.workspace/') == 1

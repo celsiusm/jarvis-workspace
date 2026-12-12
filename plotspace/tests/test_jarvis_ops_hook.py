@@ -193,6 +193,59 @@ def test_briefing_vacio_no_escribe_nada(tmp_path, monkeypatch):
     assert buf.getvalue().strip() == ''
 
 
+def test_briefing_pide_con_la_sesion_del_cli(monkeypatch):
+    """El server deduplica por sesión: el hook le pasa el session_id (solo
+    caracteres de uuid — nada raro viaja en la URL)."""
+    pedidos = []
+    monkeypatch.setattr(hook, '_get', lambda ruta, t: pedidos.append(ruta) or {'texto': ''})
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '4')
+    monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps(
+        {'hook_event_name': 'UserPromptSubmit', 'session_id': 'ab-12/../x?y'})))
+    hook.main()
+    assert pedidos == ['/api/swarm/briefing/4?sesion=ab-12xy']
+
+
+def test_la_edicion_dice_que_el_cli_tiene_hook_de_prompt(monkeypatch):
+    """Claude Code / qwen ya reciben el briefing al empezar: sus ediciones
+    avisan `prompt_hook` para que el server no se lo pegue de nuevo."""
+    cuerpos = []
+    monkeypatch.setattr(hook, '_post', lambda ruta, c, t: cuerpos.append(c) or {})
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '4')
+    monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps(EDIT)))
+    hook.main()
+    assert cuerpos[0]['prompt_hook'] is True
+
+
+def test_tid_por_variable_o_por_la_sesion_tmux(monkeypatch):
+    import subprocess as sp
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '12')
+    assert hook.tid_de_jarvis() == '12'
+    monkeypatch.delenv('JARVIS_TERMINAL_ID')
+    monkeypatch.delenv('TMUX', raising=False)
+    monkeypatch.setattr(sp, 'run', lambda *a, **k: (_ for _ in ()).throw(AssertionError('sin tmux no forkea')))
+    assert hook.tid_de_jarvis() is None
+    monkeypatch.setenv('TMUX', '/tmp/tmux-0/default,1,0')
+    monkeypatch.setenv('TMUX_PANE', '%3')
+
+    class _R:
+        stdout = 'jarvis_41\n'
+    vistos = []
+    monkeypatch.setattr(sp, 'run', lambda argv, **k: vistos.append(argv) or _R())
+    assert hook.tid_de_jarvis() == '41'
+    assert vistos[0][:5] == ['tmux', 'display-message', '-p', '-t', '%3']
+    _R.stdout = 'mi-sesion\n'
+    assert hook.tid_de_jarvis() is None, 'un tmux que no es de Jarvis'
+
+
+def test_antigravity_fuera_de_jarvis_igual_recibe_allow(tmp_path):
+    """Su hook BLOQUEA el loop del agente sin JSON en stdout: fuera de Jarvis
+    también contesta allow (antes no imprimía nada)."""
+    env = {k: v for k, v in os.environ.items() if k not in ('JARVIS_TERMINAL_ID', 'TMUX')}
+    r = subprocess.run([sys.executable, RUTA], capture_output=True, timeout=20, env=env,
+                       input=json.dumps({'toolCall': {'name': 'write_to_file', 'args': {}}}).encode())
+    assert r.returncode == 0 and json.loads(r.stdout)['decision'] == 'allow'
+
+
 def test_formato_de_contexto_emite_las_dos_formas(capsys):
     """El aviso viaja en las dos formas conocidas del contrato: si el CLI
     renombra una, la otra sigue llegando (la lección del parser muerto)."""

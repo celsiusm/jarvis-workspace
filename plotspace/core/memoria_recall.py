@@ -101,8 +101,9 @@ def indexar(project_path: str) -> list:
         me = _ESTADO_RE.search(front)
         estado = me.group(1).lower() if me else 'vigente'
         mc = _CAT_RE.search(front)
-        categoria = (mc.group(1).strip().lower() if mc and mcat.es_valida(mc.group(1).strip().lower())
-                     else mcat.clasificar(tags, nombre[:-3]))
+        cat_raw = mc.group(1).strip().lower() if mc else ''
+        categoria = (cat_raw if cat_raw and mcat.es_valida(cat_raw, project_path)
+                     else mcat.clasificar(tags, nombre[:-3], project_path))
         cuerpo = src[m.end():] if m else src
         # resumen: del frontmatter (contrato nuevo) o primera línea del cuerpo
         # — es lo que el bloque inyecta al prompt (el hecho, no solo el puntero)
@@ -161,13 +162,13 @@ def _bm25_scores(memorias: list, consulta: str) -> dict:
     return scores
 
 
-def _categoria_del_paso(archivos: list, tarea: str) -> str:
+def _categoria_del_paso(archivos: list, tarea: str, project_path: str = None) -> str:
     """Clasifica el paso mismo por sus archivos + palabras de la tarea, para
     dar un empujón a las memorias de la misma categoría (desempate suave)."""
     toks = list(_PALABRA_RE.findall((tarea or '').lower()))
     for a in archivos or []:
         toks += re.split(r'[/_.\-]', str(a).lower())
-    return mcat.clasificar(toks, '')
+    return mcat.clasificar(toks, '', project_path)
 
 
 def relevantes(project_path: str, archivos: list, tarea: str, k: int = 5,
@@ -180,7 +181,7 @@ def relevantes(project_path: str, archivos: list, tarea: str, k: int = 5,
     lo que demostró servir sube)."""
     texto = (tarea or '').lower()
     palabras_tarea = set(_PALABRA_RE.findall(texto))
-    cat_paso = _categoria_del_paso(archivos, tarea)
+    cat_paso = _categoria_del_paso(archivos, tarea, project_path)
     usos = usos or {}
     memorias = [m for m in indexar(project_path) if m['estado'] not in ('obsoleta', 'archivo')]
     # BM25 contra la tarea + los basenames de los archivos del paso (más señal)
@@ -261,14 +262,15 @@ def bloque_relevantes(project_path: str, archivos: list, tarea: str, k: int = 5,
                                        [m['slug'] for m in rel], 'inyectada')
         except Exception:
             pass
-    lineas = ["\n\nMEMORIAS DEL PROYECTO probablemente relevantes — leé las que "
-              "toquen tu tarea ANTES de empezar:"]
+    lineas = ["\n\nProject memories that may be relevant (the summaries are usually "
+              "enough; open a note only if you need it):"]
     for m in rel:
-        marca = ' [LAPIDA: algo acá se eliminó — no reintroducir]' if m['estado'] == 'lapida' else ''
+        marca = ' [LAPIDA: something here was removed — do not reintroduce it]' \
+            if m['estado'] == 'lapida' else ''
         lineas.append(f"  • .jarvis/memory/{m['slug']}.md — {m['titulo']}{marca}")
         # el hecho en una línea, no solo el puntero: hasta el agente que no
         # abre el archivo se lleva el resumen
         if m.get('resumen') and m['resumen'].lower() != m['titulo'].lower():
             lineas.append(f"      ↳ {m['resumen']}")
-    lineas.append("(índice completo: .jarvis/memory/INDEX.md)")
+    lineas.append("(full index: .jarvis/memory/INDEX.md)")
     return '\n'.join(lineas)

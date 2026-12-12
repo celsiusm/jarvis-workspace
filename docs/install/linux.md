@@ -23,7 +23,7 @@ sudo apt install -y python3 python3-venv python3-pip tmux git curl ffmpeg
 # Fedora: sudo dnf install python3 python3-pip tmux git curl ffmpeg
 # Arch:   sudo pacman -S python python-pip tmux git curl ffmpeg
 
-# Optional, for the system's own folder dialog in "Add project" (GNOME/GTK: zenity,
+# Optional, for the system's own folder dialog in "New project" (GNOME/GTK: zenity,
 # KDE: kdialog). Without either, Jarvis uses its built-in folder browser.
 sudo apt install -y zenity
 
@@ -31,6 +31,7 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r plotspace/requirements.txt
 pip install -e .                 # registers the `jarvis` command
+python -m playwright install chromium   # Web Preview and the Agents' browser
 
 bash scripts/setup-hooks.sh      # optional: anti-secret pre-commit/pre-push
 ```
@@ -40,7 +41,7 @@ bash scripts/setup-hooks.sh      # optional: anti-secret pre-commit/pre-push
 ```bash
 source venv/bin/activate
 jarvis
-# until `pip install -e .`:
+# or, without the `jarvis` command:
 # python3 -m uvicorn plotspace.main:app --host 127.0.0.1 --port 3000 --loop asyncio
 ```
 
@@ -51,14 +52,14 @@ Use `--host 0.0.0.0` only if you intentionally want LAN access.
 ## What you need besides the app
 
 **Your own agent CLIs** (Claude Code, Codex, opencode, …), installed and logged
-in. Link them in ⚙ → **Accounts** (BYOK). Jarvis orchestrates; it does not ship
-those products.
+in. Jarvis detects the logins; Settings → **Accounts & usage** adds more accounts per
+CLI. Jarvis runs them; it does not ship those products.
 
-**tmux** and **git** are required — the terminal grid is tmux, nothing else.
+**tmux** and **git** are required — every terminal is a tmux session.
 
-Optional:
-
-- `GROQ_API_KEY` — cloud STT for push-to-talk (otherwise local STT extras apply).
+Voice dictation runs locally by default (the model downloads on first use). Optional: a
+free Groq key (Settings → Voice, or `GROQ_API_KEY` in `plotspace/.env`) sends it to Groq
+instead.
 
 ## Where data lives
 
@@ -76,11 +77,10 @@ jarvis
 # or: jarvis --datos ~/.local/share/jarvis
 ```
 
-That directory holds `jarvis.db`, CLI account secrets, and logs. Never commit it.
+That directory holds the database, CLI account snapshots, API keys, the Agents' folders
+and logs. Never commit it.
 
 ## Docker (optional)
 
-Same compose flow as other platforms — see the README and
-[`windows.md`](windows.md) Path B. Set `PROYECTOS_DIR` in `.env` to the host
-folder that should appear as `/proyectos` inside the container. First build is
-slow/large; full e2e build verification is not claimed here.
+See [`docker.md`](docker.md). Set `PROYECTOS_DIR` in `.env` to the host folder that
+should appear as `/proyectos` inside the container.

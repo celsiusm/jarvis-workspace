@@ -489,6 +489,8 @@ def test_uso_todas_cache_y_forzar_con_tipos_nuevos(entorno):
     _correr(us.uso_todas())
     _correr(us.uso_todas())
     assert len(llamadas) == 1
+    for k, (ts, res) in list(us._cache.items()):    # past the forced-refresh floor
+        us._cache[k] = (ts - us.FORZAR_MIN_S - 1, res)
     _correr(us.uso_todas(forzar=True))
     assert len(llamadas) == 2
 

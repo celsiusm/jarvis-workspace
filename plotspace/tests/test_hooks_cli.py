@@ -213,13 +213,14 @@ def test_el_session_hook_apunta_a_su_script(tmp_path):
 def test_el_session_hook_en_unix_no_cambia(tmp_path):
     cmd = hooks_cli.comando_session_hook(str(tmp_path), sistema='posix')
     assert '|| python3 /' in cmd, cmd
-    assert '"' not in cmd
+    assert '"' not in cmd.split(' || ', 1)[1], 'la ruta, sin comillas'
+
 
 
 def test_en_unix_se_conserva_el_comando_de_siempre(tmp_path):
     cmd = hooks_cli.comando_hook(str(tmp_path), sistema='posix')
     assert '|| python3 -S /' in cmd, cmd
-    assert '"' not in cmd, 'en Unix no hacían falta comillas y no se agregan'
+    assert '"' not in cmd.split(' || ', 1)[1], 'en Unix no hacían falta comillas en la ruta'
 
 
 def test_sin_tolerancia_el_comando_es_el_crudo(tmp_path):
@@ -244,9 +245,16 @@ def test_el_script_apuntado_es_el_de_provenance(tmp_path):
 import subprocess  # noqa: E402
 
 
-def _correr(cmd):
+def _correr(cmd, en_jarvis=True, **env):
+    """Corre el comando como lo corre el CLI (`sh -c`). Por default como en un
+    pane de Jarvis (JARVIS_TERMINAL_ID puesto)."""
+    entorno = {k: v for k, v in os.environ.items()
+               if k not in ('JARVIS_TERMINAL_ID', 'TMUX', 'TMUX_PANE')}
+    if en_jarvis:
+        entorno['JARVIS_TERMINAL_ID'] = '7'
+    entorno.update(env)
     return subprocess.run(['sh', '-c', cmd], capture_output=True, text=True,
-                          input='{}', timeout=10)
+                          input='{}', timeout=10, env=entorno)
 
 
 def test_script_ausente_sale_con_cero(tmp_path):
@@ -262,6 +270,57 @@ def test_script_presente_conserva_su_codigo_de_salida(tmp_path):
     (tmp_path / 'scripts' / NOMBRE_SCRIPT).write_text('import sys; sys.exit(3)\n')
     r = _correr(hooks_cli.comando_hook(str(tmp_path), sistema='posix'))
     assert r.returncode == 3, r.stderr
+
+
+# ── Fuera de Jarvis: ni un python (R3) ──────────────────────────────────
+# Los hooks viven en el settings GLOBAL: cada sesión de Claude Code de la
+# máquina los dispara. Fuera de un pane de Jarvis el comando tiene que salir
+# en el test de shell, sin lanzar python3 por cada herramienta.
+
+def _script_que_sale_con_3(tmp_path):
+    (tmp_path / 'scripts').mkdir(exist_ok=True)
+    for nombre in (NOMBRE_SCRIPT, hooks_cli.SCRIPT_SESSION):
+        (tmp_path / 'scripts' / nombre).write_text('import sys; sys.exit(3)\n')
+
+
+def test_fuera_de_jarvis_sale_sin_correr_python(tmp_path):
+    _script_que_sale_con_3(tmp_path)
+    for armar in (hooks_cli.comando_hook, hooks_cli.comando_session_hook):
+        cmd = armar(str(tmp_path), sistema='posix')
+        assert cmd.startswith('[ -z "$JARVIS_TERMINAL_ID$TMUX" ] || '), cmd
+        r = _correr(cmd, en_jarvis=False)
+        assert r.returncode == 0, 'el script (exit 3) no tenía que correr'
+
+
+def test_en_un_pane_de_jarvis_o_en_tmux_si_corre(tmp_path):
+    _script_que_sale_con_3(tmp_path)
+    cmd = hooks_cli.comando_hook(str(tmp_path), sistema='posix')
+    assert _correr(cmd).returncode == 3
+    assert _correr(cmd, en_jarvis=False, TMUX='/tmp/tmux-0/default,1,0').returncode == 3
+
+
+def test_reinstalar_reemplaza_el_comando_viejo_sin_duplicar(tmp_path):
+    """Los settings de quien ya tenía los hooks sin guardia quedan con UNA
+    entrada por evento, la nueva."""
+    p = tmp_path / 'settings.json'
+    viejo = f'test ! -f /r/scripts/{NOMBRE_SCRIPT} || python3 -S /r/scripts/{NOMBRE_SCRIPT}'
+    asegurar_hooks_provenance(str(p), viejo)
+    nuevo = hooks_cli.comando_hook('/r', sistema='posix')
+    assert asegurar_hooks_provenance(str(p), nuevo) is True
+    for evento, grupos in _leer(p)['hooks'].items():
+        cmds = [h['command'] for g in grupos for h in g['hooks']]
+        assert cmds == [nuevo], (evento, cmds)
+
+
+def test_reinstalar_el_session_hook_reemplaza_el_viejo(tmp_path):
+    from plotspace.routers.terminals import asegurar_session_hook
+    p = tmp_path / 'settings.json'
+    viejo = f'test ! -f /r/scripts/{hooks_cli.SCRIPT_SESSION} || python3 /r/scripts/{hooks_cli.SCRIPT_SESSION}'
+    asegurar_session_hook(str(p), viejo)
+    nuevo = hooks_cli.comando_session_hook('/r', sistema='posix')
+    assert asegurar_session_hook(str(p), nuevo) is True
+    cmds = [h['command'] for g in _leer(p)['hooks']['SessionStart'] for h in g['hooks']]
+    assert cmds == [nuevo]
 
 
 def test_ruta_con_espacios_en_unix(tmp_path):

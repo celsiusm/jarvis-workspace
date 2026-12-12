@@ -74,7 +74,7 @@ source venv/bin/activate
 LOG='data/uvicorn.log'
 [ -f "$LOG" ] && [ "$(stat -c%s "$LOG" 2>/dev/null || echo 0)" -gt 5242880 ] && mv -f "$LOG" "$LOG.1"
 setsid nohup python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000 \
-  --loop asyncio >>"$LOG" 2>&1 </dev/null &
+  --loop asyncio --no-access-log >>"$LOG" 2>&1 </dev/null &
 if esperar_arriba; then
   echo "[reiniciar-server] done: server up (logs in $LOG)"
   exit 0

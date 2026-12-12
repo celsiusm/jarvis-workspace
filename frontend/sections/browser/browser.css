@@ -68,10 +68,18 @@
 .br-omni input { flex: 1; min-width: 0; background: none; border: 0; outline: none;
   color: var(--ob-fg-0); font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); caret-color: var(--ob-accent-fg); }
 .br-omni input::placeholder { color: var(--ob-fg-4); font-family: var(--font-ui); }
-.br-disp { flex: none; margin-left: var(--sp-1); }
-.br-disp > button { padding: 0 var(--sp-1_5); }
-.br-disp svg { width: 14px; height: 14px; }
-@container (max-width: 300px) { .br-disp { display: none; } }
+/* device size: ONE menu button (three buttons left the URL ~50 px in a 360 px dock) */
+.br-disp-btn.activo { color: var(--ob-fg-0); background: var(--ob-active); }
+/* narrow docks: the URL keeps the room — forward and the size button step aside */
+@container (max-width: 300px) { .br-disp-btn, #br-fwd { display: none; } }
+
+/* B4: «install Chromium» panel — the command in a mono box + copy */
+.br-cmd { display: flex; align-items: center; gap: var(--sp-2); max-width: 100%; margin-top: var(--sp-2);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border: 1px solid var(--ob-line-2);
+  border-radius: var(--radius-sm); background: var(--ob-bg-2); }
+.br-cmd code { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow-x: auto;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1); scrollbar-width: thin; }
+.br-cmd .btn { flex: none; }
 
 /* suggestions dropdown: a §7.4 menu */
 .br-dd { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: var(--z-dropdown);

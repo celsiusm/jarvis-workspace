@@ -10,15 +10,21 @@
 #
 # Claude passes a JSON over stdin: {session_id, transcript_path, cwd, source, ...}.
 # The hook only acts if it runs inside a Jarvis terminal (JARVIS_TERMINAL_ID
-# in the env, which Jarvis sets in the tmux session). ABSOLUTE best-effort: any
-# error is swallowed silently — a hook must never break claude's startup.
+# in the env, which Jarvis sets in the tmux session; fallback: a tmux session
+# named jarvis_<id>). Outside Jarvis the installed command's shell guard exits
+# before python starts. ABSOLUTE best-effort: any error is swallowed silently —
+# a hook must never break claude's startup.
 import json
 import os
 import sys
 
 
 def main() -> None:
-    tid = os.environ.get("JARVIS_TERMINAL_ID")
+    try:
+        from jarvis_ops_hook import tid_de_jarvis    # same folder
+        tid = tid_de_jarvis()
+    except Exception:
+        tid = os.environ.get("JARVIS_TERMINAL_ID")
     if not tid:
         return  # normal claude outside Jarvis → no-op
     try:

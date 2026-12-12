@@ -3,8 +3,7 @@
 La sección «Agentes» (frontend/sections/agentes/) habla sólo con este router:
   · CRUD del agente (identidad, instrucciones, modelo, carpeta, permisos)
   · la conversación: enviar, parar, cola (quitar · enviar ya), aprobar
-  · la computadora: estado, tomar/devolver el control, vista en vivo por WS,
-    captura de la pantalla de la persona
+  · la computadora: estado, tomar/devolver el control, vista en vivo por WS
   · el puente MCP de cada agente (`/mcp/herramientas`, `/mcp/llamar`), con
     token propio por agente — es lo único que el CLI headless puede tocar.
 El motor (colas, turnos, aprobaciones) vive en core/agentes.py.
@@ -21,17 +20,17 @@ from plotspace.core import proveedores as PV
 from plotspace.core.agentes_escritorio import escritorios
 from plotspace.core.agentes_pc import backend_pantalla, computadoras
 from plotspace.core.events import broadcaster
+from plotspace.core.idioma_ui import L
 
 router = APIRouter(tags=['agentes'])
 motor = A.motor
 motor.emitir = broadcaster.broadcast_global
 
 
-
 def _agente(aid) -> dict:
     a = A.obtener(aid)
     if not a:
-        raise HTTPException(404, 'No existe ese agente.')
+        raise HTTPException(404, L('No existe ese agente.', 'No such agent.'))
     return a
 
 
@@ -56,15 +55,6 @@ async def opciones():
             'motores': [{'id': c, 'nombre': M.NOMBRES[c], 'instalado': M.instalado(c)} for c in M.MOTORES],
             'pantalla': backend_pantalla(), 'carpeta_base': A.CARPETA_BASE,
             'categorias': list(A.F.CATEGORIAS), 'permisos_defecto': A.F.PERMISOS_DEFECTO}
-
-
-@router.get('/api/bots/modelos')
-async def modelos(cli: str = 'claude', refrescar: bool = False):
-    """Los modelos del motor: Claude (fijos) u OpenCode (`opencode models`, los
-    gratis primero — DeepSeek Flash Free, etc.)."""
-    if cli not in M.MOTORES:
-        raise HTTPException(400, 'Motor desconocido.')
-    return await asyncio.to_thread(M.modelos, cli, refrescar)
 
 
 @router.get('/api/bots/modelos/todos')
@@ -106,7 +96,7 @@ async def proveedor_guardar(pid: str, datos: dict = Body(...)):
 @router.delete('/api/bots/proveedores/{pid}')
 async def proveedor_borrar(pid: str):
     if not await asyncio.to_thread(PV.borrar, pid):
-        raise HTTPException(404, 'Esa compañía no estaba conectada desde Jarvis.')
+        raise HTTPException(404, L('Esa compañía no estaba conectada desde Jarvis.', 'That company was not connected from Jarvis.'))
     return {'ok': True}
 
 
@@ -220,21 +210,21 @@ async def leido(aid: int):
 @router.delete('/api/bots/{aid}/cola/{mid}')
 async def quitar_de_cola(aid: int, mid: int):
     if not await motor.quitar_de_cola(aid, mid):
-        raise HTTPException(404, 'Ese mensaje ya no está en la cola.')
+        raise HTTPException(404, L('Ese mensaje ya no está en la cola.', 'That message is no longer in the queue.'))
     return {'ok': True}
 
 
 @router.post('/api/bots/{aid}/cola/{mid}/ya')
 async def enviar_ya(aid: int, mid: int):
     if not await motor.enviar_ya(aid, mid):
-        raise HTTPException(404, 'Ese mensaje ya no está en la cola.')
+        raise HTTPException(404, L('Ese mensaje ya no está en la cola.', 'That message is no longer in the queue.'))
     return {'ok': True}
 
 
 @router.post('/api/bots/{aid}/aprobaciones/{apid}')
 async def aprobar(aid: int, apid: str, datos: dict = Body(...)):
     if not motor.responder(aid, apid, str(datos.get('decision') or ''), str(datos.get('motivo') or '')):
-        raise HTTPException(404, 'Esa aprobación ya no está pendiente.')
+        raise HTTPException(404, L('Esa aprobación ya no está pendiente.', 'That approval is no longer pending.'))
     return {'ok': True}
 
 
@@ -243,7 +233,7 @@ async def memoria_agregar(aid: int, datos: dict = Body(...)):
     _agente(aid)
     texto = str(datos.get('texto') or '').strip()[:500]
     if not texto:
-        raise HTTPException(400, 'El recuerdo está vacío.')
+        raise HTTPException(400, L('El recuerdo está vacío.', 'The memory is empty.'))
     import secrets
     mem = A.memoria(aid) + [{'id': secrets.token_hex(3), 'texto': texto, 'ts': A.ahora_iso()}]
     A.guardar_memoria(aid, mem)
@@ -280,21 +270,6 @@ async def control(aid: int, datos: dict = Body(...)):
     await broadcaster.broadcast_global({'type': 'agente_control', 'agente_id': aid, 'quien': obj.control,
                                         'fuente': fuente})
     return {'quien': obj.control, 'fuente': fuente}
-
-
-@router.get('/api/bots/{aid}/escritorio')
-async def escritorio(aid: int):
-    """Una captura de la pantalla de la persona (vista «Computadora» del panel)."""
-    a = _agente(aid)
-    if not a['computadora']:
-        raise HTTPException(403, 'Este agente no usa la computadora.')
-    if not backend_pantalla():
-        raise HTTPException(409, 'No hay cómo capturar la pantalla en esta máquina.')
-    try:
-        img, w, h = await computadoras.pantalla.capturar()
-    except Exception as e:
-        raise HTTPException(500, str(e)[:300])
-    return {'img': img, 'w': w, 'h': h}
 
 
 @router.websocket('/ws/bots/{aid}/pantalla')
@@ -364,7 +339,7 @@ async def ws_pantalla(websocket: WebSocket, aid: int):
 
 def _token_ok(aid: int, request: Request):
     if not motor.token_valido(aid, request.headers.get('x-jarvis-agente')):
-        raise HTTPException(403, 'Token de agente inválido.')
+        raise HTTPException(403, L('Token de agente inválido.', 'Invalid agent token.'))
 
 
 @router.get('/api/bots/{aid}/mcp/herramientas')

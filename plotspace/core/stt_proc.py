@@ -30,8 +30,42 @@ import asyncio
 import json
 import os
 import sys
+import time
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# A worker whose model load FAILED is not respawned for this long: before, the
+# next prewarm (fired by any mouse move) spawned it again — one Python +
+# onnxruntime process per minute, forever, each retrying the model download.
+BACKOFF_FALLO_S = 600.0
+
+
+class CargaFallida(RuntimeError):
+    """The STT model could not be loaded (and we are inside the back-off
+    window). `codigo` says why: sin_motor_local · sin_whisper · descarga · otro."""
+
+    def __init__(self, codigo: str, error: str = ''):
+        super().__init__(error or codigo)
+        self.codigo = codigo or 'otro'
+        self.error = error or ''
+
+
+def clasificar_error_carga(exc) -> str:
+    """Why the model load failed, as a short code the UI can explain. PURE.
+    - sin_motor_local: the local engine (onnx-asr / onnxruntime) is not installed
+    - sin_whisper: STT_MOTOR=whisper without faster-whisper installed
+    - descarga: the model could not be downloaded (offline, HuggingFace Hub)
+    - otro: anything else"""
+    txt = str(exc or '')
+    low = txt.lower()
+    if 'faster_whisper' in low or 'faster-whisper' in low:
+        return 'sin_whisper'
+    if isinstance(exc, ImportError) or 'no module named' in low:
+        return 'sin_motor_local'
+    if any(k in low for k in ('huggingface', 'hub', 'connection', 'resolve', 'network',
+                               'timed out', 'offline', 'urlopen')):
+        return 'descarga'
+    return 'otro'
 
 
 # ─── Lado worker (proceso hijo: python -m plotspace.core.stt_proc) ─────────────
@@ -80,7 +114,8 @@ def main() -> int:
     try:
         modelo = voice._cargar_whisper()
     except Exception as e:
-        emitir({'ev': 'error_carga', 'error': str(e)[:500]})
+        emitir({'ev': 'error_carga', 'codigo': clasificar_error_carga(e),
+                'error': str(e)[:500]})
         return 1
     emitir({'ev': 'listo',
             'motor': 'whisper' if hasattr(modelo, 'transcribe') else 'parakeet'})
@@ -104,9 +139,10 @@ _CMD_WORKER = [sys.executable, '-m', 'plotspace.core.stt_proc']
 
 class WorkerSTT:
     """Maneja UN worker STT: spawn perezoso, requests con future por id,
-    respawn tras muerte, kill por ocio. Toda la clase vive en el event loop."""
+    respawn tras muerte, kill por ocio. Toda la clase vive en el event loop.
+    A failed model load arms a back-off (BACKOFF_FALLO_S): no respawn inside it."""
 
-    def __init__(self, cmd=None):
+    def __init__(self, cmd=None, backoff_s: float = None):
         self._cmd = cmd or _CMD_WORKER
         self._proc = None            # asyncio.subprocess.Process | None
         self._listo = False
@@ -114,6 +150,19 @@ class WorkerSTT:
         self._prox_id = 1
         self._lock = None            # asyncio.Lock perezoso (spawn/kill/envío)
         self._reader = None
+        self._backoff_s = BACKOFF_FALLO_S if backoff_s is None else backoff_s
+        self._fallo = None           # {'codigo', 'error', 'hasta'} of the last failed load
+
+    def fallo_reciente(self):
+        """The last load failure while its back-off window is open, else None."""
+        f = self._fallo
+        if f and time.monotonic() < f.get('hasta', 0.0):
+            return f
+        return None
+
+    def olvidar_fallo(self):
+        """Allow a retry now (e.g. the person installed the engine)."""
+        self._fallo = None
 
     def _asegurar_lock(self):
         if self._lock is None:
@@ -138,6 +187,9 @@ class WorkerSTT:
         async with self._asegurar_lock():
             if self.vivo:
                 return
+            f = self.fallo_reciente()
+            if f:
+                raise CargaFallida(f.get('codigo') or 'otro', f.get('error') or '')
             self._listo = False
             pendientes: dict = {}
             self._pendientes = pendientes
@@ -166,11 +218,16 @@ class WorkerSTT:
                 ev = msg.get('ev')
                 if ev == 'listo':
                     self._listo = True
+                    self._fallo = None
                     print(f"[stt-proc] worker STT listo (motor {msg.get('motor')}, "
                           f"pid {proc.pid})")
                 elif ev == 'error_carga':
-                    print(f"[stt-proc] la carga del modelo en el worker falló: "
-                          f"{msg.get('error')}")
+                    self._fallo = {'codigo': msg.get('codigo') or 'otro',
+                                   'error': msg.get('error') or '',
+                                   'hasta': time.monotonic() + self._backoff_s}
+                    print(f"[stt-proc] la carga del modelo en el worker falló "
+                          f"({self._fallo['codigo']}): {msg.get('error')} — "
+                          f"no se reintenta por {int(self._backoff_s)}s")
                 elif 'id' in msg:
                     fut = pendientes.pop(msg['id'], None)
                     if fut is not None and not fut.done():
@@ -183,9 +240,11 @@ class WorkerSTT:
             if self._proc is proc:
                 self._proc = None
                 self._listo = False
+            f = self.fallo_reciente()
             for fut in pendientes.values():
                 if not fut.done():
-                    fut.set_exception(RuntimeError('el worker STT murió'))
+                    fut.set_exception(CargaFallida(f['codigo'], f['error']) if f
+                                      else RuntimeError('el worker STT murió'))
             pendientes.clear()
 
     async def transcribir(self, wav: str, translate: bool, timeout: float = 180.0):

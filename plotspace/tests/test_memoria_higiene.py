@@ -137,32 +137,58 @@ def test_put_bumpea_actualizado_en_disco():
 # ─── Categorías: parser + INDEX agrupado ─────────────────────────────────────
 
 def test_parser_lee_categoria_explicita():
-    p = mem._parsear('x', '---\ntitulo: T\ncategoria: terminales\n---\ncuerpo')
-    assert p['categoria'] == 'terminales'
+    p = mem._parsear('x', '---\ntitulo: T\ncategoria: backend\n---\ncuerpo')
+    assert p['categoria'] == 'backend'
 
 
 def test_parser_autoclasifica_si_falta_categoria():
-    p = mem._parsear('preview-pestanas', '---\ntitulo: T\ntags: [preview]\n---\ncuerpo')
-    assert p['categoria'] == 'preview'
+    p = mem._parsear('docker-compose-arranque', '---\ntitulo: T\ntags: [deploy]\n---\ncuerpo')
+    assert p['categoria'] == 'infra'
     # y marca que fue inferida (no explícita) para que el lint la pueda señalar
     assert p['categoria_explicita'] is False
 
 
 def test_index_agrupado_por_categoria():
     with tempfile.TemporaryDirectory() as d:
-        _crear_memoria(d, 'mem-term', titulo='Cosa de terminal',
-                       extra_front='categoria: terminales\n')
-        _crear_memoria(d, 'mem-voz', titulo='Cosa de voz',
-                       extra_front='categoria: voz\n')
+        _crear_memoria(d, 'mem-term', titulo='Cosa de backend',
+                       extra_front='categoria: backend\n')
+        _crear_memoria(d, 'mem-voz', titulo='Cosa de datos',
+                       extra_front='categoria: datos\n')
         mem._regenerar_index(d)
         idx = open(os.path.join(d, '.jarvis', 'memory', 'INDEX.md')).read()
         # encabezados de categoría presentes
-        assert mem.mcat.NOMBRE['terminales'] in idx
-        assert mem.mcat.NOMBRE['voz'] in idx
-        # cada memoria bajo su encabezado (terminales aparece antes que voz en ORDEN)
+        assert mem.mcat.nombre('backend') in idx
+        assert mem.mcat.nombre('datos') in idx
+        # cada memoria bajo su encabezado (backend aparece antes que datos en el orden)
         assert idx.index('mem-term') < idx.index('mem-voz')
-        # el encabezado de terminales viene antes que su memoria
-        assert idx.index(mem.mcat.NOMBRE['terminales']) < idx.index('mem-term')
+        # el encabezado de backend viene antes que su memoria
+        assert idx.index(mem.mcat.nombre('backend')) < idx.index('mem-term')
+
+
+def test_index_con_las_categorias_del_proyecto():
+    """El INDEX agrupa con la lista del PROYECTO (.jarvis/categorias.json)."""
+    import json
+    with tempfile.TemporaryDirectory() as d:
+        _crear_memoria(d, 'mem-tmux', titulo='Cosa de tmux', extra_front='categoria: terminales\n')
+        with open(os.path.join(d, '.jarvis', 'categorias.json'), 'w') as f:
+            json.dump([{'id': 'terminales', 'nombre': 'Terminals & tmux', 'keywords': ['tmux']}], f)
+        mem._regenerar_index(d)
+        idx = open(os.path.join(d, '.jarvis', 'memory', 'INDEX.md')).read()
+        assert '## Terminals & tmux (1)' in idx
+
+
+def test_asegurar_memoria_no_siembra_la_memoria_global_y_el_index_no_miente(tmp_path):
+    """Las notas del dueño (en castellano, de WSL) ya no se escriben en los
+    proyectos de nadie; y el INDEX se rehace en el momento: decía «Vacía
+    todavía» con el scan ya escrito hasta que pasaba el janitor (B8)."""
+    (tmp_path / 'package.json').write_text('{"scripts": {"dev": "vite"}, '
+                                           '"devDependencies": {"vite": "5"}}')
+    mem.asegurar_memoria_proyecto(str(tmp_path))
+    mdir = tmp_path / '.jarvis' / 'memory'
+    notas = sorted(p.name for p in mdir.iterdir())
+    assert notas == ['INDEX.md', 'stack-y-comandos.md'], notas
+    idx = (mdir / 'INDEX.md').read_text()
+    assert 'stack-y-comandos' in idx and 'Vacía' not in idx
 
 
 # ─── Estado `archivo`: fuera del INDEX y del recall, sin borrar ──────────────

@@ -41,7 +41,7 @@ def test_memoria_creada_pasa_el_guard():
     r = client.post(f"/api/projects/{pid}/memory", json={
         'titulo': 'Xterm pierde el foco al maximizar',
         'contenido': '\n\n  El canvas se re-crea y hay que refitear.\nDetalle extra.\n',
-        'tags': ['terminal', 'xterm'],
+        'tags': ['frontend', 'css'],
     })
     assert r.status_code == 201, r.text
     slug = r.json()['slug']
@@ -50,7 +50,7 @@ def test_memoria_creada_pasa_el_guard():
     front = _FRONT_RE.match(src).group(1)
     campos = dict(l.split(':', 1) for l in front.splitlines())
     assert campos['resumen'].strip() == 'El canvas se re-crea y hay que refitear.'
-    assert campos['categoria'].strip() == 'terminales', front
+    assert campos['categoria'].strip() == 'frontend', front
     assert campos['estado'].strip() == 'vigente'
     assert campos['actualizado'].strip() == campos['creado'].strip()
 
@@ -97,7 +97,7 @@ def test_categoria_elegida_en_la_ui_gana_a_la_inferida():
     assert 'categoria: entorno' in front
     # an unknown id falls back to the inference (never writes garbage)
     r = client.post(f"/api/projects/{pid}/memory", json={
-        'titulo': 'Xterm y el foco al maximizar', 'tags': ['xterm'], 'categoria': 'inventada\nestado: x'})
+        'titulo': 'Xterm y el foco al maximizar', 'tags': ['react'], 'categoria': 'inventada\nestado: x'})
     assert r.status_code == 201, r.text
     front = _FRONT_RE.match(_leer(d, r.json()['slug'])).group(1)
-    assert 'categoria: terminales' in front and 'inventada' not in front
+    assert 'categoria: frontend' in front and 'inventada' not in front

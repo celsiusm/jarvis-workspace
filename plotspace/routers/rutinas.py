@@ -1,14 +1,13 @@
 """JARVIS — API de las Rutinas y Vigilancias de los Agentes.
 
   /api/bots/{aid}/rutinas          lista · crear (horario, una_vez, webhook, correo, pagina)
-  /api/bots/{aid}/vigilancias      las rutinas correo/página del agente + sus últimos hallazgos
   /api/rutinas/{rid}               ver · editar (el disparador no cambia) · borrar
   /api/rutinas/{rid}/ejecuciones   «Ejecutar ahora» / Probar (202) · las últimas 20
   /api/rutinas/{rid}/webhook       URL nueva (el token se ve UNA vez)
   /api/rutinas/{rid}/hallazgos     lo último que encontró una vigilancia
   /api/rutinas/proximas            «Próximas» de todos los agentes (Grok Upcoming)
   /api/rutinas/vista-previa        un cron o una fecha → palabras + las próximas 5
-  /api/rutinas/zona                la zona horaria de la persona (la manda el navegador)
+  /api/rutinas/zona                PUT: la zona horaria de la persona (la manda el navegador)
   /api/correo/proveedores          Gmail, iCloud, … con la ayuda de cada uno
   /api/correo/conexiones[/{cid}]   bandejas IMAP: crear (con contraseña de aplicación,
                                    que nunca vuelve), editar, borrar, probar
@@ -80,32 +79,12 @@ async def crear(aid: int, request: Request, datos: dict = Body(...)):
     return _con_url(request, r, token)
 
 
-@router.get('/api/bots/{aid}/vigilancias')
-async def vigilancias(aid: int, n: int = 20):
-    """Las rutinas que vigilan (correo / página) y sus últimos hallazgos."""
-    _agente(aid)
-    return {'vigilancias': [R.dto(r) for r in R.listar(aid, disparadores=R.VIGILANCIAS)],
-            'hallazgos': V.hallazgos(aid=aid, n=n)}
-
-
-@router.post('/api/bots/{aid}/vigilancias', status_code=201)
-async def crear_vigilancia(aid: int, request: Request, datos: dict = Body(...)):
-    if str(datos.get('disparador') or '') not in R.VIGILANCIAS:
-        raise HTTPException(400, L('Una vigilancia es de correo o de página.', 'A watch is for mail or a page.'))
-    return await crear(aid, request, datos)
-
-
 # ─── Una rutina ───────────────────────────────────────────────────────────────
 # (Las rutas fijas van ANTES de /api/rutinas/{rid}.)
 
 @router.get('/api/rutinas/proximas')
 async def proximas(n: int = 20):
     return {'proximas': R.proximas(n)}
-
-
-@router.get('/api/rutinas/zona')
-async def ver_zona():
-    return {'zona': R.zona_persona(), 'sistema': R.zona_sistema()}
 
 
 @router.put('/api/rutinas/zona')
@@ -132,6 +111,9 @@ async def vista_previa(datos: dict = Body(...)):
                     'proximas_texto': {'es': [C.fecha_corta(x, zona, 'es') for x in ts],
                                        'en': [C.fecha_corta(x, zona, 'en') for x in ts]}}
         c = C.parsear(datos.get('cron'))
+        demasiado = R.motivo_frecuencia(c)
+        if demasiado:
+            return {'valido': False, 'error': demasiado}
         ts = C.proximas(c, zona, R.ahora(), 5)
     except C.CronInvalido as e:
         return {'valido': False, 'error': L(e.es, e.en)}

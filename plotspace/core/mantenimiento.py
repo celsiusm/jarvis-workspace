@@ -284,8 +284,10 @@ def mantener_memorias() -> dict:
         if not os.path.isdir(os.path.join(ruta or '', '.jarvis', 'memory')):
             continue
         # Salud que EJECUTA (solo lo reversible): cuarentena vencida + gracia,
-        # sin uso registrado → estado: archivo automático. Flag para apagarlo.
-        if os.environ.get('MEMORIA_AUTOARCHIVO', 'on').lower() != 'off':
+        # sin uso registrado → estado: archivo automático. APAGADO por
+        # default (MEMORIA_AUTOARCHIVO=on lo prende): el janitor no reescribe
+        # solo archivos en los repos de la gente.
+        if os.environ.get('MEMORIA_AUTOARCHIVO', 'off').lower() in ('on', '1', 'true', 'yes'):
             try:
                 from plotspace.core.memoria_lint import auto_archivar
                 from plotspace.routers.memory import _slugs_usados

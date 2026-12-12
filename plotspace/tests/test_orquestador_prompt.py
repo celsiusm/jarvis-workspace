@@ -29,8 +29,8 @@ def test_tope_de_terminales_es_el_real():
 
 def test_no_dice_que_el_orquestador_commitea():
     # El orquestador NO commitea: commitea cada agente.
-    assert 'vos commiteás' not in SYSTEM_PROMPT
-    assert 'commitean' in SYSTEM_PROMPT
+    assert 'you never commit or merge' in SYSTEM_PROMPT
+    assert 'commit their own work' in SYSTEM_PROMPT
 
 
 def test_clis_completos():
@@ -65,7 +65,35 @@ def test_tarea_del_agente_lleva_el_cierre_sentinel():
 def test_tarea_del_agente_lleva_su_territorio():
     tarea = _tarea_para_agente('hacer X', ['src/a.py', 'src/b/*'], 7)
     assert 'src/a.py, src/b/*' in tarea
-    assert 'EXCLUSIVA' in tarea
+    assert 'exclusive' in tarea
+
+
+# ─── Tamaño y forma: viaja entero en CADA mensaje del chat ───────────────────
+
+def test_el_prompt_fijo_entra_en_8_kb():
+    from plotspace.routers.orchestrator import _system_prompt_cli
+    assert len(_system_prompt_cli().encode()) <= 8192
+
+
+def test_sin_decoracion_y_pocos_ejemplos():
+    assert '═' not in SYSTEM_PROMPT and '══' not in SYSTEM_PROMPT
+    assert SYSTEM_PROMPT.count('\nUser: ') <= 3
+
+
+def test_la_plantilla_de_la_tarea_es_en_ingles():
+    for titulo in ('Goal:', 'You may edit:', 'Do not touch:', 'Done when:', 'Preview:'):
+        assert titulo in SYSTEM_PROMPT, titulo
+    for viejo in ('OBJETIVO', 'PERMITIDO', 'PROHIBIDO', 'CRITERIO DE ÉXITO'):
+        assert viejo not in SYSTEM_PROMPT, viejo
+
+
+def test_conserva_las_reglas():
+    p = SYSTEM_PROMPT
+    for regla in ('INDEPENDENT', 'EXCLUSIVE', 'Reuse before creating', 'SEQUENTIAL',
+                  'es_respuesta', 'ONE concrete question', '[Idioma]', 'Port 3000',
+                  'localhost menu', 'Never escalate without diagnosing', 'image',
+                  'JARVIS from Iron Man', 'sir'):
+        assert regla in p, regla
 
 
 # ─── El motor de workflows ya no existe (2026-09-28) ─────────────────────────

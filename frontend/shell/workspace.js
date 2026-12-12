@@ -190,15 +190,11 @@ const _MAX_REVIVIDAS_REC = 3;   // mic muerto de verdad: no loopear re-abriéndo
 // AL INSTANTE al saltar a otra app — la ventana caliente solo corre en foco.
 let _micStream    = null;
 let _micWarmTimer = 0;
-let _micReleaseDeadline = 0;   // Date.now() en que vence la ventana caliente vigente
 const _MIC_WARM_MS = 60_000;
-// Mic pre-calentado (abierto sin dictar aún): se suelta antes que la ventana
-// post-dictado, para no dejar el indicador "grabando" del SO prendido de gusto.
-// Cubre el "apreté y ya me escucha" del primer PTT sin retener el dispositivo.
-// 8s→15s (pedido 2026-07-10: "que escuche desde el primer momento") + re-armado
-// por ACTIVIDAD (ver _instalarLiberacionMicCicloVida): mientras usás el
-// workspace el mic queda listo, y se suelta ~15s después de la última actividad.
-const _MIC_PRECALENTADO_MS = 15_000;
+// The mic opens ONLY when the voice key is pressed (never on load, focus or
+// mouse activity: a stranger got a mic-permission prompt and the OS «mic in
+// use» light before touching voice). After a dictation it stays warm
+// _MIC_WARM_MS so a quick re-hold is instant, then it is released.
 let eventsWs      = null;
 let ttsActivo     = false;
 
@@ -523,7 +519,8 @@ function conectarEventosWs() {
     // queda a cargo de `agente_termino` (quietud real del pane, agent_watch) y del
     // TASK_DONE del protocolo. Este evento solo re-chequea el banner "Actualizar
     // ahora" (que SÍ se basa en commits).
-    if (data.type === 'codigo_commiteado') {
+    if (data.type === 'codigo_commiteado' || data.type === 'actualizacion_disponible') {
+      // actualizacion_disponible = fe_watch found new commits upstream (public install).
       window.JarvisUpdater?.chequear?.();
       return;
     }
@@ -606,6 +603,7 @@ function conectarEventosWs() {
       // salta entre commits ni en pausas de pensamiento). Esta es LA señal de
       // "terminó todo", no el commit. Acorde ascendente.
       _faseTerminales[data.terminal_id] = 'quieto';
+      _trabWs.delete(String(data.terminal_id));
       document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.remove('t-trabajando');
       _sonarFinDedup(data.terminal_id);
       _marcarAviso(data.terminal_id, 'fin');
@@ -618,6 +616,7 @@ function conectarEventosWs() {
       // El agente quedó esperando una respuesta del usuario (prompt y/n,
       // permiso) — mismas notas graves de atención que TASK_BLOCKED.
       _faseTerminales[data.terminal_id] = 'quieto';
+      _trabWs.delete(String(data.terminal_id));
       document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.remove('t-trabajando');
       sonarEventoTarea('TASK_BLOCKED');
       _marcarAviso(data.terminal_id, 'espera');
@@ -643,8 +642,9 @@ function conectarEventosWs() {
     } else if (data.type === 'agente_trabajando') {
       // El agente retomó actividad: el aura vieja ya no informa nada.
       _faseTerminales[data.terminal_id] = 'trabajando';
-      // Marca la card como "trabajando" → el brillo líquido del chrome se anima
-      // SOLO mientras el agente trabaja (pedido del usuario 2026-07-06).
+      _trabWs.set(String(data.terminal_id), { noDesde: 0 });
+      // Marca la card como "trabajando" (spinner del logo) SOLO mientras el
+      // agente trabaja; el poll de /api/agentes la reconcilia por nivel.
       document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.add('t-trabajando');
       window.TerminalAura?.apagar?.(data.terminal_id);
       // Y si el banner de update estaba visible, se esconde al toque.
@@ -905,10 +905,17 @@ async function _reproducirBase64(audio_b64) {
 }
 
 async function reproducirBienvenida() {
+  // Opt-in (⚙ → Voz → «Saludo hablado al abrir», off by default): no speech
+  // service call on a normal load. The server caches the audio on disk, so
+  // even when it's on, edge-tts runs once per phrase and voice.
+  if (!_VOZ.saludo()) return;
   try {
     // El saludo HABLADO sigue el idioma de la UI (voz + texto en/es).
     const lang = window.JarvisI18n?.lang?.() || 'es';
-    const res = await fetch('/api/voice/welcome?lang=' + lang);
+    const res = await fetch('/api/voice/welcome', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang }),
+    });
     if (!res.ok) return;
     const data = await res.json();
     await _reproducirBase64(data.audio_base64);
@@ -1002,13 +1009,16 @@ async function inicializar() {
     fetch('/api/cuentas', { credentials: 'same-origin' }).catch(() => {});
 
     // ?agentes=1: proyecto recién agregado desde la bienvenida → poner terminales
+    // The clean project URL (?id=, keeping &qa=1) so a reload reopens THIS
+    // project, not the «Nuevo proyecto» flow (B9).
+    const _urlProyecto = () => window.JarvisShell?.url?.('proyecto', projectId) ?? `/workspace?id=${projectId}`;
     if (new URLSearchParams(location.search).get('agentes') === '1') {
-      history.replaceState({ projectId }, '', `/workspace?id=${projectId}`);
+      history.replaceState({ projectId }, '', _urlProyecto());
       if (terminales.size === 0) setTimeout(_abrirQuickPicker, 300);
     }
     // ?launcher=nuevo (desde la home): abrir «Nuevo proyecto»
     if (new URLSearchParams(location.search).get('launcher') === 'nuevo') {
-      history.replaceState({ projectId }, '', `/workspace?id=${projectId}`);
+      history.replaceState({ projectId }, '', _urlProyecto());
       setTimeout(() => abrirLauncher(), 150);
     }
 
@@ -1104,11 +1114,11 @@ async function inicializar() {
     // Si "Traducir a inglés" ya está activado, pre-descargar el modelo on-device.
     if (_VOZ.traducir()) _precargarTraductorChrome();
 
-    // «Nuevo agente» (Ctrl+\ — configurable)
+    // «Nueva terminal» (Ctrl+\ — configurable)
     window.QuickPicker?.init({ onPick: _quickCrearTerminal });
 
     // Estado de instalación de CLIs AL ARRANCAR: queda cacheado en
-    // window.JarvisClisEstado para que «Nuevo agente» pinte el aviso
+    // window.JarvisClisEstado para que «Nueva terminal» pinte el aviso
     // "Falta instalar" al instante cuando se abra (sin el "1 segundo de nada").
     _cargarEstadoClis();
 
@@ -1213,7 +1223,7 @@ function _sbTonoDe(p) {
 
 // AURA + figura de grilla = "este workspace tiene agentes trabajando" (la fila
 // NO cambia de tamaño). La prende/apaga el evento global `proyecto_trabajo`
-// (agent_watch) + el reconciliador de 3s.
+// (agent_watch) + el nivel del poll de /api/agentes (_aplicarNivelesVivos).
 // HISTÉRESIS del repliegue (pedido 2026-07-12): agent_watch apaga a los ~16s de
 // panes quietos, pero una tarea real tiene pausas más largas (test silencioso,
 // prompt de permiso, agente pensando) → el aura "parpadeaba" en medio del
@@ -1612,6 +1622,7 @@ function _sbRowById(id) {
   return elSidebarNav?.querySelector(`.sb-row[data-id="${CSS.escape(String(id))}"]`);
 }
 async function _sbFetchTree(id) {
+  if (id == null || id === '' || id === 'null') return null;   // no workspace open (?agente=…)
   if (_sbTreeCache[id]) return _sbTreeCache[id];
   try {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/files/tree`);
@@ -1908,8 +1919,8 @@ function actualizarSidebarBadge(count) {
 // ─── Atención entre proyectos (core/atencion.py → shared/atencion.js) ───
 // Agentes de OTROS proyectos que esperan respuesta / se bloquearon / fallaron /
 // se quedaron sin cuota: la fila de su proyecto se marca (contador ámbar + la
-// lista en el tooltip). Llega por NIVEL en el poll de /api/projects/working
-// (self-healing) y al instante por el WS global `proyecto_atencion`. El proyecto
+// lista en el tooltip). Llega por NIVEL en el poll de /api/agentes
+// (_aplicarNivelesVivos, self-healing) y al instante por el WS global `proyecto_atencion`. El proyecto
 // que estás mirando no se marca: ahí avisan sus propias cards.
 let _sbAtencionRaw = {};   // {pid: [avisos]} tal cual el server (incluye el activo)
 function _sbAplicarAtencion() {
@@ -1936,7 +1947,7 @@ function _sbAbrirContextMenu(x, y, projId) {
   const run = (accion) => () => _sbEjecutarAccion(accion, projId);
   window.ui.menu({ x, y }, [
     { label: _sbT('Abrir'), icon: 'folder', onSelect: () => _irAProyecto(projId) },
-    { label: _sbT('Nuevo agente aquí'), icon: 'terminal', onSelect: async () => { await _irAProyecto(projId); _abrirQuickPicker(); } },
+    { label: _sbT('Nueva terminal aquí'), icon: 'terminal', onSelect: async () => { await _irAProyecto(projId); _abrirQuickPicker(); } },
     '-',
     p.seccion !== 'pinned'
       ? { label: _sbT('Fijar arriba'), icon: 'pin', onSelect: run('pin') }
@@ -2053,7 +2064,7 @@ document.addEventListener('keydown', (e) => {
   // Rebinding a shortcut (Settings → Teclado): the chord belongs to the capture,
   // which refuses the taken ones — Ctrl+K used to open the palette instead.
   // A modal dialog is modal for the keyboard too: Ctrl+. used to stack a second
-  // «Nuevo agente» dialog and Ctrl+, opened Settings under it (Esc then did nothing).
+  // «Nueva terminal» dialog and Ctrl+, opened Settings under it (Esc then did nothing).
   if (_capturando) return;
   if (_hayDialogo()) { if (e.key === 'p' || e.key === 'P') e.preventDefault(); return; }   // no print dialog either
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
@@ -2217,11 +2228,13 @@ async function cambiarProyecto(nuevoId) {
 
 // ─── Saltos desde el sidebar (Bandeja · Recientes · Agentes · Nuevo proyecto) ──
 // Ir a un proyecto. Con {nuevo: true} (recién agregado): si todavía no tiene
-// terminales, abre «Nuevo agente» para ponerlas.
+// terminales, abre «Nueva terminal» para ponerlas.
 window.JarvisIrAProyecto = async (id, opts = {}) => {
   if (id == null) return;
   if (!projectId) {   // bienvenida sin workspace: no hay shell cargado, se navega
-    location.href = `/workspace?id=${encodeURIComponent(id)}${opts.nuevo ? '&agentes=1' : ''}`;
+    // (keeps ?qa=1: a QA browser that creates the first project must stay an observer)
+    const qa = new URLSearchParams(location.search).has('qa') ? '&qa=1' : '';
+    location.href = `/workspace?id=${encodeURIComponent(id)}${opts.nuevo ? '&agentes=1' : ''}${qa}`;
     return;
   }
   await cargarSidebar();   // el proyecto recién agregado tiene que estar en la lista
@@ -2345,95 +2358,46 @@ function _liberarMicStream(forzar = false) {
 // browser/OS no queda prendido para siempre. Se rearma en cada dictado.
 function _programarLiberacionMic() {
   if (_micWarmTimer) clearTimeout(_micWarmTimer);
-  _micReleaseDeadline = Date.now() + _MIC_WARM_MS;
   _micWarmTimer = setTimeout(_liberarMicStream, _MIC_WARM_MS);
 }
 
 // Liberar el mic AL INSTANTE cuando el usuario salta a otra app (la pestaña se oculta)
 // o descarga la página. Sin esto, la ventana caliente dejaba el dispositivo tomado hasta
 // que venciera el timer aunque el foco ya estuviera en otra app — un PTT jamás debe
-// retener el mic del sistema estando en segundo plano.
-// (Antes acá vivía un "pre-calentamiento" que abría el mic en el 1er gesto del usuario;
-// se eliminó: con la ventana caliente corta no aportaba y abría el dispositivo sin dictar.)
-// Pre-calentar el mic: abrir el stream ANTES del primer PTT para que apretar y
-// hablar sea instantáneo (el usuario sentía ~1s de arranque frío en el primer
-// hold). Se dispara al estar el workspace visible+enfocado, y se re-arma la
-// ventana caliente para no dejar el dispositivo tomado si al final no dicta.
-// Best-effort: si el permiso de mic aún no se otorgó, falla silencioso y el
-// primer PTT lo pide como siempre.
-let _precalentarPendiente = false;
-async function _precalentarMic() {
-  if (_micStream || _precalentarPendiente) return;
-  if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
-  _precalentarPendiente = true;
-  try {
-    await _obtenerMicStream();      // abre el dispositivo (paga el arranque acá, no en el PTT)
-    // Pre-calentado sin dictar: soltarlo relativamente pronto para no dejar el
-    // indicador "grabando" del sistema prendido de gusto. Un dictado real re-arma
-    // la ventana completa. Si al re-precalentar sigue vivo, este timer se pisa.
-    if (_micWarmTimer) clearTimeout(_micWarmTimer);
-    _micReleaseDeadline = Date.now() + _MIC_PRECALENTADO_MS;
-    _micWarmTimer = setTimeout(_liberarMicStream, _MIC_PRECALENTADO_MS);
-  } catch { /* sin permiso todavía: el 1er PTT lo pedirá */ }
-  finally { _precalentarPendiente = false; }
-}
-
+// retener el mic del sistema estando en segundo plano. Nothing here OPENS the mic:
+// that happens only in iniciarGrabacion (the voice key).
 function _instalarLiberacionMicCicloVida() {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      // Dictado FIJADO con la pestaña ocultándose: commitear (release normal:
-      // cola + gracia + envío) ANTES de soltar el stream — matarlo primero
-      // abortaría el recorder sin procesar lo ya dictado.
-      if (window.PttFijado?.alOcultarPestana({
-        fijado: _pttFijado, activo: !!_controlActive['mic-ptt'],
-      }) === 'enviar') {
-        const c = CONTROLS.find((x) => x.id === 'mic-ptt');
-        if (c) _triggerRelease(c);
-      }
-      _liberarMicStream(true);
+    if (document.visibilityState !== 'hidden') return;
+    // Dictado FIJADO con la pestaña ocultándose: commitear (release normal:
+    // cola + gracia + envío) ANTES de soltar el stream — matarlo primero
+    // abortaría el recorder sin procesar lo ya dictado.
+    if (window.PttFijado?.alOcultarPestana({
+      fijado: _pttFijado, activo: !!_controlActive['mic-ptt'],
+    }) === 'enviar') {
+      const c = CONTROLS.find((x) => x.id === 'mic-ptt');
+      if (c) _triggerRelease(c);
     }
-    else _precalentarMic();          // volvió el foco → dejar el mic listo
+    _liberarMicStream(true);
   });
-  window.addEventListener('focus', _precalentarMic);
   window.addEventListener('pagehide', () => _liberarMicStream(true));
-  // Re-armado por ACTIVIDAD (pedido 2026-07-10): cualquier interacción re-abre /
-  // re-arma el mic pre-calentado, así el PTT captura desde el instante CERO
-  // (getUserMedia en frío tarda ~1-3s en WSL y el audio del recorder — el que
-  // usa "Dictado preciso" — perdía el arranque). Throttle de 5s: _precalentarMic
-  // ya es no-op con el stream vivo, esto solo evita spamear timers. El guard de
-  // visibilitychange sigue soltando el mic al saltar a otra app.
-  let _ultimaActividad = 0;
-  let _ultimoPrewarmModelo = 0;
-  const _actividad = () => {
-    const ahora = Date.now();
-    if (ahora - _ultimaActividad < 5_000) return;
-    _ultimaActividad = ahora;
-    // El modelo del server (parakeet, camino fiel de TODO dictado ahora) se
-    // mantiene tibio por actividad (throttle 60s): la carga fría era el grueso
-    // de los >10s del primer dictado, y es justo lo que hace que el fiel NO
-    // llegue dentro del tope de 3s. El prewarm renueva la ventana de ocio del
-    // server (600s), así se descarga solo ~10 min después de que dejás de usar
-    // el workspace — nunca residente de gusto.
-    if (ahora - _ultimoPrewarmModelo >= 60_000) {
-      _ultimoPrewarmModelo = ahora;
-      try { fetch('/api/voice/prewarm', { method: 'POST' }).catch(() => {}); } catch {}
-    }
-    if (_micStream) {
-      // Stream vivo: empujar la liberación SOLO si eso la aleja (nunca acortar
-      // la ventana post-dictado de 60s a 15s por mover el mouse).
-      if (ahora + _MIC_PRECALENTADO_MS > _micReleaseDeadline) {
-        if (_micWarmTimer) clearTimeout(_micWarmTimer);
-        _micReleaseDeadline = ahora + _MIC_PRECALENTADO_MS;
-        _micWarmTimer = setTimeout(_liberarMicStream, _MIC_PRECALENTADO_MS);
-      }
-    } else {
-      _precalentarMic();
-    }
-  };
-  document.addEventListener('pointerdown', _actividad, { passive: true });
-  document.addEventListener('keydown', _actividad, { passive: true });
-  document.addEventListener('pointermove', _actividad, { passive: true });
-  _precalentarMic();                 // arranque: dejar el mic listo desde el vamos
+}
+
+// The local speech model could not load (server back-off): say why — once per
+// distinct message, so holding the key again doesn't stack the same toast.
+let _ultimoErrorVoz = '';
+function _avisarErrorVoz(msg) {
+  if (!msg || msg === _ultimoErrorVoz) return;
+  _ultimoErrorVoz = msg;
+  toast(msg, 'error', 9000);
+}
+function _prewarmVoz() {
+  try {
+    fetch('/api/voice/prewarm', { method: 'POST' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d && d.estado === 'error') _avisarErrorVoz(d.error); else if (d) _ultimoErrorVoz = ''; })
+      .catch(() => {});
+  } catch {}
 }
 
 async function iniciarGrabacion() {
@@ -2471,10 +2435,10 @@ async function iniciarGrabacion() {
   // con el mosaico lleno el usuario está leyendo código y la señal es la
   // píldora del PTT, no la ventana entera.
   if (_sinTerminales()) window.JarvisVoiceField?.escuchar?.();
-  // Prewarm del STT (fire-and-forget): con Groq activo es un no-op instantáneo
-  // (la inferencia corre en la nube); con motor local dispara la carga del
-  // modelo en paralelo a la grabación, así /transcribe lo encuentra listo.
-  try { fetch('/api/voice/prewarm', { method: 'POST' }).catch(() => {}); } catch {}
+  // Prewarm del STT (fire-and-forget) — the ONLY trigger: the voice key, with
+  // voice usable (the Groq gate above). With Groq it is an instant no-op; with
+  // the local engine it loads the model while recording, so /transcribe finds it.
+  _prewarmVoz();
   // Snapshot de lo que el usuario ya escribió en el textarea de Jarvis: el
   // dictado se ANEXA a este prefijo en vez de pisarlo.
   if (target.type === 'jarvis' && !target.manosLibres) {
@@ -2581,8 +2545,17 @@ function _lanzarTranscripcion(gen) {
     const fd = new FormData();
     fd.append('audio', blob, 'audio.webm');
     return fetch('/api/voice/transcribe', { method: 'POST', body: fd, signal: ctrl.signal })
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then(d => ({ texto: (d.text || '').trim(), motor: d.motor || null, llego: true }))
+      .then(async r => {
+        // 503 = the local model can't load (missing engine, offline download):
+        // the detail says why and how to fix it.
+        if (r.status === 503) {
+          const d = await r.json().catch(() => null);
+          return { texto: '', motor: null, llego: true, error: (d && d.detail) || '' };
+        }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = await r.json();
+        return { texto: (d.text || '').trim(), motor: d.motor || null, llego: true };
+      })
       .catch(() => ({ texto: '', motor: null, llego: false }));   // tope o red caída
   };
   _precisoFetch = {
@@ -2592,6 +2565,7 @@ function _lanzarTranscripcion(gen) {
         texto: rs.map(r => r.texto).filter(Boolean).join(' ').trim(),
         motor: rs.find(r => r.motor)?.motor || null,
         llego: rs.some(r => r.llego),
+        error: rs.find(r => r.error)?.error || '',
       }))
       .finally(() => clearTimeout(abortTimer)),
   };
@@ -2715,12 +2689,13 @@ async function procesarAudio(gen = _micGen) {
     //    parakeet local si Groq falla — todo del lado del server. El fetch ya
     //    arrancó en el onstop del recorder; acá solo esperamos su resultado
     //    {texto, motor, llego} (nunca rechaza).
-    let serverTexto = '', serverMotor = null;
+    let serverTexto = '', serverMotor = null, serverError = '';
     if (_precisoFetch?.gen === gen) {
       const pf = _precisoFetch; _precisoFetch = null;
       const r = await pf.promesa;
       serverTexto = r?.texto || '';
       serverMotor = r?.motor || null;
+      serverError = r?.error || '';
     } else if (_chunksGen === gen &&
                new Blob(audioChunks, { type: 'audio/webm' }).size >= 1024) {
       // Raro: el fetch temprano no arrancó (p.ej. release sin recorder vivo).
@@ -2745,6 +2720,13 @@ async function procesarAudio(gen = _micGen) {
     // Post-corrección de jerga sobre el texto final del server.
     let text = _corregirJerga(serverTexto);
 
+    if (!text && serverError) {
+      // The server can't transcribe at all (local model missing/offline): the
+      // reason + fix beats «didn't catch that».
+      _ultimoErrorVoz = '';
+      _avisarErrorVoz(serverError);
+      return;
+    }
     if (!text) {
       // Si la captura estuvo mal, el aviso útil es el del MIC, no "no te entendí".
       // Manos libres = el chat no está a la vista: el aviso va por toast o no lo ve nadie.
@@ -2894,37 +2876,6 @@ async function _traducirAIngles(texto) {
   return texto;
 }
 
-// ─── Helpers: detección y lectura de archivos mencionados ────────
-
-function _detectarRutasEnTexto(texto) {
-  const re = /(?:^|[\s"'`(,])([./][a-zA-Z0-9_./-]{2,}|src\/[a-zA-Z0-9_./-]+|[a-zA-Z0-9_-]+\/[a-zA-Z0-9_.-]+\.[a-z]{1,6})/gm;
-  const rutas = new Set();
-  let m;
-  while ((m = re.exec(texto)) !== null) {
-    const p = m[1].trim();
-    // «/status», «/clear»: a chat command, not a file (it cost a 404 per send).
-    if (/^\/[A-Za-z][\w-]*$/.test(p)) continue;
-    if (p.length > 3 && !p.endsWith('/')) rutas.add(p);
-  }
-  return [...rutas].slice(0, 5);
-}
-
-async function _leerArchivosParaContexto(rutas) {
-  const partes = [];
-  for (const ruta of rutas) {
-    try {
-      const res = await fetch(`/api/projects/${projectId}/files/read?path=${encodeURIComponent(ruta)}`);
-      if (!res.ok) continue;
-      const data = await res.json();
-      if (data.content) {
-        const ext = ruta.split('.').pop() || '';
-        partes.push(`Archivo \`${ruta}\`:\n\`\`\`${ext}\n${data.content.slice(0, 3000)}\n\`\`\``);
-      }
-    } catch { continue; }
-  }
-  return partes.join('\n\n');
-}
-
 // ─── Enviar mensaje al orquestador ───────────────────────────────
 // texto + opcional imagenBase64/mediaType vienen del OrchestratorPanel
 
@@ -2951,17 +2902,11 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
   _panel()?.setBusy?.(true);
 
   try {
-    // Detectar rutas de archivos en el mensaje e inyectarlas como contexto
-    let textoFinal = texto || '';
-    if (texto) {
-      const rutas = _detectarRutasEnTexto(texto);
-      if (rutas.length > 0) {
-        const ctx = await _leerArchivosParaContexto(rutas);
-        if (ctx) textoFinal = ctx + '\n\nMensaje: ' + texto;
-      }
-    }
-
-    const body = { project_id: parseInt(pid), message: textoFinal };
+    // The message goes as written: paths the person mentions are already in it
+    // and the orchestrator reads them itself (Read/Glob/Grep in the project).
+    // (The browser used to paste the first 3,000 chars of up to 5 mentioned
+    // files — up to 15 KB more per message, rarely the relevant part.)
+    const body = { project_id: parseInt(pid), message: texto || '' };
     if (historial.length) body.historial = historial;
     // Idioma de la interfaz: Jarvis responde (y avisa) en el mismo idioma.
     body.lang = window.JarvisI18n?.lang?.() === 'es' ? 'es' : 'en';
@@ -3257,7 +3202,7 @@ function _menuTerminal(anchor, id, teclado) {
       catch { toast(p?.ruta || '', 'info'); }
     } },
     { label: _sbT('Reconectar'), icon: 'refresh', onSelect: () => window.sanearTerminales?.() },
-    { label: _sbT('Nuevo agente'), icon: 'plus', kbd: 'Ctrl \\', onSelect: () => _abrirQuickPicker() },
+    { label: _sbT('Nueva terminal'), icon: 'plus', kbd: 'Ctrl \\', onSelect: () => _abrirQuickPicker() },
     '-',
     { label: _sbT('Cerrar las demás'), icon: 'x', disabled: !otras.length, onSelect: async () => {
       if (!(await confirmar(_sbT('Se cierran {n} terminales y sus agentes.').replace('{n}', otras.length),
@@ -3457,115 +3402,83 @@ function cerrarTodasLasTerminales() {
   [...terminales.keys()].forEach(id => eliminarTerminal(id));
 }
 
-// ─── Títulos vivos: la card dice QUÉ está haciendo el agente ──────
+// ─── Live levels: titles, working state, rings, counts — ONE poll ──────
 // Claude Code (y toda CLI que publique OSC title) escribe en el título del
-// pane de tmux un resumen corto de su tarea actual. El backend lo sirve ya
-// limpio y en batch (GET /api/projects/{id}/terminal-titles, una pasada de
-// tmux). Mientras hay título, .t-name lo muestra tal cual; cuando la CLI no
-// publica nada (shell pelado) vuelve el nombre de la DB. En ambos casos es de
-// SOLO LECTURA y el hover (title) muestra el texto completo. Sin IA, sin "…".
-// El título va TAL CUAL lo escribe el agente (no se manda a traducir: era
-// mandar a Google lo que hace cada agente, solo para una línea de estado).
-async function _actualizarTitulosVivos() {
-  // Sin proyecto, pestaña oculta o sin terminales: no gastar un fetch que no
-  // tiene nada que actualizar (el camino rápido lo cubre _pingTitulos por WS).
-  if (!projectId || document.hidden || terminales.size === 0) return;
-  let data;
-  const pid = projectId;
-  try {
-    const r = await fetch(`/api/projects/${pid}/terminal-titles`);
-    if (!r.ok) return;
-    data = await r.json();
-  } catch (_) { return; }  // server reiniciando: el próximo tick reintenta
-  // Respuesta del proyecto anterior (cambio mientras viajaba): su 'trabajando'
-  // apagaba el brillo de las cards del proyecto nuevo hasta el próximo tick.
-  if (String(pid) !== String(projectId)) return;
-  for (const [tid, titulo] of Object.entries(data.titles || {})) {
-    const el = document.getElementById(`name-${tid}`);
-    if (!el || document.activeElement === el) continue;  // no pisar edición en curso
-    if (titulo) {
-      if (el.textContent !== titulo) el.textContent = titulo;
-      el.title = titulo;                 // hover = título vivo completo
-      el.classList.add('t-name-live');
-    } else if (el.classList.contains('t-name-live')) {
-      // El agente dejó de publicar título → restaurar el nombre real de la DB.
-      el.classList.remove('t-name-live');
-      el.textContent = el.dataset.nombre || el.textContent;
-      el.title = el.textContent;         // hover = nombre completo
+// pane de tmux un resumen corto de su tarea actual; agent_watch sabe quién
+// trabaja; core/atencion quién te necesita. TODO eso llega en la respuesta de
+// GET /api/agentes, que la barra lateral pollea cada 4 s (y al instante tras
+// cada evento WS de agente) y publica como `jw-agentes-vivos`. Antes el shell
+// polleaba además /terminal-titles y /projects/working cada 3 s cada uno para
+// la MISMA respuesta (40 pedidos/min con la pestaña quieta).
+// Mientras hay título, .t-name lo muestra tal cual; cuando la CLI no publica
+// nada (shell pelado) vuelve el nombre de la DB. SOLO lectura; el hover
+// (title) muestra el texto completo. El título va TAL CUAL lo escribe el
+// agente (no se manda a traducir).
+// Working state per card = the poll OR the WS edge (agente_trabajando not yet
+// closed by agente_termino/espera): agent_watch keeps a terminal working while
+// it CONFIRMS the end, but its phase already reads idle — the edge bridges
+// that window; an edge the poll contradicts > 20 s is dropped (lost events).
+const _trabWs = new Map();            // tid(String) → {noDesde} (WS agente_trabajando)
+const _TRAB_GRACIA_MS = 20000;
+function _aplicarNivelesVivos(agentes) {
+  if (document.hidden) return;
+  const P = window.JarvisSidebarPure;
+  if (!P?.nivelesVivos) return;
+  const v = P.nivelesVivos(agentes, projectId);
+  // 1 · titles of the open project's cards
+  if (projectId) {
+    for (const [tid, titulo] of Object.entries(v.titulos)) {
+      const el = document.getElementById(`name-${tid}`);
+      if (!el || document.activeElement === el) continue;  // no pisar edición en curso
+      if (titulo) {
+        if (el.textContent !== titulo) el.textContent = titulo;
+        el.title = titulo;                 // hover = título vivo completo
+        el.classList.add('t-name-live');
+      } else if (el.classList.contains('t-name-live')) {
+        // El agente dejó de publicar título → restaurar el nombre real de la DB.
+        el.classList.remove('t-name-live');
+        el.textContent = el.dataset.nombre || el.textContent;
+        el.title = el.textContent;         // hover = nombre completo
+      }
+    }
+    // 2 · working state of the cards (level, self-healing after a reload)
+    const on = P.fusionarTrabajo(_trabWs, v.trabajando, Date.now(), _TRAB_GRACIA_MS);
+    for (const tid of terminales.keys()) {
+      document.getElementById(`terminal-card-${tid}`)?.classList.toggle('t-trabajando', on.has(String(tid)));
     }
   }
-  // Estado 'trabajando' EN VIVO (nivel): el brillo Liquid Glass del chrome se
-  // anima SOLO en las que trabajan. Este poll repara lo que el WS
-  // agente_trabajando (edge-triggered) no cubre — p.ej. las que YA venían
-  // trabajando cuando cargó/recargó la página (nunca reciben la transición).
-  const _trab = new Set((data.trabajando || []).map(String));
-  for (const tid of terminales.keys()) {
-    document.getElementById(`terminal-card-${tid}`)?.classList.toggle('t-trabajando', _trab.has(String(tid)));
-  }
-  window.JarvisSidebar?.pintarTerminales?.();   // the nested rows show the same live titles
-}
-// Poll de red de seguridad (cross-evento), pero el feedback rápido lo da _pingTitulos()
-// disparado por los eventos WS de actividad del agente (abajo). Sin esperar hasta 5s.
-setInterval(_actualizarTitulosVivos, 3000);
-let _titDeb = 0;
-// Cada actividad de agente (los 3 call sites son los handlers agente_*) refresca
-// títulos Y reconcilia el anillo del orbe → reparación rápida del proyecto activo
-// además del poll de 3s y del edge `proyecto_trabajo`.
-function _pingTitulos() { clearTimeout(_titDeb); _titDeb = setTimeout(_actualizarTitulosVivos, 200); _pingAnillos(); }
-
-// ─── Anillo verde del orbe: reconciliación por NIVEL (self-healing) ───
-// El anillo (= "este workspace tiene agentes trabajando") se maneja por NIVEL,
-// igual que el brillo Liquid Glass de las cards: cada 3s (+ debounced tras
-// eventos de agente) se consulta el estado REAL de TODOS los proyectos y se
-// re-aplica a cada fila. Así un evento `proyecto_trabajo` perdido (hiccup/
-// reconexión de WS) o un re-render que resetee la clase se AUTO-REPARAN en ≤3s
-// — el anillo NUNCA se queda trabado en OFF mientras el agente sigue trabajando.
-// El evento `proyecto_trabajo` (edge) sigue dando el encendido/apagado instantáneo;
-// este poll es la red de seguridad que lo hace confiable al pie de la letra.
-async function _reconciliarAnillos() {
-  if (document.hidden) return;
-  let ids, counts, atencion;
-  try {
-    const r = await fetch('/api/projects/working');
-    if (!r.ok) return;   // backend viejo (404) / server reiniciando → reintenta luego
-    const data = await r.json();
-    ids = new Set((data.ids || []).map(String));
-    counts = data.counts || null;   // null = backend viejo: no tocar los contadores
-    atencion = data.atencion || null;
-  } catch { return; }
-  for (const p of _sbProyectos) _sbAplicarTrabajo(p.id, ids.has(String(p.id)));
-  if (atencion) { _sbAtencionRaw = atencion; _sbAplicarAtencion(); }
-  // Contador de terminales de los OTROS workspaces (mismo NIVEL, mismo poll):
-  // sin esto se congelaba en el valor del último GET /api/projects — nada avisa
-  // cuando otro workspace abre o cierra terminales, así que quedaba invisible
-  // (o mentiroso) mientras el usuario no recargara. El proyecto ACTIVO queda
-  // afuera a propósito: ahí manda `terminales.size` (verdad local, instantánea).
-  if (counts) for (const p of _sbProyectos) {
+  // 3 · project rings (the 60 s fold-back grace lives in _sbAplicarTrabajo)
+  for (const p of _sbProyectos) _sbAplicarTrabajo(p.id, v.proyectos.has(String(p.id)));
+  // 4 · attention of every project
+  _sbAtencionRaw = v.atencion; _sbAplicarAtencion();
+  // 5 · terminal count of the OTHER projects (the open one: terminales.size)
+  for (const p of _sbProyectos) {
     if (String(p.id) === String(projectId)) continue;
-    const n = counts[String(p.id)] || 0;
-    p.terminales_activas = n;
+    p.terminales_activas = v.counts[String(p.id)] || 0;
   }
   // Persistir qué fichas están grandes AHORA (señal + gracias en curso): el
   // próximo page load (reload / update del server) arranca de acá, no de cero.
   // Recién DESPUÉS del overlay del primer fetch — si no, un tick temprano con la
   // señal fría pisaría la memoria de la página anterior antes de usarla.
   if (cargarSidebar._overlayHecho) {
-    const grandes = new Set([...ids]);
+    const grandes = new Set([...v.proyectos]);
     for (const k of _sbRepliegueTimers.keys()) grandes.add(k);
     _sbPersistirFichas(grandes);
   }
+  window.JarvisSidebar?.pintarTerminales?.();   // the nested rows show the same live titles
 }
-setInterval(_reconciliarAnillos, 3000);
-let _anillosDeb = 0;
-function _pingAnillos() { clearTimeout(_anillosDeb); _anillosDeb = setTimeout(_reconciliarAnillos, 250); }
+window.addEventListener('jw-agentes-vivos', (e) => _aplicarNivelesVivos(e.detail?.agentes || []));
+// A WS agent event → the ONE poll right away (debounced), not three fetches.
+function _pingTitulos() { _pingSidebar(); }
+function _pingAnillos() { _pingSidebar(); }
 let _sidebarDeb = 0;
 function _pingSidebar() { clearTimeout(_sidebarDeb); _sidebarDeb = setTimeout(() => window.JarvisSidebar?.refrescar?.(), 300); }
 
-// ─── Nuevo proyecto · Nuevo agente ──────────────────────────────────
+// ─── Nuevo proyecto · Nueva terminal ──────────────────────────────────
 // «Nuevo proyecto» (Ctrl+T, el + de Proyectos, la bienvenida) = buscar la
 // carpeta en tu PC o pegar el link de GitHub (sections/proyecto-nuevo/). Al
-// terminar entra al proyecto y abre «Nuevo agente» para poner las terminales.
-// «Nuevo agente» (Ctrl+\, la franja, el estado vacío) = elegir qué terminal
+// terminar entra al proyecto y abre «Nueva terminal» para poner las terminales.
+// «Nueva terminal» (Ctrl+\, la franja, el estado vacío) = elegir qué terminal
 // crear en el proyecto actual (sections/terminals/quick-picker.js).
 function abrirLauncher() {
   window.JarvisProyectoNuevo?.abrir?.();
@@ -3573,7 +3486,7 @@ function abrirLauncher() {
 window.abrirLauncher = abrirLauncher;
 
 // Estado de instalación de los CLIs AL ARRANCAR: queda en window.JarvisClisEstado
-// (+ localStorage) para que «Nuevo agente» pinte «Falta instalar» al instante.
+// (+ localStorage) para que «Nueva terminal» pinte «Falta instalar» al instante.
 function _cargarEstadoClis() {
   if (!window.JarvisClisEstado) {
     try {
@@ -3673,16 +3586,41 @@ function _aplicarEstadoStrip(oculta) {
   }
 }
 
+// B10: at phone width (< JarvisStrip.ANCHO_ANGOSTO CSS px) the sidebar folds
+// to the rail on its own; Ctrl+B there expands it for the moment without
+// touching the saved preference (which rules again on a wide window).
+let _expandidaAngosto = false;
+const _anchoCss = () => window.innerWidth / (window.JarvisEscala?.zoom?.() || 1);
+const _stripGuardada = () => { try { return localStorage.getItem(_STRIP_KEY) === '1'; } catch { return false; } };
+const _esAngosto = () => _anchoCss() < (window.JarvisStrip?.ANCHO_ANGOSTO || 720);
+function _railAhora() {
+  return window.JarvisStrip?.railEfectivo
+    ? window.JarvisStrip.railEfectivo(_stripGuardada(), _anchoCss(), _expandidaAngosto)
+    : _stripGuardada();
+}
+
 function toggleStrip(action = 'toggle') {
+  if (_esAngosto()) {               // narrow: a temporary expand/fold, not saved
+    _expandidaAngosto = !window.JarvisStrip.nextStripHidden(!_expandidaAngosto, action);
+    _aplicarEstadoStrip(_railAhora());
+    return;
+  }
   // try/catch: localStorage puede lanzar en modo privado/cookies bloqueadas
   // (mismo patrón defensivo que los bindings PTT).
-  let actual = false;
-  try { actual = localStorage.getItem(_STRIP_KEY) === '1'; } catch {}
-  const oculta = window.JarvisStrip.nextStripHidden(actual, action);
+  const oculta = window.JarvisStrip.nextStripHidden(_stripGuardada(), action);
   try { localStorage.setItem(_STRIP_KEY, oculta ? '1' : '0'); } catch {}
   _aplicarEstadoStrip(oculta);
 }
 window.toggleStrip = toggleStrip;
+let _railRaf = 0;
+window.addEventListener('resize', () => {
+  cancelAnimationFrame(_railRaf);
+  _railRaf = requestAnimationFrame(() => {
+    if (!_esAngosto()) _expandidaAngosto = false;
+    const rail = _railAhora();
+    if (rail !== document.body.classList.contains('jw-rail')) _aplicarEstadoStrip(rail);
+  });
+});
 
 // La puerta del header togglea el modo riel (franja ⇄ 58px de íconos).
 document.getElementById('jw-strip-hide')?.addEventListener('click', () => toggleStrip('toggle'));
@@ -3692,9 +3630,7 @@ document.getElementById('jw-strip-hide')?.addEventListener('click', () => toggle
 
 // Restaurar estado persistido al cargar.
 window.addEventListener('DOMContentLoaded', () => {
-  let oculta = false;
-  try { oculta = localStorage.getItem(_STRIP_KEY) === '1'; } catch {}
-  _aplicarEstadoStrip(oculta);
+  _aplicarEstadoStrip(_railAhora());
 });
 
 // Ctrl+B / ⌘B → toggle de la franja (no interferir si se escribe en input).
@@ -4312,6 +4248,7 @@ const _VOZ = {
   autoenviar: () => localStorage.getItem('jarvis.voz.autoenviar') === '1',     // al soltar, enviar el mensaje a Jarvis
   sonido:     () => localStorage.getItem('jarvis.voz.sonido')     !== 'off',   // bip al empezar/terminar de escuchar
   pill:       () => localStorage.getItem('jarvis.voz.pill')       !== 'off',   // mostrar la píldora idle (tap/linger)
+  saludo:     () => localStorage.getItem('jarvis.voz.saludo')     === '1',     // spoken welcome on open (opt-in)
 };
 // Dictado 100% server (2026-07-17): /transcribe resuelve con Groq
 // (whisper-large-v3-turbo, ~1s) y cae solo a parakeet local si Groq falla.

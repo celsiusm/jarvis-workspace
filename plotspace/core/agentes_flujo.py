@@ -31,6 +31,12 @@ PERMISOS_DEFECTO = {
 _NAV_ACTUA = {'navegador_click', 'navegador_escribir', 'navegador_tecla', 'navegador_dialogo'}
 # Herramientas de Jarvis que corren un programa o lanzan un agente: como Bash.
 _COMO_COMANDO = {'terminal_tarea', 'escritorio_abrir_app'}
+# Lo que AGRANDA el trabajo automático del agente (rutinas nuevas o cambiadas,
+# pedidos a otro agente): no pregunta en los turnos de la persona, pero sí en los
+# que disparó un tercero no confiable (core/agentes.Motor.permiso) — un correo no
+# puede dejar programada una rutina «cada 5 minutos» ni despertar a otros agentes.
+AUTOMATIZACION = 'automatizacion'
+_AUTOMATIZA = {'rutina_crear', 'rutina_editar', 'rutina_borrar', 'pedir_a_agente'}
 
 _ARCHIVOS = {'Write', 'Edit', 'MultiEdit', 'NotebookEdit'}
 _LECTURA = {'Read', 'Glob', 'Grep', 'LS', 'TodoWrite', 'Task', 'TaskCreate',
@@ -68,11 +74,23 @@ def categoria(nombre: str) -> str:
         return 'escritorio_propio'
     if corta in ('proyectos_ver', 'terminal_estado'):
         return 'lectura'
-    if n in _LECTURA or corta in ('recordar', 'olvidar', 'pedir_a_agente'):
+    if corta in _AUTOMATIZA:
+        return AUTOMATIZACION
+    if n in _LECTURA or corta in ('recordar', 'olvidar'):
         return 'lectura'
-    if corta.startswith(('rutina_', 'correo_')):      # sus rutinas y leer su correo: como OpenBot, sin aprobación
+    if corta.startswith(('rutina_', 'correo_')):      # listar/pausar rutinas y leer su correo: sin aprobación
         return 'lectura'
     return 'otro'
+
+
+def categoria_de(nombre: str, entrada=None) -> str:
+    """Como `categoria`, mirando también la entrada: REANUDAR una rutina
+    (`rutina_pausar` con pausada=false) vuelve a encender trabajo automático, así
+    que en un turno que disparó un tercero pide aprobación como crearla. Pausar no."""
+    if herramienta_corta(nombre) == 'rutina_pausar' and isinstance(entrada, dict) \
+            and entrada.get('pausada') is False:
+        return AUTOMATIZACION
+    return categoria(nombre)
 
 
 def permisos_normalizados(p) -> dict:

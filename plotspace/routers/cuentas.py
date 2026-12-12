@@ -76,7 +76,7 @@ async def uso(refrescar: bool = False):
     antigravity · cursor) → `{cuentas: {account_id: {estado, ventanas, plan,
     fuente, visto}}}`; cada ventana `{clave: 5h|dia|semana|mes|…, modelo,
     usado 0-100, reinicia ISO|null}`. Solo lectura: nunca refresca un token.
-    Caché de 60 s; `?refrescar=1` la saltea."""
+    Caché de 5 min; `?refrescar=1` la saltea (como mucho cada 30 s)."""
     return {"cuentas": await uso_suscripcion.uso_todas(forzar=refrescar)}
 
 
@@ -217,8 +217,8 @@ async def iniciar_login(body: IniciarLogin):
         if cli and cli.get('instalado') is False:
             n = cli.get('nombre') or tipo
             raise HTTPException(status_code=409, detail=L(
-                f"{n} no está instalado: instalalo desde «Nuevo agente» (Ctrl+\\) y volvé a intentar.",
-                f"{n} isn't installed: install it from «New agent» (Ctrl+\\) and try again."))
+                f"{n} no está instalado: instalalo desde «Nueva terminal» (Ctrl+\\) y volvé a intentar.",
+                f"{n} isn't installed: install it from «New terminal» (Ctrl+\\) and try again."))
         raise HTTPException(status_code=502, detail=L(
             "No se pudo obtener la página de login del CLI", "Couldn't get the CLI's login page"))
     _watchers[tipo] = asyncio.create_task(

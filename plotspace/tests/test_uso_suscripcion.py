@@ -137,8 +137,20 @@ def test_cache_y_forzar(entorno):
     _correr(us.uso_de(perfil))
     _correr(us.uso_de(perfil))
     assert len(llamadas) == 1
+    # A forced refresh right after a read is served from the cache (rate floor:
+    # a page looping ?refrescar=1 can't hammer the vendor)…
+    _correr(us.uso_de(perfil, forzar=True))
+    assert len(llamadas) == 1
+    # …and goes to the network once the entry is older than FORZAR_MIN_S.
+    ts, res = us._cache[perfil["id"]]
+    us._cache[perfil["id"]] = (ts - us.FORZAR_MIN_S - 1, res)
     _correr(us.uso_de(perfil, forzar=True))
     assert len(llamadas) == 2
+
+
+def test_cache_de_cinco_minutos():
+    assert us.TTL_CACHE >= 300
+    assert 0 < us.FORZAR_MIN_S < us.TTL_CACHE
 
 
 def _cuenta_codex(home, snaps):

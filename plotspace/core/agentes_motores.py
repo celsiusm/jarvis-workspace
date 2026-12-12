@@ -30,7 +30,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import time
 
 from plotspace.core import agentes_flujo as F
@@ -56,6 +55,30 @@ def binario(cli: str) -> str:
 
 def instalado(cli: str) -> bool:
     return bool(shutil.which(binario(cli)))
+
+
+_ayudas: dict = {}              # (ruta, mtime) -> texto de `--help`
+
+
+def soporta(binario_: str, opcion: str) -> bool:
+    """¿El CLI instalado entiende `opcion`? Lee su `--help` una vez por versión
+    (ruta + mtime del ejecutable): un CLI viejo se NIEGA a arrancar con una opción
+    que no conoce, así que lo nuevo se pasa sólo si está."""
+    ruta = shutil.which(binario_)
+    if not ruta:
+        return False
+    try:
+        clave = (ruta, os.path.getmtime(ruta))
+    except OSError:
+        return False
+    if clave not in _ayudas:
+        try:
+            p = subprocess.run([ruta, '--help'], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=20)
+            _ayudas[clave] = (p.stdout or '') + '\n' + (p.stderr or '')
+        except (OSError, subprocess.SubprocessError):
+            _ayudas[clave] = ''
+    return re.search(r'(^|\s)' + re.escape(opcion) + r'(?=[\s=,]|$)', _ayudas[clave], re.M) is not None
 
 
 def modelo_valido(cli: str, modelo: str) -> bool:
@@ -254,6 +277,43 @@ def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: st
     return cfg
 
 
+# ─── Consulta breve (el filtro «solo si importa») ─────────────────────────────
+# Una pregunta de una línea, SIN herramientas, sin MCP, sin sesión que retomar ni
+# los plugins/CLAUDE.md de la persona: decidir si un correo o un cambio de página
+# importa no necesita un turno entero del agente. Claude va con un modelo chico.
+MODELO_TRIAJE_CLAUDE = 'haiku'
+
+
+def argv_breve_claude(binario_: str, sistema: str, modelo: str = MODELO_TRIAJE_CLAUDE) -> list:
+    """La misma receta verificada del chat de Jarvis (core/orq_cli): --safe-mode
+    (sin plugins, MCPs, hooks ni CLAUDE.md) y --tools '' (ninguna herramienta)."""
+    return [binario_, '-p', '--model', modelo, '--safe-mode', '--verbose', '--output-format', 'stream-json',
+            '--system-prompt', sistema, '--tools', '']
+
+
+def argv_breve_opencode(agente: dict, binario_: str = 'opencode', directorio: str = '') -> list:
+    """Con el modelo del agente, sin `--session` ni `--auto` (no hay nada que aprobar)."""
+    argv = [binario_, 'run', '--format', 'json']
+    if directorio:
+        argv += ['--dir', directorio]
+    if agente.get('modelo'):
+        argv += ['-m', agente['modelo']]
+    return argv
+
+
+def config_breve_opencode(instrucciones: str, proveedores: dict = None) -> dict:
+    """Sin el MCP de Jarvis ni el plugin y con TODAS las herramientas apagadas."""
+    cfg = {
+        '$schema': 'https://opencode.ai/config.json',
+        'instructions': [instrucciones],
+        'tools': {'*': False},
+        'permission': {'edit': 'deny', 'bash': 'deny', 'webfetch': 'deny'},
+    }
+    if proveedores:
+        cfg['provider'] = dict(proveedores)
+    return cfg
+
+
 def env_opencode(base: dict, config: dict, mcp_env: dict, directorio: str = '') -> dict:
     env = dict(base)
     if directorio:
@@ -338,6 +398,3 @@ class LectorClaude:
 def lector(cli: str):
     return LectorOpenCode() if cli == 'opencode' else LectorClaude()
 
-
-def python_actual() -> str:
-    return sys.executable
