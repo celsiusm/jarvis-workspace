@@ -190,15 +190,11 @@ const _MAX_REVIVIDAS_REC = 3;   // mic muerto de verdad: no loopear re-abriéndo
 // AL INSTANTE al saltar a otra app — la ventana caliente solo corre en foco.
 let _micStream    = null;
 let _micWarmTimer = 0;
-let _micReleaseDeadline = 0;   // Date.now() en que vence la ventana caliente vigente
 const _MIC_WARM_MS = 60_000;
-// Mic pre-calentado (abierto sin dictar aún): se suelta antes que la ventana
-// post-dictado, para no dejar el indicador "grabando" del SO prendido de gusto.
-// Cubre el "apreté y ya me escucha" del primer PTT sin retener el dispositivo.
-// 8s→15s (pedido 2026-07-10: "que escuche desde el primer momento") + re-armado
-// por ACTIVIDAD (ver _instalarLiberacionMicCicloVida): mientras usás el
-// workspace el mic queda listo, y se suelta ~15s después de la última actividad.
-const _MIC_PRECALENTADO_MS = 15_000;
+// The mic opens ONLY when the voice key is pressed (never on load, focus or
+// mouse activity: a stranger got a mic-permission prompt and the OS «mic in
+// use» light before touching voice). After a dictation it stays warm
+// _MIC_WARM_MS so a quick re-hold is instant, then it is released.
 let eventsWs      = null;
 let ttsActivo     = false;
 
@@ -905,10 +901,17 @@ async function _reproducirBase64(audio_b64) {
 }
 
 async function reproducirBienvenida() {
+  // Opt-in (⚙ → Voz → «Saludo hablado al abrir», off by default): no speech
+  // service call on a normal load. The server caches the audio on disk, so
+  // even when it's on, edge-tts runs once per phrase and voice.
+  if (!_VOZ.saludo()) return;
   try {
     // El saludo HABLADO sigue el idioma de la UI (voz + texto en/es).
     const lang = window.JarvisI18n?.lang?.() || 'es';
-    const res = await fetch('/api/voice/welcome?lang=' + lang);
+    const res = await fetch('/api/voice/welcome', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang }),
+    });
     if (!res.ok) return;
     const data = await res.json();
     await _reproducirBase64(data.audio_base64);
@@ -2345,95 +2348,46 @@ function _liberarMicStream(forzar = false) {
 // browser/OS no queda prendido para siempre. Se rearma en cada dictado.
 function _programarLiberacionMic() {
   if (_micWarmTimer) clearTimeout(_micWarmTimer);
-  _micReleaseDeadline = Date.now() + _MIC_WARM_MS;
   _micWarmTimer = setTimeout(_liberarMicStream, _MIC_WARM_MS);
 }
 
 // Liberar el mic AL INSTANTE cuando el usuario salta a otra app (la pestaña se oculta)
 // o descarga la página. Sin esto, la ventana caliente dejaba el dispositivo tomado hasta
 // que venciera el timer aunque el foco ya estuviera en otra app — un PTT jamás debe
-// retener el mic del sistema estando en segundo plano.
-// (Antes acá vivía un "pre-calentamiento" que abría el mic en el 1er gesto del usuario;
-// se eliminó: con la ventana caliente corta no aportaba y abría el dispositivo sin dictar.)
-// Pre-calentar el mic: abrir el stream ANTES del primer PTT para que apretar y
-// hablar sea instantáneo (el usuario sentía ~1s de arranque frío en el primer
-// hold). Se dispara al estar el workspace visible+enfocado, y se re-arma la
-// ventana caliente para no dejar el dispositivo tomado si al final no dicta.
-// Best-effort: si el permiso de mic aún no se otorgó, falla silencioso y el
-// primer PTT lo pide como siempre.
-let _precalentarPendiente = false;
-async function _precalentarMic() {
-  if (_micStream || _precalentarPendiente) return;
-  if (document.visibilityState !== 'visible' || !document.hasFocus()) return;
-  _precalentarPendiente = true;
-  try {
-    await _obtenerMicStream();      // abre el dispositivo (paga el arranque acá, no en el PTT)
-    // Pre-calentado sin dictar: soltarlo relativamente pronto para no dejar el
-    // indicador "grabando" del sistema prendido de gusto. Un dictado real re-arma
-    // la ventana completa. Si al re-precalentar sigue vivo, este timer se pisa.
-    if (_micWarmTimer) clearTimeout(_micWarmTimer);
-    _micReleaseDeadline = Date.now() + _MIC_PRECALENTADO_MS;
-    _micWarmTimer = setTimeout(_liberarMicStream, _MIC_PRECALENTADO_MS);
-  } catch { /* sin permiso todavía: el 1er PTT lo pedirá */ }
-  finally { _precalentarPendiente = false; }
-}
-
+// retener el mic del sistema estando en segundo plano. Nothing here OPENS the mic:
+// that happens only in iniciarGrabacion (the voice key).
 function _instalarLiberacionMicCicloVida() {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      // Dictado FIJADO con la pestaña ocultándose: commitear (release normal:
-      // cola + gracia + envío) ANTES de soltar el stream — matarlo primero
-      // abortaría el recorder sin procesar lo ya dictado.
-      if (window.PttFijado?.alOcultarPestana({
-        fijado: _pttFijado, activo: !!_controlActive['mic-ptt'],
-      }) === 'enviar') {
-        const c = CONTROLS.find((x) => x.id === 'mic-ptt');
-        if (c) _triggerRelease(c);
-      }
-      _liberarMicStream(true);
+    if (document.visibilityState !== 'hidden') return;
+    // Dictado FIJADO con la pestaña ocultándose: commitear (release normal:
+    // cola + gracia + envío) ANTES de soltar el stream — matarlo primero
+    // abortaría el recorder sin procesar lo ya dictado.
+    if (window.PttFijado?.alOcultarPestana({
+      fijado: _pttFijado, activo: !!_controlActive['mic-ptt'],
+    }) === 'enviar') {
+      const c = CONTROLS.find((x) => x.id === 'mic-ptt');
+      if (c) _triggerRelease(c);
     }
-    else _precalentarMic();          // volvió el foco → dejar el mic listo
+    _liberarMicStream(true);
   });
-  window.addEventListener('focus', _precalentarMic);
   window.addEventListener('pagehide', () => _liberarMicStream(true));
-  // Re-armado por ACTIVIDAD (pedido 2026-07-10): cualquier interacción re-abre /
-  // re-arma el mic pre-calentado, así el PTT captura desde el instante CERO
-  // (getUserMedia en frío tarda ~1-3s en WSL y el audio del recorder — el que
-  // usa "Dictado preciso" — perdía el arranque). Throttle de 5s: _precalentarMic
-  // ya es no-op con el stream vivo, esto solo evita spamear timers. El guard de
-  // visibilitychange sigue soltando el mic al saltar a otra app.
-  let _ultimaActividad = 0;
-  let _ultimoPrewarmModelo = 0;
-  const _actividad = () => {
-    const ahora = Date.now();
-    if (ahora - _ultimaActividad < 5_000) return;
-    _ultimaActividad = ahora;
-    // El modelo del server (parakeet, camino fiel de TODO dictado ahora) se
-    // mantiene tibio por actividad (throttle 60s): la carga fría era el grueso
-    // de los >10s del primer dictado, y es justo lo que hace que el fiel NO
-    // llegue dentro del tope de 3s. El prewarm renueva la ventana de ocio del
-    // server (600s), así se descarga solo ~10 min después de que dejás de usar
-    // el workspace — nunca residente de gusto.
-    if (ahora - _ultimoPrewarmModelo >= 60_000) {
-      _ultimoPrewarmModelo = ahora;
-      try { fetch('/api/voice/prewarm', { method: 'POST' }).catch(() => {}); } catch {}
-    }
-    if (_micStream) {
-      // Stream vivo: empujar la liberación SOLO si eso la aleja (nunca acortar
-      // la ventana post-dictado de 60s a 15s por mover el mouse).
-      if (ahora + _MIC_PRECALENTADO_MS > _micReleaseDeadline) {
-        if (_micWarmTimer) clearTimeout(_micWarmTimer);
-        _micReleaseDeadline = ahora + _MIC_PRECALENTADO_MS;
-        _micWarmTimer = setTimeout(_liberarMicStream, _MIC_PRECALENTADO_MS);
-      }
-    } else {
-      _precalentarMic();
-    }
-  };
-  document.addEventListener('pointerdown', _actividad, { passive: true });
-  document.addEventListener('keydown', _actividad, { passive: true });
-  document.addEventListener('pointermove', _actividad, { passive: true });
-  _precalentarMic();                 // arranque: dejar el mic listo desde el vamos
+}
+
+// The local speech model could not load (server back-off): say why — once per
+// distinct message, so holding the key again doesn't stack the same toast.
+let _ultimoErrorVoz = '';
+function _avisarErrorVoz(msg) {
+  if (!msg || msg === _ultimoErrorVoz) return;
+  _ultimoErrorVoz = msg;
+  toast(msg, 'error', 9000);
+}
+function _prewarmVoz() {
+  try {
+    fetch('/api/voice/prewarm', { method: 'POST' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d && d.estado === 'error') _avisarErrorVoz(d.error); else if (d) _ultimoErrorVoz = ''; })
+      .catch(() => {});
+  } catch {}
 }
 
 async function iniciarGrabacion() {
@@ -2471,10 +2425,10 @@ async function iniciarGrabacion() {
   // con el mosaico lleno el usuario está leyendo código y la señal es la
   // píldora del PTT, no la ventana entera.
   if (_sinTerminales()) window.JarvisVoiceField?.escuchar?.();
-  // Prewarm del STT (fire-and-forget): con Groq activo es un no-op instantáneo
-  // (la inferencia corre en la nube); con motor local dispara la carga del
-  // modelo en paralelo a la grabación, así /transcribe lo encuentra listo.
-  try { fetch('/api/voice/prewarm', { method: 'POST' }).catch(() => {}); } catch {}
+  // Prewarm del STT (fire-and-forget) — the ONLY trigger: the voice key, with
+  // voice usable (the Groq gate above). With Groq it is an instant no-op; with
+  // the local engine it loads the model while recording, so /transcribe finds it.
+  _prewarmVoz();
   // Snapshot de lo que el usuario ya escribió en el textarea de Jarvis: el
   // dictado se ANEXA a este prefijo en vez de pisarlo.
   if (target.type === 'jarvis' && !target.manosLibres) {
@@ -2581,8 +2535,17 @@ function _lanzarTranscripcion(gen) {
     const fd = new FormData();
     fd.append('audio', blob, 'audio.webm');
     return fetch('/api/voice/transcribe', { method: 'POST', body: fd, signal: ctrl.signal })
-      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then(d => ({ texto: (d.text || '').trim(), motor: d.motor || null, llego: true }))
+      .then(async r => {
+        // 503 = the local model can't load (missing engine, offline download):
+        // the detail says why and how to fix it.
+        if (r.status === 503) {
+          const d = await r.json().catch(() => null);
+          return { texto: '', motor: null, llego: true, error: (d && d.detail) || '' };
+        }
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = await r.json();
+        return { texto: (d.text || '').trim(), motor: d.motor || null, llego: true };
+      })
       .catch(() => ({ texto: '', motor: null, llego: false }));   // tope o red caída
   };
   _precisoFetch = {
@@ -2592,6 +2555,7 @@ function _lanzarTranscripcion(gen) {
         texto: rs.map(r => r.texto).filter(Boolean).join(' ').trim(),
         motor: rs.find(r => r.motor)?.motor || null,
         llego: rs.some(r => r.llego),
+        error: rs.find(r => r.error)?.error || '',
       }))
       .finally(() => clearTimeout(abortTimer)),
   };
@@ -2715,12 +2679,13 @@ async function procesarAudio(gen = _micGen) {
     //    parakeet local si Groq falla — todo del lado del server. El fetch ya
     //    arrancó en el onstop del recorder; acá solo esperamos su resultado
     //    {texto, motor, llego} (nunca rechaza).
-    let serverTexto = '', serverMotor = null;
+    let serverTexto = '', serverMotor = null, serverError = '';
     if (_precisoFetch?.gen === gen) {
       const pf = _precisoFetch; _precisoFetch = null;
       const r = await pf.promesa;
       serverTexto = r?.texto || '';
       serverMotor = r?.motor || null;
+      serverError = r?.error || '';
     } else if (_chunksGen === gen &&
                new Blob(audioChunks, { type: 'audio/webm' }).size >= 1024) {
       // Raro: el fetch temprano no arrancó (p.ej. release sin recorder vivo).
@@ -2745,6 +2710,13 @@ async function procesarAudio(gen = _micGen) {
     // Post-corrección de jerga sobre el texto final del server.
     let text = _corregirJerga(serverTexto);
 
+    if (!text && serverError) {
+      // The server can't transcribe at all (local model missing/offline): the
+      // reason + fix beats «didn't catch that».
+      _ultimoErrorVoz = '';
+      _avisarErrorVoz(serverError);
+      return;
+    }
     if (!text) {
       // Si la captura estuvo mal, el aviso útil es el del MIC, no "no te entendí".
       // Manos libres = el chat no está a la vista: el aviso va por toast o no lo ve nadie.
@@ -4312,6 +4284,7 @@ const _VOZ = {
   autoenviar: () => localStorage.getItem('jarvis.voz.autoenviar') === '1',     // al soltar, enviar el mensaje a Jarvis
   sonido:     () => localStorage.getItem('jarvis.voz.sonido')     !== 'off',   // bip al empezar/terminar de escuchar
   pill:       () => localStorage.getItem('jarvis.voz.pill')       !== 'off',   // mostrar la píldora idle (tap/linger)
+  saludo:     () => localStorage.getItem('jarvis.voz.saludo')     === '1',     // spoken welcome on open (opt-in)
 };
 // Dictado 100% server (2026-07-17): /transcribe resuelve con Groq
 // (whisper-large-v3-turbo, ~1s) y cae solo a parakeet local si Groq falla.

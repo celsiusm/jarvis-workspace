@@ -2537,3 +2537,11 @@ window.JarvisI18n && window.JarvisI18n.agregar({
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Es una carpeta de esta PC: se abre donde está, sin copiar nada.": "It's a folder on this PC: it opens where it is, nothing is copied.",
 });
+
+// ── W3 (2026-12): shell, voice, updater, Web Preview, Settings — self-contained block ──
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  // ⚙ → Voz: the spoken welcome is opt-in
+  "Voz de Jarvis": "Jarvis's voice",
+  "Saludo hablado al abrir": "Spoken welcome on open",
+  "Jarvis te saluda en voz alta al abrir un proyecto.": "Jarvis greets you out loud when you open a project.",
+});
