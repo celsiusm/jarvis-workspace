@@ -410,6 +410,16 @@ def servers_detectados(project_id: int) -> list:
     ]
 
 
+def terminales_con_server() -> set:
+    """Terminales a las que se les atribuyó un dev server VIVO (no demos): su
+    pantalla muestra el log de pedidos del server, que no es trabajo
+    (agent_watch, B11)."""
+    _asegurar_cargado()
+    return {info.get('terminal_id') for urls in _detectados.values()
+            for info in urls.values()
+            if info.get('terminal_id') and (info.get('tipo') or 'server') == 'server'}
+
+
 def url_detectada(project_id: int) -> Optional[str]:
     """URL más reciente del dev server detectado para el proyecto, o None.
     El pill de la barra es single → muestra el último localhost que apareció."""

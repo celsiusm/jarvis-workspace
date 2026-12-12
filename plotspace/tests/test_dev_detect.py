@@ -795,3 +795,14 @@ def test_listeners_dedupean_ipv4_e_ipv6(monkeypatch):
                                 _ConnFalsa(5173, 99)])
     listeners = dd._ss_listeners()
     assert sorted((l['port'], l['pid']) for l in listeners) == [(5173, 10), (5173, 99)]
+
+
+def test_terminales_con_server_solo_servers_vivos():
+    """Lo usa agent_watch (B11): el log de pedidos de un dev server no es trabajo."""
+    _reset_estado()
+    dd._detectados[1] = {'http://localhost:5173/': {'terminal_id': 10, 'terminal_nombre': 'A'},
+                         'http://localhost:3000/static/demo/': {'terminal_id': 11,
+                                                                'terminal_nombre': 'B',
+                                                                'tipo': 'demo'}}
+    assert dd.terminales_con_server() == {10}
+    _reset_estado()
