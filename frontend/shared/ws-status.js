@@ -28,3 +28,51 @@
     el.title = estado === 'reconectando' ? 'Reconectando…' : 'Sin conexión con el server';
   };
 })(typeof window !== 'undefined' ? window : globalThis);
+
+// Account-rotation honesty (agent_watch v1 contract): after cuenta_rotada, restart the terminal.
+(function (global) {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  var ES_OLD = 'llegó al límite de uso: rotado de';
+  var ES_HINT = '. Reiniciá esa terminal para usar la cuenta nueva.';
+  var EN_OLD = 'hit its usage limit: rotated from';
+  var EN_HINT = '. Restart that terminal to use the new account.';
+  function enhance(msg) {
+    if (typeof msg !== 'string') return msg;
+    if (msg.indexOf(ES_OLD) >= 0 && msg.indexOf('Reiniciá esa terminal') < 0) {
+      return msg.replace(/\.?\s*$/, '') + ES_HINT;
+    }
+    if (msg.indexOf(EN_OLD) >= 0 && msg.indexOf('Restart that terminal') < 0) {
+      return msg.replace(/\.?\s*$/, '') + EN_HINT;
+    }
+    return msg;
+  }
+  function wrapToast() {
+    if (typeof global.toast !== 'function' || global.toast.__rotationHonesty) return;
+    var inner = global.toast;
+    function toast(mensaje, tipo, duracion, opts) {
+      var m = enhance(mensaje);
+      var d = duracion;
+      if (typeof m === 'string' && (m.indexOf('Reiniciá esa terminal') >= 0 || m.indexOf('Restart that terminal') >= 0)) {
+        if (d == null || d < 9000) d = 9000;
+      }
+      return inner(m, tipo, d, opts);
+    }
+    toast.__rotationHonesty = true;
+    global.toast = toast;
+  }
+  if (global.JarvisI18n && typeof global.JarvisI18n.agregar === 'function') {
+    global.JarvisI18n.agregar({
+      '{n} llegó al límite de uso: rotado de {de} a {a}.':
+        '{n} hit its usage limit: rotated from {de} to {a}. Restart that terminal to use the new account.',
+      '{n} llegó al límite de uso: rotado de {de} a {a}. Reiniciá esa terminal para usar la cuenta nueva.':
+        '{n} hit its usage limit: rotated from {de} to {a}. Restart that terminal to use the new account.'
+    });
+  }
+  wrapToast();
+  var n = 0;
+  var t = setInterval(function () {
+    wrapToast();
+    if (++n > 40) clearInterval(t);
+  }, 100);
+})(typeof window !== 'undefined' ? window : globalThis);
