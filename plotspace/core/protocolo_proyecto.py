@@ -4,15 +4,25 @@ AGENTS.md de cada proyecto.
 
 Hasta 2026-12 eran SEIS bloques (skills/plugins + «INSTRUCCIÓN OBLIGATORIA»,
 memoria, mailbox, puertos, LIVE/jv y lecciones): ~150 líneas cargadas en cada
-sesión de cada agente. Ahora es uno de ~30 líneas (`protocolos/jarvis.md`):
-memoria compartida, `jv`, la regla de puertos y la señal de cierre.
+sesión de cada agente. Ahora es uno corto (`protocolos/jarvis.md`): memoria
+compartida, `jv` y la regla de puertos. La señal de cierre (sentinel) NO va
+acá: viaja solo dentro de las tareas que lanza Jarvis
+(orchestrator._cierre_prompt_directo) — una tarea pegada a mano no la paga.
 
 `asegurar(ruta)` es idempotente y compare-before-write: quita los bloques
 viejos (por sus markers, solo si están completos — un START sin END es texto
 del usuario y no se toca), refresca o agrega el bloque nuevo y no toca nada
 fuera de los markers salvo los renglones en blanco pegados a un bloque quitado.
+La lista de categorías del bloque es la del PROYECTO (memoria_categorias).
+
+`asegurar_exclusiones(ruta)`: los archivos de runtime de Jarvis (LIVE.md,
+MAILBOX, señales, snapshots de `.workspace/`, el INDEX generado…) van al
+`.git/info/exclude` del proyecto — local, fuera del árbol — y no al
+`.gitignore` de la persona, que antes aparecía modificado al abrir el
+proyecto (junto con `.jarvis/`: Review arrancaba con 4 cambios).
 """
 import os
+import subprocess
 
 from plotspace import protocolos
 from plotspace.core import memoria_categorias as mcat
@@ -26,11 +36,11 @@ BLOQUES_VIEJOS = ('SKILLS', 'MEMORY', 'MAILBOX', 'PUERTOS', 'LIVE', 'LECCIONES')
 ARCHIVOS = ('CLAUDE.md', 'AGENTS.md')
 
 
-def bloque() -> str:
-    """El texto del bloque, con las categorías de memoria válidas puestas (salen
-    de memoria_categorias, que es quien las valida: escritas a mano se
+def bloque(project_path: str = None) -> str:
+    """El texto del bloque, con las categorías de memoria del proyecto puestas
+    (salen de memoria_categorias, que es quien las valida: escritas a mano se
     desincronizarían)."""
-    ids = ', '.join(f"`{c['id']}`" for c in mcat.CATEGORIAS)
+    ids = ', '.join(f"`{cid}`" for cid in mcat.ids(project_path))
     return protocolos.leer('jarvis').replace('{CATEGORIAS}', ids).rstrip('\n')
 
 
@@ -72,9 +82,14 @@ def con_bloque(md: str, texto: str = None) -> str:
 
 def asegurar(project_path: str) -> list:
     """Deja el bloque al día en el CLAUDE.md y el AGENTS.md del proyecto (los
-    crea si faltan: Codex/qwen/opencode leen AGENTS.md, no CLAUDE.md).
+    crea si faltan: Codex/qwen/opencode leen AGENTS.md, no CLAUDE.md) y los
+    archivos de runtime de Jarvis en su `.git/info/exclude`.
     Devuelve los archivos que cambió. Nunca tira."""
-    texto = bloque()
+    try:
+        asegurar_exclusiones(project_path)
+    except Exception as e:
+        print(f'[protocolo] No pude actualizar el exclude de git de {project_path}: {e}')
+    texto = bloque(project_path)
     cambiados = []
     for nombre in ARCHIVOS:
         ruta = os.path.join(project_path, nombre)
@@ -91,3 +106,76 @@ def asegurar(project_path: str) -> list:
         except Exception as e:
             print(f'[protocolo] No pude actualizar {ruta}: {e}')
     return cambiados
+
+
+# ─── Runtime de Jarvis fuera de git, sin tocar el .gitignore de la persona ───
+
+# Lo que Jarvis genera en el proyecto y no es de nadie: estado vivo, mensajes,
+# señales, snapshots, el CLI `jv`, y las dos notas que escribe él mismo (el
+# INDEX derivado y el scan del stack). Las notas que escriben los AGENTES no
+# van: son trabajo, y se ven en Review como cualquier otro.
+EXCLUSIONES = (
+    '/.jarvis/LIVE.md',
+    '/.jarvis/MAILBOX.md',
+    '/.jarvis/MAILBOX-archivo.md',
+    '/.jarvis/mailbox-pendientes.json',
+    '/.jarvis/jv',
+    '/.jarvis/jv.cmd',
+    '/.jarvis/signals/',
+    '/.jarvis/memory/INDEX.md',
+    '/.jarvis/memory/stack-y-comandos.md',
+    '/.workspace/',
+)
+MARCA_EXCLUDE = '# Jarvis runtime files (written by Jarvis; local to this clone)'
+
+
+def con_exclusiones(texto: str) -> str:
+    """El contenido de un `info/exclude` con las EXCLUSIONES que falten
+    agregadas al final, bajo la marca. No reescribe ni reordena lo que ya está
+    (una línea igual ya puesta por la persona cuenta). Pura."""
+    texto = texto or ''
+    ya = {l.strip() for l in texto.splitlines()}
+    # «.jarvis/LIVE.md» (sin barra) también la cubre.
+    faltan = [e for e in EXCLUSIONES if e not in ya and e.lstrip('/') not in ya]
+    if not faltan:
+        return texto
+    sep = '' if (not texto or texto.endswith('\n')) else '\n'
+    cuerpo = ([MARCA_EXCLUDE] if MARCA_EXCLUDE not in ya else []) + faltan
+    return texto + sep + ('\n' if texto.strip() and MARCA_EXCLUDE not in ya else '') \
+        + '\n'.join(cuerpo) + '\n'
+
+
+def ruta_exclude(project_path: str):
+    """El `info/exclude` del repo del proyecto (bien resuelto en un worktree o
+    un submódulo, donde `.git` es un archivo), o None si no es un repo git."""
+    if not os.path.exists(os.path.join(project_path, '.git')):
+        return None
+    try:
+        r = subprocess.run(['git', 'rev-parse', '--git-path', 'info/exclude'],
+                           cwd=project_path, capture_output=True, text=True, timeout=5)
+    except Exception:
+        return None
+    ruta = (r.stdout or '').strip()
+    if r.returncode != 0 or not ruta:
+        return None
+    return ruta if os.path.isabs(ruta) else os.path.join(project_path, ruta)
+
+
+def asegurar_exclusiones(project_path: str) -> bool:
+    """Agrega las EXCLUSIONES al `info/exclude` del proyecto. True si escribió.
+    Sin repo git, no hace nada (Jarvis le hace `git init` antes)."""
+    ruta = ruta_exclude(project_path)
+    if not ruta:
+        return False
+    try:
+        with open(ruta, encoding='utf-8') as f:
+            actual = f.read()
+    except FileNotFoundError:
+        actual = ''
+    nuevo = con_exclusiones(actual)
+    if nuevo == actual:
+        return False
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    with open(ruta, 'w', encoding='utf-8') as f:
+        f.write(nuevo)
+    return True

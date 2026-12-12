@@ -35,7 +35,8 @@ def _leer(d, nombre):
 def test_el_bloque_es_corto_y_trae_lo_esencial():
     b = pp.bloque()
     assert b.startswith(pp.MARKER_START) and b.endswith(pp.MARKER_END)
-    assert len(b.splitlines()) <= 32, 'el bloque se carga en CADA sesión: corto'
+    assert len(b.splitlines()) <= 24, 'el bloque se carga en CADA sesión: corto'
+    assert len(b.encode()) <= 2000
     # memoria compartida: grep del INDEX, no leerlo entero
     assert '.jarvis/memory/INDEX.md' in b and 'grep' in b and "don't read it whole" in b
     # coordinación: jv y lo que despierta / no despierta
@@ -45,8 +46,16 @@ def test_el_bloque_es_corto_y_trae_lo_esencial():
     assert 'git add -A' in b
     # puertos
     assert '3000' in b and 'ss -tlnp' in b
-    # cierre de tarea
-    assert '.jarvis/signals/terminal_${TID}.json' in b and 'memorias_usadas' in b
+
+
+def test_el_cierre_de_tarea_no_va_en_el_bloque():
+    """Una tarea pegada a mano no paga el sentinel: el cierre viaja SOLO en
+    las tareas que lanza Jarvis (orchestrator._cierre_prompt_directo)."""
+    b = pp.bloque()
+    assert '.jarvis/signals' not in b and 'memorias_usadas' not in b
+    assert 'Close the task' not in b
+    from plotspace.routers.orchestrator import _tarea_para_agente
+    assert '.jarvis/signals/terminal_7.json' in _tarea_para_agente('hacé X', [], 7)
 
 
 def test_lo_que_se_fue_no_vuelve():
@@ -61,8 +70,20 @@ def test_las_categorias_salen_de_memoria_categorias():
     assert '{CATEGORIAS}' in crudo, 'la lista no se escribe a mano en el texto'
     b = pp.bloque()
     assert '{CATEGORIAS}' not in b
-    for c in mcat.CATEGORIAS:
-        assert f"`{c['id']}`" in b
+    for cid in mcat.ids():
+        assert f"`{cid}`" in b
+    assert '`terminales`' not in b, 'las de Jarvis no se imponen en otros proyectos'
+
+
+def test_el_bloque_usa_las_categorias_del_proyecto(tmp_path):
+    import json
+    (tmp_path / '.jarvis').mkdir()
+    (tmp_path / '.jarvis' / 'categorias.json').write_text(
+        json.dumps([{'id': 'pagos'}, {'id': 'auth'}]), encoding='utf-8')
+    b = pp.bloque(str(tmp_path))
+    assert 'one of `pagos`, `auth`' in b
+    pp.asegurar(str(tmp_path))
+    assert '`pagos`' in _leer(tmp_path, 'CLAUDE.md')
 
 
 # ─── La inyección ────────────────────────────────────────────────────────────
@@ -124,6 +145,83 @@ def test_preparar_proyecto_usa_el_bloque_unico(tmp_path):
     md = _leer(tmp_path, 'CLAUDE.md')
     assert md.count(pp.MARKER_START) == 1
     assert 'JARVIS_MEMORY_START' not in md and 'JARVIS_LIVE_START' not in md
+
+
+# ─── Abrir un proyecto: solo el bloque se ve como cambio ─────────────────────
+
+def _git(d, *args):
+    import subprocess
+    return subprocess.run(['git', *args], cwd=d, capture_output=True, text=True, check=True).stdout
+
+
+def test_abrir_un_repo_solo_muestra_claude_md_y_agents_md(tmp_path):
+    """Antes Review arrancaba con 4 cambios antes de que corriera ningún
+    agente (CLAUDE.md, AGENTS.md, .gitignore, .jarvis/). El runtime de Jarvis
+    va al .git/info/exclude; el .gitignore de la persona no se toca."""
+    from plotspace.routers import terminals as term
+    _git(tmp_path, 'init', '-q')
+    (tmp_path / 'app.py').write_text('print(1)\n')
+    (tmp_path / '.gitignore').write_text('node_modules/\n')
+    (tmp_path / 'package.json').write_text('{"scripts": {"dev": "vite"}}')
+    _git(tmp_path, 'add', '.')
+    _git(tmp_path, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'init')
+    term._preparar_proyecto_sync(str(tmp_path))
+    estado = sorted(l[3:] for l in _git(tmp_path, 'status', '--porcelain',
+                                        '--untracked-files=all').splitlines())
+    assert estado == ['AGENTS.md', 'CLAUDE.md'], estado
+    assert (tmp_path / '.gitignore').read_text() == 'node_modules/\n'
+    assert not (tmp_path / '.jarvis' / 'jv.cmd').exists()
+    assert (tmp_path / '.jarvis' / 'jv').exists()
+
+
+def test_exclusiones_no_reescriben_lo_que_ya_estaba(tmp_path):
+    _git(tmp_path, 'init', '-q')
+    excl = tmp_path / '.git' / 'info' / 'exclude'
+    excl.write_text('*.log\n.jarvis/LIVE.md\n')
+    assert pp.asegurar_exclusiones(str(tmp_path)) is True
+    txt = excl.read_text()
+    assert txt.startswith('*.log\n.jarvis/LIVE.md\n')
+    assert '/.jarvis/LIVE.md' not in txt, 'la que ya estaba (sin barra) cuenta'
+    assert '/.jarvis/signals/' in txt and '/.workspace/' in txt
+    assert pp.asegurar_exclusiones(str(tmp_path)) is False
+    assert excl.read_text() == txt
+
+
+def test_exclusiones_en_un_worktree_van_al_exclude_comun(tmp_path):
+    principal = tmp_path / 'p'
+    principal.mkdir()
+    _git(principal, 'init', '-q')
+    _git(principal, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-q',
+         '--allow-empty', '-m', 'i')
+    _git(principal, 'worktree', 'add', '-q', str(tmp_path / 'wt'))
+    assert pp.asegurar_exclusiones(str(tmp_path / 'wt')) is True
+    assert '/.workspace/' in (principal / '.git' / 'info' / 'exclude').read_text()
+
+
+def test_sin_repo_git_no_hace_nada(tmp_path):
+    assert pp.asegurar_exclusiones(str(tmp_path)) is False
+
+
+def test_jv_cmd_viejo_se_borra_solo_si_es_el_nuestro_y_no_esta_en_git(tmp_path):
+    from plotspace.core import swarm_cli
+    _git(tmp_path, 'init', '-q')
+    jv = tmp_path / '.jarvis'
+    jv.mkdir()
+    viejo = '@echo off\r\nrem Generado por Jarvis — CLI del enjambre.\r\npython "/x/scripts/jv.py" %*\r\n'
+    (jv / 'jv.cmd').write_text(viejo, encoding='utf-8')
+    swarm_cli.asegurar_jv(str(tmp_path), '/x')
+    assert not (jv / 'jv.cmd').exists()
+    # commiteado (seguido por git): no se toca
+    (jv / 'jv.cmd').write_text(viejo, encoding='utf-8')
+    _git(tmp_path, 'add', '-f', '.jarvis/jv.cmd')
+    swarm_cli.asegurar_jv(str(tmp_path), '/x')
+    assert (jv / 'jv.cmd').exists()
+    # uno que no es el nuestro: tampoco
+    otro = tmp_path / 'b'
+    (otro / '.jarvis').mkdir(parents=True)
+    (otro / '.jarvis' / 'jv.cmd').write_text('@echo off\r\nmi script\r\n')
+    swarm_cli.asegurar_jv(str(otro), '/x')
+    assert (otro / '.jarvis' / 'jv.cmd').exists()
 
 
 if __name__ == '__main__':

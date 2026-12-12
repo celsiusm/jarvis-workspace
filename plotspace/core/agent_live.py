@@ -385,23 +385,10 @@ def escribir_live_md(project_path: str, contenido: str):
 
 
 def asegurar_live(project_path: str):
-    """Agrega .jarvis/LIVE.md y .jarvis/jv al .gitignore del proyecto (estado
-    efímero, no se versiona) e instala el CLI `.jarvis/jv`. (Las instrucciones
-    para los agentes van en el bloque único de core/protocolo_proyecto.py.)"""
-    gitignore = os.path.join(project_path, '.gitignore')
-    try:
-        gi = ''
-        if os.path.exists(gitignore):
-            with open(gitignore, encoding='utf-8') as f:
-                gi = f.read()
-        faltan = [e for e in ('.jarvis/LIVE.md', '.jarvis/jv') if e not in gi]
-        if faltan:
-            sep = '' if (not gi or gi.endswith('\n')) else '\n'
-            with open(gitignore, 'a', encoding='utf-8') as f:
-                f.write(sep + '\n'.join(faltan) + '\n')
-    except Exception as e:
-        print(f'[agent-live] No pude tocar el .gitignore: {e}')
-
+    """Instala el CLI `.jarvis/jv` en el proyecto. Ya no toca el `.gitignore`
+    de la persona: LIVE.md y el jv van al `.git/info/exclude` del proyecto
+    (protocolo_proyecto.asegurar_exclusiones). (Las instrucciones para los
+    agentes van en el bloque único de core/protocolo_proyecto.py.)"""
     # CLI del enjambre disponible en el proyecto (`.jarvis/jv`): el agente
     # pregunta lo que necesita en vez de cargar 30K tokens de protocolo.
     try:

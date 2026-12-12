@@ -129,35 +129,17 @@ def leer_lineas_nuevas(archivo: str, offset: int) -> tuple:
 
 
 def asegurar_mailbox(project_path: str):
-    """Crea el MAILBOX seed (el canal que escribe `jv msg`) y gitignorea lo
-    efímero. Idempotente. (Las instrucciones para los agentes viven en el
-    bloque único de core/protocolo_proyecto.py.)"""
+    """Crea el MAILBOX seed (el canal que escribe `jv msg`). Idempotente. Ya
+    no toca el `.gitignore` de la persona: el runtime de Jarvis va al
+    `.git/info/exclude` del proyecto (protocolo_proyecto.asegurar_exclusiones).
+    (Las instrucciones para los agentes viven en el bloque único de
+    core/protocolo_proyecto.py.)"""
     archivo = os.path.join(project_path, MAILBOX_NOMBRE)
     if not os.path.exists(archivo):
         os.makedirs(os.path.dirname(archivo), exist_ok=True)
         with open(archivo, 'w', encoding='utf-8') as f:
-            f.write('# Mailbox del workspace\n'
-                    '<!-- - @De -> @Para: mensaje  ·  canal por archivo: leé .jarvis/MAILBOX.md -->\n')
-
-    # Estado efímero del mailbox v2 → .gitignore (no se versiona)
-    try:
-        gi = os.path.join(project_path, '.gitignore')
-        actual = ''
-        if os.path.exists(gi):
-            with open(gi, encoding='utf-8') as f:
-                actual = f.read()
-        # .workspace/ = artefactos de Jarvis (snapshots del scrollback de las
-        # shells): sin esta línea aparecía como cambio sin commitear en Review.
-        ya = set(actual.splitlines())
-        faltan = [e for e in ('.jarvis/mailbox-pendientes.json', '.workspace/')
-                  if e not in ya]
-        if faltan:
-            with open(gi, 'a', encoding='utf-8') as f:
-                if actual and not actual.endswith('\n'):
-                    f.write('\n')
-                f.write('\n'.join(faltan) + '\n')
-    except Exception:
-        pass
+            f.write('# Mailbox\n'
+                    '<!-- - @From -> @To: message  ·  written by `.jarvis/jv msg` -->\n')
 
 
 def _proyectos_con_terminales() -> list:

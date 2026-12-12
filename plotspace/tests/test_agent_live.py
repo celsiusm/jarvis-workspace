@@ -268,20 +268,20 @@ def test_un_estado_desconocido_cae_a_idle_no_a_basura():
 
 # ─── asegurar_live ────────────────────────────────────────────────────────────
 
-def test_asegurar_live_gitignorea_y_no_toca_claude_md(tmp_path):
+def test_asegurar_live_no_toca_claude_md_ni_el_gitignore(tmp_path):
     (tmp_path / 'CLAUDE.md').write_text('# Mi proyecto\n', encoding='utf-8')
     asegurar_live(str(tmp_path))
-    # Las instrucciones van en el bloque único (core/protocolo_proyecto).
+    # Las instrucciones van en el bloque único (core/protocolo_proyecto) y el
+    # runtime al .git/info/exclude (protocolo_proyecto.asegurar_exclusiones).
     assert (tmp_path / 'CLAUDE.md').read_text(encoding='utf-8') == '# Mi proyecto\n'
-    gi = (tmp_path / '.gitignore').read_text(encoding='utf-8')
-    assert '.jarvis/LIVE.md' in gi and '.jarvis/jv' in gi
+    assert not (tmp_path / '.gitignore').exists()
+    assert (tmp_path / '.jarvis' / 'jv').exists()
 
 
-def test_asegurar_live_gitignore_idempotente(tmp_path):
+def test_asegurar_live_no_reescribe_un_gitignore_existente(tmp_path):
     (tmp_path / '.gitignore').write_text('node_modules/\n.jarvis/LIVE.md\n', encoding='utf-8')
     asegurar_live(str(tmp_path))
-    gi = (tmp_path / '.gitignore').read_text(encoding='utf-8')
-    assert gi.count('.jarvis/LIVE.md') == 1
+    assert (tmp_path / '.gitignore').read_text(encoding='utf-8') == 'node_modules/\n.jarvis/LIVE.md\n'
 
 
 def test_ok_resuelve_solo_al_solicitante_correcto():
