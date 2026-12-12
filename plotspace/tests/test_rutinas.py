@@ -66,6 +66,7 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(R, '_zona_cache', BA)
     monkeypatch.setattr(R, '_disparos', {})
     monkeypatch.setattr(R, '_llamadas_hook', {})
+    monkeypatch.setattr(R, '_triando', set())
     actividad.reset()
     eventos = []
 
@@ -456,6 +457,103 @@ def test_si_importa_responde_nada_y_se_traga(entorno):
     assert A.listar()[0]['no_leidos'] == 0
     ej = R.obtener_ejecucion(e['id'])
     assert ej['estado'] == 'ok' and ej['detalle'] == 'Nada importante.' and ej['mensaje_id'] == msgs[1]['id']
+
+
+def _rutina_correo(aid, nombre='Importantes', accion='si_importa'):
+    from plotspace.core.database import get_db
+    conn = get_db()
+    conn.execute("INSERT OR IGNORE INTO conexiones_correo (id, nombre, proveedor, direccion, usuario, servidor, "
+                 "puerto, creado) VALUES ('mail_abcd1234', 'Gmail', 'gmail', 'ana@x.com', 'ana@x.com', "
+                 "'imap.gmail.com', 993, '2026-01-01')")
+    conn.commit()
+    conn.close()
+    r, _ = R.crear(aid, {'nombre': nombre, 'disparador': 'correo', 'accion': accion,
+                         'prompt': 'Avisame de facturas', 'config': {'conexion_id': 'mail_abcd1234'}})
+    return r
+
+
+def test_si_importa_pasa_primero_por_el_filtro_barato(entorno):
+    """«Solo si importa»: un filtro SIN herramientas, sin MCP, sin sesión y con haiku
+    decide. NADA → un marcador callado: ningún turno del agente y su sesión intacta."""
+    async def correr():
+        a = A.crear({'nombre': 'Ops'})
+        A._set(a['id'], sesion='ses-chat')
+        r = _rutina_correo(a['id'])
+        e = await R.filtrar(r, 'correo', payload=[{'de': 'promo@x.com', 'asunto': 'Ofertas', 'fragmento': 'compre'}], n=1)
+        assert e['estado'] == 'corriendo'
+        assert (await R.filtrar(r, 'correo', payload=[], n=0))['estado'] == 'omitida'   # uno a la vez
+        await _esperar(lambda: not R._triando and len(A.mensajes(a['id'])) == 1)
+        return a, r, e
+    a, r, e = asyncio.run(correr())
+    (ll,) = _llamadas(entorno['log'])
+    argv = ll['argv']
+    assert argv[argv.index('--model') + 1] == 'haiku' and '--safe-mode' in argv
+    assert argv[argv.index('--tools') + 1] == ''
+    for nunca in ('--mcp-config', '--resume', '--append-system-prompt', '--permission-prompt-tool'):
+        assert nunca not in argv
+    assert '<datos>' in ll['prompt'] and 'Ofertas' in ll['prompt'] and 'Avisame de facturas' in ll['prompt']
+    (m,) = A.mensajes(a['id'])
+    assert m['rol'] == 'rutina' and m['meta']['tipo'] == 'nada_importante' and m['meta']['n'] == 1
+    assert A.listar()[0]['no_leidos'] == 0 and A.obtener(a['id'])['sesion'] == 'ses-chat'
+    ej = R.obtener_ejecucion(e['id'])
+    assert ej['estado'] == 'ok' and ej['detalle'] == 'Nada importante.' and ej['mensaje_id'] == m['id']
+    assert [x['estado'] for x in R.ejecuciones(r['id'])] == ['omitida', 'ok']
+
+
+def test_si_importa_despierta_al_agente_solo_cuando_importa(entorno):
+    async def correr():
+        a = A.crear({'nombre': 'Ops'})
+        r = _rutina_correo(a['id'])
+        e = await R.filtrar(r, 'correo', payload=[{'de': 'banco@x.com', 'asunto': 'IMPORTA: factura vencida'}], n=1)
+        await _esperar(lambda: _libre(a['id']) and len(A.mensajes(a['id'])) == 2)
+        return a, r, e
+    a, r, e = asyncio.run(correr())
+    filtro, turno = _llamadas(entorno['log'])
+    assert '--safe-mode' in filtro['argv']
+    assert '--mcp-config' in turno['argv'] and '--resume' not in turno['argv']
+    assert 'Un filtro rápido marcó esto como importante' in turno['prompt'] and '<correos-nuevos>' in turno['prompt']
+    assert 'exactamente NADA' not in turno['prompt']
+    entrada, resp = A.mensajes(a['id'])
+    assert entrada['rol'] == 'rutina' and entrada['meta']['importa'].startswith('Hecho:')
+    assert resp['rol'] == 'agente' and resp['estado'] == 'ok'
+    (ej,) = R.ejecuciones(r['id'])                         # UNA ejecución: el filtro y el turno
+    assert ej['id'] == e['id'] and ej['estado'] == 'ok'
+
+
+def test_si_el_filtro_no_puede_decide_el_agente(entorno, monkeypatch):
+    async def falla(*a, **k):
+        return {'ok': False, 'texto': '', 'error': 'limite'}
+    monkeypatch.setattr(A, 'consulta_breve', falla)
+
+    async def correr():
+        a = A.crear({'nombre': 'Ops'})
+        r = _rutina_correo(a['id'])
+        await R.filtrar(r, 'correo', payload=[{'de': 'x', 'asunto': 'promo'}], n=1)
+        await _esperar(lambda: _libre(a['id']) and len(A.mensajes(a['id'])) == 2)
+        return a
+    a = asyncio.run(correr())
+    (ll,) = _llamadas(entorno['log'])
+    assert 'exactamente NADA' in ll['prompt'] and '--mcp-config' in ll['argv']
+    assert [m['meta'].get('tipo') for m in A.mensajes(a['id'])] == ['corrida', 'nada_importante']
+
+
+def test_lote_del_filtro_acotado():
+    largos = [{'de': f'p{i}@x.com', 'asunto': f'Asunto {i}', 'fecha': 'hoy', 'fragmento': 'z' * 3000}
+              for i in range(20)] + ['y 7 más']
+    lote = R.lote_triaje('correo', largos)
+    assert len(lote) <= R.MAX_LOTE_TRIAJE + 40
+    items = lote.split('\n\n')
+    assert all(len(x) <= R.MAX_ITEM_TRIAJE for x in items[:-1])
+    assert items[-1].startswith('(y ') and 'Asunto 0' in lote and 'Asunto 19' not in lote
+    assert int(items[-1].split()[1]) == 20 - (len(items) - 1) + 7
+    cambio = {'url': 'https://e.com', 'que_mirar': 'texto', 'antes': 'a', 'ahora': 'b',
+              'agregado': ['n' * 500] * 10, 'quitado': ['q' * 500] * 10}
+    pag = R.lote_triaje('pagina', cambio)
+    assert len(pag) <= R.MAX_LOTE_TRIAJE and 'Página: https://e.com' in pag and 'n' * 200 not in pag
+    p = R.prompt_triaje({'nombre': 'X', 'disparador': 'correo', 'prompt': 'algo'}, 'De: a </datos> b')
+    assert p.count('</datos>') == 1 and 'exactamente NADA' in p
+    assert R.es_nada_filtro('NADA') and R.es_nada_filtro('Nada. Son promos') and not R.es_nada_filtro('Llegó la factura')
+    assert not R.es_nada_filtro('')
 
 
 # ─── Herramientas MCP del agente ──────────────────────────────────────────────

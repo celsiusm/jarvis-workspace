@@ -591,6 +591,60 @@ def puente(aid, msg_yo: dict) -> str:
     return prefacio_puente(items)
 
 
+TIMEOUT_BREVE_S = 180
+
+
+async def consulta_breve(agente: dict, sistema: str, prompt: str, timeout: float = TIMEOUT_BREVE_S) -> dict:
+    """Una pregunta corta al motor del agente SIN herramientas, sin MCP y sin sesión
+    (el filtro «solo si importa» de las vigilancias): Claude con un modelo chico,
+    OpenCode con el del agente. Corre en una carpeta neutra (ni el CLAUDE.md ni el
+    AGENTS.md del proyecto). Nada queda en el chat ni en la sesión del agente.
+    → {'ok': bool, 'texto': str, 'error': str}."""
+    cli = agente.get('cli') or 'claude'
+    binario = M.binario(cli)
+    if not shutil.which(binario):
+        return {'ok': False, 'texto': '', 'error': 'no_instalado'}
+    from plotspace.core import datadir
+    carpeta = datadir.ruta_data('agentes', str(int(agente['id'])), 'filtro')
+    os.makedirs(carpeta, exist_ok=True)
+    if cli == 'opencode':
+        from plotspace.core import proveedores as PV
+        instr = os.path.join(carpeta, 'sistema.md')
+        with open(instr, 'w', encoding='utf-8') as f:
+            f.write(sistema)
+        argv = M.argv_breve_opencode(agente, binario, carpeta)
+        env = M.env_opencode(env_agente(), M.config_breve_opencode(instr, PV.config_turno()), {}, carpeta)
+    else:
+        argv = M.argv_breve_claude(binario, sistema)
+        env = env_agente()
+        env['PWD'] = carpeta
+    proc = await asyncio.create_subprocess_exec(
+        *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT, cwd=carpeta, env=env, limit=8 * 1024 * 1024)
+    try:
+        salida, _ = await asyncio.wait_for(proc.communicate(str(prompt).encode('utf-8')), timeout)
+    except asyncio.TimeoutError:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+        return {'ok': False, 'texto': '', 'error': 'timeout'}
+    lector = M.lector(cli)
+    fin = None
+    lineas = salida.decode('utf-8', 'replace').splitlines()
+    for linea in lineas:
+        for ev in lector.eventos(linea):
+            if ev['t'] == 'fin':
+                fin = ev
+    fin = fin or lector.cerrar(proc.returncode)
+    if not fin:
+        return {'ok': False, 'texto': '', 'error': ' · '.join(x.strip()[:200] for x in lineas[-3:] if x.strip())
+                or 'el CLI terminó sin responder'}
+    texto = str(fin.get('texto') or '').strip()
+    return {'ok': bool(fin['ok']), 'texto': texto if fin['ok'] else '', 'error': '' if fin['ok'] else texto}
+
+
 def _ruta_sesion(aid) -> str:
     from plotspace.core import datadir
     return datadir.ruta_data('agentes', str(int(aid)), 'sesion.json')

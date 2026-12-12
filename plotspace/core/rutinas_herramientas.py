@@ -49,7 +49,7 @@ _CUANDO = {
 _ACCION = {'type': 'string', 'enum': ['avisar', 'agente', 'si_importa'],
            'description': 'Sólo correo/página. avisar = Jarvis le avisa a la persona sin despertarte (cero tokens, '
                           'el default) · agente = te despierta con lo nuevo para que hagas «que_hacer» · '
-                          'si_importa = te despierta para que decidas si importa (respondé NADA si no).'}
+                          'si_importa = un filtro rápido mira lo nuevo y te despierta sólo si importa.'}
 
 CATALOGO = [
     _t('rutina_crear',
@@ -242,7 +242,7 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
                 txt += (' Jarvis la vigila sin gastar tokens; acción: '
                         + {'avisar': 'le avisa a la persona sin despertarte',
                            'agente': 'te despierta con lo nuevo',
-                           'si_importa': 'te despierta para que decidas si importa'}[r['accion']] + '.')
+                           'si_importa': 'un filtro rápido mira lo nuevo y te despierta sólo si importa'}[r['accion']] + '.')
             return _texto(txt)
 
         if nombre == 'rutina_listar':
