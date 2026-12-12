@@ -94,11 +94,12 @@ def test_excluye_puerto_jarvis():
     assert extraer_urls_locales(pane) == []
 
 
-def test_excluye_metro_solo_en_expo():
+def test_metro_8081_se_puede_previsualizar():
+    """Mobile Preview se eliminó: el Metro/web de un proyecto Expo (:8081)
+    es un dev server más y el Web Preview tiene que poder abrirlo."""
     pane = 'Metro waiting on http://localhost:8081\n'
-    assert extraer_urls_locales(pane, es_expo=True) == []
-    # en proyectos NO-Expo, :8081 es un server válido cualquiera
-    assert extraer_urls_locales(pane, es_expo=False) == ['http://localhost:8081']
+    assert extraer_urls_locales(pane) == ['http://localhost:8081']
+    assert not hasattr(dd, 'PUERTO_METRO') and not hasattr(dd, 'es_proyecto_expo')
 
 
 def test_requiere_esquema_y_puerto():
@@ -247,6 +248,10 @@ def test_callback_pelado_no_rompe_dev_servers():
 # puede levantar 3, o varios agentes uno cada uno) → el front los abre como
 # pestañas. Tests del estado puro (sin tmux ni red).
 
+def _urls(pid):
+    return [s['url'] for s in dd.servers_detectados(pid)]
+
+
 def _reset_estado():
     dd._detectados.clear()
     dd._descartadas.clear()
@@ -256,7 +261,7 @@ def _reset_estado():
 def test_estado_vacio():
     _reset_estado()
     assert dd.url_detectada(1) is None
-    assert dd.urls_detectadas(1) == []
+    assert _urls(1) == []
 
 
 def test_varios_servers_por_proyecto():
@@ -265,8 +270,8 @@ def test_varios_servers_por_proyecto():
         'http://localhost:5173/': {'terminal_id': 10, 'terminal_nombre': 'Front'},
         'http://localhost:8000/': {'terminal_id': 10, 'terminal_nombre': 'Front'},
     }
-    # urls_detectadas devuelve TODAS, en orden de detección
-    assert dd.urls_detectadas(1) == ['http://localhost:5173/', 'http://localhost:8000/']
+    # servers_detectados devuelve TODAS, en orden de detección
+    assert _urls(1) == ['http://localhost:5173/', 'http://localhost:8000/']
     # url_detectada (el pill es single) = la más reciente (la última insertada)
     assert dd.url_detectada(1) == 'http://localhost:8000/'
 
@@ -279,7 +284,7 @@ def test_descartar_una_especifica():
     }
     assert dd.descartar(1, 'http://localhost:5173/') == 'http://localhost:5173/'
     # la otra sigue rastreada; la descartada queda en _descartadas
-    assert dd.urls_detectadas(1) == ['http://localhost:8000/']
+    assert _urls(1) == ['http://localhost:8000/']
     assert 'http://localhost:5173/' in dd._descartadas.get(1, set())
 
 
@@ -290,7 +295,7 @@ def test_descartar_sin_url_saca_la_mas_reciente():
         'http://localhost:8000/': {'terminal_id': 1, 'terminal_nombre': 'A'},
     }
     assert dd.descartar(1) == 'http://localhost:8000/'
-    assert dd.urls_detectadas(1) == ['http://localhost:5173/']
+    assert _urls(1) == ['http://localhost:5173/']
 
 
 def test_descartar_ultima_limpia_el_proyecto():
@@ -324,9 +329,7 @@ def test_servers_detectados_detalle():
 
 def test_puerto_excluido():
     assert puerto_excluido(3000) is True            # Jarvis, siempre
-    assert puerto_excluido(3000, es_expo=True) is True
-    assert puerto_excluido(8081, es_expo=True) is True   # Metro, solo Expo
-    assert puerto_excluido(8081, es_expo=False) is False  # cualquier server fuera de Expo
+    assert puerto_excluido(8081) is False           # Metro: previsualizable
     assert puerto_excluido(5173) is False
     assert puerto_excluido(None) is False
 
@@ -487,7 +490,6 @@ def test_ciclo_anuncia_y_oculta_demo(monkeypatch, tmp_path):
     monkeypatch.setattr(dd, '_rows_activas',
                         lambda: [{'tid': 5, 'tnombre': 'Diseño', 'pid': 9, 'ruta': '/x'}])
     monkeypatch.setattr(dd, '_listen_firmas', lambda: {})
-    monkeypatch.setattr(dd, '_proyecto_es_expo', lambda ruta: False)
 
     async def _cap(tid):
         return f'mirá el mockup en {url}'
@@ -578,7 +580,6 @@ def test_buscar_url_de_terminal_escanea_scrollback(monkeypatch, tmp_path):
     monkeypatch.setattr(dd, '_FRONTEND_DIR', str(tmp_path))
     monkeypatch.setattr(dd, '_row_terminal',
                         lambda tid: {'tnombre': 'Diseño', 'pid': 9, 'ruta': '/x'})
-    monkeypatch.setattr(dd, '_proyecto_es_expo', lambda ruta: False)
 
     async def _scroll(tid):
         return (f'mockup listo: {demo}\n'
@@ -604,7 +605,6 @@ def test_buscar_url_de_terminal_respeta_descartadas_y_proyecto(monkeypatch, tmp_
     demo = 'http://localhost:3000/static/mockup/'
 
     monkeypatch.setattr(dd, '_FRONTEND_DIR', str(tmp_path))
-    monkeypatch.setattr(dd, '_proyecto_es_expo', lambda ruta: False)
 
     async def _scroll(tid):
         return f'demo: {demo}\n'
@@ -750,7 +750,7 @@ def test_ciclo_no_escanea_procesos_por_el_mismo_puerto_ajeno_cada_tick(monkeypat
     for _ in range(3):
         asyncio.run(dd._ciclo())
     assert escaneos['n'] == 1, escaneos
-    assert dd.urls_detectadas(1) == []
+    assert _urls(1) == []
     _reset_estado()
 
 
@@ -776,7 +776,7 @@ def test_el_propio_jarvis_nunca_es_dev_server_de_su_repo(monkeypatch):
         return True
     monkeypatch.setattr(dd, '_puerto_vivo', _vivo)
     asyncio.run(dd._ciclo())
-    assert dd.urls_detectadas(5) == []
+    assert _urls(5) == []
     _reset_estado()
 
 
@@ -795,41 +795,3 @@ def test_listeners_dedupean_ipv4_e_ipv6(monkeypatch):
                                 _ConnFalsa(5173, 99)])
     listeners = dd._ss_listeners()
     assert sorted((l['port'], l['pid']) for l in listeners) == [(5173, 10), (5173, 99)]
-
-
-# ─── es_proyecto_expo: decide si :8081 es el Metro del proyecto ──────────────
-# (vivía en el router de Mobile Studio; se mudó acá al eliminarlo)
-
-def _proyecto_expo(tmp_path, config='app.json', deps=None, package=True):
-    import json as _json
-    if config:
-        (tmp_path / config).write_text('{}', encoding='utf-8')
-    if package:
-        (tmp_path / 'package.json').write_text(
-            _json.dumps(deps if deps is not None else {'dependencies': {'expo': '~52.0.0'}}),
-            encoding='utf-8')
-    return str(tmp_path)
-
-
-def test_es_proyecto_expo_config_mas_dependencia(tmp_path):
-    assert dd.es_proyecto_expo(_proyecto_expo(tmp_path)) is True
-
-
-def test_es_proyecto_expo_app_config_js_y_devdependencies(tmp_path):
-    ruta = _proyecto_expo(tmp_path, config='app.config.js',
-                          deps={'devDependencies': {'expo': '~52.0.0'}})
-    assert dd.es_proyecto_expo(ruta) is True
-
-
-def test_no_es_expo_sin_dependencia_sin_config_o_json_roto(tmp_path):
-    a, b, c, d = (tmp_path / x for x in 'abcd')
-    for p in (a, b, c, d):
-        p.mkdir()
-    assert dd.es_proyecto_expo(_proyecto_expo(a, deps={'dependencies': {'react': '1'}})) is False
-    assert dd.es_proyecto_expo(_proyecto_expo(b, config=None)) is False
-    assert dd.es_proyecto_expo(_proyecto_expo(c, package=False)) is False
-    (d / 'app.json').write_text('{}', encoding='utf-8')
-    (d / 'package.json').write_text('{esto no es json', encoding='utf-8')
-    assert dd.es_proyecto_expo(str(d)) is False
-    assert dd.es_proyecto_expo('/ruta/que/no/existe') is False
-    assert dd.es_proyecto_expo('') is False

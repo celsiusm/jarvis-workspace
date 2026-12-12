@@ -2,7 +2,7 @@
 
 Poller background (patrón STATE.md): cada 2s captura el pane tmux de cada
 terminal activa y busca URLs locales impresas por dev servers (Vite, Next,
-uvicorn, Expo, etc.). Antes de anunciar verifica con un socket que el puerto
+uvicorn, Metro, etc.). Antes de anunciar verifica con un socket que el puerto
 realmente responde — una URL mencionada en texto no dispara nada.
 
 Rastrea VARIOS dev servers por proyecto (un agente puede levantar 3 localhost,
@@ -13,9 +13,9 @@ Eventos WS por el broadcaster del proyecto:
   - dev_server_detectado {url, terminal_id, terminal_nombre}  (uno por URL nueva)
   - dev_server_caido     {url}                                (uno por URL muerta)
 
-El registro lo consulta orchestrator.detener_preview() (url_detectada, el más reciente);
-urls_detectadas() da todas. El stop del pill descarta una URL puntual vía
-descartar().
+El registro lo consulta orchestrator.detener_preview() (url_detectada, el más
+reciente) y servers_detectados() da todas con su terminal. El stop del pill
+descarta una URL puntual vía descartar().
 """
 
 import asyncio
@@ -43,9 +43,6 @@ from plotspace.core.terminal_backend import backend, TODO_EL_SCROLLBACK
 # allowlist de loopback del Web Preview).
 from plotspace.core.escucha import puerto_actual as _puerto_actual
 PUERTO_JARVIS = _puerto_actual()
-
-# Metro (Expo): en proyectos Expo lo maneja Mobile Preview, no el Web Preview.
-PUERTO_METRO = 8081
 
 INTERVALO_S = 2   # 4→2s: detecta el dev server (y abre el preview) ~2s antes
 
@@ -119,15 +116,12 @@ def puerto_de(url: str) -> Optional[int]:
         return None
 
 
-def puerto_excluido(port: Optional[int], es_expo: bool = False) -> bool:
-    """El 3000 (Jarvis) nunca es un dev server del proyecto; Metro (:8081) lo
-    maneja Mobile Preview en proyectos Expo. Compartido por las dos fuentes de
-    detección (texto del pane y escaneo de puertos)."""
-    if port == PUERTO_JARVIS:
-        return True
-    if es_expo and port == PUERTO_METRO:
-        return True
-    return False
+def puerto_excluido(port: Optional[int]) -> bool:
+    """El puerto de Jarvis nunca es un dev server del proyecto. Compartido por
+    las dos fuentes de detección (texto del pane y escaneo de puertos). (Metro,
+    :8081, ya no se excluye en proyectos Expo: Mobile Preview se eliminó y su
+    web/Metro tiene que poder abrirse en el Web Preview.)"""
+    return port == PUERTO_JARVIS
 
 
 def es_callback_oauth(url: str) -> bool:
@@ -219,20 +213,18 @@ def demo_vivo(url: str, base: Optional[str] = None) -> bool:
     return os.path.isfile(os.path.join(destino, 'index.html'))
 
 
-def extraer_urls_locales(texto: str, es_expo: bool = False) -> list:
+def extraer_urls_locales(texto: str) -> list:
     """URLs de dev servers locales presentes en el texto de un pane, limpias
     de ANSI, normalizadas y deduplicadas — ordenadas de la MÁS RECIENTE
-    (última aparición) a la más vieja. No toca la red.
-
-    Excluye el puerto de Jarvis siempre, y Metro (:8081) en proyectos Expo
-    (eso ya lo maneja Mobile Preview)."""
+    (última aparición) a la más vieja. No toca la red. Excluye el puerto de
+    Jarvis."""
     limpio = _ANSI_RE.sub('', texto or '')
     urls, vistas = [], set()
     for m in reversed(list(_URL_LOCAL_RE.finditer(limpio))):
         url = normalizar_url_local(m.group(0))
         if not url or url in vistas:
             continue
-        if puerto_excluido(puerto_de(url), es_expo):
+        if puerto_excluido(puerto_de(url)):
             continue
         if es_callback_oauth(url):
             continue
@@ -243,7 +235,7 @@ def extraer_urls_locales(texto: str, es_expo: bool = False) -> list:
     return urls
 
 
-def extraer_candidatos_pane(texto: str, es_expo: bool = False) -> list:
+def extraer_candidatos_pane(texto: str) -> list:
     """Dev servers Y demos del propio Jarvis presentes en el texto de un pane,
     MEZCLADOS y de la MÁS RECIENTE a la más vieja: [{'url', 'tipo'}]. Mismos
     filtros que extraer_urls_locales (puertos excluidos, callbacks OAuth,
@@ -260,7 +252,7 @@ def extraer_candidatos_pane(texto: str, es_expo: bool = False) -> list:
             vistas.add(url)
             out.append({'url': url, 'tipo': 'demo'})
             continue
-        if puerto_excluido(puerto_de(url), es_expo):
+        if puerto_excluido(puerto_de(url)):
             continue
         if es_callback_oauth(url):
             continue
@@ -339,10 +331,6 @@ _detectados: dict = {}
 # así un server NUEVO en el mismo puerto sí re-anuncia.
 _descartadas: dict = {}
 
-# ruta → (timestamp, bool) — cache del check Expo (lee package.json del disco)
-_cache_expo: dict = {}
-_CACHE_EXPO_TTL = 60
-
 # ── Persistencia del estado (sobrevive reinicios del server) ───────────────────
 # El estado detectados/descartadas era SOLO memoria: cada update in-app (re-exec)
 # lo perdía y la atribución server→terminal quedaba vacía. El re-scan del pane
@@ -394,13 +382,6 @@ def _cargar_estado() -> None:
 def _asegurar_cargado() -> None:
     if not _persist_cargado:
         _cargar_estado()
-
-
-def urls_detectadas(project_id: int) -> list:
-    """Todas las URLs de dev servers vivos del proyecto, en orden de detección
-    (la más reciente al final). El Web Preview abre una pestaña por cada una."""
-    _asegurar_cargado()
-    return list(_detectados.get(project_id, {}).keys())
 
 
 def puertos_vivos() -> set:
@@ -485,38 +466,6 @@ async def _capture_pane(terminal_id: int) -> str:
     return await pane_capture.capturar(terminal_id)
 
 
-def es_proyecto_expo(ruta: str) -> bool:
-    """True si la carpeta tiene config de Expo + dependencia expo en su
-    package.json (dependencies o devDependencies). Decide si :8081 es el Metro
-    del proyecto (excluido del menú de localhost) o un dev server cualquiera."""
-    if not ruta or not os.path.isdir(ruta):
-        return False
-    if not any(os.path.isfile(os.path.join(ruta, f))
-               for f in ('app.json', 'app.config.js', 'app.config.ts')):
-        return False
-    try:
-        with open(os.path.join(ruta, 'package.json'), encoding='utf-8') as fh:
-            pkg = json.load(fh)
-        deps = {**(pkg.get('dependencies') or {}), **(pkg.get('devDependencies') or {})}
-    except Exception:
-        return False
-    return 'expo' in deps
-
-
-def _proyecto_es_expo(ruta: str) -> bool:
-    """es_proyecto_expo con cache: lee disco cada 60s máx."""
-    ahora = time.monotonic()
-    cacheado = _cache_expo.get(ruta)
-    if cacheado and ahora - cacheado[0] < _CACHE_EXPO_TTL:
-        return cacheado[1]
-    try:
-        es = es_proyecto_expo(ruta)
-    except Exception:
-        es = False
-    _cache_expo[ruta] = (ahora, es)
-    return es
-
-
 # ─── Búsqueda ON-DEMAND: el localhost de UNA terminal (salto del preview) ──────
 
 async def _scrollback_completo(terminal_id: int) -> str:
@@ -570,9 +519,8 @@ async def buscar_url_de_terminal(project_id: int, terminal_id: int) -> Optional[
     texto = await _scrollback_completo(terminal_id)
     if not texto:
         return None
-    es_expo = _proyecto_es_expo(row['ruta'])
     descartadas = _descartadas.get(project_id) or set()
-    for cand in extraer_candidatos_pane(texto, es_expo):
+    for cand in extraer_candidatos_pane(texto):
         if cand['url'] in descartadas:
             continue
         if cand['tipo'] == 'demo':
@@ -937,9 +885,8 @@ async def _ciclo():
         if not texto:
             continue
         # Demos del propio Jarvis (:3000/static/<dir>/…): un agente dejó un
-        # mockup para que el usuario lo vea y elija. Van SIEMPRE (también en
-        # Expo — no dependen del dev server del proyecto). tipo='demo' → el ✕
-        # del menú solo los oculta, nunca toca el proceso del 3000.
+        # mockup para que el usuario lo vea y elija. tipo='demo' → el ✕ del
+        # menú solo los oculta, nunca toca el proceso del 3000.
         for url in reversed(extraer_demos_jarvis(texto)):
             if url in _detectados.get(pid, {}):
                 continue
@@ -959,11 +906,6 @@ async def _ciclo():
                 'tipo': 'demo',
             })
             print(f"[dev-detect] demo {url} detectado en terminal {row['tid']} (proyecto {pid})")
-        # Proyectos Expo: el dev server lo muestra el Mobile Preview (marco de
-        # teléfono), NO el Web Preview. No anunciamos dev servers para Expo → el
-        # Web Preview no se auto-abre ni aparece su pill (pedido del usuario).
-        if _proyecto_es_expo(row['ruta']):
-            continue
         # extraer_urls_locales viene más-reciente-primero; anunciamos de la más
         # vieja a la más nueva para que la pestaña recién abierta (la más
         # reciente) quede activa en el preview.
@@ -1002,7 +944,6 @@ async def _ciclo():
     for port in candidatos:
         rechazar(port, firmas.get(port), ahora)
     proyectos = await asyncio.to_thread(_proyectos_rows)
-    ruta_de = {p['id']: p.get('ruta') for p in proyectos}
     listeners = await asyncio.to_thread(_ss_listeners)
     pane_pids = await asyncio.to_thread(_pane_pids_por_terminal, rows)
     yo = os.getpid()
@@ -1018,7 +959,7 @@ async def _ciclo():
         if not info:
             continue   # sin proyecto (resolver DNS, listener del sistema) → fuera
         pid = info['project_id']
-        if puerto_excluido(port, _proyecto_es_expo(ruta_de.get(pid, '') or '')):
+        if puerto_excluido(port):
             continue
         url = f'http://localhost:{port}'
         # dedup por puerto dentro del proyecto: el pane-scan pudo registrar la
