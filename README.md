@@ -191,8 +191,7 @@ files.
   add a Groq key
 - your linked accounts' usage numbers, from each provider's own endpoints
 - the optional spoken greeting (Microsoft Edge text-to-speech)
-- Google Translate, when you turn on "translate dictation to English" and for the update
-  notes when the interface is in English
+- Google Translate, only when you turn on "translate dictation to English"
 
 Everything else is the CLIs and Agents you run talking to their own providers, the pages
 you open in the Web Preview, and the mailboxes or pages you ask an Agent to watch.
@@ -222,8 +221,10 @@ use. Engines and keys are set with `STT_MOTOR` and `GROQ_API_KEY`; see `.env.exa
 
 ## Updating
 
-When a new version is available, an **Update ready** row appears at the bottom of the
-sidebar. Clicking it updates the checkout and restarts Jarvis in place. The new code is
+Jarvis checks this GitHub repository a few minutes after it starts and then every 6 hours.
+When a new version is available, an **Update available** row appears at the bottom of the
+sidebar. Clicking it fast-forwards your checkout (`git pull --ff-only`; it refuses and touches
+nothing if you have local changes) and restarts Jarvis in place. The new code is
 started once as a test first; if it fails, the running version stays and you see the
 error. Your terminals keep running through the restart.
 
