@@ -174,6 +174,7 @@
     push('apariencia', 'Idioma de la interfaz', 'español english lang', 'Idioma');
     push('cuentas', 'Uso de la suscripción', 'cuota límite plan barras sesión semana mes usage quota limit bars week month');
     push('cuentas', 'Rotación automática', 'cuota límite cambiar sola siguiente cuenta auto rotate quota limit switch');
+    push('cuentas', 'Seguir solo después de rotar', 'seguir continuar solo límite cuota cuenta continue keep going after rotation limit');
     push('cuentas', 'Conectar cuenta nueva', 'login oauth vincular cli account link');
     push('computadora', 'Esta computadora', 'agentes navegador pantalla escritorio virtual xvfb xdotool terminales diagnosticar computer browser screen desktop');
     push('modelos', 'Conectar una compañía', 'anthropic openai google gemini xai grok deepseek openrouter groq mistral ollama lm studio clave api key provider modelos gratis free');
@@ -631,7 +632,7 @@
     let _usoLlego = 0;       // when the last /uso response arrived (ms)
     let _usoCargando = false;
     let _usoFirma = '';
-    let _rot = null;         // {activa} from /api/cuentas/rotacion; null = no endpoint → no switch
+    let _rot = null;         // {activa, seguir} from /api/cuentas/rotacion; null = no endpoint → no switch
     const _diagTxt = {};     // key (tipo | '*') → diagnosis text (survives repaints)
     const U = window.JarvisUsoCuentas;
 
@@ -947,25 +948,31 @@
       const el = wrap.querySelector('#cu-rot-w');
       if (!el) return;
       if (!_rot) { el.innerHTML = ''; return; }
+      // «Seguir solo» only makes sense with rotation on: the row hides otherwise.
       el.innerHTML = grupo('', fila('Rotación automática', 'Si una cuenta se queda sin cuota, Jarvis pasa a la siguiente sola.',
-        sw('cu-rot-sw', _rot.activa, _t('Rotación automática'))), { key: 'Rotación automática' });
-      el.querySelector('#cu-rot-sw')?.addEventListener('change', async (e) => {
-        const on = e.target.checked;
+        sw('cu-rot-sw', _rot.activa, _t('Rotación automática'))) +
+        (_rot.activa ? fila('Seguir solo después de rotar',
+          'El agente que se quedó sin cuota sigue con la cuenta nueva sin que le escribas. Gasta cuota de esa cuenta.',
+          sw('cu-seguir-sw', _rot.seguir, _t('Seguir solo después de rotar')), 'Seguir solo después de rotar') : ''),
+        { key: 'Rotación automática' });
+      const guardar = async (e, cuerpo) => {
         e.target.disabled = true;
         try {
-          const d = await _ctaFetch('/api/cuentas/rotacion', 'PUT', { activa: on });
-          _rot = { activa: (d && typeof d.activa === 'boolean') ? d.activa : on };
+          const d = await _ctaFetch('/api/cuentas/rotacion', 'PUT', cuerpo);
+          _rot = _rotDe(d) || Object.assign({}, _rot, cuerpo);
         } catch (err) {
           window.toast?.(err?.message || _t('No se pudo cambiar la rotación automática'), 'error');
         }
         if (wrap.isConnected) _pintarRot();
-      });
+      };
+      el.querySelector('#cu-rot-sw')?.addEventListener('change', (e) => guardar(e, { activa: e.target.checked }));
+      el.querySelector('#cu-seguir-sw')?.addEventListener('change', (e) => guardar(e, { seguir: e.target.checked }));
     }
+    // {activa, seguir} from the server, or null when the answer has no switch.
+    const _rotDe = (d) => (d && typeof d.activa === 'boolean') ? { activa: d.activa, seguir: d.seguir === true } : null;
     async function _cargarRot() {
-      try {
-        const d = await _ctaFetch('/api/cuentas/rotacion');
-        _rot = (d && typeof d.activa === 'boolean') ? { activa: d.activa } : null;
-      } catch { _rot = null; }
+      try { _rot = _rotDe(await _ctaFetch('/api/cuentas/rotacion')); }
+      catch { _rot = null; }
       if (wrap.isConnected) _pintarRot();
     }
 
