@@ -86,6 +86,10 @@ def test_crud_vista_previa_y_ejecutar_ahora(entorno):
         assert not v['valido'] and v['error'] == 'Ese horario nunca corre.'
         v = c.post('/api/rutinas/vista-previa', json={'cron': 'x'}).json()
         assert not v['valido'] and '5 campos' in v['error']
+        v = c.post('/api/rutinas/vista-previa', json={'cron': '*/2 * * * *'}).json()
+        assert not v['valido'] and '5 minutos' in v['error']          # el editor lo dice antes de guardar
+        r = c.post(f'/api/bots/{aid}/rutinas', json={'nombre': 'x', 'cron': '* * * * *', 'prompt': 'y'})
+        assert r.status_code == 400 and '5 minutos' in r.json()['detail']
         v = c.post('/api/rutinas/vista-previa', json={'en': '2099-01-01T09:00'}).json()
         assert v['valido'] and v['proximas'] == ['2099-01-01T09:00:00+00:00']
         assert v['proximas_texto']['en'] == ['Thu Jan 1, 9:00']

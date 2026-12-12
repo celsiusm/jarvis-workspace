@@ -18,8 +18,9 @@ Cómo corre (decisiones de la spec, §2.4):
     registra como `saltada` y se recalcula desde ahora — nunca una tanda.
   · Coalescing: si la misma rutina ya tiene una corrida en cola o corriendo, la
     nueva queda `omitida` (un agente lento no apila una rutina de cada minuto).
-  · Topes: 50 rutinas por agente, 60 corridas automáticas por hora por agente,
-    60 llamadas por minuto a un webhook.
+  · Topes: 50 rutinas por agente; un horario corre como mucho cada 5 minutos;
+    12 corridas automáticas por hora y 100 por día por agente; 60 llamadas por
+    minuto a un webhook.
   · Las tarjetas de aprobación de un turno desatendido vencen a los 30 min
     (core/agentes.py) y lo que pidió un tercero (webhook/correo/página) siempre
     pregunta antes de actuar, salvo `config.confiar`.
@@ -59,7 +60,13 @@ _ALIAS_ACCION = {'importante': 'si_importa', 'procesar': 'agente', 'avisarme': '
 FUENTE_DE = {'horario': 'rutina', 'una_vez': 'rutina', 'webhook': 'webhook',
              'correo': 'correo', 'pagina': 'pagina'}
 MAX_RUTINAS = 50
-MAX_AUTOMATICAS_HORA = 60
+# Topes contra el trabajo automático desbocado (por agente; los cuenta este proceso).
+# Lo que se pasa queda en el historial de la rutina como `omitida` con el motivo.
+# «Ejecutar ahora» (la persona) no cuenta; el filtro de «solo si importa» tampoco,
+# pero sí el turno que despierta.
+MAX_AUTOMATICAS_HORA = 12
+MAX_AUTOMATICAS_DIA = 100
+MIN_INTERVALO_MIN = 5         # un horario no puede correr más seguido que esto
 MAX_EJECUCIONES = 20
 MAX_NOMBRE = 80
 MAX_PROMPT = 8000
@@ -266,6 +273,14 @@ def _accion(valor, disparador: str) -> str:
     return a
 
 
+def motivo_frecuencia(c) -> str:
+    """'' si el horario respeta MIN_INTERVALO_MIN; si no, por qué no (ES/EN)."""
+    if C.intervalo_minimo(c) >= MIN_INTERVALO_MIN:
+        return ''
+    return L(f'Una rutina puede correr como mucho cada {MIN_INTERVALO_MIN} minutos.',
+             f'A routine can run at most every {MIN_INTERVALO_MIN} minutes.')
+
+
 def _proxima_de(disparador, cron_expr, zona, en, desde) -> datetime:
     if disparador == 'horario':
         return C.siguiente(cron_expr, zona, desde)
@@ -315,6 +330,9 @@ def validar(datos: dict, actual: dict = None, desde: datetime = None) -> dict:
                 c = C.parsear(datos.get('cron'))
             except C.CronInvalido as e:
                 raise ValueError(L(e.es, e.en))
+            demasiado = motivo_frecuencia(c)
+            if demasiado:
+                raise ValueError(demasiado)
             out['cron'] = c.original
             cuando_cambio = True
         if disp == 'una_vez' and ('en' in datos or not parcial):
@@ -587,15 +605,21 @@ def _en_curso(rid) -> bool:
     return not inicio or (ahora() - inicio).total_seconds() < A.TIMEOUT_TURNO_S + 2 * 3600
 
 
-def _cupo_hora(aid) -> bool:
+def _cupo(aid) -> str:
+    """'' si el agente todavía puede hacer una corrida automática (y la cuenta); si
+    no, el motivo: el tope por hora o por día (MAX_AUTOMATICAS_*)."""
     dq = _disparos.setdefault(int(aid), collections.deque())
     t = time.monotonic()
-    while dq and t - dq[0] > 3600:
+    while dq and t - dq[0] > 24 * 3600:
         dq.popleft()
-    if len(dq) >= MAX_AUTOMATICAS_HORA:
-        return False
+    if len(dq) >= MAX_AUTOMATICAS_DIA:
+        return L(f'Tope de {MAX_AUTOMATICAS_DIA} corridas automáticas por día.',
+                 f'Limit of {MAX_AUTOMATICAS_DIA} automatic runs per day.')
+    if sum(1 for x in dq if t - x <= 3600) >= MAX_AUTOMATICAS_HORA:
+        return L(f'Tope de {MAX_AUTOMATICAS_HORA} corridas automáticas por hora.',
+                 f'Limit of {MAX_AUTOMATICAS_HORA} automatic runs per hour.')
     dq.append(t)
-    return True
+    return ''
 
 
 def cupo_webhook(rid) -> bool:
@@ -765,9 +789,9 @@ async def disparar(r: dict, disparo: str, payload=None, n: int = None,
         return await _omitida(r, disparo, L('El agente está archivado.', 'The agent is archived.'), ejecucion)
     if ejecucion is None and (_en_curso(r['id']) or r['id'] in _triando):
         return await _omitida(r, disparo, L('Todavía corría la anterior.', 'The previous run was still going.'))
-    if disparo != 'manual' and not _cupo_hora(aid):
-        return await _omitida(r, disparo, L(f'Tope de {MAX_AUTOMATICAS_HORA} corridas por hora.',
-                                            f'Limit of {MAX_AUTOMATICAS_HORA} runs per hour.'), ejecucion)
+    tope = _cupo(aid) if disparo != 'manual' else ''
+    if tope:
+        return await _omitida(r, disparo, tope, ejecucion)
     if ejecucion:
         e = ejecucion
         set_ejecucion(e['id'], estado='en_cola', detalle='')

@@ -1169,8 +1169,12 @@ class Motor:
             sitio = computadoras.nav(aid).sitio()
         turno = self._turnos.get(aid) or {}
         # Trabajo que pidió un tercero (correo, página, webhook) o que leyó un
-        # correo: lo que actúa pregunta aunque el agente tenga «Permitir».
+        # correo: lo que actúa pregunta aunque el agente tenga «Permitir». Y en
+        # los turnos que DISPARÓ un tercero no confiable, también lo que agranda el
+        # trabajo automático (crear/editar/borrar rutinas, pedir a otro agente).
         forzar = bool(turno.get('terceros')) and cat in CATEGORIAS_QUE_ACTUAN
+        if cat == F.AUTOMATIZACION:
+            forzar = turno.get('fuente') in FUENTES_DE_TERCEROS and not turno.get('confiar')
         if cat in self._tarea_ok.get(aid, set()) or (
                 not forzar and F.decidir(agente.get('permisos'), cat, sitio) == 'permitir'):
             return {'behavior': 'allow', 'updatedInput': entrada}

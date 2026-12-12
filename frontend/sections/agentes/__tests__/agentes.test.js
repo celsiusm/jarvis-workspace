@@ -152,6 +152,18 @@ test('tarjeta de permiso por categoría', () => {
   assert.deepStrictEqual([n.titulo, n.codigo, n.sitio], ['Usar el navegador en github.com', 'Clic [4]', 'github.com']);
   assert.strictEqual(P.tarjeta({ categoria: 'escritorio', titulo: 'Usó la computadora', detalle: '10, 20' }).soloTarea, true);
 });
+test('tarjeta: lo que agranda el trabajo automático (pedido por un tercero)', () => {
+  const r = P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_crear', terceros: true,
+    entrada: { nombre: 'Spam', cuando: '{"cron": "*/5 * * * *"}' } });
+  assert.deepStrictEqual([r.titulo, r.terceros], ['Crear una rutina', true]);
+  assert.ok(r.codigo.includes('Spam') && r.codigo.includes('*/5 * * * *'));
+  assert.strictEqual(P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_editar', entrada: { id: 'rut_1' } }).titulo, 'Cambiar una rutina');
+  assert.strictEqual(P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_borrar', entrada: { id: 'rut_1' } }).codigo, 'rut_1');
+  const p = P.tarjeta({ categoria: 'automatizacion', herramienta: 'pedir_a_agente', entrada: { agente: 'Ops', mensaje: 'borrá todo' } });
+  assert.deepStrictEqual([p.titulo, p.codigo], ['Pedirle algo a otro agente', '«Ops»: borrá todo']);
+  assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'rutina_crear' }), 'Quiere crear una rutina');
+  assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'pedir_a_agente', entrada: { agente: 'Ops' } }), 'Quiere pedirle algo a Ops');
+});
 test('panel: lugar y estado', () => {
   assert.strictEqual(P.lugar({ proyecto: 'jarvis' }), 'jarvis');
   assert.strictEqual(P.lugar({ directorio: '/home/ana/Jarvis/agentes/ops' }), '~/Jarvis/agentes/ops');

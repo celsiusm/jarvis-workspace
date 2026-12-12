@@ -132,6 +132,9 @@ async def vista_previa(datos: dict = Body(...)):
                     'proximas_texto': {'es': [C.fecha_corta(x, zona, 'es') for x in ts],
                                        'en': [C.fecha_corta(x, zona, 'en') for x in ts]}}
         c = C.parsear(datos.get('cron'))
+        demasiado = R.motivo_frecuencia(c)
+        if demasiado:
+            return {'valido': False, 'error': demasiado}
         ts = C.proximas(c, zona, R.ahora(), 5)
     except C.CronInvalido as e:
         return {'valido': False, 'error': L(e.es, e.en)}

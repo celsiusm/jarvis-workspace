@@ -76,6 +76,11 @@
     if (ap.categoria === 'archivos') return t('Quiere cambiar {x}').replace('{x}', recorte(base(e.file_path || ap.detalle), 60));
     if (ap.categoria === 'navegador') return ap.sitio ? t('Quiere usar el navegador en {x}').replace('{x}', ap.sitio) : t('Quiere usar el navegador');
     if (ap.categoria === 'escritorio') return t('Quiere usar tu computadora');
+    if (ap.categoria === 'automatizacion') {
+      if (ap.herramienta === 'pedir_a_agente') return t('Quiere pedirle algo a {x}').replace('{x}', recorte(e.agente || '', 40));
+      return t({ rutina_crear: 'Quiere crear una rutina', rutina_editar: 'Quiere cambiar una rutina',
+        rutina_borrar: 'Quiere borrar una rutina' }[ap.herramienta] || 'Te pide permiso');
+    }
     return t('Te pide permiso');
   }
 
@@ -300,6 +305,16 @@
         codigo = `${t(ap.titulo || 'Usó su escritorio virtual')}${ap.detalle ? ' · ' + ap.detalle : ''}`;
         break;
       case 'web': titulo = t('Usar la web'); codigo = ap.detalle || ''; break;
+      case 'automatizacion': {
+        // Crear/cambiar/borrar rutinas o pedirle algo a otro agente: en los turnos que
+        // disparó un correo, una página o un webhook pregunta (core/agentes_flujo).
+        const h = ap.herramienta;
+        if (h === 'pedir_a_agente') { titulo = t('Pedirle algo a otro agente'); codigo = `«${e.agente || '?'}»: ${recorte(e.mensaje, 300)}`; break; }
+        titulo = t({ rutina_crear: 'Crear una rutina', rutina_editar: 'Cambiar una rutina', rutina_borrar: 'Borrar una rutina' }[h] || 'Usar una herramienta');
+        const cuando = e.cuando == null ? '' : (typeof e.cuando === 'string' ? e.cuando : JSON.stringify(e.cuando));
+        codigo = [e.nombre ? `«${e.nombre}»` : (e.id || ''), recorte(cuando, 160), recorte(e.que_hacer, 200)].filter(Boolean).join(' · ');
+        break;
+      }
       default: titulo = t('Usar una herramienta'); codigo = ap.herramienta || '';
     }
     const enCarpeta = ap.categoria === 'comandos' || ap.categoria === 'archivos';

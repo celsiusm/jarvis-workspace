@@ -221,6 +221,25 @@ def siguiente(cron, zona: str, despues: datetime):
     return None
 
 
+def intervalo_minimo(cron) -> int:
+    """Los minutos más cortos entre dos disparos seguidos, en hora de pared (1440 =
+    como mucho una vez por día). Lo usa el tope de frecuencia de las rutinas. El
+    salto de un día al siguiente (23:58 → 0:00) cuenta sólo si hay dos días
+    seguidos en los que corre."""
+    c = cron if isinstance(cron, Cron) else parsear(cron)
+    tiempos = sorted({h * 60 + m for h in c.horas for m in c.minutos})
+    if len(tiempos) < 2:
+        return 24 * 60
+    huecos = [b - a for a, b in zip(tiempos, tiempos[1:])]
+    dia = date(2024, 1, 1)                  # dos años (uno bisiesto): cualquier combinación de días
+    for _ in range(731):
+        if _dia_ok(c, dia) and _dia_ok(c, dia + timedelta(days=1)):
+            huecos.append(tiempos[0] + 24 * 60 - tiempos[-1])
+            break
+        dia += timedelta(days=1)
+    return min(huecos)
+
+
 def proximas(cron, zona: str, despues: datetime, n: int = 3) -> list:
     out = []
     t = despues

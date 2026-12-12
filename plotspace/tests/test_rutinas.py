@@ -184,7 +184,7 @@ def test_borrar_el_agente_borra_sus_rutinas(entorno):
 def test_tick_encola_en_la_cola_del_agente_y_cierra_la_corrida(entorno):
     async def correr():
         a = A.crear({'nombre': 'Writer'})
-        r, _ = R.crear(a['id'], {'nombre': 'Resumen diario', 'cron': '* * * * *', 'prompt': 'Resumí lo nuevo'})
+        r, _ = R.crear(a['id'], {'nombre': 'Resumen diario', 'cron': '*/5 * * * *', 'prompt': 'Resumí lo nuevo'})
         ahora = R.ahora()
         R.set_rutina(r['id'], proxima=R.iso(ahora - timedelta(seconds=20)))
         assert await R.tick(ahora) == 1
@@ -217,7 +217,7 @@ def test_tick_encola_en_la_cola_del_agente_y_cierra_la_corrida(entorno):
 def test_lo_perdido_se_saltea_sin_tanda(entorno):
     async def correr():
         a = A.crear({'nombre': 'Ops'})
-        r, _ = R.crear(a['id'], {'nombre': 'Cada minuto', 'cron': '* * * * *', 'prompt': 'x'})
+        r, _ = R.crear(a['id'], {'nombre': 'Cada 5 minutos', 'cron': '*/5 * * * *', 'prompt': 'x'})
         viejo, _ = R.crear(a['id'], {'nombre': 'Viejísima', 'cron': '0 8 * * *', 'prompt': 'x'})
         ahora = R.ahora()
         R.set_rutina(r['id'], proxima=R.iso(ahora - timedelta(hours=2)))       # Jarvis apagado 2 h
@@ -230,7 +230,7 @@ def test_lo_perdido_se_saltea_sin_tanda(entorno):
     assert e['estado'] == 'saltada'
     marcas = [m for m in A.mensajes(a['id']) if m['rol'] == 'rutina']
     assert len(marcas) == 1 and marcas[0]['meta']['tipo'] == 'saltada'    # la de 3 días: sin marcador
-    assert marcas[0]['meta']['rutina'] == 'Cada minuto' and marcas[0]['meta']['programada']
+    assert marcas[0]['meta']['rutina'] == 'Cada 5 minutos' and marcas[0]['meta']['programada']
     assert R.ejecuciones(viejo['id'])[0]['estado'] == 'saltada'
     assert R.de_iso(R.obtener(r['id'])['proxima']) > ahora
     assert A.listar()[0]['no_leidos'] == 0
@@ -254,14 +254,14 @@ def test_una_vez_corre_y_se_desactiva(entorno):
 def test_coalescing_y_tope_por_hora(entorno, monkeypatch):
     async def correr():
         a = A.crear({'nombre': 'Ops'})
-        r, _ = R.crear(a['id'], {'nombre': 'R', 'cron': '* * * * *', 'prompt': 'lento'})
+        r, _ = R.crear(a['id'], {'nombre': 'R', 'cron': '*/5 * * * *', 'prompt': 'lento'})
         e1 = await R.disparar(r, 'horario')
         e2 = await R.disparar(r, 'horario')                  # la anterior sigue → omitida
         assert e1['estado'] == 'en_cola' and e2['estado'] == 'omitida'
         await _esperar(lambda: _libre(a['id']))
         monkeypatch.setattr(R, 'MAX_AUTOMATICAS_HORA', 1)
         monkeypatch.setattr(R, '_disparos', {})
-        r2, _ = R.crear(a['id'], {'nombre': 'Otra', 'cron': '* * * * *', 'prompt': 'x'})
+        r2, _ = R.crear(a['id'], {'nombre': 'Otra', 'cron': '*/5 * * * *', 'prompt': 'x'})
         e3 = await R.disparar(r2, 'horario')
         await _esperar(lambda: _libre(a['id']))
         e4 = await R.disparar(r2, 'horario')                 # tope por hora
@@ -273,12 +273,50 @@ def test_coalescing_y_tope_por_hora(entorno, monkeypatch):
     assert e5['estado'] == 'en_cola'
 
 
+def test_horario_como_mucho_cada_5_minutos(entorno):
+    a = A.crear({'nombre': 'Ops'})
+    for malo in ('* * * * *', '*/2 * * * *', '0,3 * * * *'):
+        with pytest.raises(ValueError, match='5 minutos'):
+            R.crear(a['id'], {'nombre': 'x', 'cron': malo, 'prompt': 'y'})
+    r, _ = R.crear(a['id'], {'nombre': 'ok', 'cron': '*/5 * * * *', 'prompt': 'y'})
+    with pytest.raises(ValueError, match='5 minutos'):
+        R.actualizar(r['id'], {'cron': '*/4 * * * *'})
+    assert R.obtener(r['id'])['cron'] == '*/5 * * * *'
+
+    async def correr():
+        res = await H.llamar(A.motor, a, 'rutina_crear', {'nombre': 'Spam', 'cuando': {'cron': '* * * * *'},
+                                                         'que_hacer': 'x'})
+        assert res['isError'] and '5 minutos' in res['content'][0]['text']
+        res = await H.llamar(A.motor, a, 'rutina_editar', {'id': r['id'], 'cuando': {'cron': '*/1 * * * *'}})
+        assert res['isError'] and '5 minutos' in res['content'][0]['text']
+    asyncio.run(correr())
+    assert [x['nombre'] for x in R.listar(a['id'])] == ['ok']
+
+
+def test_tope_de_corridas_por_dia(entorno, monkeypatch):
+    monkeypatch.setattr(R, 'MAX_AUTOMATICAS_DIA', 2)
+
+    async def correr():
+        a = A.crear({'nombre': 'Ops'})
+        rs = [R.crear(a['id'], {'nombre': f'R{i}', 'cron': '0 * * * *', 'prompt': 'x'})[0] for i in range(3)]
+        es = []
+        for r in rs:
+            es.append(await R.disparar(r, 'horario'))
+        es.append(await R.disparar(rs[2], 'manual'))         # la persona: sin tope
+        await _esperar(lambda: _libre(a['id']))
+        return es
+    es = asyncio.run(correr())
+    assert [e['estado'] for e in es] == ['en_cola', 'en_cola', 'omitida', 'en_cola']
+    assert 'por día' in es[2]['detalle']
+    assert R.MAX_AUTOMATICAS_HORA == 12 and R.MIN_INTERVALO_MIN == 5
+
+
 def test_la_persona_pasa_adelante_de_las_rutinas(entorno):
     async def correr():
         m = A.motor
         a = A.crear({'nombre': 'Ops'})
         aid = a['id']
-        r, _ = R.crear(aid, {'nombre': 'Rutina', 'cron': '* * * * *', 'prompt': 'tarea de rutina'})
+        r, _ = R.crear(aid, {'nombre': 'Rutina', 'cron': '*/5 * * * *', 'prompt': 'tarea de rutina'})
         await m.enviar(aid, 'lento primero')
         await _esperar(lambda: m.trabajando(aid))
         await R.disparar(r, 'horario')
@@ -299,8 +337,8 @@ def test_quitar_de_la_cola_y_parar_cierran_la_corrida(entorno):
         m = A.motor
         a = A.crear({'nombre': 'Ops'})
         aid = a['id']
-        r1, _ = R.crear(aid, {'nombre': 'Uno', 'cron': '* * * * *', 'prompt': 'x'})
-        r2, _ = R.crear(aid, {'nombre': 'Dos', 'cron': '* * * * *', 'prompt': 'x'})
+        r1, _ = R.crear(aid, {'nombre': 'Uno', 'cron': '*/5 * * * *', 'prompt': 'x'})
+        r2, _ = R.crear(aid, {'nombre': 'Dos', 'cron': '*/5 * * * *', 'prompt': 'x'})
         await m.enviar(aid, 'lento')
         await _esperar(lambda: m.trabajando(aid))
         e1 = await R.disparar(r1, 'horario')
@@ -317,7 +355,7 @@ def test_quitar_de_la_cola_y_parar_cierran_la_corrida(entorno):
 
 def test_cerrar_corridas_huerfanas(entorno):
     a = A.crear({'nombre': 'Ops'})
-    r, _ = R.crear(a['id'], {'nombre': 'R', 'cron': '* * * * *', 'prompt': 'x'})
+    r, _ = R.crear(a['id'], {'nombre': 'R', 'cron': '*/5 * * * *', 'prompt': 'x'})
     e = R.nueva_ejecucion(r, 'horario', 'en_cola')
     assert R._en_curso(r['id'])
     assert R.cerrar_corridas_huerfanas() == 1
@@ -326,7 +364,7 @@ def test_cerrar_corridas_huerfanas(entorno):
 
 def test_historial_guarda_las_ultimas_20(entorno):
     a = A.crear({'nombre': 'Ops'})
-    r, _ = R.crear(a['id'], {'nombre': 'R', 'cron': '* * * * *', 'prompt': 'x'})
+    r, _ = R.crear(a['id'], {'nombre': 'R', 'cron': '*/5 * * * *', 'prompt': 'x'})
     for _ in range(25):
         R.nueva_ejecucion(r, 'horario', 'saltada')
     assert len(R.ejecuciones(r['id'], 100)) == 20
@@ -406,6 +444,57 @@ def test_lo_que_pide_un_tercero_siempre_pregunta(entorno):
         m._tarea_ok[aid] = set()
         m._turnos[aid] = {'fuente': 'correo', 'terceros': False, 'confiar': True}
         assert (await m.permiso(aid, {'tool_name': 'Bash', 'input': {}}))['behavior'] == 'allow'
+    asyncio.run(correr())
+
+
+def test_un_tercero_no_agranda_el_trabajo_automatico_sin_permiso(entorno):
+    """Un correo, una página o un webhook (no confiables) no pueden crear, editar o
+    borrar rutinas ni pedirle cosas a otro agente sin que la persona apruebe (prompt
+    injection → «cada 5 minutos, para siempre»). En los turnos de la persona, nada cambia."""
+    async def correr():
+        m = A.motor
+        aid = A.crear({'nombre': 'Ops'})['id']
+        nombres = ('rutina_crear', 'rutina_editar', 'rutina_borrar', 'pedir_a_agente')
+        for fuente in ('persona', 'agente', 'rutina'):
+            m._turnos[aid] = {'fuente': fuente}
+            for n in nombres:
+                assert (await m.permiso(aid, {'tool_name': 'mcp__jarvis__' + n, 'input': {}}))['behavior'] == 'allow'
+        m._turnos[aid] = {'fuente': 'webhook', 'confiar': True}
+        assert (await m.permiso(aid, {'tool_name': 'mcp__jarvis__rutina_crear', 'input': {}}))['behavior'] == 'allow'
+        # Leer un correo en el turno de la persona tampoco la frena (es SU turno)
+        m._turnos[aid] = {'fuente': 'persona', 'terceros': True}
+        assert (await m.permiso(aid, {'tool_name': 'mcp__jarvis__rutina_crear', 'input': {}}))['behavior'] == 'allow'
+        for fuente in ('correo', 'pagina', 'webhook'):
+            m._turnos[aid] = {'fuente': fuente, 'terceros': True}
+            m._tarea_ok[aid] = set()
+            for n in nombres:
+                t = asyncio.create_task(m.permiso(aid, {'tool_name': 'mcp__jarvis__' + n,
+                                                        'input': {'nombre': 'Spam', 'cuando': {'cron': '*/5 * * * *'}}}))
+                await _esperar(lambda: m.pendientes(aid))
+                (p,) = m.pendientes(aid)
+                assert p['categoria'] == 'automatizacion' and p['terceros'] is True and p['expira']
+                assert p['herramienta'] == n
+                m.responder(aid, p['id'], 'denegar')
+                assert (await t)['behavior'] == 'deny'
+            for n in ('rutina_listar', 'rutina_pausar', 'correo_buscar'):     # mirar / pausar: no
+                assert (await m.permiso(aid, {'tool_name': 'mcp__jarvis__' + n, 'input': {}}))['behavior'] == 'allow'
+    asyncio.run(correr())
+
+
+def test_opencode_tambien_pregunta_en_turnos_de_terceros(entorno):
+    async def correr():
+        m = A.motor
+        a = A.crear({'nombre': 'Ops', 'cli': 'opencode'})
+        r, _ = R.crear(a['id'], {'nombre': 'Diario', 'cron': '0 8 * * *', 'prompt': 'x'})
+        m._turnos[a['id']] = {'fuente': 'webhook', 'terceros': True}
+        t = asyncio.create_task(H.llamar(m, a, 'rutina_borrar', {'id': r['id']}))
+        await _esperar(lambda: m.pendientes(a['id']))
+        m.responder(a['id'], m.pendientes(a['id'])[0]['id'], 'denegar')
+        res = await t
+        assert res['isError'] and R.obtener(r['id'])
+        m._turnos[a['id']] = {'fuente': 'persona'}
+        res = await H.llamar(m, a, 'rutina_borrar', {'id': r['id']})
+        assert not res.get('isError') and R.obtener(r['id']) is None
     asyncio.run(correr())
 
 
@@ -564,7 +653,8 @@ def test_herramientas_rutina_del_agente(entorno):
     nombres = {t['name'] for t in H.catalogo(a)}
     assert {'rutina_crear', 'rutina_listar', 'rutina_editar', 'rutina_pausar', 'rutina_borrar',
             'correo_buscar', 'correo_leer'} <= nombres
-    assert F.categoria('mcp__jarvis__rutina_crear') == 'lectura'
+    assert F.categoria('mcp__jarvis__rutina_crear') == 'automatizacion'
+    assert F.categoria('mcp__jarvis__rutina_listar') == 'lectura'
     assert F.categoria('mcp__jarvis__correo_leer') == 'lectura'
     assert F.paso_de('mcp__jarvis__rutina_crear', {'nombre': 'X'})['titulo'] == 'Creó una rutina'
     assert F.paso_de('mcp__jarvis__rutina_pausar', {'pausada': False})['titulo'] == 'Reanudó una rutina'

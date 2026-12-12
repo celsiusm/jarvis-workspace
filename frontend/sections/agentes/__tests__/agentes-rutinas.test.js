@@ -64,6 +64,11 @@ test('cuerpo: horario, una vez, webhook, correo y página (y sus errores)', () =
   assert.strictEqual(R.cuerpo({ ...base, prompt: '', disparador: 'horario', preset: { modo: 'dia', hora: '8:00' } }).error,
     'Contale al agente qué tiene que hacer en cada corrida.');
   assert.strictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'semana', hora: '8:00', dias: [] } }).error, 'Completá cuándo corre.');
+  // Como mucho cada 5 minutos (el server también lo exige y la vista previa lo dice)
+  assert.strictEqual(R.MIN_MINUTOS, 5);
+  assert.strictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'minutos', cada: 2 } }).error,
+    'Una rutina puede correr como mucho cada 5 minutos.');
+  assert.strictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'minutos', cada: 5 } }).cuerpo.cron, '*/5 * * * *');
   assert.strictEqual(R.cuerpo({ ...base, disparador: 'una_vez', fecha: '2026-12-24', hora: '09:00' }).cuerpo.en, '2026-12-24T09:00');
   assert.ok(R.cuerpo({ ...base, disparador: 'una_vez', fecha: 'mañana', hora: '09:00' }).error);
   assert.deepStrictEqual(R.cuerpo({ ...base, disparador: 'webhook', confiar: true }).cuerpo.config, { confiar: true });
