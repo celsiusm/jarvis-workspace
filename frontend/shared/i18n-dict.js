@@ -2537,3 +2537,19 @@ window.JarvisI18n && window.JarvisI18n.agregar({
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Es una carpeta de esta PC: se abre donde está, sin copiar nada.": "It's a folder on this PC: it opens where it is, nothing is copied.",
 });
+
+// Agentes (2026-12): routine filters, the 5-minute minimum, approvals for automatic work.
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  "Ignorar newsletters y envíos masivos": "Ignore newsletters and bulk mail",
+  "Ignorar los que ya leíste": "Ignore the ones you already read",
+  "Solo la pestaña Principal (Gmail)": "Only the Primary tab (Gmail)",
+  "Puede actuar sin preguntar en esta rutina": "Can act without asking in this routine",
+  "Una rutina puede correr como mucho cada 5 minutos.": "A routine can run at most every 5 minutes.",
+  "Cambiar una rutina": "Change a routine",
+  "Borrar una rutina": "Delete a routine",
+  "Pedirle algo a otro agente": "Ask another agent",
+  "Quiere crear una rutina": "Wants to create a routine",
+  "Quiere cambiar una rutina": "Wants to change a routine",
+  "Quiere borrar una rutina": "Wants to delete a routine",
+  "Quiere pedirle algo a {x}": "Wants to ask {x}",
+});
