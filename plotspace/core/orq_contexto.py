@@ -306,7 +306,8 @@ def guia_proyecto(ruta: str) -> str:
             continue
         g = guia_desde_markdown(texto)
         if g:
-            return f'({nombre} — leelo con Read si necesitás el detalle)\n{g}'
+            return (f'({nombre} — si necesitás una sección, Grep o Read con offset: '
+                    f'no lo leas entero)\n{g}')
     return ''
 
 

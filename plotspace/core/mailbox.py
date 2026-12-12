@@ -436,10 +436,10 @@ def bloque_pendientes_para_tarea(terminal_id: int) -> str:
         if not msgs:
             return ''
         marcar_mensajes_entregados([m['id'] for m in msgs])
-        lineas = ["\n\nMENSAJES DEL MAILBOX para vos (leelos antes de empezar):"]
+        lineas = ["\n\nMailbox messages for you (read them before starting):"]
         for m in _ordenar_mensajes(msgs)[:6]:
             tope = 1500 if _es_handoff(m['msg']) else 300
-            lineas.append(f"  - de {m['de']}: {m['msg'][:tope]}")
+            lineas.append(f"  - from {m['de']}: {m['msg'][:tope]}")
         return '\n'.join(lineas)
     except Exception:
         return ''

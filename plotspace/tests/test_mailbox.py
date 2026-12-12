@@ -346,7 +346,7 @@ def test_bloque_pendientes_para_tarea_marca_entregado():
         conn.close()
     db.registrar_mensaje_mailbox(7, 'Backend', 'Frontend', 'ojo con el endpoint', terminal_id=8)
     b = bloque_pendientes_para_tarea(8)
-    assert 'ojo con el endpoint' in b and 'MAILBOX' in b
+    assert 'ojo con el endpoint' in b and 'Mailbox' in b
     assert bloque_pendientes_para_tarea(8) == '', 'la tarea ya los llevó: no re-entregar'
 
 

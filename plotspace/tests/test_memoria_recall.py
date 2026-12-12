@@ -71,7 +71,7 @@ def test_bloque_formato_y_tope():
         for i in range(8):
             _mem(d, f'm{i}', f'Cita `plotspace/core/x{i}.py` y `plotspace/core/comun.py`.')
         b = bloque_relevantes(d, ['plotspace/core/comun.py'], 'refactor', k=5)
-        assert 'MEMORIAS DEL PROYECTO' in b
+        assert 'Project memories' in b
         assert b.count('  • ') == 5                  # top-K, no las 8
         assert 'INDEX.md' in b                       # siempre apunta al índice completo
 
@@ -122,7 +122,7 @@ def test_tarea_del_agente_inyecta_memorias():
         # sin ruta de proyecto: degrada sin bloque, sin romper
         tarea2 = _tarea_para_agente('Ajustá el preview.',
                                     ['frontend/sections/preview/preview.js'], 7)
-        assert 'MEMORIAS DEL PROYECTO' not in tarea2
+        assert 'Project memories' not in tarea2
         assert 'gotcha-preview.md' not in tarea2
         assert '.jarvis/signals/terminal_7.json' in tarea2
 
