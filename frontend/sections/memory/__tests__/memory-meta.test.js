@@ -44,4 +44,20 @@ assert.deepStrictEqual(p3, [
 ], 'duplicados entran al strip; global ya no');
 assert.strictEqual(M.estadoLecciones, undefined, 'el loop de lecciones se eliminó');
 
+// ── The project's own categories (GET /memory → `categorias`) ──────────
+// The server sends each project's list (a generic default, or the project's
+// .jarvis/categorias.json); the hardcoded Jarvis list is only the fallback.
+{
+  M.fijarCategorias([{ id: 'backend', nombre: 'Backend' }, { id: 'frontend', nombre: 'Frontend' }, { nombre: 'sin id' }]);
+  assert.deepStrictEqual(M.categorias().map(c => c.id), ['backend', 'frontend']);
+  assert.strictEqual(M.categoria('backend').nombre, 'Backend');
+  assert.strictEqual(M.categoria('terminales').neutra, true, "Jarvis's own box is not imposed");
+  assert.deepStrictEqual(M.contarCategorias([{ categoria: 'frontend' }, { categoria: 'backend' }]).map(c => c.id),
+    ['backend', 'frontend'], 'the project order');
+  // Field missing (older server) → the current list
+  M.fijarCategorias(undefined);
+  assert.strictEqual(M.categorias().length, M.CATEGORIAS.length);
+  assert.strictEqual(M.categoria('terminales').nombre, 'Terminales & tmux');
+}
+
 console.log('ok  memory-meta v3 (duplicados)');
