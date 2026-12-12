@@ -10,10 +10,14 @@ plotspace/
 │                 # agent_live, agent_watch, dev_detect, fe_watch, mailbox,
 │                 # puertos, stt_proc (STT worker in its own
 │                 # process — NEVER load ML models in-proc: the GIL freezes the loop)
-│   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…)
+│   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…);
+│   │                # es_libre() = the ONE definition of a free terminal (needs st['pantalla'] None)
+│   ├── bandeja.py   # PURE: the question on a pane (extraer_pregunta), pantalla_bloqueante (is the CLI
+│   │                # NOT at its input prompt? unnumbered menus, first-run screens, «Press Enter»), plan_respuesta
 │   ├── protocolo_proyecto.py # the ONE generated block in each project's CLAUDE.md/AGENTS.md
-│   │                # (text: protocolos/jarvis.md — memory, jv, ports, task closure); strips the
-│   │                # six old blocks (SKILLS/MEMORY/MAILBOX/PUERTOS/LIVE/LECCIONES) idempotently
+│   │                # (text: protocolos/jarvis.md — memory, jv, ports; the task closure rides only in
+│   │                # Jarvis-launched tasks); strips the six old blocks idempotently; Jarvis's runtime
+│   │                # files go to the project's .git/info/exclude (asegurar_exclusiones), never .gitignore
 │   ├── agentes.py   # persistent Agents: identity, chat, FIFO queue, turns (claude or opencode), approvals, team
 │   ├── agentes_motores.py # the engines: claude / opencode argv+env+inline config, model list, LectorOpenCode (pure)
 │   ├── proveedores.py # AI companies the person connects (keys 0600, OpenCode sessions, local, compatible) → env/config per turn
@@ -36,8 +40,10 @@ plotspace/
 │   ├── agentes_delegar.py     # «Delegar a una terminal»: terminal_tarea/terminal_estado/proyectos_ver — spawns
 │   │                # through orchestrator._spawn_terminales + _lanzar_agente_con_tarea, waits the sentinel
 │   ├── orq_cli.py   # claude -p headless transport (prompt via stdin, stream-json parser)
-│   ├── memoria_recall.py / memoria_lint.py / memoria_categorias.py / memoria_global.py / memoria_scan.py
-│   │                # shared memory: zero-API recall (BM25) · health + auto-archive · categories · seed · repo scan
+│   ├── memoria_recall.py / memoria_lint.py / memoria_categorias.py / memoria_scan.py
+│   │                # shared memory: zero-API recall (BM25) · health (+ auto-archive, opt-in) · the PROJECT's
+│   │                # categories (generic default in protocolos/categorias.json, override .jarvis/categorias.json)
+│   │                # · repo scan
 │   ├── database.py  # SQLite WAL (DB_PATH → data/jarvis.db), get_db(), init_db(), purgar_task_events()
 │   ├── events.py    # EventBroadcaster (WebSocket per project_id), singleton `broadcaster`
 │   ├── autoria.py   # Review's DURABLE authorship of uncommitted changes (data/review-autoria.json):
@@ -98,6 +104,23 @@ plotspace/
 ## Verification
 `python3 -c "import plotspace.main"` + run the suite: `python -m pytest`
 (or `for t in plotspace/tests/test_*.py; do python3 "$t"; done`).
+
+## Swarm delivery (rules)
+- **Never type into a CLI that is not at its input prompt.** `agent_watch` keeps `st['pantalla']`
+  (`bandeja.pantalla_bloqueante`, recomputed only when the pane changes); `es_libre`, `enviar_prompt`
+  (also `es_respuesta` for setup/unnumbered screens), the mailbox idle delivery and `send_to_agent` itself
+  (fresh capture) refuse with a reason (`bandeja.motivo_bloqueo`, left in `orchestrator._motivos_no_entrega`).
+  A Jarvis-launched task waits `ESPERA_PANTALLA_S` for the person and says so in the chat. Only Claude
+  Code's folder trust is auto-accepted, by picking the «Yes, I trust» option (`plan_aceptar_trust`) —
+  never a blind Enter (2.1.3xx preselects «No, exit»). Pane fixtures: `tests/fixtures/panes/`.
+- `send_to_agent(..., registrar=False)` for anything that is not the terminal's task (mailbox digests).
+- Swarm briefing: UserPromptSubmit only when it changed for that CLI session (`briefing.briefing_para(sesion=)`);
+  edit-time piggyback only for CLIs without a prompt hook (`live.quiere_piggyback`); the signature ignores
+  peers' working/idle state.
+- Global CLI hooks (`hooks_cli`) start with `GUARDIA_FUERA_DE_JARVIS` (pure shell) so non-Jarvis sessions
+  never start python; every pane carries `JARVIS_TERMINAL_ID` (tmux `-e`).
+- Shell terminals count as working only with a foreground program that is not the shell, a log viewer, or
+  a terminal with a live dev server (`agent_watch.puede_trabajar`, B11).
 
 ## Agent routines & watchers (rules)
 - A routine run is ALWAYS enqueued through `agentes.motor.enviar(..., rol='rutina', meta={fuente, ejecucion_id, …})` —
