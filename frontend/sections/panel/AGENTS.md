@@ -22,7 +22,7 @@ sidebar lives in `sections/sidebar/`; the project list itself is painted by
     `#jw-strip-bottom` (no banner, no glow; it never hides while agents work), the
     restart dialog, and the version line in ⚙'s rail (`mostrarVersion` → `#sx-ver`).
   - `strip.js` — pure toggle of the sidebar rail (`JarvisStrip.nextStripHidden`).
-  - `launcher-state.js` — pure constants/helpers shared by «Nuevo agente» and
+  - `launcher-state.js` — pure constants/helpers shared by «Nueva terminal» and
     «Nuevo proyecto»: `MAX_TERMINALES`, `CLI_ORDEN`, `CLI_LABELS`,
     `loteDesdeContadores`, `planSelector`, `pistaEspera`.
   - `__tests__/` — Node tests of each pure module.
@@ -30,7 +30,7 @@ sidebar lives in `sections/sidebar/`; the project list itself is painted by
 
 ## Creating projects and agents
 Ctrl+T / the `+` of Proyectos open «Nuevo proyecto» (`sections/proyecto-nuevo/`,
-folder on your PC or GitHub link). Ctrl+\\ / «Nuevo agente» open the CLI list
+folder on your PC or GitHub link). Ctrl+\\ / «Nueva terminal» open the CLI list
 (`QuickPicker`, `sections/terminals/quick-picker.js`). The old launcher modal with
 counters/layouts/templates was REMOVED — don't bring it back.
 

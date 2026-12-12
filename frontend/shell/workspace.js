@@ -1111,11 +1111,11 @@ async function inicializar() {
     // Si "Traducir a inglés" ya está activado, pre-descargar el modelo on-device.
     if (_VOZ.traducir()) _precargarTraductorChrome();
 
-    // «Nuevo agente» (Ctrl+\ — configurable)
+    // «Nueva terminal» (Ctrl+\ — configurable)
     window.QuickPicker?.init({ onPick: _quickCrearTerminal });
 
     // Estado de instalación de CLIs AL ARRANCAR: queda cacheado en
-    // window.JarvisClisEstado para que «Nuevo agente» pinte el aviso
+    // window.JarvisClisEstado para que «Nueva terminal» pinte el aviso
     // "Falta instalar" al instante cuando se abra (sin el "1 segundo de nada").
     _cargarEstadoClis();
 
@@ -1943,7 +1943,7 @@ function _sbAbrirContextMenu(x, y, projId) {
   const run = (accion) => () => _sbEjecutarAccion(accion, projId);
   window.ui.menu({ x, y }, [
     { label: _sbT('Abrir'), icon: 'folder', onSelect: () => _irAProyecto(projId) },
-    { label: _sbT('Nuevo agente aquí'), icon: 'terminal', onSelect: async () => { await _irAProyecto(projId); _abrirQuickPicker(); } },
+    { label: _sbT('Nueva terminal aquí'), icon: 'terminal', onSelect: async () => { await _irAProyecto(projId); _abrirQuickPicker(); } },
     '-',
     p.seccion !== 'pinned'
       ? { label: _sbT('Fijar arriba'), icon: 'pin', onSelect: run('pin') }
@@ -2060,7 +2060,7 @@ document.addEventListener('keydown', (e) => {
   // Rebinding a shortcut (Settings → Teclado): the chord belongs to the capture,
   // which refuses the taken ones — Ctrl+K used to open the palette instead.
   // A modal dialog is modal for the keyboard too: Ctrl+. used to stack a second
-  // «Nuevo agente» dialog and Ctrl+, opened Settings under it (Esc then did nothing).
+  // «Nueva terminal» dialog and Ctrl+, opened Settings under it (Esc then did nothing).
   if (_capturando) return;
   if (_hayDialogo()) { if (e.key === 'p' || e.key === 'P') e.preventDefault(); return; }   // no print dialog either
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
@@ -2224,7 +2224,7 @@ async function cambiarProyecto(nuevoId) {
 
 // ─── Saltos desde el sidebar (Bandeja · Recientes · Agentes · Nuevo proyecto) ──
 // Ir a un proyecto. Con {nuevo: true} (recién agregado): si todavía no tiene
-// terminales, abre «Nuevo agente» para ponerlas.
+// terminales, abre «Nueva terminal» para ponerlas.
 window.JarvisIrAProyecto = async (id, opts = {}) => {
   if (id == null) return;
   if (!projectId) {   // bienvenida sin workspace: no hay shell cargado, se navega
@@ -3233,7 +3233,7 @@ function _menuTerminal(anchor, id, teclado) {
       catch { toast(p?.ruta || '', 'info'); }
     } },
     { label: _sbT('Reconectar'), icon: 'refresh', onSelect: () => window.sanearTerminales?.() },
-    { label: _sbT('Nuevo agente'), icon: 'plus', kbd: 'Ctrl \\', onSelect: () => _abrirQuickPicker() },
+    { label: _sbT('Nueva terminal'), icon: 'plus', kbd: 'Ctrl \\', onSelect: () => _abrirQuickPicker() },
     '-',
     { label: _sbT('Cerrar las demás'), icon: 'x', disabled: !otras.length, onSelect: async () => {
       if (!(await confirmar(_sbT('Se cierran {n} terminales y sus agentes.').replace('{n}', otras.length),
@@ -3505,11 +3505,11 @@ function _pingAnillos() { _pingSidebar(); }
 let _sidebarDeb = 0;
 function _pingSidebar() { clearTimeout(_sidebarDeb); _sidebarDeb = setTimeout(() => window.JarvisSidebar?.refrescar?.(), 300); }
 
-// ─── Nuevo proyecto · Nuevo agente ──────────────────────────────────
+// ─── Nuevo proyecto · Nueva terminal ──────────────────────────────────
 // «Nuevo proyecto» (Ctrl+T, el + de Proyectos, la bienvenida) = buscar la
 // carpeta en tu PC o pegar el link de GitHub (sections/proyecto-nuevo/). Al
-// terminar entra al proyecto y abre «Nuevo agente» para poner las terminales.
-// «Nuevo agente» (Ctrl+\, la franja, el estado vacío) = elegir qué terminal
+// terminar entra al proyecto y abre «Nueva terminal» para poner las terminales.
+// «Nueva terminal» (Ctrl+\, la franja, el estado vacío) = elegir qué terminal
 // crear en el proyecto actual (sections/terminals/quick-picker.js).
 function abrirLauncher() {
   window.JarvisProyectoNuevo?.abrir?.();
@@ -3517,7 +3517,7 @@ function abrirLauncher() {
 window.abrirLauncher = abrirLauncher;
 
 // Estado de instalación de los CLIs AL ARRANCAR: queda en window.JarvisClisEstado
-// (+ localStorage) para que «Nuevo agente» pinte «Falta instalar» al instante.
+// (+ localStorage) para que «Nueva terminal» pinte «Falta instalar» al instante.
 function _cargarEstadoClis() {
   if (!window.JarvisClisEstado) {
     try {

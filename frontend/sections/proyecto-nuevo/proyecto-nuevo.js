@@ -4,7 +4,7 @@
 //      POST /api/fs/elegir) y, si no hay, el explorador de Jarvis (/api/fs/list).
 //   2. Pegar el link de GitHub (o cualquier git): POST /api/projects/clonar lo
 //      clona en ~/projects/<repo> y lo registra.
-// Al terminar entra al proyecto y abre «Nuevo agente» para poner las terminales
+// Al terminar entra al proyecto y abre «Nueva terminal» para poner las terminales
 // (window.JarvisIrAProyecto(id, {nuevo: true}), workspace.js).
 // La parte pura (nombre del repo de un link, carpeta, duplicados) la testea Node.
 (function (global) {
@@ -142,7 +142,7 @@
       else if (a === 'volver') _vista('inicio');
       else if (a === 'elegir') _abrirRuta(_fsRuta);
       else if (a === 'cambiar-base') _cambiarBase();
-      else if (a === 'fs-dir') _listar(b.dataset.ruta);
+      else if (a === 'fs-dir') _listar(b.dataset.ruta, b.dataset.git === '1');
     });
     const inp = $('#pn-link');
     inp.addEventListener('input', () => { _error(''); _syncLink(); });
@@ -242,7 +242,10 @@
     if (res.ruta) { _base = res.ruta; _syncLink(); }
   }
 
-  async function _listar(ruta) {
+  // `esGit`: the folder we stepped into is a repo (its row had the git tag).
+  // Inside a repo the browser lists no subfolders (they aren't projects): the
+  // empty text says to open it instead of «no projects here».
+  async function _listar(ruta, esGit = false) {
     const lista = $('.pn-fs-list');
     lista.innerHTML = `<div class="pn-fs-vacio">${esc(t('Cargando…'))}</div>`;
     try {
@@ -253,8 +256,10 @@
       $('.pn-fs-ruta').textContent = _corta(d.path);
       $('[data-pn="subir"]').disabled = !d.parent;
       lista.innerHTML = d.dirs.length
-        ? d.dirs.map((x) => `<button class="pn-fs-it" type="button" data-pn="fs-dir" data-ruta="${esc(x.path)}">${IC.dir}<span>${esc(x.name)}</span>${x.git ? '<em class="tag">git</em>' : ''}</button>`).join('')
-        : `<div class="pn-fs-vacio">${esc(t('No hay proyectos acá. Abrí esta carpeta o subí un nivel.'))}</div>`;
+        ? d.dirs.map((x) => `<button class="pn-fs-it" type="button" data-pn="fs-dir" data-ruta="${esc(x.path)}"${x.git ? ' data-git="1"' : ''}>${IC.dir}<span>${esc(x.name)}</span>${x.git ? '<em class="tag">git</em>' : ''}</button>`).join('')
+        : `<div class="pn-fs-vacio">${esc(esGit
+          ? t('Esta carpeta ya es un proyecto (git): tocá «Abrir esta carpeta».')
+          : t('No hay proyectos acá. Abrí esta carpeta o subí un nivel.'))}</div>`;
     } catch (e) {
       lista.innerHTML = `<div class="pn-fs-vacio">${esc(e.message)}</div>`;
     }

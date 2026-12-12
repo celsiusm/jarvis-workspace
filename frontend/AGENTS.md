@@ -32,7 +32,7 @@ frontend/
     │                   #   Bandeja/Actividad flyouts, account footer + calm update row (sidebar.js + sidebar-pure.js)
     ├── agentes/        # «Agentes»: persistent agents — chat, approvals, settings (agentes.js + -pure + -avatar),
     │                   #   routines/watchers (agentes-rutinas.js + -pure), computer live view/receipts (agentes-compu.js)
-    ├── terminals/      # terminal grid (terminal.js, terminal-layout.js, card chrome in terminals.css) + «Nuevo agente» (quick-picker.js)
+    ├── terminals/      # terminal grid (terminal.js, terminal-layout.js, card chrome in terminals.css) + «Nueva terminal» (quick-picker.js, Ctrl+\\)
     ├── proyecto-nuevo/ # «Nuevo proyecto»: folder on your PC or GitHub link
     ├── panel/          # right dock (panel.js) + the updater row «Actualización lista · Ver» (updater.js)
     ├── files/          # dock tab «Archivos» (files.js — tree with git marks)

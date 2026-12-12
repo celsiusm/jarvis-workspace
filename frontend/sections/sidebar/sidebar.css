@@ -81,7 +81,6 @@
 .sb-row.drop-above { box-shadow: inset 0 1px 0 var(--ob-accent); }
 .sb-row.drop-below { box-shadow: inset 0 -1px 0 var(--ob-accent); }
 .sb-row-name { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-row-name::first-letter { text-transform: uppercase; }
 .sb-row-sub { flex: 1 1 auto; min-width: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-row-sub.err { color: var(--ob-err); }

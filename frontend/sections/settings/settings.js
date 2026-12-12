@@ -483,7 +483,7 @@
         const etiqueta = window.JarvisControls.label(c.id);
         const chord = (c.mode === 'press' ? '<span class="kbd">Ctrl</span>' : '') + `<span class="kbd">${esc(_t(etiqueta))}</span>`;
         return fila(c.label,
-          c.mode === 'press' ? 'Abre el selector de agentes.' : 'Se mantiene apretada para dictar.',
+          c.mode === 'press' ? 'Abre el selector de terminales.' : 'Se mantiene apretada para dictar.',
           `<span class="sx-chord">${chord}</span>
            <button class="btn btn--sm set-keybind" data-id="${esc(c.id)}" type="button"
                    aria-label="${esc(_t('Cambiar') + ' · ' + _t(c.label))}">${esc(_t('Cambiar'))}</button>
@@ -891,7 +891,7 @@
       const diagG = _diagTxt['*'];
       cuerpo.innerHTML = lista + `
         <section class="sx-grp" data-key="Conectar cuenta nueva">
-          <div class="sx-grp-h"><h3 class="group-title">${esc(_t('Conectar otra cuenta'))}</h3></div>
+          <div class="sx-grp-h"><h3 class="group-title">${esc(_t(total ? 'Conectar otra cuenta' : 'Conectar una cuenta'))}</h3></div>
           <div class="cu-clis">${botones}</div>
           <div class="cu-diag-w">
             <button class="btn btn--ghost btn--sm" type="button" data-act="diag">${icon('search', 14)}${esc(_t('¿No aparece tu cuenta? Diagnosticar'))}</button>

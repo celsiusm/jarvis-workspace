@@ -2,7 +2,7 @@
 // spec §8.1 + §9). The PROJECT rows are painted by workspace.js (renderSidebar);
 // everything else lives here:
 //   · header: the brand menu (settings, shortcuts, updates), search (palette),
-//     compose («Nuevo agente»);
+//     compose («Nueva terminal»: the terminal picker);
 //   · nav: Bandeja (terminals AND persistent agents that need you) · Revisar
 //     cambios · Actividad — Bandeja/Actividad open a popover next to the row;
 //   · the live terminals nested under each expanded project (.sb-terms);

@@ -161,7 +161,7 @@
     // Acciones
     const A = (titulo, icono, kb, fn, extra) => out.push({ grupo: 'Acciones', titulo, icono, kbd: kb ? kbd(kb) : '', buscar: extra || '', accion: ir(fn) });
     const hayProyecto = !!_proyectoActual();
-    A(t('Nuevo agente'), ico('terminal'), 'Ctrl \\', () => global.JarvisNuevoAgente?.(), t('terminal cli claude codex'));
+    A(t('Nueva terminal'), ico('terminal'), 'Ctrl \\', () => global.JarvisNuevoAgente?.(), t('terminal cli claude codex agente agent'));
     A(t('Nuevo proyecto'), SVG.folder, 'Ctrl T', () => global.abrirLauncher?.(), t('carpeta github clonar'));
     A(t('Crear agente persistente'), ico('plus'), '', () => global.JarvisAgentes?.nuevo?.(), t('bot asistente'));
     A(t('Alternar código ⇄ agentes'), SVG.toggle, 'Ctrl .', () => S?.alternar?.(), t('modo cambiar vista'));

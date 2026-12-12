@@ -2550,4 +2550,14 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Descargando la versión nueva y verificando que arranque…": "Downloading the new version and checking that it starts…",
   "No se pudo actualizar": "Couldn't update",
   "No se pudo buscar actualizaciones (¿sin conexión?)": "Couldn't check for updates (offline?)",
+  // The terminal picker is «Nueva terminal» («Agentes» = persistent agents only)
+  "Nueva terminal": "New terminal",
+  "Nueva terminal aquí": "New terminal here",
+  "Nueva terminal: elegí qué agente abrir…": "New terminal: choose which agent to open…",
+  "Este proyecto no tiene terminales todavía": "This project has no terminals yet",
+  "Abrí una terminal con el agente que quieras. También podés pedírselo a Jarvis.": "Open a terminal with the agent you want. You can also ask Jarvis.",
+  "Abre el selector de terminales.": "Opens the terminal picker.",
+  // Settings › Accounts with none saved yet; the folder browser inside a repo
+  "Conectar una cuenta": "Connect an account",
+  "Esta carpeta ya es un proyecto (git): tocá «Abrir esta carpeta».": "This folder is already a project (git): press «Open this folder».",
 });

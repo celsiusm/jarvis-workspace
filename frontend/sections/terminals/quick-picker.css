@@ -1,4 +1,4 @@
-/* «Nuevo agente» (Ctrl+\): a palette-style list (spec §8.10). It reuses the
+/* «Nueva terminal» (Ctrl+\): a palette-style list (spec §8.10). It reuses the
    command palette's scrim/box/input/footer (.pal-* in shell/shell.css) and
    only adds its 40 px rows. Solid surface: live xterm underneath, no blur. */
 .qp-scrim[hidden] { display: none; }

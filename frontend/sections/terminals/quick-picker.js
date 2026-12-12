@@ -1,4 +1,4 @@
-// JARVIS — «Nuevo agente» (Ctrl+\ · the sidebar's compose icon · the empty
+// JARVIS — «Nueva terminal» (Ctrl+\ · the sidebar's compose icon · the empty
 // project). A palette-style list (spec §8.10): one row per CLI — logo, name,
 // what it is and its active account. Type to filter («cod» → Codex), ↑/↓ +
 // Enter or 1–9 to create that terminal in the current project. CLIs that are
@@ -78,10 +78,10 @@
       _el.className = 'pal-scrim qp-scrim';
       _el.hidden = true;
       _el.innerHTML = `
-        <div class="pal qp" role="dialog" aria-modal="true" aria-label="${esc(_t('Nuevo agente'))}">
+        <div class="pal qp" role="dialog" aria-modal="true" aria-label="${esc(_t('Nueva terminal'))}">
           <div class="pal-in">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"/></svg>
-            <input type="text" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" placeholder="${esc(_t('Nuevo agente: elegí qué terminal abrir…'))}">
+            <input type="text" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" placeholder="${esc(_t('Nueva terminal: elegí qué agente abrir…'))}">
             <span class="qp-donde" data-i18n-skip></span>
           </div>
           <div class="pal-list qp-list" role="listbox"></div>
