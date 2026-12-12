@@ -30,7 +30,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import time
 
 from plotspace.core import agentes_flujo as F
@@ -399,6 +398,3 @@ class LectorClaude:
 def lector(cli: str):
     return LectorOpenCode() if cli == 'opencode' else LectorClaude()
 
-
-def python_actual() -> str:
-    return sys.executable

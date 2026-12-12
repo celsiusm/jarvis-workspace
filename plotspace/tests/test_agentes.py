@@ -591,7 +591,6 @@ def test_api_crud_y_mcp(entorno):
     assert 'Guardado' in r.json()['content'][0]['text']
     assert c.post(f'/api/bots/{aid}/mcp/llamar', headers={'X-Jarvis-Agente': 'otro'},
                   json={'nombre': 'recordar'}).status_code == 403
-    assert c.get(f'/api/bots/{aid}/escritorio').status_code == 403
     assert c.delete(f'/api/bots/{aid}').json() == {'ok': True}
     assert c.get('/api/bots').json()['agentes'] == []
 

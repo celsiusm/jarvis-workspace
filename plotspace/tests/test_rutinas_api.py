@@ -96,7 +96,7 @@ def test_crud_vista_previa_y_ejecutar_ahora(entorno):
         # Zona de la persona
         assert c.put('/api/rutinas/zona', json={'zona': 'Marte/Base'}).status_code == 400
         assert c.put('/api/rutinas/zona', json={'zona': 'America/Lima'}).json() == {'zona': 'America/Lima'}
-        assert c.get('/api/rutinas/zona').json()['zona'] == 'America/Lima'
+        assert c.get(f'/api/bots/{aid}/rutinas').json()['zona'] == 'America/Lima'
         # Ejecutar ahora (aunque esté pausada) → 202, va a la cola del agente
         c.patch(f'/api/rutinas/{rid}', json={'activa': False})
         r = c.post(f'/api/rutinas/{rid}/ejecuciones')
@@ -152,8 +152,8 @@ def test_silenciar_una_hora_se_reanuda_sola_en_el_server(entorno):
     aid = A.crear({'nombre': 'Ops'})['id']
     cid = CO.crear_conexion({'proveedor': 'gmail', 'direccion': 'ana@gmail.com', 'clave': CLAVE})['id']
     with TestClient(_app()) as c:
-        rid = c.post(f'/api/bots/{aid}/vigilancias', json={'nombre': 'Correo', 'disparador': 'correo',
-                                                         'accion': 'avisar', 'config': {'conexion_id': cid}}).json()['id']
+        rid = c.post(f'/api/bots/{aid}/rutinas', json={'nombre': 'Correo', 'disparador': 'correo',
+                                                      'accion': 'avisar', 'config': {'conexion_id': cid}}).json()['id']
         assert c.post(f'/api/rutinas/{rid}/silenciar', json={'minutos': 0}).status_code == 400
         r = c.post(f'/api/rutinas/{rid}/silenciar', json={'minutos': 60}).json()
         assert r['activa'] is False and r['silenciada_hasta']
@@ -195,12 +195,11 @@ def test_conexiones_de_correo_sin_secretos(entorno):
         r = c.patch(f'/api/correo/conexiones/{cid}', json={'intervalo': 5})
         assert r.json()['intervalo'] == CO.INTERVALO_MIN and CLAVE not in r.text
         # Una vigilancia sobre esa bandeja
-        r = c.post(f'/api/bots/{aid}/vigilancias', json={'nombre': 'Correo', 'disparador': 'correo',
-                                                         'config': {'conexion_id': cid}})
+        r = c.post(f'/api/bots/{aid}/rutinas', json={'nombre': 'Correo', 'disparador': 'correo',
+                                                    'config': {'conexion_id': cid}})
         assert r.status_code == 201 and r.json()['conexion']['direccion'] == 'ana@gmail.com'
-        assert c.post(f'/api/bots/{aid}/vigilancias', json={'nombre': 'x', 'disparador': 'horario'}).status_code == 400
-        v = c.get(f'/api/bots/{aid}/vigilancias').json()
-        assert len(v['vigilancias']) == 1 and v['hallazgos'] == []
+        (v,) = c.get(f'/api/bots/{aid}/rutinas').json()['rutinas']
+        assert v['vigilancia']['pendientes'] == 0 and c.get(f'/api/rutinas/{v["id"]}/hallazgos').json() == {'hallazgos': []}
         assert c.get(f'/api/correo/conexiones/{cid}').json()['rutinas'][0]['nombre'] == 'Correo'
         # No se borra una bandeja en uso… salvo forzando (las rutinas se pausan)
         r = c.delete(f'/api/correo/conexiones/{cid}')

@@ -5,7 +5,7 @@ le cuenta a la UI (fase A/B de computer use + delegar + recibos).
                                    PUT {navegador, pantalla, escritorio, terminales}: bool
   /api/computadora/diagnostico     GET: cada binario/requisito y el comando para instalarlo
   /api/computadora/parar           POST: freno de pánico de la pantalla de la persona
-  /api/bots/{id}/escritorio-propio GET estado · POST {accion: iniciar|detener}
+  /api/bots/{id}/escritorio-propio POST {accion: iniciar|detener} (su estado va en /computadora)
   /api/bots/{id}/navegador/dialogo POST {accion: aceptar|cancelar, texto?}: la persona responde
   /api/bots/{id}/navegador/pestana POST {n}: la persona cambia la pestaña del agente
   /api/bots/{id}/recibos           GET: los recibos (turnos con acciones) del agente
@@ -68,12 +68,6 @@ async def computadora_parar(datos: dict = Body(default={})):
 
 
 # ─── Escritorio virtual propio ────────────────────────────────────────────────
-
-@router.get('/api/bots/{aid}/escritorio-propio')
-async def escritorio_propio(aid: int):
-    _agente(aid)
-    return escritorios.estado(aid)
-
 
 @router.post('/api/bots/{aid}/escritorio-propio')
 async def escritorio_propio_accion(aid: int, datos: dict = Body(...)):

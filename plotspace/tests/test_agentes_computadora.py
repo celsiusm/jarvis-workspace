@@ -414,7 +414,7 @@ def test_api_computadora(entorno, monkeypatch):
 
     aid = A.crear({'nombre': 'Ana'})['id']
     monkeypatch.setattr('plotspace.core.agentes_escritorio.faltantes', lambda which=None: ['Xvfb'])
-    e = c.get(f'/api/bots/{aid}/escritorio-propio').json()
+    e = c.get(f'/api/bots/{aid}/computadora').json()['escritorio']
     assert e['disponible'] is False and e['faltan'] == ['Xvfb'] and e['display'] == f':{100 + aid}'
     r = c.post(f'/api/bots/{aid}/escritorio-propio', json={'accion': 'iniciar'})
     assert r.status_code == 409 and 'apt install' in r.json()['detail']
@@ -439,7 +439,7 @@ def test_api_computadora(entorno, monkeypatch):
     assert img.status_code == 200 and img.headers['content-type'] == 'image/jpeg'
     assert c.get(f'/api/bots/{aid}/recibos/5?imagenes=1').json()['acciones'][0]['antes_img'].startswith('data:')
     assert c.get(f'/api/bots/{aid}/delegaciones').json() == {'delegaciones': []}
-    assert c.get('/api/bots/999/escritorio-propio').status_code == 404
+    assert c.post('/api/bots/999/escritorio-propio', json={'accion': 'detener'}).status_code == 404
 
 
 if __name__ == '__main__':

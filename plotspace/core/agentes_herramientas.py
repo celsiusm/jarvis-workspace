@@ -235,10 +235,6 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
     return _texto(f'Herramienta desconocida: {nombre}', True)
 
 
-def categoria_publica(nombre: str) -> str:
-    return F.categoria(nombre)
-
-
 async def _accion_nav(nav, nombre: str, args: dict) -> str:
     if nombre == 'navegador_abrir':
         return await nav.abrir(args.get('url'))

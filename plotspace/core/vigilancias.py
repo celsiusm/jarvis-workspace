@@ -39,7 +39,7 @@ import ipaddress
 import json
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from plotspace.core import agentes as A

@@ -603,7 +603,7 @@ class Pantalla:
             try:
                 for linea in p.stdout:
                     if b'PARAR' in linea and self.on_parar:
-                        loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.on_parar()))
+                        loop.call_soon_threadsafe(lambda: _fondo(self.on_parar()))
                         break
             except Exception:
                 pass
@@ -1009,7 +1009,7 @@ class NavegadorAgente:
 
         def on_frame(params):
             try:
-                asyncio.create_task(cdp.send('Page.screencastFrameAck', {'sessionId': params['sessionId']}))
+                _fondo(cdp.send('Page.screencastFrameAck', {'sessionId': params['sessionId']}))
             except Exception:
                 pass
             if cdp is self.cdp:              # frames de una pestaña que ya no es la activa: no
