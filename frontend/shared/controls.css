@@ -47,6 +47,7 @@
 .btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--ob-hover); border-color: var(--ob-line-3); color: var(--ob-fg-0); }
 .btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--ob-active); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .4; }
+.btn:disabled { cursor: not-allowed; }
 .btn .kbd { margin-left: 2px; margin-right: -2px; }
 
 /* Primary = ink. One per view. */
@@ -56,8 +57,6 @@
 }
 .btn--primary:active:not(:disabled):not([aria-disabled="true"]) { background: color-mix(in oklch, var(--ob-fg-0) 80%, var(--ob-bg-0)); }
 .btn--primary .kbd { background: color-mix(in oklch, var(--ob-bg-0) 14%, transparent); color: color-mix(in oklch, var(--ob-bg-0) 70%, transparent); box-shadow: none; }
-
-.btn--secondary { /* = the default .btn */ }
 
 .btn--ghost { border-color: transparent; color: var(--ob-fg-2); }
 .btn--ghost:hover:not(:disabled):not([aria-disabled="true"]) { border-color: transparent; }
@@ -76,7 +75,6 @@
 .btn--sm { --btn-h: var(--h-sm); --btn-px: 8px; --btn-gap: 4px; font-size: var(--text-sm); }
 .btn--sm > svg { width: 14px; height: 14px; }
 .btn--lg { --btn-h: var(--h-lg); --btn-px: 12px; }
-.btn--block { display: flex; width: 100%; }
 
 /* Loading: a spinner replaces the leading icon; the width stays put. */
 .btn[aria-busy="true"] { pointer-events: none; }
@@ -112,7 +110,6 @@
 .btn-icon:disabled { opacity: .4; }
 .btn-icon--sm { --bi: var(--h-sm); }
 .btn-icon--sm > svg { width: 14px; height: 14px; }
-.btn-icon--lg { --bi: var(--h-lg); }
 /* Status dot on an icon button (never a number). */
 .btn-icon > .dot:last-child { position: absolute; top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--btn-icon-ring, var(--ob-bg-0)); }
 
@@ -308,7 +305,7 @@
 button.row { width: 100%; }
 .row--lg { height: var(--h-lg); }
 .row--2l { height: 44px; }
-.row > svg, .row > .row__lead { width: 16px; height: 16px; flex: none; color: var(--ob-fg-2); }
+.row > svg { width: 16px; height: 16px; flex: none; color: var(--ob-fg-2); }
 .row__text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .row__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; }
 .row--2l .row__title { font-weight: 500; flex: none; }
@@ -352,7 +349,6 @@ button.row { width: 100%; }
 }
 .badge--attn { background: var(--ob-work-08); color: var(--ob-work); }
 .badge--err  { background: var(--ob-err-08);  color: var(--ob-err); }
-.badge--run  { background: var(--ob-run-08);  color: var(--ob-run); }
 
 .tag {
   display: inline-flex; align-items: center; gap: 4px;
