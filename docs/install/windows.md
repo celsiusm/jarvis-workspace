@@ -12,8 +12,8 @@ the same line again. After it finishes you get **Jarvis.bat** on the Desktop —
 double-click next time (warms WSL, starts the server, opens Chrome as an app
 window at `http://localhost:3000`).
 
-You bring your own agent CLIs (Claude Code, Codex, etc.) and link them in
-⚙ → **Accounts**. Jarvis does not ship those products.
+You bring your own agent CLIs (Claude Code, Codex, etc.); Jarvis detects their logins
+(Settings → **Accounts & usage**). Jarvis does not ship those products.
 
 Docker Desktop is Path B below (still uses WSL2 under the hood).
 
@@ -57,9 +57,8 @@ sudo apt install -y python3 python3-venv python3-pip tmux git curl ffmpeg
 python3 -m venv venv
 source venv/bin/activate
 pip install -r plotspace/requirements.txt
-
-# Optional: install the `jarvis` CLI entry point
-pip install -e .
+pip install -e .                       # the `jarvis` command
+python -m playwright install chromium  # Web Preview and the Agents' browser
 
 # Optional: anti-secret git hooks
 bash scripts/setup-hooks.sh
@@ -70,10 +69,12 @@ bash scripts/setup-hooks.sh
 ```bash
 source ~/jarvis-workspace/venv/bin/activate
 jarvis
-# until the CLI is installed:
-# python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000 --loop asyncio
+# or, without the `jarvis` command:
+# python3 -m uvicorn plotspace.main:app --host 127.0.0.1 --port 3000 --loop asyncio
 ```
-On first boot the server is ready at `http://localhost:3000`.
+On first boot the server is ready at `http://localhost:3000`. Listening on 127.0.0.1 is
+enough: WSL2 forwards `localhost` to Windows, so the Windows browser reaches it without
+exposing Jarvis to your network.
 
 ### 5. Open it from Windows
 
@@ -88,10 +89,11 @@ Then open `http://localhost:3000`.
 > resolves IPv6-first; WSL may only be listening on IPv4). The browser URL can
 > stay `http://localhost:3000`.
 
-### 6. Link your CLI accounts (BYOK)
+### 6. Your CLI accounts
 
-In the UI: ⚙ → **Accounts** → link Claude / Codex / etc. with **your** logins.
-No API key is required: agents and the Jarvis chat use your own CLI logins.
+Install the agent CLIs you want inside WSL and log in to them as usual: Jarvis detects
+the logins. Settings → **Accounts & usage** adds more accounts per CLI. No API key is
+required: terminals use your CLI logins, and the Jarvis chat uses Claude Code's.
 
 ---
 
@@ -135,8 +137,8 @@ here — if a system step fails, the sensitive spots are commented in the
 
 ## Picking a project folder
 
-**Add project → Open / Create** opens the **Windows folder dialog** (not a Jarvis
-list): the server calls `powershell.exe` from WSL, and the folder you choose is
+**New project** (`Ctrl+T`) → find the folder on your PC opens the **Windows folder
+dialog**: the server calls `powershell.exe` from WSL, and the folder you choose is
 translated back to its Linux path. The dialog starts in your **Linux home**
 (`\\wsl.localhost\<distro>\home\<you>`), which is where projects should live.
 If you pick something under `C:\…` it works (it becomes `/mnt/c/…`) but Jarvis warns
@@ -155,5 +157,5 @@ falls back to its own folder browser. `JARVIS_SELECTOR_NATIVO=off` turns this of
 
 - **Your agent CLIs** installed and logged in (Jarvis does not redistribute them).
 - **tmux** and **git** (Path A installs them via apt; Path B ships them in the image).
-- Optional: `GROQ_API_KEY` in `plotspace/.env` / `.env` if you want cloud STT for
-  push-to-talk dictation.
+- Voice dictation runs locally by default. Optional: a free Groq key (Settings → Voice,
+  or `GROQ_API_KEY` in `plotspace/.env`) sends it to Groq instead: faster, no local CPU.

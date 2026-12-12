@@ -18,7 +18,6 @@ classifiers = [
   "Environment :: Console",
   "Environment :: Web Environment",
   "Intended Audience :: Developers",
-  "Operating System :: Microsoft :: Windows",
   "Operating System :: MacOS",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
@@ -33,7 +32,6 @@ dependencies = [
   "uvicorn>=0.24.0",
   "websockets>=12.0",
   "httptools>=0.6.0",
-  "aiofiles>=23.0.0",
   "python-multipart>=0.0.6",
   "httpx>=0.27.0",
   "python-dotenv>=1.0.0",
@@ -41,8 +39,7 @@ dependencies = [
   # LISTEN ports, cwd and process cmdline: replaces `ss` and reading /proc,
   # neither of which exists outside Linux.
   "psutil>=5.9.0",
-  # Unix only (pulls in pty/termios/fcntl). On Windows the terminal engine is
-  # termhost and this package is not needed.
+  # Unix only (pty/termios/fcntl). Windows runs Jarvis inside WSL2.
   "ptyprocess>=0.7.0; sys_platform != 'win32'",
 ]
 
@@ -52,7 +49,7 @@ dependencies = [
 voice = ["onnx-asr[cpu,hub]>=0.11", "numpy>=1.24.0"]
 # Escape hatch for local dictation (STT_MOTOR=whisper).
 whisper = ["faster-whisper>=1.1.0", "numpy>=1.24.0"]
-# Web Preview remote browser: for sites that block iframes.
+# Server-side Chromium for the Web Preview and the Agents' own browser.
 # Besides the package you must download the browser: `playwright install chromium`.
 browser = ["playwright>=1.50.0"]
 all = ["jarvis-workspace[voice,browser]"]
@@ -65,13 +62,19 @@ Issues = "https://github.com/celsiusm/jarvis-workspace/issues"
 jarvis = "plotspace.cli:main"
 
 [tool.setuptools]
-# The package is named like the product. `frontend/` stays as a sibling, not
-# inside: moving it would change every relative path in the repo for no gain today.
-packages = ["plotspace", "plotspace.core", "plotspace.routers"]
-include-package-data = true
+# Jarvis runs FROM A GIT CHECKOUT, installed editable (`pip install -e .`, which is
+# what install.sh does): it serves `frontend/` (a sibling of the package, not
+# inside it), installs CLI hooks that point at `scripts/`, keeps its state in
+# `data/` and updates itself with git. A plain `pip install .` builds an importable
+# package but not a runnable app, so `frontend/` is NOT shipped as a stray
+# top-level directory in site-packages.
+packages = ["plotspace", "plotspace.core", "plotspace.routers", "plotspace.protocolos"]
+include-package-data = false
 
 [tool.setuptools.package-data]
-plotspace = ["../frontend/**/*"]
+# Non-Python files the package reads at runtime.
+"plotspace.protocolos" = ["*.md", "*.json"]
+"plotspace.core" = ["*.js"]
 
 [tool.setuptools.dynamic]
 # The version comes from the VERSION file via plotspace.__version__ (which reads it

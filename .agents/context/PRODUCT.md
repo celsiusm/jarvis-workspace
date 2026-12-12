@@ -2,55 +2,65 @@
 
 ## Register
 
-**product** — app UI. Design SERVES the task. (Treat brand surfaces separately.)
+**product** — app UI. Design serves the task.
 
 ## What it is
 
-Local dashboard (localhost:3000) for orchestrating several AI agents (Claude Code, Codex,
-Gemini, Qwen…) working **in parallel** on the same repo. Persistent tmux terminals embedded
-in xterm.js, an orchestrator that distributes tasks, shared memory between agents, web/mobile
-preview, editor. It's a **cockpit**, not an IDE: the user watches several agents work
-simultaneously and steers them.
+A local web app (`localhost:3000`) for running several AI coding agents in parallel on
+your own projects. It is a **cockpit**, not an IDE:
+
+- **Terminals.** Claude Code, Codex, OpenCode, Qwen, Antigravity, Grok, Cursor, Pi or a
+  plain shell, each in a persistent tmux session shown with xterm.js. All agents work on
+  the project's main branch and coordinate through `.jarvis/` (file claims, a mailbox,
+  shared memory notes).
+- **Review.** What changed, grouped by the agent that wrote it, with per-file diffs; commit
+  only one agent's hunks.
+- **Files and editor**, a **Web Preview** (a server-side Chromium that loads any site and
+  your detected dev servers), and an Activity timeline.
+- **The Jarvis chat**: an orchestrator that runs on the user's Claude subscription
+  (`claude -p`) and turns a request into agents with tasks.
+- **Persistent Agents**: chat agents with memory, routines (schedule, one-off, webhook),
+  mail and page watchers, their own browser and virtual desktop, and, when allowed, the
+  user's screen. They run Claude Code or OpenCode with the AI companies the user connects
+  in Settings → Models.
+- **Accounts**: several logins per CLI, instant switch, rotation on rate limits, usage bars.
+- **Voice**: push-to-talk dictation into any terminal or chat.
 
 ## Who uses it
 
-A small team (or a single power user) on long sessions: high density of moving information,
-split attention. The UI competes with the terminals for attention — when the user looks at the
-UI it's because they want a quick answer and to get back.
+A single power user (or a small team) on long sessions with several agents at once:
+split attention, lots of moving state. When they look away from the terminals they want
+a quick answer and to get back.
 
 ## Jobs to be done
 
-- See at a glance what each agent is doing and which one is stuck.
-- Switch projects / open terminals without losing the thread.
-- Configure the environment (voice, shortcuts, theme, CLI accounts, plugins) without slowing down the work.
-- Consult and curate the shared memory that keeps the agents from repeating mistakes.
+- See at a glance which agent is working, which one finished and which one needs me.
+- Answer an agent's question, review what it changed and commit it.
+- Switch projects and open terminals without losing the thread.
+- Hand recurring or background work to a persistent agent.
+- Configure voice, shortcuts, appearance and CLI accounts without slowing down.
 
 ## Personality
 
-Instrument. Precise, quiet, dark, with signals of life (state glow, aura) that only appear
-when they mean something. No orphan decoration. Should feel expensive, like studio hardware:
-real material (glass, obsidian), not illustration.
+A quiet, precise tool. Neutral surfaces, color only when it means something (state,
+focus, selection, links), type doing the hierarchy. It should feel like a well-made
+developer tool, not a showcase.
 
 ## Anti-references
 
-- The generic macOS / VS Code / Linear settings panel: side nav + identical rows
-  with a toggle on the right, the same template for everything. **This is exactly what this
-  product refuses to be.**
-- SaaS dashboards with giant metrics and gradients.
-- Serif italic display as the only "design" gesture on an otherwise generic UI.
+- Decorated chrome: glass, glows, gradients, aurora backgrounds, serif display type.
+- SaaS dashboards with giant metrics.
 - Nested cards and grids of identical cards.
 
-## Strategic design principles
+## Principles
 
-1. **Every domain dictates its shape.** A keyboard is drawn as a keyboard, 24 themes as
-   a spectrum, memory as a console. The generic row template is the enemy.
-2. **Honest density.** No 95% empty screens; if a section has nothing to show, it's framed wrong.
-3. **Color is signal, never decoration.** The accent marks the active/selected.
-4. **Never hardcode color.** 24 themes + tint filter: everything comes from `var(--ob-*)`.
-5. **Performance is design.** Glass must not cost frames over the xterm canvas.
+1. **Color is signal, never decoration.**
+2. **Tokens and primitives only** (`frontend/shared/DESIGN.md`).
+3. **Performance is design.** Nothing next to a live terminal may cost frames.
+4. **Honest density.** If a screen is mostly empty, it is framed wrong.
 
 ## Accessibility
 
-AA target. Normal text ≥4.5:1 (the `--ob-fg-*` tokens are already calibrated by level),
-visible focus always, everything reachable by keyboard, `prefers-reduced-motion` respected.
-Bilingual ES⇆EN (`shared/i18n.js`): new texts go into the dictionary.
+AA target: normal text never below `--ob-fg-3`. Keyboard focus ring only for keyboard
+users (`html[data-kbd]`), everything reachable by keyboard, `prefers-reduced-motion`
+respected. Bilingual ES ⇆ EN: new UI text goes into `frontend/shared/i18n-dict.js`.

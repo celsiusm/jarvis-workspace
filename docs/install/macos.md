@@ -17,7 +17,7 @@ There is no DMG / notarized app yet. Terminals are **tmux** sessions.
 xcode-select --install
 
 brew install python@3.12 tmux git ffmpeg
-# "Add project" uses the native Finder folder dialog (osascript, already on macOS).
+# "New project" uses the native Finder folder dialog (osascript, already on macOS).
 
 git clone https://github.com/celsiusm/jarvis-workspace
 cd jarvis-workspace
@@ -26,6 +26,7 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r plotspace/requirements.txt
 pip install -e .                 # registers the `jarvis` command
+python -m playwright install chromium   # Web Preview and the Agents' browser
 
 bash scripts/setup-hooks.sh      # optional: anti-secret pre-commit/pre-push
 ```
@@ -35,7 +36,7 @@ bash scripts/setup-hooks.sh      # optional: anti-secret pre-commit/pre-push
 ```bash
 source venv/bin/activate
 jarvis
-# until `pip install -e .`:
+# or, without the `jarvis` command:
 # python3 -m uvicorn plotspace.main:app --host 127.0.0.1 --port 3000 --loop asyncio
 ```
 
@@ -43,12 +44,14 @@ Open `http://127.0.0.1:3000`.
 
 ## What you need besides the app
 
-**Your own agent CLIs** (Claude Code, Codex, opencode, …). Link them in
-⚙ → **Accounts** (BYOK). Jarvis does not redistribute those products.
+**Your own agent CLIs** (Claude Code, Codex, opencode, …), installed and logged in.
+Jarvis detects the logins; Settings → **Accounts & usage** adds more accounts per CLI.
+Jarvis does not redistribute those products.
 
 **tmux** and **git** are required.
 
-Optional: `GROQ_API_KEY` in `plotspace/.env` for cloud STT.
+Voice dictation runs locally by default. Optional: a free Groq key (Settings → Voice, or
+`GROQ_API_KEY` in `plotspace/.env`) sends it to Groq instead.
 
 ## Where data lives
 
@@ -64,6 +67,5 @@ jarvis --datos ~/.local/share/jarvis
 
 ## Docker (optional)
 
-Install Docker Desktop for Mac, then the same compose flow as the README /
-[`windows.md`](windows.md) Path B. First build is slow/large; full e2e build
-verification is not claimed here.
+Install Docker Desktop for Mac, then follow [`docker.md`](docker.md). The published image
+is x86_64; on Apple silicon it runs under emulation.

@@ -1,5 +1,5 @@
 """
-Host + CORS + CSRF sobre la app real. No hay token de acceso: la API
+Host + CORS (no hay) + CSRF sobre la app real. No hay token de acceso: la API
 responde sin cookie. El candado que queda es Host (anti-rebinding) y Origin
 en mutaciones.
 """
@@ -36,28 +36,48 @@ def test_host_localhost_ok():
     assert r.status_code == 200
 
 
-def test_cors_no_refleja_origin_externo():
+# Sin CORS: la UI es same-origin (la sirve este mismo server), así que ninguna
+# respuesta lleva Access-Control-Allow-Origin. Antes se reflejaba cualquier
+# localhost:<puerto> y la LAN privada CON credentials → una página de otro
+# puerto local (un dev server con código de terceros) o un equipo de la LAN
+# podía LEER la API (fuentes del proyecto, chats de agentes, diffs).
+_ORIGENES_AJENOS = (
+    'http://evil.com',
+    'http://93.184.216.34',
+    'http://127.0.0.1:5173',      # otro puerto local: un dev server
+    'http://localhost:8080',
+    'http://[::1]:4000',
+    'http://192.168.1.77',        # un equipo de la LAN
+    'http://10.0.0.5:3000',
+)
+
+
+def test_cors_ningun_origin_ajeno_recibe_allow_origin():
     client = _client()
-    r = client.get('/api/projects', headers={'Origin': 'http://evil.com'})
-    assert r.headers.get('access-control-allow-origin') != 'http://evil.com'
+    for origen in _ORIGENES_AJENOS:
+        r = client.get('/api/projects', headers={'Origin': origen})
+        assert r.status_code == 200, origen     # GET no se bloquea: solo no se puede LEER
+        assert 'access-control-allow-origin' not in r.headers, origen
+        assert 'access-control-allow-credentials' not in r.headers, origen
 
 
-def test_cors_refleja_localhost():
+def test_cors_preflight_no_autoriza_nada():
     client = _client()
-    r = client.get('/api/projects', headers={'Origin': 'http://localhost:3000'})
-    assert r.headers.get('access-control-allow-origin') == 'http://localhost:3000'
+    for origen in _ORIGENES_AJENOS:
+        r = client.options('/api/projects', headers={
+            'Origin': origen,
+            'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type',
+        })
+        assert 'access-control-allow-origin' not in r.headers, origen
+        assert 'access-control-allow-methods' not in r.headers, origen
 
 
-def test_cors_no_refleja_ip_publica():
+def test_misma_ui_same_origin_sigue_andando():
     client = _client()
-    r = client.get('/api/projects', headers={'Origin': 'http://93.184.216.34'})
-    assert r.headers.get('access-control-allow-origin') != 'http://93.184.216.34'
-
-
-def test_cors_refleja_lan_privada():
-    client = _client()
-    r = client.get('/api/projects', headers={'Origin': 'http://192.168.1.50:3000'})
-    assert r.headers.get('access-control-allow-origin') == 'http://192.168.1.50:3000'
+    r = client.get('/api/projects', headers={'Host': 'localhost:3000',
+                                              'Origin': 'http://localhost:3000'})
+    assert r.status_code == 200
 
 
 def test_mutacion_origin_externo_da_403():

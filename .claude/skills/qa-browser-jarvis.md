@@ -20,7 +20,7 @@ description: How to verify Jarvis Workspace in a real browser (Playwright) and r
   **FORBIDDEN: `pkill -f uvicorn` + relaunch manually**, and likewise
   `scripts/reiniciar-server.sh` (it's a user tool, not an agent one).
 - If you touched **frontend**: no restart needed — but DO bump the `?v=N` of the file
-  in `workspace.html` (or `index.html`); monotonic rule: current value + 1.
+  in `frontend/shell/workspace.html`; monotonic rule: current value + 1.
 
 ## Playwright
 - `playwright` lives in the venv. If Chromium can't launch, install the missing system
@@ -38,30 +38,23 @@ description: How to verify Jarvis Workspace in a real browser (Playwright) and r
 
 ## Tests (run ALL before declaring a change good)
 ```bash
-node frontend/sections/panel/__tests__/panel-state.test.js
-node frontend/sections/panel/__tests__/strip.test.js
-node frontend/sections/panel/__tests__/launcher-state.test.js
-node frontend/sections/terminals/__tests__/terminal-layout.test.js
-node frontend/sections/terminals/__tests__/input-block.test.js
-node frontend/sections/terminals/__tests__/quick-picker.test.js
-node frontend/sections/terminals/__tests__/terminal-flow.test.js
-node frontend/sections/preview/__tests__/preview-url.test.js
-node frontend/shared/__tests__/themes.test.js
+for t in $(find frontend -path '*__tests__*' -name '*.test.js' | sort); do node "$t" || break; done
 source venv/bin/activate && python -m pytest plotspace/tests/ -q
 ```
 And `node --check <file>` for every JS touched.
 
-## Key workspace selectors (post violet redesign)
-- Project strip: `#jw-strip` (Ctrl+B toggles `body.jw-strip-off`)
-  - `.sb-new-ghost` — the "New workspace" button that opens the Add-project modal (`#modal-new-terminal`)
-- Top bar: `#jw-bar` · dock toggle `#jw-dock-toggle` · gear `#jw-gear`
-  - Center: breadcrumb `<nav class="gh-crumb-center">` "Jarvis Workspace › project"
-  - **`#btn-new-terminal` does NOT exist** (removed in the redesign)
-- Dock: `#jw-dock` + `.jw-tab[data-tab=preview|jarvis|tasks|review|mobile]`
-  + `.jw-pane[data-pane=...]` · splitter `#jw-dock-splitter` · maximize `#jw-dock-max` (preview/jarvis only)
-- Code editor: the sliding `#jw-editor` (`window.JarvisSlideEditor`); open a file at a line with
+## Key workspace selectors
+- Sidebar: `#jw-strip` (Ctrl+B folds it to the rail: `body.jw-rail`); update row
+  `#jw-strip-bottom`; active account `#sb2-cuenta`
+- Top bar: `#jw-bar` · breadcrumb `#jw-crumb` · layout menu `#jw-layout-btn` · dock toggle `#jw-dock-toggle`
+- Dock: `#jw-dock` + `.jw-tab[data-tab=preview|jarvis|review|files]` + `#jw-pane-<tab>` ·
+  splitter `#jw-dock-splitter` · maximize `#jw-dock-max` (preview/jarvis only)
+- Code editor: `#jw-editor` (`window.JarvisSlideEditor`); open a file at a line with
   `window.JarvisAbrirArchivo(path, line, col)`; «go to file» = Ctrl+Shift+P (`.ar-overlay`)
-- Quick picker: `Ctrl+\\` → `.qp-overlay`; rows `.qp-row`
-- Themes: `html[data-theme=<name>]` (default violet = no attribute); change via `JarvisThemes.aplicar('<name>')`
-- JS API in console: `JarvisDock.open/setTab/notify/isOpen/activeTab`, `WebPreview.setUrl/detectar`, `JarvisSettings.open`, `JarvisThemes.aplicar/actual`
+- New terminal picker: `Ctrl+\` → `.pal.qp`; rows `.qp-row`
+- Settings page: `#jw-settings`, `JarvisSettings.open('voz'|'atajos'|'apariencia'|'cuentas'|'modelos'|'computadora'|'skills'|'memoria')`
+- Persistent agent view: `#jw-agente-main`; `JarvisShell.abrirAgente(id)` / `JarvisShell.abrirProyecto(pid)`
+- Appearance: `html[data-mode|data-accent|data-contrast]`; change via
+  `JarvisThemes.aplicar({ modo: 'light'|'dark'|'system', acento: 'blue'|'sky'|'teal'|'green'|'orange'|'mono', contraste: 'std'|'high' })`
+- JS API in console: `JarvisDock.open/setTab/close/notify`, `JarvisReview.verArchivo(path)`, `JarvisSettings.open/close`, `JarvisThemes.aplicar/actual`
 - Golden rule: 0 red errors in console at the end of any walkthrough (warnings OK).
