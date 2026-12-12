@@ -2553,3 +2553,27 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Quiere borrar una rutina": "Wants to delete a routine",
   "Quiere pedirle algo a {x}": "Wants to ask {x}",
 });
+
+// ── W3 (2026-12): shell, voice, updater, Web Preview, Settings — self-contained block ──
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  // ⚙ → Voz: the spoken welcome is opt-in
+  "Voz de Jarvis": "Jarvis's voice",
+  "Saludo hablado al abrir": "Spoken welcome on open",
+  "Jarvis te saluda en voz alta al abrir un proyecto.": "Jarvis greets you out loud when you open a project.",
+  // Updater for public installs (the upstream has new commits)
+  "Se descarga la versión nueva (git pull) y el servidor se reinicia unos segundos; la página se recarga sola — los agentes siguen trabajando.": "The new version is downloaded (git pull) and the server restarts for a few seconds; the page reloads by itself — agents keep working.",
+  "Descargar y reiniciar": "Download and restart",
+  "Descargando la versión nueva y verificando que arranque…": "Downloading the new version and checking that it starts…",
+  "No se pudo actualizar": "Couldn't update",
+  "No se pudo buscar actualizaciones (¿sin conexión?)": "Couldn't check for updates (offline?)",
+  // The terminal picker is «Nueva terminal» («Agentes» = persistent agents only)
+  "Nueva terminal": "New terminal",
+  "Nueva terminal aquí": "New terminal here",
+  "Nueva terminal: elegí qué agente abrir…": "New terminal: choose which agent to open…",
+  "Este proyecto no tiene terminales todavía": "This project has no terminals yet",
+  "Abrí una terminal con el agente que quieras. También podés pedírselo a Jarvis.": "Open a terminal with the agent you want. You can also ask Jarvis.",
+  "Abre el selector de terminales.": "Opens the terminal picker.",
+  // Settings › Accounts with none saved yet; the folder browser inside a repo
+  "Conectar una cuenta": "Connect an account",
+  "Esta carpeta ya es un proyecto (git): tocá «Abrir esta carpeta».": "This folder is already a project (git): press «Open this folder».",
+});

@@ -3,6 +3,7 @@
     jarvis                  # levanta y abre el browser
     jarvis --puerto 3100    # otro puerto
     jarvis --sin-browser    # para correrlo en un servidor
+    jarvis --access-log     # one log line per HTTP request (off by default)
 """
 import argparse
 import os
@@ -54,7 +55,17 @@ def construir_parser() -> argparse.ArgumentParser:
                    help='no abrir el navegador (para correrlo en un servidor)')
     p.add_argument('--datos', default=os.environ.get('JARVIS_DATA_DIR', ''),
                    help='dónde guardar la DB y el estado local')
+    # The access log is OFF by default: the workspace polls a few endpoints and
+    # one line per request buried the real errors (console, `docker logs`).
+    p.add_argument('--access-log', action='store_true', default=access_log_pedido(),
+                   help='log every HTTP request (also JARVIS_ACCESS_LOG=on)')
     return p
+
+
+def access_log_pedido(env=None) -> bool:
+    """JARVIS_ACCESS_LOG=on|1|true|yes turns uvicorn's access log on."""
+    v = (env if env is not None else os.environ).get('JARVIS_ACCESS_LOG', '')
+    return str(v).strip().lower() in ('on', '1', 'true', 'yes')
 
 
 def main(argv=None) -> int:
@@ -68,6 +79,8 @@ def main(argv=None) -> int:
     # saber a qué dirección CONECTARSE, y 0.0.0.0 no es una dirección de destino.)
     os.environ['JARVIS_PORT'] = str(args.puerto)
     os.environ['JARVIS_BIND_HOST'] = args.host
+    if args.access_log:
+        os.environ['JARVIS_ACCESS_LOG'] = 'on'     # the re-exec keeps it
 
     raiz = _raiz()
     if raiz not in sys.path:
@@ -89,7 +102,7 @@ def main(argv=None) -> int:
         'plotspace.main:app', host=args.host, port=args.puerto,
         # asyncio y NO uvloop: uvloop sufre un stall periódico del event loop
         # en WSL2 que se ve como cortes en el eco del tipeo de las terminales.
-        loop='asyncio', log_level='info',
+        loop='asyncio', log_level='info', access_log=bool(args.access_log),
     )
     return 0
 

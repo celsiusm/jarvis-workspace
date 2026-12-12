@@ -109,6 +109,9 @@ class _FakeWorkerListo:
     def __init__(self):
         self.llamadas = []
 
+    def fallo_reciente(self):
+        return None
+
     async def asegurar(self):
         self.llamadas.append('asegurar')
 

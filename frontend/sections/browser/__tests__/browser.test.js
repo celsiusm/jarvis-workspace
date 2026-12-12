@@ -119,3 +119,25 @@ console.log('browser devices: OK');
     assert.strictEqual(P.faviconSrc(u), null, u);
 }
 console.log('browser favicons: OK');
+
+// ── B4: no Chromium on a fresh install → a friendly panel with the command ──
+{
+  const msg = 'no se pudo abrir el browser: Falta el navegador del Web Preview (Chromium). Instalalo con: /home/u/jarvis-workspace/venv/bin/python -m playwright install chromium';
+  assert.deepStrictEqual(P.faltaNavegador(msg), { comando: '/home/u/jarvis-workspace/venv/bin/python -m playwright install chromium' });
+  const en = "couldn't open: The Web Preview's browser (Chromium) isn't installed. Install it with: python -m pip install playwright && python -m playwright install chromium";
+  assert.strictEqual(P.faltaNavegador(en).comando, 'python -m pip install playwright && python -m playwright install chromium');
+  // A raw Playwright box (old server) still gets the panel, with the default command.
+  assert.strictEqual(P.faltaNavegador("Executable doesn't exist at /x/chrome ║ playwright install ║").comando,
+    'python -m playwright install chromium');
+  assert.strictEqual(P.faltaNavegador('URL no permitida: host interno'), null);
+  assert.strictEqual(P.faltaNavegador(null), null);
+}
+console.log('browser sin chromium: OK');
+
+// ── B5: the device sizes are ONE menu button (the URL gets the room) ──
+{
+  assert.deepStrictEqual(P.opcionesDispositivo('tablet').map((o) => [o.id, o.checked]),
+    [['escritorio', false], ['tablet', true], ['telefono', false]]);
+  assert.ok(P.opcionesDispositivo('nada').find((o) => o.id === 'escritorio').checked);
+}
+console.log('browser dispositivos: OK');

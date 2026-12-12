@@ -32,9 +32,9 @@ frontend/
     │                   #   Bandeja/Actividad flyouts, account footer + calm update row (sidebar.js + sidebar-pure.js)
     ├── agentes/        # «Agentes»: persistent agents — chat, approvals, settings (agentes.js + -pure + -avatar),
     │                   #   routines/watchers (agentes-rutinas.js + -pure), computer live view/receipts (agentes-compu.js)
-    ├── terminals/      # terminal grid (terminal.js, terminal-layout.js, card chrome in terminals.css) + «Nuevo agente» (quick-picker.js)
+    ├── terminals/      # terminal grid (terminal.js, terminal-layout.js, card chrome in terminals.css) + «Nueva terminal» (quick-picker.js, Ctrl+\\)
     ├── proyecto-nuevo/ # «Nuevo proyecto»: folder on your PC or GitHub link
-    ├── panel/          # right dock (panel.js) + the updater row «Actualización lista · Ver» (updater.js)
+    ├── panel/          # right dock (panel.js) + the updater row «Actualización lista/disponible · Ver» (updater.js)
     ├── files/          # dock tab «Archivos» (files.js — tree with git marks)
     ├── editor-slide/   # code editor docked right of the terminals (editor-slide.js)
     ├── orchestrator/   # the Jarvis chat — dock tab «jarvis» (orchestrator.js + .css)
@@ -42,6 +42,19 @@ frontend/
     ├── memory/         # Memoria — rendered INSIDE Settings (no overlay)
     └── review/ browser/ preview/   # Review · Web Preview · its «Live localhost» menu
 ```
+
+## Polling budget (an idle visible tab ≈ 23 requests/min)
+
+- **ONE level poll for «who is working»**: the sidebar's `GET /api/agentes` (4 s, and
+  debounced on every WS agent event) fires `jw-agentes-vivos`; the shell paints card
+  titles, the working spinner, project rings, counts and attention from it
+  (`_aplicarNivelesVivos`, pure `JarvisSidebarPure.nivelesVivos/fusionarTrabajo`). Don't
+  add another poll for the same answer — listen to that event or to the WS edges.
+- `review/conteo` 10 s, `/api/bots` 30 s (only while the agents module has no list),
+  accounts + usage 5 min (usage is scraped from vendors; the server caches 5 min too),
+  `/api/system/version` 120 s. Hidden tab: 0.
+- Nothing on load touches the mic, the STT model or a speech service: the mic opens and
+  `/api/voice/prewarm` fires only on the voice key; the spoken welcome is opt-in.
 
 ## Serving (important)
 All of `frontend/` is mounted at `/static`. A section is served under

@@ -57,8 +57,10 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
   min-width: 0; padding-left: var(--sp-1);
   white-space: nowrap; overflow: hidden;
 }
+/* The project half shrinks with the bar (phone width): name and branch ellipsize. */
+.jw-crumb-proy { display: inline-flex; align-items: center; gap: var(--sp-1_5); min-width: 0; overflow: hidden; }
 .jw-crumb-t { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0);
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 0 auto; max-width: 40ch; }
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 40ch; }
 .jw-crumb-sep { color: var(--ob-fg-4); flex: none; }
 .jw-crumb-sub { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-3);
   min-width: 0; overflow: hidden; text-overflow: ellipsis; }

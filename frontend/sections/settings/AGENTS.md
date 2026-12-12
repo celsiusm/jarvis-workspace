@@ -21,7 +21,8 @@ A full-screen PAGE (not a modal) over the workspace, opened from the sidebar's �
   then **groups**: `<h3 class="group-title">` + `.group` of `.group-row`s (label + desc on
   the left, the control on the right). One level only — no cards inside cards. Built
   with `grupo()` / `fila()` / `sw()` in `settings.js`; `.seg` radiogroups via `_radios()`.
-- Sections: **Voz** (talk key row with a kbd + «Cambiar», dictation switches, alerts:
+- Sections: **Voz** (talk key row with a kbd + «Cambiar», dictation switches, «Voz de
+  Jarvis» → «Saludo hablado al abrir» (`jarvis.voz.saludo`, OFF by default), alerts:
   notifications, sound, tone `.seg`, volume range) · **Teclado** (configurable shortcuts
   with «Cambiar» + restore, then the fixed workspace shortcuts and mouse gestures as plain
   rows of `.kbd` chords) · **Apariencia** (Mode tiles, Accent swatches, Contrast, Language,

@@ -339,9 +339,13 @@
   }
 
   // ── Datos ────────────────────────────────────────────────────────
+  // No project (an agent open with no workspace: ?agente=<id>): nothing to ask
+  // git about — and the poll stops (it fired 422s at /projects/null/… forever).
+  const _sinProyecto = (pid) => !pid || pid === 'null' || pid === 'undefined';
   async function _cargarGit() {
     if (!_pid) _pid = _pidActual();
     const pid = _pid;
+    if (_sinProyecto(pid)) { clearInterval(_pollT); _pollT = 0; return; }
     try {
       const r = await fetch(`/api/projects/${encodeURIComponent(pid)}/files/git-status`);
       if (!r.ok || pid !== _pid) return;
@@ -365,6 +369,8 @@
   }
   function _poll() {
     clearInterval(_pollT);
+    _pollT = 0;
+    if (_sinProyecto(_pid || _pidActual())) return;
     _pollT = setInterval(() => { if (_visible()) _cargarGit(); }, 4000);
   }
 
@@ -389,11 +395,11 @@
       _cargarGit();
     },
     onProjectChanged(pid) {
-      _pid = String(pid); _arbol = null; _sel = null; _nuevo = null; _filtro = ''; _soloCambios = false;
+      _pid = _sinProyecto(pid) ? null : String(pid); _arbol = null; _sel = null; _nuevo = null; _filtro = ''; _soloCambios = false;
       _git = { git: false, branch: null, files: {} };
       _sucios.clear();
       if (_el) { _el.querySelector('.fx-filtro input').value = ''; _pintarTodo(); }
-      if (_visible()) refrescar(false);
+      if (_visible()) { refrescar(false); _poll(); }
     },
     /** Estado git de un archivo ('M'|'A'|'D'|…|undefined) y la rama (los usa el editor). */
     estado: (path) => _git.files[path],

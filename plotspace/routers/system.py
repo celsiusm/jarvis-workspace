@@ -18,6 +18,16 @@ aloja el server en su terminal, sigue alojado ahí después de actualizar.
 
 Para probar el banner a mano: editá cualquier archivo de plotspace/ o frontend/
 (la firma git cambia y /version pasa a hay_update=true).
+
+PUBLIC installs (a clone of the repo, nobody commits in it): `revisar_upstream`
+does a `git fetch` of the tracked upstream (fe_watch: 5 min after boot, then
+every 6 h; on demand from «Buscar actualizaciones») and /version carries
+`upstream: {detras, novedades, disponible, …}`. Applying it =
+POST /api/system/upstream/aplicar: `merge --ff-only` (refused, touching
+nothing, on local changes or when it can't fast-forward) + the same canary
+restart; a canary failure rolls the fast-forward back. VERSION is written by
+/restart ONLY on the owner's box (AUTO_PUSH=on): a public clone never gets a
+dirty VERSION. JARVIS_UPSTREAM_CHECK=off disables the fetch.
 """
 import asyncio
 import hashlib
@@ -292,7 +302,12 @@ def _commits_con_archivos() -> list:
     _asegurar_firma_boot()
     if not _COMMIT_BOOT:
         return []
-    out = _git('log', f'{_COMMIT_BOOT}..HEAD', '--name-only', '--format=\x1f%s')
+    return _commits_rango(f'{_COMMIT_BOOT}..HEAD')
+
+
+def _commits_rango(rango: str) -> list:
+    """[{'subject','files'}] of the commits in a `git log` range."""
+    out = _git('log', rango, '--name-only', '--format=\x1f%s')
     if not out:
         return []
     commits = []
@@ -351,10 +366,19 @@ def _escribir_version(v: str):
         f.write(v + '\n')
 
 
+def _bump_habilitado() -> bool:
+    """The VERSION auto-bump belongs to the owner's box (AUTO_PUSH=on, where
+    the server pushes its commits): a public clone must never get a dirty
+    VERSION (it broke their `git pull`)."""
+    from plotspace.core.fe_watch import auto_push_habilitado
+    return auto_push_habilitado()
+
+
 def _version_proxima(hay_update: bool) -> str:
     """A qué versión salta el próximo update aplicado (la que muestra el banner
-    y la que /restart escribe). Sin update pendiente, es la corriente."""
-    if not hay_update:
+    y la que /restart escribe). Sin update pendiente — o fuera de la máquina
+    del dueño, donde nada se bumpea — es la corriente."""
+    if not hay_update or not _bump_habilitado():
         return _VERSION_BOOT
     return calcular_siguiente_version(_VERSION_BOOT, hotfix=_es_hotfix(_commits_con_archivos()))
 
@@ -515,10 +539,15 @@ def _comando_uvicorn(python=None, host=None, port=None):
         h, p = _host_puerto_actuales()
         host = h if host is None else host
         port = p if port is None else port
-    return [
+    cmd = [
         python or sys.executable, '-m', 'uvicorn', 'plotspace.main:app',
         '--host', host, '--port', str(port), '--loop', 'asyncio',
     ]
+    # Access log off unless asked (JARVIS_ACCESS_LOG=on / `jarvis --access-log`):
+    # one line per poll buried the real errors.
+    if os.environ.get('JARVIS_ACCESS_LOG', '').strip().lower() not in ('on', '1', 'true', 'yes'):
+        cmd.append('--no-access-log')
+    return cmd
 
 
 def nombre_event_loop(loop=None) -> str:
@@ -629,6 +658,7 @@ def _payload_version(_loop: str):
             'agentes_trabajando': _agentes_trabajando(),
             'titulo':     titulo or f"Versión {disponible} disponible",
             'novedades':  novedades,
+            'upstream':   _upstream_publico(),
             'event_loop': _loop,
             'loop_degradado': _loop_mal,
         }
@@ -647,6 +677,7 @@ def _payload_version(_loop: str):
         'agentes_trabajando': _agentes_trabajando(),
         'titulo':     _TITULO,
         'novedades':  novedades,
+        'upstream':   _upstream_publico(),
         'event_loop': _loop,
         'loop_degradado': _loop_mal,
     }
@@ -715,8 +746,153 @@ def restart():
         })
     git = _estado_git()
     nueva = _VERSION_BOOT
-    if git is not None and git[0]:          # hay update real → la versión avanza
+    if git is not None and git[0] and _bump_habilitado():   # owner's box only
         nueva = _version_proxima(True)
         _escribir_version(nueva)
+    reiniciar_servidor()
+    return {'ok': True, 'version': nueva}
+
+
+# ─── Upstream: updates for PUBLIC installs ───────────────────────────────────
+
+UPSTREAM_TIMEOUT_S = 30
+_UPSTREAM_VACIO = {'detras': 0, 'rama': None, 'disponible': None, 'novedades': [],
+                   'revisado': None, 'error': None}
+_upstream = dict(_UPSTREAM_VACIO)
+_upstream_lock = threading.Lock()
+
+
+def upstream_habilitado() -> bool:
+    """JARVIS_UPSTREAM_CHECK=off turns the periodic `git fetch` off."""
+    return os.environ.get('JARVIS_UPSTREAM_CHECK', 'on').strip().lower() not in ('off', '0', 'no', 'false')
+
+
+def _git_red(*args, timeout: float = UPSTREAM_TIMEOUT_S) -> tuple:
+    """(rc, stdout, stderr) of a git that may touch the network or write the
+    tree. Never interactive (core/gitutil), always with a timeout."""
+    try:
+        r = subprocess.run(['git', '-C', _REPO_ROOT, *args], capture_output=True, text=True,
+                           timeout=timeout, env=_entorno_git())
+        return r.returncode, r.stdout or '', r.stderr or ''
+    except subprocess.TimeoutExpired:
+        return -1, '', 'timeout'
+    except Exception as e:
+        return -1, '', str(e)
+
+
+def _rama_upstream():
+    """'origin/main' (the tracked upstream of the current branch) or None."""
+    out = _git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}')
+    out = (out or '').strip()
+    return out or None
+
+
+def _fetch_upstream(rama: str) -> tuple:
+    remoto, _, rama_remota = rama.partition('/')
+    return _git_red('fetch', '--quiet', '--no-tags', remoto, rama_remota)
+
+
+def revisar_upstream(fetch: bool = True) -> dict:
+    """Fetch the tracked upstream and count how many commits it is ahead of
+    HEAD, with their subjects grouped like the local news. Sync (git + network,
+    ≤ UPSTREAM_TIMEOUT_S): call it from a thread. Never raises."""
+    global _upstream
+    with _upstream_lock:
+        est = dict(_UPSTREAM_VACIO)
+        est['revisado'] = time.time()
+        if not upstream_habilitado():
+            est['error'] = 'apagado'
+        else:
+            rama = _rama_upstream()
+            if not rama:
+                est['error'] = 'sin_upstream'
+            else:
+                est['rama'] = rama
+                if fetch:
+                    rc, _out, err = _fetch_upstream(rama)
+                    if rc != 0:
+                        est['error'] = 'sin_red'
+                        print(f'[system] no se pudo buscar actualizaciones: {err.strip()[-200:]}')
+                n = (_git('rev-list', '--count', 'HEAD..@{u}') or '').strip()
+                est['detras'] = int(n) if n.isdigit() else 0
+                if est['detras']:
+                    est['novedades'] = _agrupar_novedades(_commits_rango('HEAD..@{u}'))
+                    est['disponible'] = (_git('show', '@{u}:VERSION') or '').strip() or None
+        _upstream = est
+        return dict(est)
+
+
+def _upstream_publico() -> dict:
+    u = _upstream or _UPSTREAM_VACIO
+    return {k: u.get(k) for k in _UPSTREAM_VACIO}
+
+
+def _ff_upstream() -> tuple:
+    """Fast-forward to the upstream, or explain why not — touching NOTHING in
+    that case. (ok, {'viejo'} | {'codigo', 'error'})."""
+    from plotspace.core.idioma_ui import L
+    rama = _rama_upstream()
+    if not rama:
+        return False, {'codigo': 'sin_upstream',
+                       'error': L('Esta copia no sigue a ninguna rama remota: actualizala a mano con git pull.',
+                                  "This copy doesn't track a remote branch: update it by hand with git pull.")}
+    sucio = _git('status', '--porcelain', '--untracked-files=no')
+    if sucio is None:
+        return False, {'codigo': 'git', 'error': L('git no respondió.', "git didn't answer.")}
+    if sucio.strip():
+        archivos = [l[3:].strip() for l in sucio.splitlines() if len(l) > 3][:6]
+        lista = ', '.join(archivos)
+        return False, {'codigo': 'cambios_locales',
+                       'error': L(f'Hay cambios sin commitear en tu copia ({lista}). No toqué nada: '
+                                  'guardalos (commit o stash) y volvé a intentar.',
+                                  f'Your copy has uncommitted changes ({lista}). Nothing was touched: '
+                                  'commit or stash them and try again.')}
+    viejo = (_git('rev-parse', 'HEAD') or '').strip()
+    rc, _out, err = _fetch_upstream(rama)
+    if rc != 0:
+        return False, {'codigo': 'sin_red',
+                       'error': L('No pude descargar la versión nueva (¿sin conexión?). No toqué nada.',
+                                  "Couldn't download the new version (offline?). Nothing was touched."),
+                       'detalle': err.strip()[-400:]}
+    rc, _out, err = _git_red('merge', '--ff-only', '--quiet', '@{u}')
+    if rc != 0:
+        return False, {'codigo': 'no_ff',
+                       'error': L('Tu copia tiene commits propios y no puede avanzar sola. No toqué nada: '
+                                  'actualizala a mano con git pull.',
+                                  'Your copy has commits of its own and can\'t fast-forward. Nothing was '
+                                  'touched: update it by hand with git pull.'),
+                       'detalle': err.strip()[-400:]}
+    return True, {'viejo': viejo}
+
+
+@router.post("/upstream/revisar")
+async def revisar_upstream_endpoint():
+    """«Buscar actualizaciones»: fetch the upstream NOW (POST: it touches the
+    network and the repo's remote-tracking refs)."""
+    return await asyncio.to_thread(revisar_upstream, True)
+
+
+@router.post("/upstream/aplicar")
+def aplicar_upstream():
+    """Apply the upstream update: fast-forward + canary + re-exec. On local
+    changes or a non fast-forward, 409 and nothing touched; if the new code
+    doesn't start, the fast-forward is rolled back and the server keeps going."""
+    ok, info = _ff_upstream()
+    if not ok:
+        return JSONResponse(status_code=409, content={'ok': False, **info})
+    ok, err = _canary_import()
+    if not ok:
+        _git_red('reset', '--keep', '--quiet', info['viejo'])
+        from plotspace.core import logs as _logs
+        from plotspace.core.idioma_ui import L
+        _logs.evento('canary_fallo', nivel='error', detalle=(err or '')[:2000])
+        return JSONResponse(status_code=409, content={
+            'ok': False, 'codigo': 'canary',
+            'error': L('La versión nueva no arranca: volví a la que tenías, no se aplicó nada.',
+                       "The new version doesn't start: I went back to yours, nothing was applied."),
+            'detalle': err,
+        })
+    invalidar_cache_git()
+    nueva = (_git('show', 'HEAD:VERSION') or '').strip() or leer_version_disco()
     reiniciar_servidor()
     return {'ok': True, 'version': nueva}

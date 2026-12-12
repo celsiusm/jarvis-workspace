@@ -19,7 +19,7 @@ def _instrucciones(dockerfile):
 
 
 def test_sin_torch():
-    # Nada importa torch (el dictado usa onnx-asr / faster-whisper / Groq) y eran varios GB.
+    # Nada importa torch (el dictado usa onnx-asr / Groq) y eran varios GB.
     ins = _instrucciones(_leer('Dockerfile'))
     assert 'torch' not in ins
     for raiz, _dirs, archivos in os.walk(os.path.join(RAIZ, 'plotspace')):

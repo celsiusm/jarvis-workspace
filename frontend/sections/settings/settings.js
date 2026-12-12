@@ -117,7 +117,7 @@
   }
 
   function setSeccion(sec) {
-    if (!sec || sec === _seccion) return;
+    if (!sec || sec === _seccion || !_itemDe(sec)) return;
     _seccion = sec;
     _root()?.querySelectorAll('.sx-item').forEach(b => {
       if (b.dataset.sec === sec) b.setAttribute('aria-current', 'page');
@@ -160,6 +160,7 @@
     (window.JarvisControls?.list?.() || []).forEach(c =>
       push(c.mode === 'press' ? 'atajos' : 'voz', c.label, 'tecla atajo binding key shortcut'));
     _DICTADO_OPTS.forEach(o => push('voz', o.label, o.desc));
+    push('voz', _SALUDO.label, 'bienvenida voz tts saludo welcome greeting spoken');
     push('voz', 'Tecla para hablar', 'push to talk ptt dictado voz alt groq key', 'Tecla para hablar');
     push('voz', 'Notificaciones del navegador', 'sistema permiso avisos push notifications alerts');
     push('voz', 'Sonido al terminar una tarea', 'acorde agente espera aviso sound chime');
@@ -236,7 +237,10 @@
 
   /* ── Open / close ── */
   function open(seccion) {
-    if (seccion) _seccion = seccion;
+    // An unknown id (stale link, renamed section) falls back to the first
+    // section instead of a blank page with nothing selected.
+    if (seccion) _seccion = _itemDe(seccion) ? seccion : SECCIONES[0].items[0].id;
+    else if (!_itemDe(_seccion)) _seccion = SECCIONES[0].items[0].id;
     if (_abierta) { _render(); return; }
     _prevFocus = document.activeElement;
     _abierta = true;
@@ -337,6 +341,9 @@
     { ls: 'jarvis.voz.autoenviar', on: '1',  off: '0',   def: false, label: 'Auto-enviar',         desc: 'Manda el mensaje al soltar la tecla, sin apretar ↵.' },
     { ls: 'jarvis.voz.pill',       on: 'on', off: 'off', def: true,  label: 'Píldora de voz',      desc: 'La barra compacta que aparece mientras hablás.' },
   ];
+  // The spoken welcome is opt-in: off by default (it calls a speech service).
+  const _SALUDO = { ls: 'jarvis.voz.saludo', on: '1', off: '0', def: false,
+    label: 'Saludo hablado al abrir', desc: 'Jarvis te saluda en voz alta al abrir un proyecto.' };
   const _dictOn = (o) => { try { const raw = localStorage.getItem(o.ls); return raw === null ? o.def : raw === o.on; } catch { return o.def; } };
 
   function _renderVoz(b) {
@@ -364,6 +371,9 @@
             tecla, ptt?.label || 'Tecla para hablar') +
           _DICTADO_OPTS.map((o, i) => fila(o.label, o.desc, sw(`sx-dic-${i}`, _dictOn(o), _t(o.label)), o.label)).join(''),
           { key: 'Dictado' }) +
+        grupo('Voz de Jarvis',
+          fila(_SALUDO.label, _SALUDO.desc, sw('sx-saludo', _dictOn(_SALUDO), _t(_SALUDO.label)), _SALUDO.label),
+          { key: 'Voz de Jarvis' }) +
         grupo('Avisos',
           fila('Notificaciones del navegador', 'Apagadas — al activarlas el navegador va a pedir permiso.',
             sw('sx-notif', false, _t('Notificaciones del navegador')), 'Notificaciones del navegador', 'sx-notif-row') +
@@ -388,6 +398,8 @@
         const el = b.querySelector(`#sx-dic-${i}`);
         el?.addEventListener('change', () => { try { localStorage.setItem(o.ls, el.checked ? o.on : o.off); } catch {} });
       });
+      const sal = b.querySelector('#sx-saludo');
+      sal?.addEventListener('change', () => { try { localStorage.setItem(_SALUDO.ls, sal.checked ? _SALUDO.on : _SALUDO.off); } catch {} });
       // OS notifications: the click IS the gesture the browser requires.
       const notif = b.querySelector('#sx-notif');
       const notifDesc = b.querySelector('.sx-notif-row .group-row__desc');
@@ -474,7 +486,7 @@
         const etiqueta = window.JarvisControls.label(c.id);
         const chord = (c.mode === 'press' ? '<span class="kbd">Ctrl</span>' : '') + `<span class="kbd">${esc(_t(etiqueta))}</span>`;
         return fila(c.label,
-          c.mode === 'press' ? 'Abre el selector de agentes.' : 'Se mantiene apretada para dictar.',
+          c.mode === 'press' ? 'Abre el selector de terminales.' : 'Se mantiene apretada para dictar.',
           `<span class="sx-chord">${chord}</span>
            <button class="btn btn--sm set-keybind" data-id="${esc(c.id)}" type="button"
                    aria-label="${esc(_t('Cambiar') + ' · ' + _t(c.label))}">${esc(_t('Cambiar'))}</button>
@@ -882,7 +894,7 @@
       const diagG = _diagTxt['*'];
       cuerpo.innerHTML = lista + `
         <section class="sx-grp" data-key="Conectar cuenta nueva">
-          <div class="sx-grp-h"><h3 class="group-title">${esc(_t('Conectar otra cuenta'))}</h3></div>
+          <div class="sx-grp-h"><h3 class="group-title">${esc(_t(total ? 'Conectar otra cuenta' : 'Conectar una cuenta'))}</h3></div>
           <div class="cu-clis">${botones}</div>
           <div class="cu-diag-w">
             <button class="btn btn--ghost btn--sm" type="button" data-act="diag">${icon('search', 14)}${esc(_t('¿No aparece tu cuenta? Diagnosticar'))}</button>
@@ -894,7 +906,7 @@
     }
 
     // «Actualizado hace N s»: when what is shown was MEASURED (the oldest
-    // `visto` of the API data), not when the response arrived (60 s server cache).
+    // `visto` of the API data), not when the response arrived (5 min server cache).
     function _pintarActualizado() {
       const el = wrap.querySelector('#cu-upd');
       if (!el) return;
@@ -984,7 +996,7 @@
     }
     // THE section loop (one, every 4 s while open): re-reads accounts, advances
     // «Actualizado hace N s» and asks for usage again once what's shown is past
-    // the server cache (60 s).
+    // the server cache (5 min: usage scrapes vendor endpoints).
     const _tick = setInterval(() => {
       if (gen !== _ctaGen || !wrap.isConnected) {
         clearInterval(_tick); window.removeEventListener('focus', refrescarSilencioso); return;
@@ -992,7 +1004,7 @@
       if (!_visible()) return;
       refrescarSilencioso();
       _pintarActualizado();
-      if (!_usoCargando && _usoLlego && Date.now() - _usoLlego > 60000) _cargarUso();
+      if (!_usoCargando && _usoLlego && Date.now() - _usoLlego > 300000) _cargarUso();
     }, 4000);
     window.addEventListener('focus', refrescarSilencioso);
 

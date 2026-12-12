@@ -113,12 +113,23 @@
   }
   function contarAtencion(agentes, vistos) { return bandeja(agentes, vistos, 0).length; }
 
-  /** Botones de respuesta rápida para una pregunta (máx. 3). */
+  /** An unnumbered menu (Claude Code's setup screens): the server sends its
+   *  options as `mover:<n>` keys — moving the highlight, then Enter. */
+  function _esMenuMover(pregunta) {
+    const ops = (pregunta && Array.isArray(pregunta.opciones)) ? pregunta.opciones : [];
+    return ops.some((o) => /^mover:/.test(String(o && o.tecla)));
+  }
+  /** Can the question be answered with free text? Not an unnumbered menu:
+   *  text + Enter there selects whatever option is highlighted. */
+  function aceptaTextoLibre(pregunta) { return !_esMenuMover(pregunta); }
+
+  /** Botones de respuesta rápida para una pregunta (máx. 3; an unnumbered menu,
+   *  whose buttons are the ONLY way to answer, offers up to 6). */
   function respuestasRapidas(pregunta) {
     if (!pregunta) return [];
     const ops = Array.isArray(pregunta.opciones) ? pregunta.opciones : [];
     if (ops.length) {
-      return ops.slice(0, 3).map((o) => ({
+      return ops.slice(0, _esMenuMover(pregunta) ? 6 : 3).map((o) => ({
         tecla: String(o.tecla),
         texto: String(o.texto || o.tecla).replace(/\s*\((esc|enter)\)\s*$/i, ''),
       }));
@@ -325,9 +336,64 @@
     return '';
   }
 
+  // ── Live levels from ONE poll ─────────────────────────────────────
+  // GET /api/agentes (every 4 s, plus a debounced refresh on each WS agent
+  // event) is the ONE level poll of the workspace: it already carries every
+  // active terminal of every project with its live title, phase and pending
+  // attention. Before, the shell ALSO polled /terminal-titles and
+  // /projects/working every 3 s each for the same answer (40 req/min idle).
+  /** {titulos: {tid: title|null} of project `pid`, trabajando: Set(tid) of `pid`,
+   *  proyectos: Set(pid) with a working terminal, counts: {pid: n active},
+   *  atencion: {pid: [{terminal_id, terminal_nombre, motivo, detalle, ts}]}}.
+   *  Only REAL attention (core/atencion, it has a ts) — the server's synthetic
+   *  «espera» (ts null) stays a Bandeja thing, as before. */
+  function nivelesVivos(agentes, pid) {
+    const titulos = {}, counts = {}, atencion = {};
+    const trabajando = new Set(), proyectos = new Set();
+    const k = String(pid);
+    for (const a of (Array.isArray(agentes) ? agentes : [])) {
+      if (!a || a.id == null) continue;
+      const p = String(a.project_id);
+      counts[p] = (counts[p] || 0) + 1;
+      const trab = a.fase === 'trabajando';
+      if (trab) proyectos.add(p);
+      if (p === k) {
+        titulos[a.id] = a.titulo || null;
+        if (trab) trabajando.add(String(a.id));
+      }
+      const at = a.atencion;
+      if (at && at.motivo && at.ts != null) {
+        (atencion[p] = atencion[p] || []).push({
+          terminal_id: a.id, terminal_nombre: a.nombre || '', motivo: at.motivo,
+          detalle: at.detalle || '', ts: at.ts,
+        });
+      }
+    }
+    return { titulos, trabajando, proyectos, counts, atencion };
+  }
+
+  /** Working state = the poll OR a WS `agente_trabajando` edge not yet closed.
+   *  agent_watch keeps a terminal «working» while it confirms the end (~4-8 s
+   *  of quiet) but its phase already reads idle: without the edge the card's
+   *  spinner would drop early and come back. `ws`: Map key → {noDesde} (set on
+   *  the edge, deleted on agente_termino/espera); an edge the poll contradicts
+   *  for longer than `graciaMs` is dropped (a lost end event can't stick).
+   *  Mutates `ws`; returns the Set of working keys. */
+  function fusionarTrabajo(ws, poll, ahora, graciaMs) {
+    const on = new Set(poll || []);
+    for (const [key, st] of ws) {
+      if (on.has(key)) { st.noDesde = 0; continue; }
+      if (!st.noDesde) st.noDesde = ahora;
+      if (ahora - st.noDesde > graciaMs) { ws.delete(key); continue; }
+      on.add(key);
+    }
+    return on;
+  }
+
   const pure = {
+    nivelesVivos, fusionarTrabajo,
     inicial, estadoFila, hace, esShell, motivoDe, anilloDe, finTs, esVisto, marcaVisto,
-    bandeja, contarAtencion, respuestasRapidas, textoProblema, lineaAgente, recientes,
+    bandeja, contarAtencion, respuestasRapidas, aceptaTextoLibre, textoProblema, lineaAgente, recientes,
     FILTROS, filtrarActividad, fraseActividad, porDia,
     ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie,
     TONOS, tonoProyecto, puntoTerminal, terminalesDe, botEspera, bandejaBots, ladoBot, ordenarBots, claseAnillo,

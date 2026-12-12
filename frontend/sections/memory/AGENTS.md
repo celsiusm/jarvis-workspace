@@ -22,6 +22,10 @@ an overlay.
   neutral (`.mem-prob--info`); the chip still filters them.
 - **Composer category**: a «Categoría» menu (Automática by default = inferred from the
   tags by the backend); `POST …/memory` takes `categoria` when it's a valid id.
+- **Categories are the PROJECT's**: `GET …/memory` returns `categorias` ([{id, nombre}]);
+  `memory.js` passes them to `JarvisMemoryMeta.fijarCategorias()` and the list grouping
+  and the menu use `categorias()`. The built-in `CATEGORIAS` is only the fallback for a
+  server that doesn't send the field.
 - **Keys:** ↑ ↓ / j k move, E edits, N new, `/` search, Esc cancels an edit (else Settings closes).
 - **Endpoints:** `GET/POST /api/projects/{id}/memory`, `GET/PUT/DELETE …/memory/{slug}`,
   `GET …/memory/salud`.

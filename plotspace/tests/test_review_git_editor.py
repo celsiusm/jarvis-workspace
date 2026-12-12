@@ -74,6 +74,10 @@ def _cliente_review():
 
 def test_conteo_cuenta_archivos_cambiados(tmp_path, monkeypatch):
     monkeypatch.setenv('GIT_CEILING_DIRECTORIES', str(tmp_path))   # sin repos de más arriba
+    # The status is cached ~2 s (core/git_estado, shared with «Archivos»):
+    # this test edits files between two reads, so no cache here.
+    from plotspace.core import git_estado
+    monkeypatch.setattr(git_estado, 'TTL_S', 0.0)
     repo = tmp_path / 'repo'
     repo.mkdir()
     _git_t(repo, 'init', '-q')

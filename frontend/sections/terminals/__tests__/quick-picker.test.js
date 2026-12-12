@@ -1,5 +1,5 @@
 'use strict';
-// «Nuevo agente»: a palette-style list (one row per CLI) — filter, ↑/↓, 1–9.
+// «Nueva terminal»: a palette-style list (one row per CLI) — filter, ↑/↓, 1–9.
 const assert = require('node:assert');
 const Q = require('../quick-picker.js');
 

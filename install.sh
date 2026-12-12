@@ -7,9 +7,11 @@
 #
 # Windows: use install.ps1 (it runs this script inside WSL).
 #
-# Installs the FULL app (plotspace/requirements.txt): terminals, voice, TTS,
-# preview, Mobile Studio, the lot. It does not ship third-party agent CLIs
+# Installs the app (plotspace/requirements.txt): terminals, local voice, the
+# Web Preview's Chromium, the lot. It does not ship third-party agent CLIs
 # (Claude, Codex, Grok, …) — those you install and link in ⚙ → Accounts.
+# Re-running it on an existing clone updates it (git pull --ff-only, only with
+# a clean tree).
 set -euo pipefail
 
 REPO_URL="${JARVIS_REPO_URL:-https://github.com/celsiusm/jarvis-workspace.git}"
@@ -157,8 +159,31 @@ else
 fi
 
 # ── Clone if this is curl | bash ─────────────────────────────────────────
+actualizar_clon() {
+  # Fast-forward an existing clone to its upstream. Never a merge, a reset or a
+  # stash: with local changes, or when it can't fast-forward, say so and go on.
+  if ! git -C "$DEST" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+    log "No upstream branch to update from; leaving the tree as it is."
+    return 0
+  fi
+  if [[ -n "$(git -C "$DEST" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+    log "Local changes in $DEST: not updating it (commit or stash them, then: git pull --ff-only)."
+    return 0
+  fi
+  if GIT_TERMINAL_PROMPT=0 git -C "$DEST" pull --ff-only --quiet; then
+    log "Updated to $(git -C "$DEST" rev-parse --short HEAD)."
+  else
+    log "Couldn't fast-forward $DEST (offline, or commits of your own). Left as it is."
+  fi
+}
+
 if [[ -d "$DEST/plotspace" && -f "$DEST/plotspace/main.py" ]]; then
   log "Using existing tree at $DEST"
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "[dry-run] git -C $DEST pull --ff-only (only if the tree is clean)"
+  elif command -v git >/dev/null 2>&1 && git -C "$DEST" rev-parse --git-dir >/dev/null 2>&1; then
+    actualizar_clon
+  fi
 else
   command -v git >/dev/null 2>&1 || die "git is required to clone the repo"
   if [[ -d "$DEST" && -n "$(ls -A "$DEST" 2>/dev/null || true)" ]]; then
@@ -175,6 +200,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   log "[dry-run] pip install -U pip"
   log "[dry-run] pip install -r plotspace/requirements.txt"
   log "[dry-run] pip install -e ."
+  log "[dry-run] python -m playwright install chromium (the Web Preview's browser)"
 else
   "$PYTHON" -m venv "$DEST/venv"
   # shellcheck disable=SC1091
@@ -182,6 +208,18 @@ else
   pip install -U pip
   pip install -r "$DEST/plotspace/requirements.txt"
   pip install -e "$DEST"
+  # The Web Preview is a server-side Chromium (Playwright). Without it the
+  # preview can't open any page. On apt systems --with-deps also brings its
+  # system libraries (sudo was already used above for the packages).
+  log "Installing Chromium for the Web Preview (playwright install chromium)…"
+  _pw_args=(install chromium)
+  if command -v apt-get >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
+    _pw_args=(install --with-deps chromium)
+  fi
+  if ! "$DEST/venv/bin/python" -m playwright "${_pw_args[@]}"; then
+    log "warning: Chromium for the Web Preview didn't install. Later, run:"
+    log "  $DEST/venv/bin/python -m playwright install chromium"
+  fi
 fi
 
 # ── ~/.local/bin/jarvis → venv entry point (NOT repo bin/jarvis) ─────────

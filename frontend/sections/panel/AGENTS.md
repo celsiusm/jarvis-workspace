@@ -18,11 +18,19 @@ sidebar lives in `sections/sidebar/`; the project list itself is painted by
     `.compacto`) — pure helpers `clampWidth/anchoDe/minDe/esCompacto`.
   - `panel.css` — dock styles (flat header on the shared `.tabs`, no glass/gradients)
     + the calm update row.
-  - `updater.js` — `JarvisUpdater`: a small «Actualización lista · Ver» row in
-    `#jw-strip-bottom` (no banner, no glow; it never hides while agents work), the
-    restart dialog, and the version line in ⚙'s rail (`mostrarVersion` → `#sx-ver`).
-  - `strip.js` — pure toggle of the sidebar rail (`JarvisStrip.nextStripHidden`).
-  - `launcher-state.js` — pure constants/helpers shared by «Nuevo agente» and
+  - `updater.js` — `JarvisUpdater`: a small row in `#jw-strip-bottom` (no banner, no
+    glow; it never hides while agents work) — «Actualización lista» for a local commit
+    since boot (restart) or «Actualización disponible» when the tracked upstream is ahead
+    (public installs: `/version` → `upstream.detras`; applying = POST
+    `/api/system/upstream/aplicar`, a `merge --ff-only` + canary; 409 with the reason on
+    local changes / no fast-forward). `buscar()` = «Buscar actualizaciones» (POST
+    `/upstream/revisar`, a fetch now). Release notes are the commit subjects AS THEY ARE
+    (no translation service). Also the dialog and the version line in ⚙'s rail
+    (`mostrarVersion` → `#sx-ver`).
+  - `strip.js` — pure toggle of the sidebar rail (`JarvisStrip.nextStripHidden`) and
+    `railEfectivo`: below `ANCHO_ANGOSTO` (720 CSS px) the sidebar is the rail on its own;
+    Ctrl+B there expands it for the moment (not saved).
+  - `launcher-state.js` — pure constants/helpers shared by «Nueva terminal» and
     «Nuevo proyecto»: `MAX_TERMINALES`, `CLI_ORDEN`, `CLI_LABELS`,
     `loteDesdeContadores`, `planSelector`, `pistaEspera`.
   - `__tests__/` — Node tests of each pure module.
@@ -30,7 +38,7 @@ sidebar lives in `sections/sidebar/`; the project list itself is painted by
 
 ## Creating projects and agents
 Ctrl+T / the `+` of Proyectos open «Nuevo proyecto» (`sections/proyecto-nuevo/`,
-folder on your PC or GitHub link). Ctrl+\\ / «Nuevo agente» open the CLI list
+folder on your PC or GitHub link). Ctrl+\\ / «Nueva terminal» open the CLI list
 (`QuickPicker`, `sections/terminals/quick-picker.js`). The old launcher modal with
 counters/layouts/templates was REMOVED — don't bring it back.
 

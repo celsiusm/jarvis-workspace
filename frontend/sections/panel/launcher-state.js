@@ -1,4 +1,4 @@
-// JARVIS — Lógica pura compartida por «Nuevo agente» y «Nuevo proyecto»:
+// JARVIS — Lógica pura compartida por «Nueva terminal» y «Nuevo proyecto»:
 // el lote de terminales a crear, el tope por proyecto y qué selector de
 // carpeta usar (el del sistema o el explorador de Jarvis).
 (function (global) {

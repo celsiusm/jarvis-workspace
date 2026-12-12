@@ -171,12 +171,23 @@ def _warmup_parakeet(modelo):
         print(f"[voice] Warmup de parakeet falló (no crítico): {e}")
 
 
+# faster-whisper is NOT in requirements.txt any more (it doubled the install):
+# STT_MOTOR=whisper works only for whoever installs it, and says how otherwise.
+MSG_SIN_WHISPER_ES = ("STT_MOTOR=whisper necesita faster-whisper, que no viene instalado. "
+                      "Instalalo con: pip install faster-whisper")
+MSG_SIN_WHISPER_EN = ("STT_MOTOR=whisper needs faster-whisper, which isn't installed. "
+                      "Install it with: pip install faster-whisper")
+
+
 def _cargar_motor_whisper():
     """Motor viejo (STT_MOTOR=whisper): faster-whisper, configurable por env
     WHISPER_MODEL=tiny|base|small|… y WHISPER_COMPUTE (ver _compute_type).
     OJO con turbo acá: fp32 son 3,2 GB de RSS y ~48s por inferencia en este
-    Ryzen (medido) — inusable."""
-    from faster_whisper import WhisperModel
+    Ryzen (medido) — inusable. Optional dependency: imported lazily."""
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        raise RuntimeError(MSG_SIN_WHISPER_ES)
     modelo = WhisperModel(
         os.getenv("WHISPER_MODEL", "small"),
         device="cpu",
@@ -241,6 +252,32 @@ def _worker_habilitado() -> bool:
 # El manager del worker STT (spawn perezoso: no hay proceso hasta el primer
 # prewarm/dictado; la descarga por ocio lo mata y la RAM vuelve al SO entera).
 _worker_stt = stt_proc.WorkerSTT()
+
+
+def mensaje_error_carga(codigo: str, detalle: str = '') -> str:
+    """What a person reads when the local speech model could not load (the UI
+    shows it as is). Carries the command that fixes it when there is one."""
+    from plotspace.core.idioma_ui import L
+    if codigo == 'sin_whisper':
+        return L(MSG_SIN_WHISPER_ES, MSG_SIN_WHISPER_EN)
+    if codigo == 'sin_motor_local':
+        return L("Falta el motor de voz local. Instalalo con: pip install 'onnx-asr[cpu,hub]' "
+                 "— o usá Groq en ⚙ → Voz.",
+                 "The local speech engine isn't installed. Install it with: "
+                 "pip install 'onnx-asr[cpu,hub]' — or use Groq in ⚙ → Voice.")
+    if codigo == 'descarga':
+        return L("No se pudo descargar el modelo de voz (huggingface.co no responde). "
+                 "Revisá la conexión o usá Groq; se reintenta en unos minutos.",
+                 "Couldn't download the speech model (huggingface.co is unreachable). "
+                 "Check the connection or use Groq; it retries in a few minutes.")
+    base = L("El modelo de voz no cargó; se reintenta en unos minutos.",
+             "The speech model didn't load; it retries in a few minutes.")
+    return f"{base} ({detalle[:160]})" if detalle else base
+
+
+def _respuesta_fallo(f: dict) -> dict:
+    return {"estado": "error", "codigo": f.get('codigo') or 'otro',
+            "error": mensaje_error_carga(f.get('codigo') or 'otro', f.get('error') or '')}
 
 
 def matar_worker_stt_para_reexec():
@@ -344,27 +381,31 @@ async def vigilar_ocio_whisper():
 
 @router.post("/prewarm")
 async def prewarm():
-    """Dispara la carga del modelo STT SIN esperar. El front lo pega al apretar
-    PTT y también por ACTIVIDAD (throttle 60s): la carga corre en paralelo a la
-    grabación/uso, así /transcribe encuentra el modelo listo (o encola detrás
-    de la carga). Default: la carga vive en el proceso WORKER (stt_proc) — el
-    server no puede congelarse por ella (era el freeze post-update).
+    """Dispara la carga del modelo STT SIN esperar. El front lo pega SOLO al
+    apretar la tecla de voz (nunca al cargar ni por actividad): la carga corre
+    en paralelo a la grabación, así /transcribe encuentra el modelo listo (o
+    encola detrás de la carga). Default: la carga vive en el proceso WORKER
+    (stt_proc) — el server no puede congelarse por ella.
     Con Groq activo es NO-OP: no hay modelo local que calentar (ese es el
     punto — cero CPU/RAM); el fallback local paga carga fría solo si Groq
-    falla, que es el caso raro."""
+    falla, que es el caso raro. A load that failed recently answers
+    `estado: error` with the reason and does NOT respawn the worker."""
     global _whisper_ultimo_uso
     if _groq_habilitado():
         return {"estado": "listo", "motor": "groq"}
-    # Renovar la ventana de ocio SIEMPRE: el prewarm por actividad significa
-    # "el usuario sigue acá y va a dictar" — sin esto, el vigilante descargaba
-    # el modelo a los 600s del último dictado aunque el usuario estuviera
-    # activo, y el próximo dictado pagaba la carga fría entera (>10s).
+    # Renovar la ventana de ocio: el PTT apretado significa "va a dictar".
     _whisper_ultimo_uso = time.monotonic()
 
     if _worker_habilitado():
         if _worker_stt.listo:
             return {"estado": "listo"}
-        await _worker_stt.asegurar()   # spawn = ms; el modelo carga en el hijo
+        f = _worker_stt.fallo_reciente()
+        if f:
+            return _respuesta_fallo(f)
+        try:
+            await _worker_stt.asegurar()   # spawn = ms; el modelo carga en el hijo
+        except stt_proc.CargaFallida as e:
+            return _respuesta_fallo({'codigo': e.codigo, 'error': e.error})
         return {"estado": "cargando"}
 
     # Modo in-proc viejo (STT_WORKER=off).
@@ -388,7 +429,7 @@ async def prewarm():
 # que cubre lo que este bias no alcanza — mantener ambas listas en sintonía.
 _VOCABULARIO_DOMINIO = (
     "Jarvis, Claude Code, Codex, Gemini, qwen, opencode, antigravity, tmux, "
-    "terminal, workflow, orquestador, kanban, Web Builder, commit, merge, push, "
+    "terminal, orquestador, commit, merge, push, "
     "branch, deploy, frontend, backend, dashboard, preview, review, localhost."
 )
 
@@ -413,56 +454,73 @@ def _whisper_kwargs(translate: bool) -> dict:
     }
 
 
-# ─── TTS con edge-tts ─────────────────────────────────────────────────────────
+# ─── TTS con edge-tts (the optional spoken welcome) ──────────────────────────
+# Synthesized ONCE per (text, voice) and kept on disk in the data dir: before,
+# every page load called Microsoft's speech service for the same fixed phrase.
+
+def _dir_cache_tts() -> str:
+    from plotspace.core.datadir import ruta_data
+    return ruta_data('tts-cache')
+
+
+def _clave_tts(texto: str, voz: str) -> str:
+    import hashlib
+    return hashlib.sha256(f'{voz}\0{texto}'.encode('utf-8')).hexdigest()[:32]
+
+
+async def _sintetizar_edge(texto: str, voz: str, ruta: str):
+    """edge-tts → mp3 en `ruta`. Aislada para los tests (no tocan la red)."""
+    import edge_tts
+    await edge_tts.Communicate(texto, voz).save(ruta)
+
 
 async def _texto_a_base64(texto: str, voces: list[str] | None = None) -> str:
-    """Genera audio con edge-tts y devuelve el contenido como base64.
-
-    `voces` = lista de voces a probar en orden (la 1ra que funciona gana). Por
-    defecto las españolas; el saludo en inglés pasa las voces `en-*`.
-    """
-    import edge_tts
-
+    """Audio de `texto` en base64, de la cache en disco o sintetizado (y guardado).
+    `voces` = voces a probar en orden; cualquiera ya cacheada gana sin red."""
     voces = voces or [VOZ_PRINCIPAL, VOZ_FALLBACK]
-
-    # Archivo único por request (mkstemp → 0600): dos /welcome pueden correr
-    # a la vez y un nombre fijo hacía que una pisara el mp3 de la otra.
-    fd, tmp_path = tempfile.mkstemp(suffix=".mp3", prefix="jarvis_tts_")
-    os.close(fd)
-
-    try:
-        ultimo_error = None
-        for voz in voces:
-            try:
-                communicate = edge_tts.Communicate(texto, voz)
-                await communicate.save(tmp_path)
-                break
-            except Exception as e:
-                ultimo_error = e
-                continue
-        else:
-            raise RuntimeError(f"edge-tts falló con todas las voces: {ultimo_error}")
-
-        with open(tmp_path, "rb") as f:
-            data = f.read()
-    finally:
+    carpeta = _dir_cache_tts()
+    for voz in voces:
+        ruta = os.path.join(carpeta, _clave_tts(texto, voz) + '.mp3')
         try:
-            os.remove(tmp_path)
+            with open(ruta, 'rb') as f:
+                data = f.read()
+            if data:
+                return base64.b64encode(data).decode('utf-8')
         except OSError:
-            pass
-
-    return base64.b64encode(data).decode("utf-8")
+            continue
+    os.makedirs(carpeta, exist_ok=True)
+    ultimo_error = None
+    for voz in voces:
+        destino = os.path.join(carpeta, _clave_tts(texto, voz) + '.mp3')
+        # Temp file in the same folder + rename: two concurrent loads never
+        # read a half-written mp3, and a failure leaves nothing behind.
+        fd, tmp_path = tempfile.mkstemp(suffix='.part', prefix='tts_', dir=carpeta)
+        os.close(fd)
+        try:
+            await _sintetizar_edge(texto, voz, tmp_path)
+            with open(tmp_path, 'rb') as f:
+                data = f.read()
+            if not data:
+                raise RuntimeError('edge-tts devolvió audio vacío')
+            os.replace(tmp_path, destino)
+            return base64.b64encode(data).decode('utf-8')
+        except Exception as e:
+            ultimo_error = e
+        finally:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+    raise RuntimeError(f"edge-tts falló con todas las voces: {ultimo_error}")
 
 
 # ─── Modelos ──────────────────────────────────────────────────────────────────
 
 class TranslateRequest(BaseModel):
-    # `text` = un solo texto (dictado). `texts` = un LOTE (las novedades del
-    # modal "Actualizar ahora", los títulos vivos de las cards); presente uno u
-    # otro. `sl` = idioma origen: default 'es'; 'auto' para texto que puede venir
-    # ya en inglés (títulos de pane de Codex/otras CLIs).
+    # `text` = the dictation to translate («Traducir a inglés», opt-in in ⚙ → Voz).
+    # (The batch `texts` mode for the updater's release notes is gone: commit
+    # subjects are shown as they are, nothing is sent to Google for them.)
     text: str | None = None
-    texts: list[str] | None = None
     sl: str | None = None
 
 
@@ -505,35 +563,14 @@ async def _traducir_es_en(texto: str, sl: str = "es") -> str:
     return await _http_google_translate(texto, sl=sl)
 
 
-async def _traducir_lote(textos: list, sl: str = "es") -> list:
-    """Traduce una lista es→en EN PARALELO, preservando el orden. Degradación
-    elegante ítem por ítem: uno vacío queda vacío (sin tocar la red) y uno cuya
-    traducción falla vuelve como su ORIGINAL — así el modal "Actualizar ahora"
-    muestra esa novedad en español y el resto en inglés, sin romper el lote.
-    sl='auto' (títulos vivos de las cards): Google detecta el idioma origen, así
-    un título que YA está en inglés vuelve intacto en vez de estropearse."""
-    async def _uno(t: str) -> str:
-        t = (t or "").strip()
-        if not t:
-            return t
-        try:
-            return (await _traducir_es_en(t, sl=sl)) or t
-        except Exception:
-            return t
-    return list(await asyncio.gather(*[_uno(t) for t in (textos or [])]))
-
-
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
 @router.post("/translate")
 async def traducir_texto(req: TranslateRequest):
-    """Traduce español → inglés (rápido, gratis vía Google). Acepta un texto
-    (`text`, dictado 'Traducir a inglés') o un LOTE (`texts`, novedades del modal
-    'Actualizar ahora' y títulos vivos de las cards — en paralelo, orden
-    preservado). `sl='auto'` detecta el idioma origen (allowlist: es|auto)."""
+    """Traduce el dictado español → inglés (rápido, vía Google) — only when the
+    person turned «Traducir a inglés» on. `sl='auto'` detecta el idioma origen
+    (allowlist: es|auto)."""
     sl = req.sl if req.sl in ("es", "auto") else "es"
-    if req.texts is not None:
-        return {"texts": await _traducir_lote(req.texts, sl=sl)}
     texto = (req.text or "").strip()
     if not texto:
         return {"text": ""}
@@ -586,13 +623,20 @@ def guardar_groq_key(body: GroqKeyIn):
     return {"groq": True, "motor": "groq"}
 
 
-@router.get("/welcome")
-async def bienvenida(lang: str = "es"):
-    """Genera el audio de bienvenida y lo devuelve como base64.
+class BienvenidaIn(BaseModel):
+    lang: str = "es"
+
+
+@router.post("/welcome")
+async def bienvenida(body: BienvenidaIn | None = None):
+    """El audio del saludo de bienvenida, en base64. POST: tiene efectos (la
+    síntesis y la cache en disco). Solo lo pide el frontend cuando la persona
+    prendió «Saludo hablado al abrir» (⚙ → Voz; apagado por defecto).
 
     `lang` (es|en) elige el TEXTO y la VOZ, así el saludo HABLADO sigue el idioma
     de la UI (el texto coincide con el saludo mostrado en el hero del orquestador).
     """
+    lang = (body.lang if body else "es") or "es"
     en = str(lang).lower().startswith("en")
     texto = "What should we do, sir?" if en else "¿Qué hacemos, señor?"
     voces = [VOZ_EN, VOZ_EN_FALLBACK] if en else [VOZ_PRINCIPAL, VOZ_FALLBACK]
@@ -753,6 +797,10 @@ async def transcribir(audio: UploadFile = File(...), translate: bool = Form(Fals
                     pass  # degradación elegante: mejor devolver español que fallar
         except asyncio.CancelledError:
             raise
+        except stt_proc.CargaFallida as e:
+            # The local model can't load (missing engine, offline download…):
+            # say why, with the fix — not a generic «couldn't transcribe».
+            raise HTTPException(status_code=503, detail=mensaje_error_carga(e.codigo, e.error))
         except Exception as e:
             # Log server-side, detail genérico al cliente.
             print(f'[voice] Error en transcripción Whisper: {e}')

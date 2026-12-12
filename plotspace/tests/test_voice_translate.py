@@ -227,44 +227,11 @@ def test_translate_endpoint_falla_da_502(monkeypatch):
     assert r.status_code == 502, r.text
 
 
-# ─── Lote (novedades del modal "Actualizar ahora" en inglés) ──────────────────
+# ─── The batch mode (updater release notes) is gone ──────────────────────────
 
-def test_translate_endpoint_lote_preserva_orden(monkeypatch):
-    # El modal "Actualizar ahora" manda TODAS las novedades de una y las quiere
-    # de vuelta en el MISMO orden para pintar cada <li> donde corresponde.
-    async def _fake(texto, sl="es", tl="en"):
-        return {"hola": "hello", "mundo": "world"}.get(texto.strip(), texto.upper())
-    monkeypatch.setattr(voice, "_http_google_translate", _fake)
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    app = FastAPI(); app.include_router(voice.router)
-    client = TestClient(app)
-    r = client.post("/api/voice/translate", json={"texts": ["hola", "mundo", "che"]})
-    assert r.status_code == 200, r.text
-    assert r.json()["texts"] == ["hello", "world", "CHE"]
-
-
-def test_translate_endpoint_lote_item_vacio_y_fallo_no_rompen(monkeypatch):
-    # Degradación elegante: un ítem vacío queda vacío (sin red) y uno que falla
-    # vuelve como su ORIGINAL — esa novedad se muestra en español, el resto en
-    # inglés. Nunca 502 por un ítem: el lote entero debe sobrevivir.
-    async def _fake(texto, sl="es", tl="en"):
-        if texto.strip() == "rompe":
-            raise RuntimeError("boom")
-        return "ok"
-    monkeypatch.setattr(voice, "_http_google_translate", _fake)
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    app = FastAPI(); app.include_router(voice.router)
-    client = TestClient(app)
-    r = client.post("/api/voice/translate", json={"texts": ["  ", "rompe", "dale"]})
-    assert r.status_code == 200, r.text
-    assert r.json()["texts"] == ["", "rompe", "ok"]
-
-
-def test_translate_endpoint_lote_vacio_no_toca_red(monkeypatch):
+def test_translate_ya_no_acepta_lotes(monkeypatch):
+    # The updater no longer sends commit subjects to Google: a `texts` batch
+    # is ignored and never touches the network.
     llamado = {"n": 0}
     async def _fake(texto, sl="es", tl="en"):
         llamado["n"] += 1
@@ -275,30 +242,10 @@ def test_translate_endpoint_lote_vacio_no_toca_red(monkeypatch):
     from fastapi.testclient import TestClient
     app = FastAPI(); app.include_router(voice.router)
     client = TestClient(app)
-    r = client.post("/api/voice/translate", json={"texts": []})
+    r = client.post("/api/voice/translate", json={"texts": ["hola", "mundo"]})
     assert r.status_code == 200, r.text
-    assert r.json()["texts"] == []
-    assert llamado["n"] == 0, "lote vacío no debe tocar la red"
-
-
-def test_translate_endpoint_lote_sl_auto(monkeypatch):
-    # Los títulos vivos de las cards mandan sl='auto': el pane title puede venir
-    # YA en inglés (Codex u otra CLI) y forzar sl=es lo estropearía. Google
-    # detecta el idioma origen y un texto inglés vuelve intacto.
-    visto = {"sl": None}
-    async def _fake(texto, sl="es", tl="en"):
-        visto["sl"] = sl
-        return "fixing the bug"
-    monkeypatch.setattr(voice, "_http_google_translate", _fake)
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    app = FastAPI(); app.include_router(voice.router)
-    client = TestClient(app)
-    r = client.post("/api/voice/translate", json={"texts": ["arreglando el bug"], "sl": "auto"})
-    assert r.status_code == 200, r.text
-    assert r.json()["texts"] == ["fixing the bug"]
-    assert visto["sl"] == "auto"
+    assert "texts" not in r.json()
+    assert llamado["n"] == 0
 
 
 def test_translate_endpoint_sl_default_e_invalido_caen_a_es(monkeypatch):
@@ -315,7 +262,7 @@ def test_translate_endpoint_sl_default_e_invalido_caen_a_es(monkeypatch):
     app = FastAPI(); app.include_router(voice.router)
     client = TestClient(app)
     assert client.post("/api/voice/translate", json={"text": "hola"}).status_code == 200
-    assert client.post("/api/voice/translate", json={"texts": ["hola"], "sl": "xx"}).status_code == 200
+    assert client.post("/api/voice/translate", json={"text": "hola", "sl": "xx"}).status_code == 200
     assert visto["sls"] == ["es", "es"]
 
 

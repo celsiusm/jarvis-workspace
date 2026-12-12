@@ -122,3 +122,26 @@ def test_readme_instalacion_arriba_antes_de_las_capturas():
     # Dos accesos en el header (Unix vs Windows), no tres columnas iguales.
     assert readme.find('](#linux--macos)') < shot or readme.find('](#install-linux') < shot
     assert readme.find('](#windows)') < shot or readme.find('](#install-windows)') < shot
+
+
+def test_install_sh_actualiza_un_clon_existente():
+    """Re-running the installer on an existing clone fast-forwards it (it used
+    to log «Using existing tree» and leave a public install on its first
+    commit forever) — only with a clean tree; never a merge or a reset."""
+    src = _leer(_SH)
+    assert 'pull --ff-only' in src
+    assert 'reset --hard' not in src
+    r = subprocess.run(['bash', _SH, '--dry-run', '--no-start'], cwd=_RAIZ,
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert 'pull --ff-only' in (r.stdout + r.stderr)
+
+
+def test_install_sh_instala_el_chromium_del_web_preview():
+    """Without Playwright's Chromium the Web Preview showed a raw Playwright
+    error on a fresh native install (only the Dockerfile installed it)."""
+    src = _leer(_SH)
+    assert 'playwright install' in src and 'chromium' in src
+    r = subprocess.run(['bash', _SH, '--dry-run', '--no-start'], cwd=_RAIZ,
+                       capture_output=True, text=True)
+    assert 'playwright install' in (r.stdout + r.stderr)
