@@ -8,6 +8,8 @@ A local cockpit for running AI coding agents in parallel, on your machine, with 
 ![Python](https://img.shields.io/badge/python-3.11+-3b82f6.svg)
 ![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20WSL2-64748b.svg)
 
+**[Install · Linux / macOS](#linux--macos)** &nbsp;·&nbsp; **[Install · Windows](#windows)**
+
 </div>
 
 Jarvis is a web app that runs on `localhost`. You open a project and get live terminals
@@ -18,6 +20,34 @@ agent that made it, and lets you commit one agent's work at a time.
 
 Jarvis does not ship any AI model or CLI. You install the CLIs you want and log in with
 your own accounts; Jarvis runs them.
+
+## Install
+
+### Linux / macOS
+
+macOS needs [Homebrew](https://brew.sh).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/celsiusm/jarvis-workspace/main/install.sh | bash
+```
+
+This clones the repository to `~/jarvis-workspace`, creates a virtual environment,
+installs the dependencies, puts a `jarvis` command in `~/.local/bin` and opens
+`http://127.0.0.1:3000`. Options: `--dir PATH`, `--no-start`, `--dry-run`.
+Details: [Linux](docs/install/linux.md) · [macOS](docs/install/macos.md).
+
+### Windows
+
+In PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/celsiusm/jarvis-workspace/main/install.ps1 | iex
+```
+
+Jarvis runs inside WSL2. The script installs WSL and Ubuntu if needed (one reboot), runs
+the Linux installer inside it and leaves a `Jarvis.bat` launcher on your Desktop. Keep your
+projects in the Linux filesystem (`~/…`), not under `/mnt/c`.
+Details: [Windows](docs/install/windows.md).
 
 <p align="center">
   <img src="docs/images/workspace.png" alt="Jarvis with three terminals (a dev server, a test run and git log) and the Review panel showing a diff" width="920">
@@ -75,29 +105,7 @@ your own accounts; Jarvis runs them.
   (Settings → Computer → Diagnose tells you what is missing)
 - The agent CLIs you want to use, installed and logged in
 
-## Install
-
-**Linux and macOS** (macOS needs [Homebrew](https://brew.sh)):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/celsiusm/jarvis-workspace/main/install.sh | bash
-```
-
-This clones the repository to `~/jarvis-workspace`, creates a virtual environment,
-installs the dependencies, puts a `jarvis` command in `~/.local/bin` and opens
-`http://127.0.0.1:3000`. Options: `--dir PATH`, `--no-start`, `--dry-run`.
-Details: [Linux](docs/install/linux.md) · [macOS](docs/install/macos.md).
-
-**Windows**, in PowerShell:
-
-```powershell
-irm https://raw.githubusercontent.com/celsiusm/jarvis-workspace/main/install.ps1 | iex
-```
-
-Jarvis runs inside WSL2. The script installs WSL and Ubuntu if needed (one reboot), runs
-the Linux installer inside it and leaves a `Jarvis.bat` launcher on your Desktop. Keep your
-projects in the Linux filesystem (`~/…`), not under `/mnt/c`.
-Details: [Windows](docs/install/windows.md).
+## Other ways to install
 
 **A server, NAS or Unraid:** use the [Docker image](docs/install/docker.md).
 
