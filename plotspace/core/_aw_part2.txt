@@ -1,0 +1,242 @@
+
+        if nuevo['cambios'] >= POLLS_PARA_TRABAJANDO:
+            nuevo['fase'] = 'trabajando'
+            nuevo['quietos'] = 0
+            return nuevo, 'trabajando'
+        return nuevo, None
+
+    # trabajando
+    if cambio:
+        nuevo['quietos'] = 0
+        return nuevo, None
+    nuevo['quietos'] = st['quietos'] + 1
+    if nuevo['quietos'] >= POLLS_PARA_QUIETO:
+        nuevo.update(fase='idle', cambios=0, quietos=0)
+        return nuevo, 'evaluar'
+    return nuevo, None
+
+
+def confirmar_fin(pendiente, hash_actual, ahora: float, confirmacion_s: float = None) -> str:
+    """Un 'terminé' quedó PENDIENTE de confirmar (la máquina vio quietud). En
+    este poll decide, MIRANDO SI EL PANE SIGUE IGUAL:
+      'cancelar' → el pane cambió: el agente retomó → NO terminó (no suena).
+      'emitir'   → siguió idéntico ≥ confirmacion_s → terminó de verdad → suena.
+      'esperar'  → todavía dentro de la ventana de confirmación.
+    Puro (recibe el reloj). `pendiente` = (desde_monotonic, hash_pane_al_quedar)."""
+    if confirmacion_s is None:
+        confirmacion_s = CONFIRMACION_FIN_S
+    desde, hash0 = pendiente
+    if hash_actual != hash0:
+        return 'cancelar'
+    if ahora - desde >= confirmacion_s:
+        return 'emitir'
+    return 'esperar'
+
+
+# ─── Un resize NO es trabajo ───────────────────────────────────────────────────
+# Abrir el dock/editor, cambiar la disposición o volver a un proyecto cambia el
+# tamaño de las cards: cada shell/TUI quieto redibuja (SIGWINCH) y la captura
+# cambia sin que el agente haga nada. Sin esto, todas se marcaban «trabajando»
+# un rato (spinner en cada card, el proyecto «trabajando» en la barra lateral —
+# que encima lo subía en la lista). Lo que se ve justo después de un resize es la
+# nueva línea de base, no un cambio.
+
+RESIZE_GRACIA_S = 3.0
+_ultimo_resize: dict = {}   # terminal_id → time.monotonic() del último resize
+
+
+def registrar_resize(terminal_id: int, ts: float = None):
+    """El attach redimensionó el pane (lo llama el WS de la terminal)."""
+    _ultimo_resize[terminal_id] = time.monotonic() if ts is None else ts
+
+
+def en_gracia_resize(terminal_id: int, ahora: float = None) -> bool:
+    ts = _ultimo_resize.get(terminal_id)
+    if ts is None:
+        return False
+    ahora = time.monotonic() if ahora is None else ahora
+    return (ahora - ts) < RESIZE_GRACIA_S
+
+
+# ─── Supresión: el cierre del protocolo (sentinel) ya sonó ─────────────────────
+
+_ultimo_keyword: dict = {}  # terminal_id → time.monotonic() del último TASK_*
+
+
+def registrar_keyword(terminal_id: int, ts: float = None):
+    """Llamado al procesar un cierre TASK_* del sentinel (terminals._procesar_keyword_evento)."""
+    _ultimo_keyword[terminal_id] = time.monotonic() if ts is None else ts
+
+
+# El hook `Stop` del CLI (Claude Code) avisa el instante EXACTO en que terminó de
+# responder → el sonido sale al toque. El heurístico de quietud llega ~16 s
+# después (4 s quieto + CONFIRMACION_FIN_S): sin una supresión más larga que ese
+# retraso, sonaría una SEGUNDA vez por el mismo final.
+SUPRESION_HOOK_S = 40
+_ultimo_hook: dict = {}     # terminal_id → time.monotonic() del último Stop
+
+
+def registrar_fin_hook(terminal_id: int, ts: float = None):
+    """El hook Stop del CLI avisó que terminó: el heurístico no repite ese final
+    (ni el que ya estuviera confirmándose)."""
+    _ultimo_hook[terminal_id] = time.monotonic() if ts is None else ts
+    _fin_pendiente.pop(terminal_id, None)
+
+
+def suprimido(terminal_id: int, ahora: float = None) -> bool:
+    """¿Hubo un keyword hace <SUPRESION_S, o un Stop del hook hace
+    <SUPRESION_HOOK_S? Entonces el sonido ya sonó."""
+    ahora = time.monotonic() if ahora is None else ahora
+    th = _ultimo_hook.get(terminal_id)
+    if th is not None and ahora - th < SUPRESION_HOOK_S:
+        return True
+    t = _ultimo_keyword.get(terminal_id)
+    if t is None:
+        return False
+    return ahora - t < SUPRESION_S
+
+
+# ─── Auto-rotación: capa impura (switch + WS) ─────────────────────────────────
+
+def _ruta_ajuste_rotacion() -> str:
+    """El interruptor de ⚙→Cuentas, persistido ('on'/'off'). Gana sobre la env."""
+    return ruta_data('auto-rotacion')
+
+
+def rotacion_guardada():
+    """True/False si el usuario eligió en ⚙→Cuentas; None si nunca eligió
+    (o el archivo no se entiende) → manda la variable de entorno."""
+    try:
+        with open(_ruta_ajuste_rotacion(), encoding='utf-8') as f:
+            valor = f.read().strip().lower()
+    except OSError:
+        return None
+    if valor in ('on', '1', 'true'):
+        return True
+    if valor in ('off', '0', 'false'):
+        return False
+    return None
+
+
+def guardar_rotacion(activa: bool) -> None:
+    """Persiste el interruptor (atómico: un lector nunca ve el archivo a medias)."""
+    ruta = _ruta_ajuste_rotacion()
+    os.makedirs(os.path.dirname(ruta), exist_ok=True)
+    tmp = ruta + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write('on' if activa else 'off')
+    os.replace(tmp, ruta)
+
+
+def _auto_rotacion_on() -> bool:
+    guardada = rotacion_guardada()
+    if guardada is not None:
+        return guardada
+    return os.getenv(AUTO_ROTACION_ENV, 'on').lower() != 'off'
+
+
+def _label_cuenta(cuentas, cid) -> str:
+    """Nombre legible de una cuenta para el toast (label > email > #id)."""
+    if cid is None:
+        return '—'
+    c = next((x for x in cuentas if x['id'] == cid), None)
+    if not c:
+        return f'#{cid}'
+    return (c.get('label') or '').strip() or c.get('email') or f'#{cid}'
+
+
+def _rotar_cuenta_sync(tipo_ia: str):
+    """SÍNCRONO (corre en to_thread: toca DB + filesystem del switch de cuentas).
+    Marca la cuenta activa de `tipo_ia` como limitada, elige la próxima sana y la
+    activa con el switch EXISTENTE (cli_accounts.usar) — NO toca el aislamiento de
+    Codex ni reinventa el flujo de cuentas. Devuelve un dict para que la capa
+    async emita el WS: {'a': id, ...} si rotó, o {'sin_cuenta': True} si no había
+    candidata sana."""
+    cuentas = [c for c in cli_accounts.listar() if c['tipo'] == tipo_ia]
+    activa = next((c for c in cuentas if c['activa']), None)
+    activa_id = activa['id'] if activa else None
+    if activa_id is not None:
+        registrar_limite_cuenta(activa_id)        # la activa pegó el límite: evitarla un rato
+    siguiente = proxima_cuenta_sana(cuentas, activa_id, cuentas_limitadas())
+    if siguiente is None:
+        return {'sin_cuenta': True}
+    cli_accounts.usar(siguiente)                  # ← switch que YA existe; no se toca
+    return {
+        'de': activa_id,
+        'a': siguiente,
+        'de_label': _label_cuenta(cuentas, activa_id),
+        'a_label': _label_cuenta(cuentas, siguiente),
+    }
+
+
+async def _quizas_rotar(row, texto):
+    """ADITIVO al ciclo del poller: si el pane muestra una firma de límite y venció
+    el cooldown de la terminal, rota a otra cuenta sana del mismo tipo_ia y avisa
+    por WS. NO toca la máquina de estados ni los sonidos.
+
+    Shipped contract (v1, intentional): switch the active CLI account + notify.
+    Auto re-inject/retry into the live pane is out of scope — CLI sessions bind
+    credentials at process start, so the honest next step is restart that
+    terminal (or let the next CLI launch pick up the new account). The WS event
+    carries `accion_sugerida='reiniciar_cli'` for the UI toast.
+    """
+    if not _auto_rotacion_on():
+        return
+    tipo_ia = (row.get('tipo_ia') or '').strip()
+    if tipo_ia not in cli_accounts.TIPOS:
+        return  # 'manual'/'gemini'/etc: no hay cuentas que rotar
+    tid = row['tid']
+    fase = (_estados.get(tid) or {}).get('fase')
+    rotar, linea, tier = debe_rotar(texto, fase)
+    if linea is None:
+        return
+    if not rotar:
+        # Firma genérica con el agente trabajando = casi seguro contenido del
+        # TRABAJO (no un límite real). Se audita (deduplicado: una vez por
+        # terminal por ventana) para poder diagnosticar si algún día un límite
+        # real quedara retenido por esta regla.
+        if _descartar_logueable(tid):
+            _logs.evento('auto_rotacion_descartada', nivel='warn', terminal_id=tid,
+                         tipo_ia=tipo_ia, tier=tier, fase=fase, linea=linea[:200])
+        return
+    if not cooldown_rotacion_vencido(tid):
+        return  # ya rotamos hace poco para esta terminal: no flapear
+    registrar_rotacion(tid)   # sella el cooldown YA (aunque no haya candidata o falle)
+    # Audit trail SIEMPRE que se decide rotar: la línea exacta que disparó, su
+    # tier y la fase — sin esto, un falso positivo era indiagnosticable.
+    _logs.evento('auto_rotacion_firma', terminal_id=tid, tipo_ia=tipo_ia,
+                 tier=tier, fase=fase, linea=linea[:200])
+    try:
+        res = await asyncio.to_thread(_rotar_cuenta_sync, tipo_ia)
+    except Exception as e:
+        _logs.evento('auto_rotacion_error', nivel='error', terminal_id=tid,
+                     tipo_ia=tipo_ia, error=str(e))
+        return
+    if res.get('sin_cuenta'):
+        await broadcaster.broadcast(row['pid'], {
+            'type': 'limite_sin_cuenta',
+            'terminal_id': tid,
+            'tipo_ia': tipo_ia,
+        })
+        _logs.evento('auto_rotacion_sin_cuenta', nivel='warn',
+                     terminal_id=tid, tipo_ia=tipo_ia)
+        return
+    await broadcaster.broadcast(row['pid'], {
+        'type': 'cuenta_rotada',
+        'terminal_id': tid,
+        'tipo_ia': tipo_ia,
+        'de': res['de'],
+        'a': res['a'],
+        'de_label': res['de_label'],
+        'a_label': res['a_label'],
+        # UI contract: tell the person to restart this terminal so the CLI
+        # process reloads the rotated account (no silent pane re-inject).
+        'accion_sugerida': 'reiniciar_cli',
+    })
+    _logs.evento('auto_rotacion_rotada', terminal_id=tid, tipo_ia=tipo_ia,
+                 de=res['de_label'], a=res['a_label'])
+
+
+# ─── Poller ────────────────────────────────────────────────────────────────────
+
+
