@@ -1009,13 +1009,16 @@ async function inicializar() {
     fetch('/api/cuentas', { credentials: 'same-origin' }).catch(() => {});
 
     // ?agentes=1: proyecto recién agregado desde la bienvenida → poner terminales
+    // The clean project URL (?id=, keeping &qa=1) so a reload reopens THIS
+    // project, not the «Nuevo proyecto» flow (B9).
+    const _urlProyecto = () => window.JarvisShell?.url?.('proyecto', projectId) ?? `/workspace?id=${projectId}`;
     if (new URLSearchParams(location.search).get('agentes') === '1') {
-      history.replaceState({ projectId }, '', `/workspace?id=${projectId}`);
+      history.replaceState({ projectId }, '', _urlProyecto());
       if (terminales.size === 0) setTimeout(_abrirQuickPicker, 300);
     }
     // ?launcher=nuevo (desde la home): abrir «Nuevo proyecto»
     if (new URLSearchParams(location.search).get('launcher') === 'nuevo') {
-      history.replaceState({ projectId }, '', `/workspace?id=${projectId}`);
+      history.replaceState({ projectId }, '', _urlProyecto());
       setTimeout(() => abrirLauncher(), 150);
     }
 
@@ -2229,7 +2232,9 @@ async function cambiarProyecto(nuevoId) {
 window.JarvisIrAProyecto = async (id, opts = {}) => {
   if (id == null) return;
   if (!projectId) {   // bienvenida sin workspace: no hay shell cargado, se navega
-    location.href = `/workspace?id=${encodeURIComponent(id)}${opts.nuevo ? '&agentes=1' : ''}`;
+    // (keeps ?qa=1: a QA browser that creates the first project must stay an observer)
+    const qa = new URLSearchParams(location.search).has('qa') ? '&qa=1' : '';
+    location.href = `/workspace?id=${encodeURIComponent(id)}${opts.nuevo ? '&agentes=1' : ''}${qa}`;
     return;
   }
   await cargarSidebar();   // el proyecto recién agregado tiene que estar en la lista
