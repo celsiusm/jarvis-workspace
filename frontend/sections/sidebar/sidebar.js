@@ -502,12 +502,16 @@
       { label: t('Buscar actualizaciones'), icon: 'refresh', onSelect: () => _buscarActualizacion() },
     ], { lado: 'bottom', alinear: 'start', teclado });
   }
+  // On demand: the server fetches the upstream now (public installs), then the
+  // usual check. Something new → the news dialog opens right away.
   async function _buscarActualizacion() {
     const U = global.JarvisUpdater;
-    if (!U?.chequear) return;
-    try { await U.chequear(); } catch (_) { /* informativo */ }
-    const hay = !!document.getElementById('jw-update-banner') && !document.getElementById('jw-update-banner').hidden;
-    if (!hay) global.toast?.(t('Jarvis está al día'), 'success');
+    if (!U?.buscar) return;
+    let r = { hay: false, error: null };
+    try { r = await U.buscar(); } catch (_) { /* informativo */ }
+    if (r.hay) { U.abrir?.(); return; }
+    if (r.error === 'sin_red') global.toast?.(t('No se pudo buscar actualizaciones (¿sin conexión?)'), 'warning');
+    else global.toast?.(t('Jarvis está al día'), 'success');
   }
 
   // ── Nav ──────────────────────────────────────────────────────────

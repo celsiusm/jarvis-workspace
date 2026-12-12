@@ -519,7 +519,8 @@ function conectarEventosWs() {
     // queda a cargo de `agente_termino` (quietud real del pane, agent_watch) y del
     // TASK_DONE del protocolo. Este evento solo re-chequea el banner "Actualizar
     // ahora" (que SÍ se basa en commits).
-    if (data.type === 'codigo_commiteado') {
+    if (data.type === 'codigo_commiteado' || data.type === 'actualizacion_disponible') {
+      // actualizacion_disponible = fe_watch found new commits upstream (public install).
       window.JarvisUpdater?.chequear?.();
       return;
     }

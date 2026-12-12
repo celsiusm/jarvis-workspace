@@ -2544,4 +2544,10 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Voz de Jarvis": "Jarvis's voice",
   "Saludo hablado al abrir": "Spoken welcome on open",
   "Jarvis te saluda en voz alta al abrir un proyecto.": "Jarvis greets you out loud when you open a project.",
+  // Updater for public installs (the upstream has new commits)
+  "Se descarga la versión nueva (git pull) y el servidor se reinicia unos segundos; la página se recarga sola — los agentes siguen trabajando.": "The new version is downloaded (git pull) and the server restarts for a few seconds; the page reloads by itself — agents keep working.",
+  "Descargar y reiniciar": "Download and restart",
+  "Descargando la versión nueva y verificando que arranque…": "Downloading the new version and checking that it starts…",
+  "No se pudo actualizar": "Couldn't update",
+  "No se pudo buscar actualizaciones (¿sin conexión?)": "Couldn't check for updates (offline?)",
 });

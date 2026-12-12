@@ -1,6 +1,11 @@
 // JARVIS — In-app updater (Sprint 3+): banner «Actualizar Jarvis» al pie de la
 // barra lateral (#jw-strip-bottom; sin él, al final de #jw-strip) + modal con las
 // novedades + reinicio del server con animación.
+// Two sources: a LOCAL commit since boot (`hay_update`: «Actualización lista» →
+// restart) and, for public installs, the UPSTREAM being ahead (`upstream.detras`,
+// fetched server-side every 6 h or on «Buscar actualizaciones»: «Actualización
+// disponible» → git pull --ff-only + the same canary restart). Release notes are
+// the commit subjects as they are (no translation service).
 // Autosuficiente: crea su propio DOM y se auto-inicia. Solo necesita el <script>.
 // API pública (window.JarvisUpdater): chequear(), info() → {version, hay_update,
 // proxima}, abrir() (= click del banner), mostrarVersion(el) (pinta y mantiene al
@@ -27,8 +32,12 @@
   }
   // Línea sutil bajo el CTA: el salto de versión "v1.5.0 → v1.5.1" cuando se
   // conoce (el server bumpea VERSION al aplicar); si no, "Jarvis vX.Y.Z".
+  const _detras = (info) => ((info && info.upstream && info.upstream.detras) | 0);
   function lineaVersion(info) {
     if (!info) return '';
+    if (!info.hay_update && _detras(info) && info.corriendo && info.upstream.disponible
+        && info.upstream.disponible !== info.corriendo)
+      return `v${mostrarVersion(info.corriendo)} → v${mostrarVersion(info.upstream.disponible)}`;
     if (info.corriendo && info.proxima && info.proxima !== info.corriendo)
       return `v${mostrarVersion(info.corriendo)} → v${mostrarVersion(info.proxima)}`;
     const v = info.proxima || info.disponible;
@@ -42,15 +51,29 @@
   // terminal commitea lo suyo y se aplica lo terminado, aunque otra terminal de
   // Jarvis siga trabajando; las ediciones sin commitear no lo prenden (pedido del
   // usuario 2026-06-18).
+  // 'upstream' = public install and the upstream has new commits (a local commit
+  // wins: it applies with a plain restart, no download).
   function estadoBanner(info) {
     if (info && info.hay_update) return 'update';
+    if (_detras(info) > 0) return 'upstream';
     return (info && info.corriendo) ? 'aldia' : 'oculto';
   }
   // Qué hace falta para aplicar el update pendiente. PURA.
-  // server = hace falta POST /restart (hay código del motor nuevo): siempre que
-  // haya update — un restart de más es inofensivo.
+  // server = POST /restart (local commit: un restart de más es inofensivo).
+  // upstream = POST /upstream/aplicar (git pull --ff-only + canary + restart).
   function planAplicar(info) {
-    return { server: !!(info && info.hay_update) };
+    const server = !!(info && info.hay_update);
+    return { server, upstream: !server && _detras(info) > 0 };
+  }
+  // The news of whatever will be applied. PURA.
+  function novedadesDe(info) {
+    if (!info) return [];
+    if (info.hay_update) return info.novedades || [];
+    return (_detras(info) > 0 && info.upstream.novedades) || [];
+  }
+  // The sidebar row: «lista» (local, restart) vs «disponible» (to download).
+  function etiquetaFila(info) {
+    return estadoBanner(info) === 'upstream' ? 'Actualización disponible' : 'Actualización lista';
   }
   // "Jarvis v1.5.1" — la versión en la que estás (estado al día).
   function lineaAlDia(info) {
@@ -60,7 +83,7 @@
   // corriente + si hay update. null sin info (server viejo sin 'corriendo').
   function estadoVersion(info) {
     if (!info || !info.corriendo) return null;
-    return { version: `v${mostrarVersion(info.corriendo)}`, update: !!info.hay_update };
+    return { version: `v${mostrarVersion(info.corriendo)}`, update: !!info.hay_update || _detras(info) > 0 };
   }
   // 4º segmento (1.5.1.1) = hotfix de esa versión; el badge del modal lo anuncia.
   function esHotfix(v) { return ((v || '').split('.').length >= 4); }
@@ -84,38 +107,6 @@
   // "Actualizar Jarvis" reinicia con --loop asyncio y lo cura — no duplicar.
   function debeAvisarLoop(info) {
     return !!(info && info.loop_degradado && !info.hay_update);
-  }
-
-  // ── Novedades en inglés ──
-  // Los ítems del modal son texto LIBRE de los mensajes de commit (español): el
-  // i18n de diccionario no los cubre, así que se traducen vía red (Google, gratis)
-  // y se cachean por texto normalizado para no re-pedirlos al re-abrir el modal.
-  function normNov(s) { return (s == null ? '' : String(s)).replace(/\s+/g, ' ').trim(); }
-  // PURA: de una lista de novedades ES, las ÚNICAS que faltan traducir (no están
-  // en la cache) — es lo único que se manda a la red.
-  function novedadesFaltantes(items, cache) {
-    const out = [], visto = {};
-    (items || []).forEach(it => {
-      const k = normNov(it);
-      if (!k || (cache && k in cache) || visto[k]) return;
-      visto[k] = 1; out.push(it);
-    });
-    return out;
-  }
-  // PURA: mapea cada novedad ES a su traducción cacheada, o el ORIGINAL si falta
-  // (degradación elegante: sin traducción, la novedad queda en español).
-  function novedadesTraducidas(items, cache) {
-    return (items || []).map(it => {
-      const k = normNov(it);
-      return (cache && cache[k]) ? cache[k] : it;
-    });
-  }
-  // PURA: el texto a MOSTRAR en el PRIMER render de cada novedad. En inglés usa la
-  // traducción cacheada (o el original si todavía no está); en español, el
-  // original. Es lo que MATA el flash: el <li> nace ya en el idioma correcto en
-  // vez de pintarse en español y recién después cambiarse por red.
-  function novedadesRender(items, cache, lang) {
-    return (lang === 'en') ? novedadesTraducidas(items, cache) : (items || []).slice();
   }
 
   // Gate del reload post-update. PURA. El frontend NO recarga apenas el server
@@ -198,17 +189,14 @@
 
   const pure = { debeMostrar, etiquetaBanner, lineaVersion, esHotfix, etiquetaVersionNueva,
                  mostrarVersion, debeAvisarCaida, textosCaida, estadoBanner, lineaAlDia,
-                 debeAvisarLoop, novedadesFaltantes, novedadesTraducidas, novedadesRender,
-                 planAplicar, decidirRecargaReady, decidirOverlayPostReload, tilesOverlay,
+                 debeAvisarLoop, planAplicar, novedadesDe, etiquetaFila,
+                 decidirRecargaReady, decidirOverlayPostReload, tilesOverlay,
                  estadoVersion };
   global.JarvisUpdater = Object.assign(global.JarvisUpdater || {}, { _pure: pure });
   if (typeof document === 'undefined') return;   // tests Node: solo _pure
 
   let _info = null, _banner = null, _overlay = null, _loopBanner = null;
-  let _abriendo = false;          // reentrancy: _abrirModal espera la traducción antes de pintar
-  let _prewarmPromise = null;     // traducción de novedades disparada en background (pre-warm)
 
-  const _tradCache = {};   // { novedadES normalizada -> inglés } — traducciones ya pedidas
   const _fetch = (url, opts) => (global.apiFetch ? global.apiFetch(url, opts) : fetch(url, opts));
   const _esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));   // incluye comillas
   const _escAttr = _esc;
@@ -279,28 +267,26 @@
       //    "al día" se ve en ⚙ → rail, vía mostrarVersion).
       const b = _ensureBanner();
       if (!b) return;
-      if (estadoBanner(_info) === 'update') {
-        // Un botón simple a todo el ancho: ícono de descarga + «Actualizar Jarvis».
-        // Sin número de versión (vive en ⚙ y en el modal de novedades). El texto
-        // y el title los traduce el motor i18n (diccionario).
-        // Se arma UNA vez: re-escribir el title en cada chequeo pisaría la
-        // traducción que el observer del i18n ya le puso.
+      const estado = estadoBanner(_info);
+      if (estado === 'update' || estado === 'upstream') {
+        // A calm 28 px row (redesign 2026-12): download icon · «Actualización
+        // lista» (local commit) or «Actualización disponible» (upstream) · a
+        // small «Ver» chip. Click = the news + apply dialog. The label is
+        // rebuilt only when it changes: rewriting it on every check would undo
+        // the i18n observer's translation.
         b.disabled = false;
-        // A calm 28 px row (redesign 2026-12): icon with the unseen dot ·
-        // «Actualización lista» · a small «Ver» chip. Click = the news + restart dialog.
-        if (!b.querySelector('.jw-up-lbl')) {
+        const lbl = etiquetaFila(_info);
+        if (b.dataset.lbl !== lbl) {
+          b.dataset.lbl = lbl;
           b.setAttribute('data-tip', CTA);
           b.setAttribute('data-tip-side', 'right');
           b.setAttribute('aria-label', CTA);
           b.innerHTML =
             `<span class="jw-up-ic" aria-hidden="true">${_iconoDescarga()}</span>` +
-            `<span class="jw-up-lbl">Actualización lista</span>` +
+            `<span class="jw-up-lbl">${_esc(lbl)}</span>` +
             `<span class="jw-up-cta">Ver</span>`;
         }
         b.hidden = false;
-        // Pre-calentar la traducción de las novedades YA (si la UI está en inglés)
-        // para que el modal, al abrirse, aparezca directo en inglés — sin flash.
-        _prewarmNovedades();
       } else {
         b.hidden = true;   // al día / oculto → la versión vive en ⚙ (mostrarVersion)
       }
@@ -311,101 +297,38 @@
     } catch (_) { /* silencioso: el aviso es informativo */ }
   }
 
-  // Todas las novedades (ítems) aplanadas de los grupos — lo que se traduce.
-  function _novedadesItems() {
-    return ((_info && _info.novedades) || []).reduce((a, g) => a.concat(g.items || []), []);
-  }
-
   // Novedades agrupadas por área (auto-detectadas server-side). Si no hay, un
-  // mensaje genérico lindo. Todo escapado (_esc) — el texto viene de commits.
-  // Los <li> son texto libre de los commits (español): se marcan con data-es
-  // (el original) dentro de un <ul data-i18n-skip> para que el observer del i18n
-  // NO los toque. Con la UI en inglés el <li> NACE traducido (novedadesRender lee
-  // la cache ya pre-calentada) → sin flash español→inglés; si algún ítem todavía
-  // no está cacheado, _localizarNovedades() lo completa por red. El nombre de área
-  // (jw-up-cat-name) SÍ lo cubre el diccionario.
+  // mensaje genérico. Todo escapado (_esc) — el texto viene de commits y se
+  // muestra TAL CUAL (data-i18n-skip: el diccionario no lo toca; nada se manda
+  // a traducir). El nombre de área (jw-up-cat-name) SÍ lo cubre el diccionario.
   function _novedadesHTML() {
-    const grupos = (_info && _info.novedades) || [];
+    const grupos = novedadesDe(_info);
     if (!grupos.length) {
       return `<p class="jw-up-empty">Mejoras y arreglos varios. El servidor se reinicia unos segundos y la página se recarga sola — los agentes siguen trabajando.</p>`;
     }
-    const lang = _lang();
     return `<div class="jw-up-cats">` + grupos.map(g => {
       const items = g.items || [];
-      const disp = novedadesRender(items, _tradCache, lang);
       return `<div class="jw-up-cat">` +
         `<div class="jw-up-cat-ic" aria-hidden="true">${_esc(g.icon || '✨')}</div>` +
         `<div>` +
           `<div class="jw-up-cat-name">${_esc(g.area || '')}</div>` +
-          `<ul data-i18n-skip>` + items.map((it, i) =>
-            `<li data-es="${_escAttr(it)}">${_esc(disp[i])}</li>`).join('') + `</ul>` +
+          `<ul data-i18n-skip>` + items.map(it => `<li>${_esc(it)}</li>`).join('') + `</ul>` +
         `</div>` +
       `</div>`;
     }).join('') + `</div>`;
   }
 
-  // Pide al backend (lote, gratis vía Google) la traducción de los ítems que
-  // FALTAN y los guarda en _tradCache. Resuelve cuando terminó (o falló: los que
-  // no se pudieron quedan sin cachear → se muestran en español). Es el único punto
-  // que toca la red; lo comparten el pre-warm y la localización del modal.
-  async function _traducirNovedades(items) {
-    const faltan = novedadesFaltantes(items, _tradCache);
-    if (!faltan.length) return;
-    try {
-      const r = await _fetch('/api/voice/translate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ texts: faltan }),
-      });
-      if (r.ok) {
-        const outs = ((await r.json()) || {}).texts || [];
-        faltan.forEach((es, i) => { if (outs[i]) _tradCache[normNov(es)] = outs[i]; });
-      }
-    } catch (_) { /* sin red: las novedades quedan en español */ }
-  }
-
-  // Pre-calienta la cache en background apenas se detecta el update (o al cambiar a
-  // inglés): así, cuando el usuario abre el modal, la traducción YA está y el <li>
-  // nace en inglés. Guarda la promesa para que _abrirModal la espere si hace falta
-  // (sin disparar un segundo pedido). En español no hace nada.
-  function _prewarmNovedades() {
-    if (_lang() !== 'en') return null;
-    _prewarmPromise = _traducirNovedades(_novedadesItems());
-    return _prewarmPromise;
-  }
-
-  // Traduce las novedades del modal ABIERTO al idioma actual. En español restaura
-  // el original; en inglés completa por red lo que falte (normalmente ya está
-  // cacheado por el pre-warm) y lo pinta. Sin red → quedan en español.
-  async function _localizarNovedades(root) {
-    if (!root) return;
-    const lis = root.querySelectorAll('li[data-es]');
-    if (!lis.length) return;
-    if (_lang() !== 'en') {
-      lis.forEach(li => { if (li.textContent !== li.dataset.es) li.textContent = li.dataset.es; });
-      return;
-    }
-    const originales = Array.from(lis, li => li.dataset.es);
-    await _traducirNovedades(originales);
-    if (_lang() !== 'en') return;   // el usuario cambió de idioma mientras esperábamos
-    const trads = novedadesTraducidas(originales, _tradCache);
-    lis.forEach((li, i) => { if (li.textContent !== trads[i]) li.textContent = trads[i]; });
-  }
-
   async function _abrirModal() {
-    if (!_info || _overlay || _abriendo) return;
-    // GARANTÍA anti-flash: en inglés, asegurar la traducción ANTES de pintar. El
-    // pre-warm de _chequear suele dejarla lista (esto no espera nada); si la cache
-    // sigue fría, espera la MISMA traducción en vuelo (o la arranca) — sin pedido
-    // duplicado — para que el modal abra ya en inglés en vez de flashear español.
-    if (_lang() === 'en' && novedadesFaltantes(_novedadesItems(), _tradCache).length) {
-      _abriendo = true;
-      try { await (_prewarmPromise || _prewarmNovedades()); } finally { _abriendo = false; }
-      if (_overlay || !_info) return;   // se abrió/cerró algo mientras esperábamos
-    }
-    const badge = _esc(etiquetaVersionNueva(_info.proxima || _info.disponible));
+    if (!_info || _overlay) return;
+    const plan = planAplicar(_info);
+    const badge = _esc(etiquetaVersionNueva(plan.upstream
+      ? (_info.upstream.disponible || '') : (_info.proxima || _info.disponible)));
+    const sub = plan.upstream
+      ? 'Se descarga la versión nueva (git pull) y el servidor se reinicia unos segundos; la página se recarga sola — los agentes siguen trabajando.'
+      : 'Vas a cambiar a la nueva versión. El servidor se reinicia unos segundos y la página se recarga sola — los agentes siguen trabajando.';
+    const go = plan.upstream ? 'Descargar y reiniciar' : 'Actualizar y reiniciar';
     _overlay = document.createElement('div');
     _overlay.className = 'jw-up-overlay';
-    _overlay._esNovedades = true;   // el listener de idioma re-traduce sus ítems
     _overlay.innerHTML =
       `<div class="jw-up-card" role="dialog" aria-modal="true" aria-label="Novedades de la nueva versión">
          <div class="jw-up-head-row">
@@ -416,15 +339,14 @@
            </div>
            ${badge ? `<span class="jw-up-badge">${badge}</span>` : ``}
          </div>
-         <p class="jw-up-sub">Vas a cambiar a la nueva versión. El servidor se reinicia unos segundos y la página se recarga sola — los agentes siguen trabajando.</p>
+         <p class="jw-up-sub">${_esc(sub)}</p>
          ${_novedadesHTML()}
          <div class="jw-up-actions">
            <button class="jw-up-btn-ghost" id="jw-up-cancel" type="button">Cancelar</button>
-           <button class="jw-up-btn-go" id="jw-up-go" type="button">Actualizar y reiniciar</button>
+           <button class="jw-up-btn-go" id="jw-up-go" type="button">${_esc(go)}</button>
          </div>
        </div>`;
     document.body.appendChild(_overlay);
-    _localizarNovedades(_overlay);   // ítems de commits → inglés si corresponde
     _overlay.querySelector('#jw-up-cancel').addEventListener('click', _cerrar);
     _overlay.querySelector('#jw-up-go').addEventListener('click', _aplicar);
     _overlay.addEventListener('click', e => { if (e.target === _overlay) _cerrar(); });
@@ -480,25 +402,31 @@
     const plan = planAplicar(_info);
     if (plan.server) {
       await _reiniciarMotor(card);
+    } else if (plan.upstream) {
+      await _reiniciarMotor(card, '/api/system/upstream/aplicar');
     } else {
       _cerrar();   // nada que aplicar (no debería pasar con el banner visible)
     }
   }
 
-  // POST /restart con el canary + espera-y-recarga.
-  async function _reiniciarMotor(card) {
+  // POST /restart (or /upstream/aplicar) con el canary + espera-y-recarga.
+  async function _reiniciarMotor(card, url = '/api/system/restart') {
     card.classList.add('actualizando');
     card.innerHTML =
       `<div class="jw-up-spinner" aria-hidden="true"></div>
        <div class="jw-up-head">Actualizando…</div>
-       <p class="jw-up-sub" id="jw-up-status">Verificando que el código nuevo arranque…</p>`;
+       <p class="jw-up-sub" id="jw-up-status">${url === '/api/system/restart'
+         ? 'Verificando que el código nuevo arranque…'
+         : 'Descargando la versión nueva y verificando que arranque…'}</p>`;
     // Si el reinicio no cierra, el gate se resuelve solo: fail-open por salud
     // sostenida o 'rendirse' a los ~2 min (decidirRecargaReady) — sin botones.
     // El server corre un canary de arranque antes del re-exec: si el código
     // nuevo no importa, contesta 409 y NO se reinicia — mostrar el porqué.
+    // /upstream/aplicar also answers 409 when the copy has local changes or
+    // can't fast-forward (nothing touched): same card, its own words.
     let fallo = null;
     try {
-      const r = await _fetch('/api/system/restart', { method: 'POST' });
+      const r = await _fetch(url, { method: 'POST' });
       if (!r.ok) {
         const d = await r.json().catch(() => null);
         fallo = (d && d.error) ? d : { error: 'El servidor rechazó la actualización.' };
@@ -515,12 +443,14 @@
 
   function _mostrarFalloCanary(card, fallo) {
     card.classList.remove('actualizando');
+    const titulo = (!fallo.codigo || fallo.codigo === 'canary')
+      ? 'La versión nueva no arranca' : 'No se pudo actualizar';
     card.innerHTML =
       `<div class="jw-up-head-row">
          <div class="jw-up-medal" aria-hidden="true">🛡️</div>
          <div class="jw-up-meta">
            <div class="jw-up-eyebrow">No se aplicó</div>
-           <div class="jw-up-title">La versión nueva no arranca</div>
+           <div class="jw-up-title">${_esc(titulo)}</div>
          </div>
        </div>
        <p class="jw-up-sub">${_esc(fallo.error || '')} El servidor actual sigue corriendo normalmente.</p>
@@ -786,6 +716,7 @@
   }
 
   global.JarvisUpdater.chequear = _chequear;
+  global.JarvisUpdater.buscar = buscar;
   global.JarvisUpdater.info = info;
   global.JarvisUpdater.abrir = abrir;
   global.JarvisUpdater.mostrarVersion = mostrarVersionEn;
@@ -799,10 +730,19 @@
   // el observer del i18n).
   function _onLang() {
     if (_info) _pintarVistasVersion();
-    // Al pasar a inglés, pre-calentar las novedades aunque el modal esté cerrado:
-    // si después lo abren, ya estará en inglés sin esperar (ni flashear).
-    if (_lang() === 'en' && estadoBanner(_info) === 'update') _prewarmNovedades();
-    if (_overlay && _overlay._esNovedades) _localizarNovedades(_overlay);
+  }
+
+  // «Buscar actualizaciones»: the server fetches the upstream NOW (POST), then
+  // the usual check. → {hay, error} (error = 'sin_red' | 'sin_upstream' | …).
+  async function buscar() {
+    let error = null;
+    try {
+      const r = await _fetch('/api/system/upstream/revisar', { method: 'POST' });
+      if (r.ok) error = ((await r.json()) || {}).error || null;
+    } catch (_) { error = 'sin_red'; }
+    await _chequear();
+    const est = estadoBanner(_info);
+    return { hay: est === 'update' || est === 'upstream', error };
   }
 
   function _init() {

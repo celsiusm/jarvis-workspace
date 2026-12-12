@@ -133,3 +133,31 @@ def test_auto_push_habilitado_por_env(monkeypatch):
     assert fe_watch.auto_push_habilitado() is False
     monkeypatch.setenv('AUTO_PUSH', 'on')
     assert fe_watch.auto_push_habilitado() is True
+
+
+# ─── Upstream check (public installs): 5 min after boot, then every 6 h ──────
+
+def test_upstream_cada_seis_horas():
+    assert fe_watch.UPSTREAM_CADA_S == 6 * 3600
+    assert 0 < fe_watch.UPSTREAM_PRIMERO_S <= 600
+
+
+def test_debe_revisar_upstream():
+    est = {'proximo': None}
+    # first tick arms the first check (not at boot: let the server settle)
+    assert fe_watch.debe_revisar_upstream(est, 1000.0) is False
+    assert est['proximo'] == 1000.0 + fe_watch.UPSTREAM_PRIMERO_S
+    assert fe_watch.debe_revisar_upstream(est, 1000.0 + fe_watch.UPSTREAM_PRIMERO_S - 1) is False
+    assert fe_watch.debe_revisar_upstream(est, 1000.0 + fe_watch.UPSTREAM_PRIMERO_S) is True
+    # once it fires, the next one is 6 h later
+    t = 1000.0 + fe_watch.UPSTREAM_PRIMERO_S
+    assert est['proximo'] == t + fe_watch.UPSTREAM_CADA_S
+    assert fe_watch.debe_revisar_upstream(est, t + 60) is False
+
+
+def test_aviso_solo_si_cambio(monkeypatch):
+    assert fe_watch.hay_novedad_upstream(0, {'detras': 2}) is True
+    assert fe_watch.hay_novedad_upstream(2, {'detras': 2}) is False
+    assert fe_watch.hay_novedad_upstream(2, {'detras': 3}) is True
+    assert fe_watch.hay_novedad_upstream(0, {'detras': 0}) is False
+    assert fe_watch.hay_novedad_upstream(0, None) is False
