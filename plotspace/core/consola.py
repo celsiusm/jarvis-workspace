@@ -1,10 +1,13 @@
-"""La salida del motor, a prueba de la consola de Windows.
+"""La salida del motor, a prueba de una consola que no habla UTF-8.
 
 POR QUÉ EXISTE
 ==============
-La consola de Windows usa la codepage del sistema (cp1252 en español), no
-UTF-8. Cualquier `print` con un carácter fuera de ASCII —una tilde, una flecha,
-un ✓, los caracteres de dibujo de caja del banner— levanta UnicodeEncodeError.
+Una salida que no es UTF-8 —la consola de Windows con su codepage (cp1252),
+donde nació esto, o en Linux/macOS un locale ISO-8859-1, `PYTHONIOENCODING`
+forzado o el stdout de un servicio— hace que cualquier `print` con un carácter
+fuera de ASCII (una tilde, una flecha, un ✓) levante UnicodeEncodeError. Por
+eso sigue aunque la app nativa de Windows se haya retirado: main.py y cli.py la
+llaman al arrancar en cualquier plataforma.
 
 Y cuando eso pasa DENTRO del lifespan de FastAPI, no queda en un mensaje feo:
 aborta el arranque entero. El 2026-07-27 el motor nativo moría así, antes de
