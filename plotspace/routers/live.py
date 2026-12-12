@@ -96,21 +96,22 @@ def swarm_fragmentos(terminal_id: int):
 
 
 @router.get("/swarm/briefing/{terminal_id}")
-def swarm_briefing(terminal_id: int, solo_si_cambio: bool = False):
+def swarm_briefing(terminal_id: int, solo_si_cambio: bool = False,
+                   sesion: Optional[str] = None):
     """Lo que este agente tiene que saber ANTES de empezar: quién más está vivo,
     qué toca cada uno, qué territorio no puede pisar, qué herencia quedó de un
     agente que se fue y cuántos mensajes tiene sin leer.
 
-    Lo pide el hook `UserPromptSubmit` en cada tarea nueva — así el contexto del
-    enjambre deja de depender de que el agente se acuerde de correr `jv estado`,
-    que es exactamente lo que no pasaba: los agentes se enteraban del otro
-    chocándose. `solo_si_cambio=True` es el canal de piggyback (ver briefing.py):
-    devuelve texto vacío si el estado es idéntico al del último briefing.
+    Lo pide el hook `UserPromptSubmit` — así el contexto del enjambre deja de
+    depender de que el agente se acuerde de correr `jv estado`. `sesion` (el
+    session_id del CLI) deduplica: lo idéntico no se repite en la misma sesión
+    (ver briefing.py). `solo_si_cambio=True` es el canal de piggyback.
 
     Devuelve SIEMPRE 200 con `texto` (vacío si no hay nada que decir): este
     endpoint cuelga del prompt de un agente y un error acá le arruinaría el turno."""
     from plotspace.core import briefing
-    return briefing.briefing_para(terminal_id, solo_si_cambio=solo_si_cambio)
+    return briefing.briefing_para(terminal_id, solo_si_cambio=solo_si_cambio,
+                                  sesion=(sesion or '')[:80] or None)
 
 
 class HookOp(BaseModel):
@@ -121,6 +122,21 @@ class HookOp(BaseModel):
     tool_input: Optional[dict] = None
     cwd: Optional[str] = None
     session_id: Optional[str] = None
+    # True = el CLI que llama tiene hook de prompt (UserPromptSubmit: Claude
+    # Code, qwen) → no se le pega el briefing a sus ediciones. Lo manda
+    # jarvis_ops_hook; Antigravity y el plugin de opencode no.
+    prompt_hook: Optional[bool] = None
+
+
+def quiere_piggyback(prompt_hook, tipo_ia) -> bool:
+    """¿Esta edición lleva el briefing pegado? Solo para CLIs SIN hook de
+    prompt (Antigravity, opencode): los que lo tienen ya lo reciben al empezar
+    cada tarea, y re-inyectarlo a mitad de tarea en cada cambio del enjambre
+    era contexto pagado de más. PURA."""
+    from plotspace.core.briefing import CLIS_CON_HOOK_DE_PROMPT
+    if prompt_hook is True:
+        return False
+    return (tipo_ia or '').strip().lower() not in CLIS_CON_HOOK_DE_PROMPT
 
 
 class HookFin(BaseModel):
@@ -244,9 +260,16 @@ async def swarm_op(body: HookOp):
     # no tienen otro canal para enterarse del enjambre. Viaja acá, pegado al
     # resultado de su propia herramienta, y SOLO cuando el estado cambió — el
     # dedup por firma vive en briefing.py, así que no repite lo mismo en cada
-    # edición. Nunca puede romper el registro de la op: va en su propio try.
+    # edición. Claude Code y qwen NO (ver quiere_piggyback). Nunca puede romper
+    # el registro de la op: va en su propio try.
     brief = ''
     try:
+        tipo_ia = None
+        if not body.prompt_hook:
+            fila = await asyncio.to_thread(agent_live._row_terminal, body.terminal_id)
+            tipo_ia = (fila or {}).get('tipo_ia')
+        if not quiere_piggyback(body.prompt_hook, tipo_ia):
+            raise _SinPiggyback
         from plotspace.core import briefing
         # A un THREAD sí o sí: armar el briefing forkea tmux (liveness) y corre
         # `git status` (herencia), y este endpoint está en el camino caliente de
@@ -255,12 +278,18 @@ async def swarm_op(body: HookOp):
         brief = (await asyncio.to_thread(
             briefing.briefing_para, body.terminal_id,
             solo_si_cambio=True)).get('texto') or ''
+    except _SinPiggyback:
+        pass
     except Exception as e:
         print(f'[swarm] briefing de piggyback falló: {e}')
 
     return {'ops': resultados, 'avisos': avisos,
             'aviso_texto': provenance.texto_aviso_colision(avisos),
             'briefing': brief}
+
+
+class _SinPiggyback(Exception):
+    """Este CLI tiene hook de prompt: su edición no lleva briefing."""
 
 
 async def _avisar_colision(pid, tid, avisos):

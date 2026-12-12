@@ -397,6 +397,10 @@ def main():
         "tool_input": tool_input,
         "cwd": payload.get("cwd"),
         "session_id": payload.get("session_id"),
+        # Claude Code / qwen get the swarm briefing on UserPromptSubmit: the
+        # server must not attach it to their edits too. Antigravity has no
+        # prompt hook — its edits are its only channel.
+        "prompt_hook": not es_agy,
     }
     evento = payload.get("hook_event_name") or ""
 
@@ -432,8 +436,12 @@ def main():
         return
 
     if evento == "UserPromptSubmit":
+        # The session id dedupes: the same briefing is not injected twice in
+        # one CLI session (only uuid-ish characters travel in the URL).
+        sesion = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session_id") or ""))[:80]
         try:
-            r = _get(f"/api/swarm/briefing/{tid}", TIMEOUT_BRIEF_S)
+            r = _get(f"/api/swarm/briefing/{tid}" + (f"?sesion={sesion}" if sesion else ""),
+                     TIMEOUT_BRIEF_S)
         except Exception:
             return                  # server down → the agent starts without briefing
         texto = (r or {}).get("texto") if isinstance(r, dict) else None
@@ -472,12 +480,9 @@ def main():
     # What's injected into the agent, attached to its tool result:
     #   1. SURFACE COLLISION: it deleted something another one uses. Before, this
     #      was discovered by chance (or by breaking) and cost a saga of messages.
-    #   2. Piggyback BRIEFING: for CLIs WITHOUT a prompt hook (Antigravity,
-    #      opencode) this is the only channel that exists. It arrives a bit late
-    #      —the agent already started— but before it can break anything, because
-    #      any agent's first move is to touch a file. It only travels when the
-    #      state CHANGED (the server dedupes by signature), so it doesn't repeat
-    #      the same thing on every edit.
+    #   2. Piggyback BRIEFING: only for CLIs WITHOUT a prompt hook (Antigravity,
+    #      opencode) — this hook says `prompt_hook` so the server leaves it out
+    #      for Claude Code / qwen. Kept here for older servers.
     partes = [p for p in (r.get("aviso_texto"), r.get("briefing")) if p]
     if partes:
         _contexto("\n\n".join(str(p) for p in partes))

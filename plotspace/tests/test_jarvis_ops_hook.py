@@ -193,6 +193,29 @@ def test_briefing_vacio_no_escribe_nada(tmp_path, monkeypatch):
     assert buf.getvalue().strip() == ''
 
 
+def test_briefing_pide_con_la_sesion_del_cli(monkeypatch):
+    """El server deduplica por sesión: el hook le pasa el session_id (solo
+    caracteres de uuid — nada raro viaja en la URL)."""
+    pedidos = []
+    monkeypatch.setattr(hook, '_get', lambda ruta, t: pedidos.append(ruta) or {'texto': ''})
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '4')
+    monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps(
+        {'hook_event_name': 'UserPromptSubmit', 'session_id': 'ab-12/../x?y'})))
+    hook.main()
+    assert pedidos == ['/api/swarm/briefing/4?sesion=ab-12xy']
+
+
+def test_la_edicion_dice_que_el_cli_tiene_hook_de_prompt(monkeypatch):
+    """Claude Code / qwen ya reciben el briefing al empezar: sus ediciones
+    avisan `prompt_hook` para que el server no se lo pegue de nuevo."""
+    cuerpos = []
+    monkeypatch.setattr(hook, '_post', lambda ruta, c, t: cuerpos.append(c) or {})
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '4')
+    monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps(EDIT)))
+    hook.main()
+    assert cuerpos[0]['prompt_hook'] is True
+
+
 def test_formato_de_contexto_emite_las_dos_formas(capsys):
     """El aviso viaja en las dos formas conocidas del contrato: si el CLI
     renombra una, la otra sigue llegando (la lección del parser muerto)."""

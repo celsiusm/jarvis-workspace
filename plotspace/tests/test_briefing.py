@@ -186,9 +186,10 @@ def test_pasado_el_freno_el_piggyback_vuelve_a_mirar(monkeypatch):
     assert len(llamadas) == 2
 
 
-def test_el_canal_bueno_nunca_se_frena(monkeypatch):
-    """UserPromptSubmit = tarea nueva. Ahí el agente arranca sin contexto y
-    SIEMPRE tiene que recibirlo, por seguido que sea."""
+def test_el_canal_bueno_no_se_frena_pero_no_repite_lo_identico(monkeypatch):
+    """UserPromptSubmit: se recalcula en cada prompt (sin freno por tiempo),
+    pero lo IDÉNTICO no se re-inyecta en la misma sesión del CLI — antes
+    viajaba entero en cada prompt, hasta en un «sí»."""
     llamadas = []
     from plotspace.core import swarm_cli
     monkeypatch.setattr(swarm_cli, 'estado',
@@ -196,10 +197,34 @@ def test_el_canal_bueno_nunca_se_frena(monkeypatch):
                             pares=[{'nombre': 'X', 'tipo_ia': 'claude',
                                     'estado': 'idle'}]))[1])
     briefing.reset()
-    for i in range(5):
-        r = briefing.briefing_para(1, ahora=1000.0 + i)
-        assert r['texto'], 'el canal bueno se quedó mudo'
-    assert len(llamadas) == 5
+    textos = [briefing.briefing_para(1, ahora=1000.0 + i, sesion='s1')['texto']
+              for i in range(5)]
+    assert textos[0] and textos[1:] == [''] * 4
+    assert len(llamadas) == 5, 'sin freno: cada prompt mira el estado vivo'
+    assert briefing.briefing_para(1, ahora=1010.0, sesion='s2')['texto'], \
+        'una sesión nueva lo recibe'
+    assert briefing.briefing_para(
+        1, ahora=1000.0 + briefing.REFRESCO_PROMPT_S + 1, sesion='s1')['texto'], \
+        'pasado un rato largo se refresca (la compactación pudo habérselo llevado)'
+
+
+def test_el_canal_bueno_repite_si_el_estado_cambio(monkeypatch):
+    from plotspace.core import swarm_cli
+    estado = {'v': _estado(pares=[{'nombre': 'X', 'tipo_ia': 'claude', 'estado': 'idle'}])}
+    monkeypatch.setattr(swarm_cli, 'estado', lambda tid: estado['v'])
+    briefing.reset()
+    assert briefing.briefing_para(1, ahora=1.0, sesion='s')['texto']
+    estado['v'] = _estado(pares=[{'nombre': 'X', 'tipo_ia': 'claude', 'estado': 'idle'}],
+                          mensajes_sin_leer=1)
+    assert 'mensaje' in briefing.briefing_para(1, ahora=2.0, sesion='s')['texto']
+
+
+def test_la_firma_no_cambia_cuando_un_par_trabaja_o_descansa():
+    """Trabajando ⇄ quieto cambia cada turno de cada par y no le cambia nada a
+    nadie: no puede re-disparar el briefing."""
+    a = _estado(pares=[{'nombre': 'X', 'tipo_ia': 'claude', 'estado': 'idle'}])
+    b = _estado(pares=[{'nombre': 'X', 'tipo_ia': 'claude', 'estado': 'trabajando'}])
+    assert briefing.firma(a) == briefing.firma(b)
 
 
 def test_el_freno_es_por_terminal_no_global(monkeypatch):
@@ -211,3 +236,37 @@ def test_el_freno_es_por_terminal_no_global(monkeypatch):
     briefing.briefing_para(1, solo_si_cambio=True, ahora=1000.0)
     briefing.briefing_para(2, solo_si_cambio=True, ahora=1000.0)
     assert llamadas == [1, 2]
+
+
+# ─── Piggyback: solo para los CLIs SIN hook de prompt ───────────────────────
+
+def test_quiere_piggyback_solo_sin_hook_de_prompt():
+    from plotspace.routers.live import quiere_piggyback
+    assert quiere_piggyback(True, 'manual') is False        # el hook lo dijo
+    assert quiere_piggyback(None, 'claude') is False
+    assert quiere_piggyback(None, 'qwen') is False
+    assert quiere_piggyback(None, 'antigravity') is True
+    assert quiere_piggyback(None, 'opencode') is True
+    assert quiere_piggyback(False, None) is True
+
+
+def test_la_edicion_de_claude_no_arma_ni_lleva_briefing(monkeypatch):
+    import asyncio
+    from plotspace.core import agent_live
+    from plotspace.routers import live
+
+    async def op(*a, **k):
+        return {'estado': 'ok', 'pid': None}
+    monkeypatch.setattr(agent_live, 'registrar_op_externa', op)
+    armados = []
+    monkeypatch.setattr(briefing, 'briefing_para',
+                        lambda *a, **k: armados.append(a) or {'texto': '[Enjambre] x'})
+    body = live.HookOp(terminal_id=3, tool_name='Write', prompt_hook=True,
+                       tool_input={'file_path': 'a.py', 'content': 'x'})
+    r = asyncio.run(live.swarm_op(body))
+    assert r['briefing'] == '' and armados == []
+
+    monkeypatch.setattr(agent_live, '_row_terminal', lambda tid: {'tipo_ia': 'opencode'})
+    body = live.HookOp(terminal_id=3, tool_name='Write',
+                       tool_input={'file_path': 'a.py', 'content': 'x'})
+    assert asyncio.run(live.swarm_op(body))['briefing'] == '[Enjambre] x'

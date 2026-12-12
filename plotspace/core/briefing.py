@@ -20,11 +20,13 @@ El briefing se ARMA acá (server, con el estado vivo) y se ENTREGA sin iniciativ
 del agente. Dos canales, por orden de calidad:
 
   1. `UserPromptSubmit` — el CLI le pasa el briefing ANTES de que el agente
-     piense. Cero turnos, cero latencia. Es el bueno.
-  2. Piggyback en el resultado de su primera herramienta (`/swarm/op`,
-     `/swarm/check`) — para los CLIs sin hook de prompt. Llega un poco tarde
-     (el agente ya arrancó) pero antes de que pueda romper nada, porque el
-     primer movimiento de cualquier agente es leer o escribir un archivo.
+     piense. Cero turnos, cero latencia. Es el bueno (Claude Code, qwen). Solo
+     viaja si CAMBIÓ para esa sesión del CLI: repetir lo idéntico en cada
+     prompt (hasta en un «sí» o un digest del mailbox) era contexto pagado
+     muchas veces por nada.
+  2. Piggyback en el resultado de una edición (`/swarm/op`) — SOLO para los
+     CLIs sin hook de prompt (Antigravity, opencode): a los que tienen el canal
+     bueno se les re-inyectaba a mitad de tarea en cada cambio del enjambre.
 
 DOS REGLAS QUE NO SE NEGOCIAN
 -----------------------------
@@ -150,24 +152,28 @@ def armar_briefing(estado) -> str:
                    'hubo escrituras, nadie está protegido (avisale al usuario).')
 
     if pares:
-        out.append('Commiteá SOLO lo tuyo: .jarvis/jv commit -m "..." '
-                   '(git add a secas se lleva el trabajo del otro).')
+        out.append('Commit only your work: .jarvis/jv commit -m "..."')
 
     return '\n'.join(out)
 
 
-def firma(estado) -> str:
-    """Firma estable del estado, para no repetir un briefing IDÉNTICO por el
-    canal de piggyback (el de UserPromptSubmit sí se repite: cada prompt es una
-    tarea nueva y el agente arranca sin ese contexto).
+_MUERTOS = ('caido', 'sin_sesion')
 
-    Incluye lo que cambia la DECISIÓN del agente: quién está y en qué estado,
-    qué territorio ajeno hay, qué herencia quedó y cuántos mensajes esperan."""
+
+def firma(estado) -> str:
+    """Firma estable del estado, para no repetir un briefing IDÉNTICO.
+
+    Incluye lo que cambia la DECISIÓN del agente: quién está (y si se cayó),
+    qué territorio ajeno hay, qué herencia quedó y cuántos mensajes esperan.
+    NO el trabajando/quieto de cada par: cambia cada vez que alguien empieza o
+    termina un turno (15-30 veces por hora en un enjambre de 4) y no le cambia
+    nada a nadie — re-inyectaba el briefing entero por eso."""
     e = _dic(estado)
     partes = []
     for p in _lista(e.get('pares')):
         if isinstance(p, dict):
-            partes.append(f"{_texto(p.get('nombre'))}:{_texto(p.get('estado'))}")
+            caido = _texto(p.get('estado')) in _MUERTOS
+            partes.append(f"{_texto(p.get('nombre'))}:{'caido' if caido else 'vivo'}")
     for t in _lista(e.get('territorio_ajeno')):
         if isinstance(t, (list, tuple)) and len(t) >= 2:
             partes.append(f'T{_texto(t[0])}/{_texto(t[1])}')
@@ -181,22 +187,34 @@ def firma(estado) -> str:
 
 # ─── Capa impura: el estado vivo + memoria de qué ya se dijo ──────────────────
 
-_ultima_firma: dict = {}       # tid → firma del último briefing entregado
-_ultimo_ts: dict = {}          # tid → cuándo se calculó por última vez
+_ultima_firma: dict = {}       # tid → firma del último briefing entregado por piggyback
+_ultimo_ts: dict = {}          # tid → cuándo se calculó por última vez (piggyback)
+_firma_prompt: dict = {}       # (tid, sesión del CLI) → (firma, monotonic) del canal de prompt
 
 # Freno del canal de PIGGYBACK. Ese canal cuelga de `/swarm/op`, o sea que corre
 # una vez por CADA edición de CADA agente, y armar el estado no es gratis:
 # `git status` + `tmux list-panes` + tres barridos del libro de provenance. Con
 # un agente haciendo 50 ediciones seguidas eso es puro desperdicio, porque el
-# enjambre no cambia 50 veces en un minuto. El canal bueno (UserPromptSubmit)
-# NO se frena: ahí cada llamada es una tarea nueva y el agente necesita el dato.
+# enjambre no cambia 50 veces en un minuto.
 THROTTLE_PIGGYBACK_S = 20
 
+# Canal de prompt: lo idéntico NO se repite en la misma sesión del CLI, salvo
+# que haya pasado este rato (una compactación pudo habérselo llevado).
+REFRESCO_PROMPT_S = 1800
 
-def briefing_para(terminal_id, solo_si_cambio=False, ahora=None) -> dict:
-    """{texto, firma, nuevo}. `solo_si_cambio=True` (canal de piggyback) devuelve
-    texto '' si el estado es idéntico al del último briefing entregado, y ni
-    siquiera lo calcula si se calculó hace menos de THROTTLE_PIGGYBACK_S.
+# CLIs con hook de prompt (UserPromptSubmit): no reciben piggyback.
+CLIS_CON_HOOK_DE_PROMPT = ('claude', 'qwen')
+
+
+def briefing_para(terminal_id, solo_si_cambio=False, ahora=None, sesion=None) -> dict:
+    """{texto, firma, nuevo}.
+
+    · `solo_si_cambio=True` (piggyback): texto '' si el estado es idéntico al
+      del último briefing entregado, y ni siquiera lo calcula si se calculó
+      hace menos de THROTTLE_PIGGYBACK_S.
+    · Canal de prompt (default): siempre recalcula, pero devuelve '' si esa
+      sesión del CLI (`sesion`, el session_id del hook) ya recibió este mismo
+      briefing hace menos de REFRESCO_PROMPT_S. Una sesión nueva lo recibe.
 
     Best-effort absoluto: si el estado no se puede armar, devuelve vacío. Este
     camino cuelga del prompt de un agente — jamás puede tirar."""
@@ -206,7 +224,7 @@ def briefing_para(terminal_id, solo_si_cambio=False, ahora=None) -> dict:
         previo = _ultimo_ts.get(terminal_id)
         if previo is not None and (ahora - previo) < THROTTLE_PIGGYBACK_S:
             return {'texto': '', 'firma': '', 'nuevo': False}
-    _ultimo_ts[terminal_id] = ahora
+        _ultimo_ts[terminal_id] = ahora
     try:
         from plotspace.core import swarm_cli
         estado = swarm_cli.estado(terminal_id)
@@ -217,12 +235,24 @@ def briefing_para(terminal_id, solo_si_cambio=False, ahora=None) -> dict:
         return {'texto': '', 'firma': '', 'nuevo': False}
 
     f = firma(estado)
-    nuevo = _ultima_firma.get(terminal_id) != f
     texto = armar_briefing(estado)
-    if solo_si_cambio and not nuevo:
+    if solo_si_cambio:
+        nuevo = _ultima_firma.get(terminal_id) != f
+        if not nuevo:
+            return {'texto': '', 'firma': f, 'nuevo': False}
+        _ultima_firma[terminal_id] = f
+        return {'texto': texto, 'firma': f, 'nuevo': True}
+
+    clave = (terminal_id, str(sesion or ''))
+    previo = _firma_prompt.get(clave)
+    nuevo = previo is None or previo[0] != f or (ahora - previo[1]) >= REFRESCO_PROMPT_S
+    if not nuevo:
         return {'texto': '', 'firma': f, 'nuevo': False}
-    _ultima_firma[terminal_id] = f
-    return {'texto': texto, 'firma': f, 'nuevo': nuevo}
+    _firma_prompt[clave] = (f, ahora)
+    if len(_firma_prompt) > 2048:          # sesiones viejas: no crecer sin techo
+        for k in sorted(_firma_prompt, key=lambda k: _firma_prompt[k][1])[:1024]:
+            _firma_prompt.pop(k, None)
+    return {'texto': texto, 'firma': f, 'nuevo': True}
 
 
 def olvidar_terminal(terminal_id):
@@ -230,9 +260,12 @@ def olvidar_terminal(terminal_id):
     reusa, el agente nuevo merece el briefing completo)."""
     _ultima_firma.pop(terminal_id, None)
     _ultimo_ts.pop(terminal_id, None)
+    for k in [k for k in _firma_prompt if k[0] == terminal_id]:
+        _firma_prompt.pop(k, None)
 
 
 def reset():
     """Solo para tests."""
     _ultima_firma.clear()
     _ultimo_ts.clear()
+    _firma_prompt.clear()
