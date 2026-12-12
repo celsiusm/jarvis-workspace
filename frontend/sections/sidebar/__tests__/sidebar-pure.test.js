@@ -73,6 +73,20 @@ assert.strictEqual(S.respuestasRapidas(esp.pregunta)[2].texto, 'No');
 assert.deepStrictEqual(S.respuestasRapidas({ pregunta: '¿Seguro?', opciones: [], yn: true }).map((r) => r.tecla), ['y', 'n']);
 assert.deepStrictEqual(S.respuestasRapidas(null), []);
 
+// Unnumbered menus (Claude Code's setup screens): the server sends `mover:<n>`
+// keys. Free text + Enter there would pick whatever option is highlighted, so
+// only the option buttons answer — and all of them (up to 6) are offered.
+{
+  const menu = { pregunta: 'Choose the text style', opciones: [
+    { tecla: 'mover:0', texto: 'Dark mode' }, { tecla: 'mover:1', texto: 'Light mode' },
+    { tecla: 'mover:2', texto: 'Dark (colorblind)' }, { tecla: 'mover:3', texto: 'Light (colorblind)' }] };
+  assert.strictEqual(S.aceptaTextoLibre(menu), false);
+  assert.deepStrictEqual(S.respuestasRapidas(menu).map((r) => r.tecla), ['mover:0', 'mover:1', 'mover:2', 'mover:3']);
+  assert.strictEqual(S.aceptaTextoLibre(esp.pregunta), true, 'numbered menus keep the box');
+  assert.strictEqual(S.aceptaTextoLibre({ pregunta: '¿Seguro?', opciones: [], yn: true }), true);
+  assert.strictEqual(S.aceptaTextoLibre(null), true);
+}
+
 assert.strictEqual(S.textoProblema(err, T), 'Terminó con error: tests rojos');
 assert.strictEqual(S.textoProblema(lim, T), 'Se quedó sin cuota y no hay otra cuenta a la que rotar');
 assert.strictEqual(S.lineaAgente(esp, T), '¿Aplico el commit?');

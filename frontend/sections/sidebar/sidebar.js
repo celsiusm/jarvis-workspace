@@ -400,7 +400,7 @@
       const texto = preg && preg.pregunta ? preg.pregunta : P.textoProblema(a, t);
       const acciones = m === 'espera'
         ? `${rapidas.map((r) => `<button class="btn btn--sm" type="button" data-sbf="tecla" data-tid="${esc(a.id)}" data-tecla="${esc(r.tecla)}" data-i18n-skip>${esc(r.texto)}</button>`).join('')}
-           <span class="sbf-resp"><input class="input input--sm sbf-resp-in" data-tid="${esc(a.id)}" type="text" placeholder="${esc(t('Responder…'))}" autocomplete="off" spellcheck="false"></span>`
+           ${P.aceptaTextoLibre(preg) ? `<span class="sbf-resp"><input class="input input--sm sbf-resp-in" data-tid="${esc(a.id)}" type="text" placeholder="${esc(t('Responder…'))}" autocomplete="off" spellcheck="false"></span>` : ''}`
         : (m === 'limite' ? `<button class="btn btn--sm" type="button" data-sbf="cuentas">${esc(t('Ver cuentas'))}</button>` : '');
       return `<div class="sbf-it ${m}" data-tid="${esc(a.id)}">
         <div class="sbf-it-h">${_quien(a)}<span class="sbf-t">${esc(P.hace(P.finTs(a, ahora()), ahora(), t))}</span></div>

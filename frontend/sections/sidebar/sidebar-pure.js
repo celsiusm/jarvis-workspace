@@ -113,12 +113,23 @@
   }
   function contarAtencion(agentes, vistos) { return bandeja(agentes, vistos, 0).length; }
 
-  /** Botones de respuesta rápida para una pregunta (máx. 3). */
+  /** An unnumbered menu (Claude Code's setup screens): the server sends its
+   *  options as `mover:<n>` keys — moving the highlight, then Enter. */
+  function _esMenuMover(pregunta) {
+    const ops = (pregunta && Array.isArray(pregunta.opciones)) ? pregunta.opciones : [];
+    return ops.some((o) => /^mover:/.test(String(o && o.tecla)));
+  }
+  /** Can the question be answered with free text? Not an unnumbered menu:
+   *  text + Enter there selects whatever option is highlighted. */
+  function aceptaTextoLibre(pregunta) { return !_esMenuMover(pregunta); }
+
+  /** Botones de respuesta rápida para una pregunta (máx. 3; an unnumbered menu,
+   *  whose buttons are the ONLY way to answer, offers up to 6). */
   function respuestasRapidas(pregunta) {
     if (!pregunta) return [];
     const ops = Array.isArray(pregunta.opciones) ? pregunta.opciones : [];
     if (ops.length) {
-      return ops.slice(0, 3).map((o) => ({
+      return ops.slice(0, _esMenuMover(pregunta) ? 6 : 3).map((o) => ({
         tecla: String(o.tecla),
         texto: String(o.texto || o.tecla).replace(/\s*\((esc|enter)\)\s*$/i, ''),
       }));
@@ -382,7 +393,7 @@
   const pure = {
     nivelesVivos, fusionarTrabajo,
     inicial, estadoFila, hace, esShell, motivoDe, anilloDe, finTs, esVisto, marcaVisto,
-    bandeja, contarAtencion, respuestasRapidas, textoProblema, lineaAgente, recientes,
+    bandeja, contarAtencion, respuestasRapidas, aceptaTextoLibre, textoProblema, lineaAgente, recientes,
     FILTROS, filtrarActividad, fraseActividad, porDia,
     ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie,
     TONOS, tonoProyecto, puntoTerminal, terminalesDe, botEspera, bandejaBots, ladoBot, ordenarBots, claseAnillo,
