@@ -113,5 +113,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=5 \
 ENTRYPOINT ["jarvis-entrypoint"]
 # FIXED CMD with --loop asyncio: uvloop suffers a periodic event-loop stall on
 # this stack, visible as gaps in the terminals' echo. Do NOT remove the flag.
+# --no-access-log: one line per request buried the real errors in `docker logs`
+# (override the CMD without it to see every request).
 CMD ["python", "-m", "uvicorn", "plotspace.main:app", \
-     "--host", "0.0.0.0", "--port", "3000", "--loop", "asyncio"]
+     "--host", "0.0.0.0", "--port", "3000", "--loop", "asyncio", "--no-access-log"]

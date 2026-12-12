@@ -661,3 +661,12 @@ if __name__ == '__main__':
             except Exception:
                 fallos += 1; print(f'FAIL {nombre}'); traceback.print_exc()
     sys.exit(1 if fallos else 0)
+
+
+def test_comando_uvicorn_sin_access_log_por_defecto(monkeypatch):
+    # The re-exec after «Update» keeps the access log off (one line per poll
+    # buried the real errors); JARVIS_ACCESS_LOG=on brings it back.
+    monkeypatch.delenv('JARVIS_ACCESS_LOG', raising=False)
+    assert '--no-access-log' in system._comando_uvicorn(host='127.0.0.1', port='3000')
+    monkeypatch.setenv('JARVIS_ACCESS_LOG', 'on')
+    assert '--no-access-log' not in system._comando_uvicorn(host='127.0.0.1', port='3000')

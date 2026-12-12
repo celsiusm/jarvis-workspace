@@ -515,10 +515,15 @@ def _comando_uvicorn(python=None, host=None, port=None):
         h, p = _host_puerto_actuales()
         host = h if host is None else host
         port = p if port is None else port
-    return [
+    cmd = [
         python or sys.executable, '-m', 'uvicorn', 'plotspace.main:app',
         '--host', host, '--port', str(port), '--loop', 'asyncio',
     ]
+    # Access log off unless asked (JARVIS_ACCESS_LOG=on / `jarvis --access-log`):
+    # one line per poll buried the real errors.
+    if os.environ.get('JARVIS_ACCESS_LOG', '').strip().lower() not in ('on', '1', 'true', 'yes'):
+        cmd.append('--no-access-log')
+    return cmd
 
 
 def nombre_event_loop(loop=None) -> str:
