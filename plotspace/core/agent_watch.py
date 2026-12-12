@@ -33,6 +33,7 @@ from plotspace.core.events import broadcaster
 from plotspace.core import logs as _logs
 from plotspace.core import pane_capture
 from plotspace.core import cli_accounts
+from plotspace.core import bandeja
 
 INTERVALO_S = 1
 TTL_CAPTURA_PROPIA = 0.9    # < INTERVALO_S SIEMPRE: la máquina de estados compara
@@ -82,11 +83,29 @@ _PATRONES_PREGUNTA = [
 
 def hay_pregunta(texto) -> bool:
     """¿Las últimas líneas del pane muestran un prompt interactivo esperando
-    al usuario?"""
+    al usuario? Incluye lo que no es el prompt de entrada del CLI (menús sin
+    número, pantallas de primer arranque — ver bandeja.pantalla_bloqueante)."""
     limpio = _ANSI_RE.sub('', texto or '')
     lineas = [l.strip() for l in limpio.splitlines() if l.strip()]
     cola = '\n'.join(lineas[-_LINEAS_COLA:])
-    return any(p.search(cola) for p in _PATRONES_PREGUNTA)
+    if any(p.search(cola) for p in _PATRONES_PREGUNTA):
+        return True
+    return bandeja.pantalla_bloqueante(texto) is not None
+
+
+def con_pantalla(nuevo: dict, previo: dict, texto) -> dict:
+    """`nuevo` con st['pantalla'] al día: lo que el pane muestra en vez del
+    prompt de entrada del CLI (bandeja.pantalla_bloqueante) o None. Solo se
+    recalcula si el pane cambió (`hash`): es lo que miran es_libre, el mailbox
+    y la entrega de tareas para no pegarle texto a un menú (bug B1)."""
+    h = nuevo.get('hash')
+    if 'pantalla' in previo and previo.get('hash_pantalla') == h and h is not None:
+        return dict(nuevo, pantalla=previo['pantalla'], hash_pantalla=h)
+    try:
+        pantalla = bandeja.pantalla_bloqueante(texto)
+    except Exception:
+        pantalla = None
+    return dict(nuevo, pantalla=pantalla, hash_pantalla=h)
 
 
 # ─── Auto-rotación de cuentas al pegar contra el rate-limit (lógica PURA) ──────
@@ -762,7 +781,7 @@ async def _ciclo():
             # Recién redimensionada: la pantalla nueva es la línea de base (ni
             # cambio ni quietud — la fase queda como estaba). Un «terminé» que se
             # estaba confirmando sigue, contra la pantalla redibujada.
-            _estados[tid] = dict(st, hash=hash(texto))
+            _estados[tid] = con_pantalla(dict(st, hash=hash(texto)), st, texto)
             if tid in _fin_pendiente:
                 _fin_pendiente[tid] = (_fin_pendiente[tid][0], hash(texto))
             continue
@@ -774,6 +793,7 @@ async def _ciclo():
         elif nuevo.get('fase_desde') is None:
             nuevo['fase_desde'] = st.get('fase_desde', time.monotonic())
         nuevo = actualizar_esperando(nuevo, evento, texto)
+        nuevo = con_pantalla(nuevo, st, texto)
         _estados[tid] = nuevo
         if evento == 'trabajando':
             # El agente retomó actividad: el frontend apaga el aura de esa

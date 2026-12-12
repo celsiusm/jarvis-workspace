@@ -93,25 +93,34 @@ def cola_pane(texto: str, lineas: int = LINEAS_COLA, ancho: int = ANCHO_LINEA) -
 
 
 def es_libre(info: dict) -> bool:
-    """Una terminal a la que se le puede dar trabajo nuevo: viva, quieta y sin
-    una pregunta en pantalla."""
+    """Una terminal a la que se le puede dar trabajo nuevo: viva, quieta, sin
+    una pregunta en pantalla y con su CLI en el prompt de entrada (no en su
+    selector de tema, su trust o un menú: ahí el texto pegado se pierde — B1)."""
     if info.get('estado') in ('caido', 'sin_sesion'):
         return False
     if info.get('fase') in ('trabajando', 'arrancando'):
         return False
+    if info.get('pantalla'):
+        return False
     return not info.get('esperando')
 
 
-def motivo_no_libre(info: dict) -> str:
+def motivo_no_libre(info: dict, nombre: str = '') -> str:
     """'' si está libre; si no, POR QUÉ (para el aviso de enviar_prompt)."""
+    from plotspace.core.idioma_ui import L
     if info.get('estado') in ('caido', 'sin_sesion'):
-        return 'su CLI está caído (no hay nadie que lea el mensaje)'
+        return L('su CLI está caído (no hay nadie que lea el mensaje)',
+                 "its CLI is down (nobody would read the message)")
     if info.get('fase') == 'trabajando':
-        return 'está trabajando ahora mismo'
+        return L('está trabajando ahora mismo', "it's working right now")
     if info.get('fase') == 'arrancando':
-        return 'todavía está arrancando'
+        return L('todavía está arrancando', "it's still starting up")
+    if info.get('pantalla'):
+        from plotspace.core.bandeja import motivo_bloqueo
+        return motivo_bloqueo(info['pantalla'], nombre)
     if info.get('esperando'):
-        return 'tiene una pregunta en pantalla esperando respuesta'
+        return L('tiene una pregunta en pantalla esperando respuesta',
+                 'it has a question on screen waiting for an answer')
     return ''
 
 
@@ -129,7 +138,11 @@ def formatear_terminal(t: dict, info: dict) -> str:
         if fase:
             dur = hace(info.get('fase_hace_s'))
             cab.append(f'{fase}' + (f' hace {dur}' if dur else ''))
-        if info.get('esperando'):
+        pant = info.get('pantalla')
+        if pant and pant.get('tipo') in ('setup', 'seleccion', 'continuar'):
+            cab.append(f"⚙ NO ESTÁ EN SU PROMPT («{una_linea(pant.get('pregunta') or '', 70)}») "
+                       '— no le mandes nada, la persona lo termina')
+        elif info.get('esperando') or pant:
             cab.append('❓ ESPERANDO RESPUESTA (hay una pregunta en su pantalla)')
     cab.append('LIBRE' if es_libre(info) else 'ocupada')
     lineas = ['- ' + ' — '.join(cab)]
@@ -345,6 +358,7 @@ def _estado_agent_watch(tid: int) -> dict:
     desde = st.get('fase_desde')
     return {'fase': st.get('fase') or '',
             'esperando': bool(st.get('esperando')),
+            'pantalla': st.get('pantalla'),
             'fase_hace_s': (time.monotonic() - desde) if desde else None}
 
 

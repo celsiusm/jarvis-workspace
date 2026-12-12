@@ -14,10 +14,20 @@ a su terminal. Este módulo es la parte PURA (sin tmux, DB ni asyncio):
   · `plan_respuesta(tecla, texto)`: las teclas a mandar al pane. Un dígito
     va SOLO (los menús de estas CLIs eligen con el dígito, sin Enter: un
     Enter de más confirmaría la opción por defecto de la pregunta siguiente);
-    y/n y el texto libre van con Enter.
+    y/n y el texto libre van con Enter. `mover:<n>` (menús SIN número, y las
+    pantallas «Press Enter to continue» con n=0) = n flechas desde el cursor
+    y Enter.
+  · `pantalla_bloqueante(texto)`: ¿el CLI está en algo que NO es su prompt de
+    entrada? (pantallas de primer arranque de Claude Code —tema, login,
+    «¿confiás en esta carpeta?»—, menús con o sin número, «Press Enter to
+    continue»). Un texto pegado ahí se pierde: el Enter elige la opción
+    marcada (bug B1: la tarea elegía un tema y el trust quedaba en «No, exit»).
+    Es la señal que usan es_libre (orquestador), el mailbox y la entrega de
+    tareas.
 
 Quién lo usa: GET /api/agentes (la pregunta de cada agente que espera),
-POST /api/agentes/{id}/responder y la línea de tiempo (core/actividad.py).
+POST /api/agentes/{id}/responder, la línea de tiempo (core/actividad.py),
+agent_watch (estado `pantalla` de cada terminal) y el orquestador.
 """
 import re
 
@@ -60,11 +70,21 @@ _VINETA_RE = re.compile(r'^[\s●⏺•◆◇☐☑✔✓✗✻*?›>▶❯\-]+'
 
 def _limpiar(texto) -> list:
     """Líneas sin ANSI ni marcos, sin el blanco del final del pane."""
+    return _limpiar_par(texto)[0]
+
+
+def _limpiar_par(texto) -> tuple:
+    """(limpias, crudas) alineadas índice a índice: las limpias como siempre
+    (sin marcos, sin sangría) y las crudas sin ANSI ni control pero con su
+    sangría y sus marcos — el menú sin número se reconoce por la COLUMNA de sus
+    opciones y la caja del prompt de entrada por sus reglas horizontales."""
     t = _ANSI_RE.sub('', texto or '')
-    lineas = [_CONTROL_RE.sub('', _MARCO_RE.sub(' ', l)).strip() for l in t.splitlines()]
+    crudas = [_CONTROL_RE.sub('', l).rstrip() for l in t.splitlines()]
+    lineas = [_MARCO_RE.sub(' ', l).strip() for l in crudas]
     while lineas and not lineas[-1]:
         lineas.pop()
-    return lineas[-_LINEAS_COLA:]
+        crudas.pop()
+    return lineas[-_LINEAS_COLA:], crudas[-_LINEAS_COLA:]
 
 
 def _es_pista(linea: str) -> bool:
@@ -211,6 +231,263 @@ def _yn(lineas: list):
     return None
 
 
+# ─── Menús SIN número, prompt de entrada y pantallas de primer arranque ──────
+# Claude Code 2.1 dibuja sus menús de arranque sin número:
+#     ❯ No, exit
+#       Yes, I trust this folder
+#     enter to confirm · esc to cancel
+# La opción marcada lleva el cursor; las demás empiezan en la MISMA columna que
+# el texto de la marcada. Es lo que las separa del prompt de entrada («❯ » entre
+# dos reglas horizontales, con lo que el usuario esté tipeando debajo).
+
+# «❯ ✔ Auto (match terminal)» · «› No, exit» · «> Yes» — el ✔ marca la opción
+# vigente (el tema actual), no es parte del texto.
+_CURSOR_SEL_RE = re.compile(r'^(?P<sang>\s*)(?P<cur>[❯›▶►→>])\s+(?:(?P<marca>[✔✓])\s+)?(?P<t>\S.*)$')
+_MARCA_RE = re.compile(r'^[✔✓]\s+')
+# Una regla horizontal (el borde de la caja del prompt de entrada).
+_REGLA_RE = re.compile(r'^\s*[╭╰┌└]?[─━═╌╍┄┅┈┉]{6,}[╮╯┐┘]?\s*$')
+_SEL_MAX_OPCIONES = 12
+_TOPE_SEL_LINEA = 120
+
+# Pantallas de primer arranque / configuración de los CLIs. La marca sola no
+# alcanza (un agente pudo imprimir ese texto): tiene que haber además FORMA de
+# pantalla modal debajo — un menú, un «press enter», una pista de teclas.
+_SETUP_MARCAS = (
+    re.compile(r'choose the text style', re.I),                      # Claude: tema
+    re.compile(r'select login method|sign in with chatgpt|'
+               r'how would you like to authenticate|choose an? auth\w* method', re.I),
+    re.compile(r'quick safety check|do you trust the files|trust this folder|'
+               r'allow codex to work in this folder', re.I),         # trust
+    re.compile(r'bypass permissions mode', re.I),                     # --dangerously-skip-permissions
+    re.compile(r'security notes', re.I),                              # Claude: notas de seguridad
+    re.compile(r'use claude code.s terminal setup', re.I),
+    re.compile(r'browser didn.t open\?', re.I),                       # login OAuth
+)
+# Marca que ES la pantalla por sí sola (el campo del código OAuth, sin menú).
+_SETUP_SOLO = re.compile(r'paste code here if prompted', re.I)
+_PRESS_ENTER_RE = re.compile(r'press enter to (continue|confirm|proceed)', re.I)
+_TRUST_SI_RE = re.compile(r'\b(yes,? i trust|yes, proceed)\b', re.I)
+_SETUP_COLA = 26           # la marca, entre las últimas N líneas con contenido
+_MOVER_RE = re.compile(r'^mover:([+-]?(?:1[0-9]|[0-9]))$')   # |n| ≤ 19
+
+
+def _es_regla(cruda: str) -> bool:
+    return bool(_REGLA_RE.match(cruda.replace('│', ' ').replace('┃', ' ')))
+
+
+def _indice_prompt_entrada(lineas: list, crudas: list):
+    """Índice del ÚLTIMO prompt de entrada del CLI, o None: «❯ …» / «> …» con
+    una regla horizontal pegada arriba (la caja de Claude Code, Gemini, qwen),
+    o solo entre líneas vacías. Un cursor con otra opción pegada debajo es un
+    menú, no un prompt."""
+    for i in range(len(lineas) - 1, -1, -1):
+        if not _ENTRADA_RE.match(lineas[i]) or _OPCION_RE.match(lineas[i]):
+            continue
+        if i > 0 and _es_regla(crudas[i - 1]):
+            return i
+        arriba_vacia = i == 0 or not lineas[i - 1]
+        abajo_vacia = i + 1 >= len(lineas) or not lineas[i + 1]
+        if arriba_vacia and abajo_vacia:
+            return i
+    return None
+
+
+def _seleccion(lineas: list, crudas: list):
+    """(i_primera, i_ultima, opciones, i_cursor_en_opciones) del menú SIN número
+    más cercano al final, o None.
+
+    Reglas: una línea con cursor (❯ › > ▶ →) cuyo texto no es «N. algo» (eso es
+    `_menu`), con al menos otra opción PEGADA arriba o abajo que empiece en la
+    columna del texto marcado; nada de eso dentro de la caja del prompt de
+    entrada (regla horizontal pegada arriba)."""
+    no_vacias = [k for k, l in enumerate(lineas) if l]
+    recientes = set(no_vacias[-_MENU_COLA:])
+    for i in range(len(crudas) - 1, -1, -1):
+        if i not in recientes:
+            continue
+        m = _CURSOR_SEL_RE.match(crudas[i].replace('│', ' ').replace('┃', ' '))
+        if not m or _OPCION_RE.match(lineas[i]):
+            continue
+        col_t = m.start('t')
+        cols = {col_t} | ({m.start('marca')} if m.group('marca') else set())
+
+        def _opcion(j):
+            if not (0 <= j < len(crudas)) or not lineas[j] or len(lineas[j]) > _TOPE_SEL_LINEA:
+                return None
+            c = crudas[j].replace('│', ' ').replace('┃', ' ')
+            col = len(c) - len(c.lstrip())
+            if col not in cols or _es_pista(lineas[j]) or _OPCION_RE.match(lineas[j]):
+                return None
+            return _MARCA_RE.sub('', c.strip())
+
+        arriba = []
+        j = i - 1
+        while len(arriba) < _SEL_MAX_OPCIONES and (t := _opcion(j)):
+            arriba.insert(0, t)
+            j -= 1
+        primera = j + 1
+        abajo = []
+        j = i + 1
+        while len(abajo) < _SEL_MAX_OPCIONES and (t := _opcion(j)):
+            abajo.append(t)
+            j += 1
+        if not arriba and not abajo:
+            continue                    # una sola línea con cursor: es un prompt
+        if primera > 0 and _es_regla(crudas[primera - 1]):
+            continue                    # adentro de la caja del prompt de entrada
+        marcada = _PISTA_OPCION_RE.sub('', m.group('t').strip())
+        textos = arriba + [marcada] + abajo
+        opciones = [{'tecla': f'mover:{k - len(arriba)}',
+                     'texto': _PISTA_OPCION_RE.sub('', t).strip()[:_TOPE_OPCION]}
+                    for k, t in enumerate(textos)]
+        return primera, i + len(abajo), opciones, len(arriba)
+    return None
+
+
+def _marcador_setup(lineas: list, excluir=()):
+    """(índice, texto) del TÍTULO de una pantalla de primer arranque entre las
+    últimas líneas con contenido, o None: la marca de más arriba (la de
+    bypass repite «Bypass Permissions mode» en el cuerpo). `excluir` = índices
+    de las opciones del menú («Yes, I trust this folder» no es un título)."""
+    ventana = [i for i in _indices_contenido(lineas)[-_SETUP_COLA:] if i not in excluir]
+    for i in ventana:
+        if any(p.search(lineas[i]) for p in _SETUP_MARCAS):
+            return i, lineas[i]
+    for i in ventana:
+        if _SETUP_SOLO.search(lineas[i]):
+            return i, lineas[i]
+    return None
+
+
+def _pregunta_de_marca(linea: str) -> str:
+    """La línea de la marca como pregunta: hasta el primer «?» (el trust de
+    Claude sigue con un paréntesis largo), sin el «:» final."""
+    t = _sin_vineta(linea)
+    if '?' in t:
+        t = t[:t.index('?') + 1]
+    return t.rstrip(':').strip()[:_TOPE_PREGUNTA]
+
+
+def _press_enter(lineas: list):
+    """Índice de un «Press Enter to continue» entre las últimas líneas no
+    vacías, o None (es una pista de teclas: no cuenta como contenido)."""
+    no_vacias = [k for k, l in enumerate(lineas) if l]
+    for i in reversed(no_vacias[-_YN_COLA:]):
+        if _PRESS_ENTER_RE.search(lineas[i]):
+            return i
+    return None
+
+
+def pantalla_bloqueante(texto):
+    """¿El pane muestra algo que NO es el prompt de entrada del CLI?
+
+    → None (está en su prompt, o no hay nada modal a la vista) o
+      {'tipo', 'pregunta', 'opciones', 'yn', 'contexto', 'trust'} donde tipo es:
+        'setup'     pantalla de primer arranque/configuración (tema, login,
+                    trust, bypass, notas de seguridad) — la termina la persona;
+        'seleccion' menú sin número (flechas + Enter);
+        'menu'      menú numerado o pregunta y/n (se contesta tipeando);
+        'continuar' «Press Enter to continue».
+    `trust` = el «¿confiás en esta carpeta?» (lo único que Jarvis puede
+    aceptar solo, para un agente que lanzó él). Pura."""
+    lineas, crudas = _limpiar_par(texto)
+    if not lineas:
+        return None
+    i_prompt = _indice_prompt_entrada(lineas, crudas)
+    if i_prompt is not None:
+        # Lo de arriba del prompt de entrada ya pasó: solo cuenta lo de abajo.
+        lineas, crudas = lineas[i_prompt + 1:], crudas[i_prompt + 1:]
+        if not any(lineas):
+            return None
+    menu = _menu(lineas)
+    yn = _yn(lineas)
+    sel = _seleccion(lineas, crudas)
+    enter = _press_enter(lineas)
+    opciones_menu = set()
+    for rango in (menu, sel):
+        if rango:
+            opciones_menu |= set(range(rango[0], rango[1] + 1))
+    marca = _marcador_setup(lineas, opciones_menu)
+    con_forma = bool(menu or yn or sel or enter is not None
+                     or any(_es_pista(l) for l in lineas[-_YN_COLA:])
+                     or any(_SETUP_SOLO.search(l) for l in lineas[-_YN_COLA:]))
+    if marca and con_forma:
+        i_marca, linea = marca
+        if menu:
+            opciones = menu[2]
+        elif sel:
+            opciones = sel[2]
+        elif enter is not None:
+            opciones = [{'tecla': 'mover:0', 'texto': L('Continuar', 'Continue')}]
+        else:
+            opciones = []
+        # Solo el trust de Claude Code: aceptar el de Codex sería darle
+        # permiso de editar sin aprobación — eso lo decide la persona.
+        trust = bool(any(_TRUST_SI_RE.search(o['texto']) for o in opciones)
+                     and re.search(r'trust', linea, re.I))
+        return {'tipo': 'setup', 'pregunta': _pregunta_de_marca(linea),
+                'opciones': opciones, 'yn': False,
+                'contexto': '', 'trust': trust}
+    if menu or yn:
+        p = extraer_pregunta('\n'.join(crudas))
+        if p:
+            return dict(p, tipo='menu', trust=False)
+    if sel:
+        p = _pregunta_seleccion(lineas, sel)
+        return dict(p, tipo='seleccion', trust=False)
+    if enter is not None:
+        return {'tipo': 'continuar',
+                'pregunta': _pregunta_continuar(lineas, enter),
+                'opciones': [{'tecla': 'mover:0', 'texto': L('Continuar', 'Continue')}],
+                'yn': False, 'contexto': '', 'trust': False}
+    return None
+
+
+def _pregunta_seleccion(lineas: list, sel) -> dict:
+    i_primera, _, opciones, _ = sel
+    marca = _marcador_setup(lineas[:i_primera])
+    if marca:
+        pregunta, i_preg, i_fin = _pregunta_de_marca(marca[1]), marca[0], marca[0]
+    else:
+        pregunta, i_preg, i_fin = _pregunta_arriba(lineas, i_primera)
+        if not pregunta:
+            pregunta, i_preg, i_fin = _titulo_arriba(lineas, i_primera)
+    return {
+        'pregunta': pregunta or L('Elegí una opción', 'Choose an option'),
+        'opciones': opciones,
+        'yn': False,
+        'contexto': (_contexto_menu(lineas, i_preg, i_fin, i_primera)
+                     if i_preg is not None else ''),
+    }
+
+
+def _pregunta_continuar(lineas: list, i_enter: int) -> str:
+    """Para «Press Enter to continue»: el título de la pantalla (la primera
+    línea con contenido del bloque de arriba) o la propia línea."""
+    titulo, _, _ = _titulo_arriba(lineas, i_enter)
+    return (titulo or lineas[i_enter]).rstrip(':').strip()[:_TOPE_PREGUNTA]
+
+
+def motivo_bloqueo(pantalla, nombre: str = '') -> str:
+    """Por qué no se le puede pegar nada a esta terminal, para el chat y el
+    mailbox («Claude Code #2 está en su pantalla de configuración…»). '' si
+    `pantalla` es None. Pura."""
+    if not pantalla:
+        return ''
+    quien = nombre or L('la terminal', 'the terminal')
+    preg = (pantalla.get('pregunta') or '').strip()
+    cita = f' («{preg[:80]}{"…" if len(preg) > 80 else ""}»)' if preg else ''
+    tipo = pantalla.get('tipo')
+    if tipo == 'setup':
+        return L(f'{quien} está en su pantalla de configuración{cita} — terminala ahí primero',
+                 f'{quien} is on its setup screen{cita} — finish it there first')
+    if tipo == 'continuar':
+        return L(f'{quien} espera un Enter{cita} — seguí en esa terminal primero',
+                 f'{quien} is waiting for Enter{cita} — continue in that terminal first')
+    return L(f'{quien} tiene un menú en pantalla esperando una elección{cita}',
+             f'{quien} has a menu on screen waiting for a choice{cita}')
+
+
 # ─── API ──────────────────────────────────────────────────────────────────────
 
 def extraer_pregunta(texto):
@@ -218,8 +495,9 @@ def extraer_pregunta(texto):
 
     → {'pregunta': str, 'opciones': [{'tecla': '1', 'texto': 'Yes'}, ...],
        'yn': bool, 'contexto': str} o None.
-    `opciones` solo trae algo para menús interactivos (el dígito los contesta)
-    y prompts y/n; una pregunta suelta se contesta con texto libre."""
+    `opciones` solo trae algo para menús interactivos (el dígito los contesta;
+    en los menús sin número, `mover:<n>`), prompts y/n y pantallas «Press
+    Enter»; una pregunta suelta se contesta con texto libre."""
     lineas = _limpiar(texto)
     if not lineas:
         return None
@@ -249,6 +527,13 @@ def extraer_pregunta(texto):
                          if i_preg is not None else ''),
         }
 
+    # Menú SIN número, pantalla de primer arranque o «Press Enter»: antes
+    # quedaban como «Esperando tu respuesta» sin texto, y un «Responder…»
+    # + Enter elegía la opción marcada (el «No, exit» del trust).
+    pant = pantalla_bloqueante(texto)
+    if pant and pant['tipo'] in ('seleccion', 'setup', 'continuar'):
+        return {k: pant[k] for k in ('pregunta', 'opciones', 'yn', 'contexto')}
+
     # Pregunta suelta al final («¿Actualizo también el README?» + el prompt).
     for i in reversed(_indices_contenido(lineas)[-_LIBRE_COLA:]):
         if _TERMINA_EN_PREGUNTA_RE.search(lineas[i]) and not _OPCION_RE.match(lineas[i]):
@@ -265,6 +550,8 @@ def plan_respuesta(tecla=None, texto=None):
 
     · dígito 1-9 → [('texto', '2')]  (el menú elige con el dígito, SIN Enter)
     · y / n      → [('texto', 'y'), ('tecla', 'Enter')]
+    · mover:<n>  → n × Down (o Up si n < 0) + Enter: la opción n-ésima de un
+                   menú sin número, contada desde el cursor (mover:0 = Enter)
     · texto      → saneado (sin caracteres de control, saltos → espacio,
                    máx. 2000) + Enter
     · otra tecla, o nada → None"""
@@ -274,6 +561,10 @@ def plan_respuesta(tecla=None, texto=None):
             return [('texto', t)]
         if t.lower() in ('y', 'n'):
             return [('texto', t.lower()), ('tecla', 'Enter')]
+        m = _MOVER_RE.match(t)
+        if m:
+            n = int(m.group(1))
+            return [('tecla', 'Down' if n > 0 else 'Up')] * abs(n) + [('tecla', 'Enter')]
         return None
     if texto is None:
         return None

@@ -527,7 +527,8 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                     fila = next(t for t in terminals_activas if t['id'] == tid)
                     info = await asyncio.to_thread(orq_contexto.info_terminal,
                                                    req.project_id, fila)
-                    motivo = _motivo_rechazo_envio(info, es_respuesta)
+                    motivo = _motivo_rechazo_envio(info, es_respuesta,
+                                                   fila.get('nombre') or '')
                 except Exception as e:
                     print(f'[enviar_prompt] sin estado vivo de #{tid}: {e}')
             if motivo:
@@ -541,11 +542,14 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                 else:
                     ok = await send_to_agent(tid, texto + _cierre_prompt_directo(tid))
                 if ok is False:
-                    jarvis_message = (jarvis_message + L(
+                    por_que = _motivos_no_entrega.pop(tid, '')
+                    jarvis_message = (jarvis_message + (L(
+                        f" ⚠️ No envié el prompt: {por_que}.",
+                        f" ⚠️ I didn't send the prompt: {por_que}.") if por_que else L(
                         f" ⚠️ No pude entregar el prompt a la terminal #{tid} (su "
                         "sesión no responde).",
                         f" ⚠️ I couldn't deliver the prompt to terminal #{tid} (its "
-                        "session isn't responding).")).strip()
+                        "session isn't responding)."))).strip()
                 else:
                     _logs.evento('prompt_directo', terminal_id=tid,
                                  project_id=req.project_id,
@@ -611,21 +615,28 @@ def _validar_enviar_prompt(action: dict, activas_ids: set):
     return tid, None
 
 
-def _motivo_rechazo_envio(info: dict, es_respuesta: bool) -> str:
+def _motivo_rechazo_envio(info: dict, es_respuesta: bool, nombre: str = '') -> str:
     """'' si se puede mandar; si no, el porqué legible. PURA.
-    Una respuesta solo va a quien ESPERA una; una tarea, solo a una libre."""
+    Una respuesta solo va a quien ESPERA una; una tarea, solo a una libre. Una
+    pantalla que no se contesta tipeando (el selector de tema, el trust sin
+    número, un «Press Enter») no recibe NADA: el Enter elegiría la opción
+    marcada — la tarea se perdía y Jarvis decía «On it» (B1)."""
     from plotspace.core.orq_contexto import motivo_no_libre
+    from plotspace.core.bandeja import motivo_bloqueo
     if info.get('estado') in ('caido', 'sin_sesion'):
-        return motivo_no_libre(info)
+        return motivo_no_libre(info, nombre)
+    pant = info.get('pantalla')
+    if pant and pant.get('tipo') in ('setup', 'seleccion', 'continuar'):
+        return motivo_bloqueo(pant, nombre)
     if es_respuesta:
-        return '' if info.get('esperando') else L('no tiene ninguna pregunta en pantalla',
-                                                   'it has no question on screen')
-    if info.get('esperando'):
+        return '' if (info.get('esperando') or pant) else L(
+            'no tiene ninguna pregunta en pantalla', 'it has no question on screen')
+    if info.get('esperando') or pant:
         return L('tiene una pregunta en pantalla esperando respuesta — contestala '
                  'con es_respuesta o avisale al usuario',
                  'it has a question on screen waiting for an answer — answer it '
                  'with es_respuesta or tell the user')
-    return motivo_no_libre(info)
+    return motivo_no_libre(info, nombre)
 
 
 def _cierre_prompt_directo(terminal_id: int) -> str:
@@ -1201,70 +1212,81 @@ def comandos_pegar_tarea(session: str, texto: str) -> list:
     ]
 
 
+# Cuánto espera una tarea de Jarvis a que la PERSONA termine la pantalla de
+# configuración del CLI (tema, login…) antes de darla por no entregada.
+ESPERA_PANTALLA_S = 600
+
+# Banners del CLI listo: RESPALDO de la fase de agent_watch, no la señal
+# principal (el render cambia cada versión y la detección se rompe callada).
+_READY_PATTERNS = ('bypass permissions on', 'shift+tab to cycle', '/model to change')
+
+
+def plan_aceptar_trust(pantalla) -> Optional[list]:
+    """Las teclas que eligen «Yes, I trust this folder» en el trust de Claude
+    Code, o None si la pantalla no es ese trust. PURA.
+
+    Desde Claude Code 2.1.3xx la opción marcada de entrada es «No, exit»: el
+    Enter a ciegas de antes CERRABA al agente recién lanzado. Se elige la
+    opción por su texto (dígito si el menú es numerado, flechas si no)."""
+    if not pantalla or not pantalla.get('trust'):
+        return None
+    from plotspace.core import bandeja
+    for op in pantalla.get('opciones') or []:
+        if bandeja._TRUST_SI_RE.search(op.get('texto') or ''):
+            return bandeja.plan_respuesta(op.get('tecla'))
+    return None
+
+
+async def _teclear_plan(terminal_id: int, plan: list) -> None:
+    for i, (clase, valor) in enumerate(plan):
+        if i:
+            await asyncio.sleep(0.15)
+        if clase == 'texto':
+            await asyncio.to_thread(backend().enviar_texto, terminal_id, valor)
+        else:
+            await asyncio.to_thread(backend().enviar_tecla, terminal_id, valor)
+
+
 async def _esperar_agente_listo(terminal_id: int, timeout: float = 30.0) -> bool:
-    """Espera a que el agente esté listo para recibir input.
-    Detecta el trust prompt de Claude Code y lo auto-acepta.
-    Devuelve True cuando ve el prompt activo del agente."""
+    """Espera a que el CLI esté en su PROMPT DE ENTRADA. True si llegó.
+
+    Listo = la fase de agent_watch dice que arrancó (idle/trabajando) Y la
+    pantalla no es un menú ni una pantalla de configuración: un pane quieto en
+    el selector de tema del primer arranque está «idle» para la fase, y la
+    tarea pegada ahí elegía un tema y se perdía (B1). El trust de Claude Code
+    se acepta solo (Jarvis lanzó al agente en un proyecto que la persona
+    abrió); cualquier otra pantalla es de la persona: se espera."""
+    from plotspace.core import bandeja
     session = f'jarvis_{terminal_id}'
-    inicio = asyncio.get_event_loop().time()
+    loop = asyncio.get_event_loop()
+    inicio = loop.time()
     trust_resuelto = False
-
-    # Patrones del trust prompt de Claude Code v2.1.x. Cualquiera de estos
-    # indica que estamos parados en el prompt de "¿confiás en esta carpeta?".
-    TRUST_PATTERNS = (
-        'quick safety check',
-        'trust this folder',
-        'do you trust',
-        'trust the files',
-        'is this a project you',
-        'yes, i trust',
-    )
-    # Patrones de banner: quedan como RESPALDO, no como señal principal. Atar
-    # la detección al render del CLI es lo que dejó ciego al parseo de panes
-    # (cambia cada versión y se rompe sin que nadie se entere).
-    READY_PATTERNS = (
-        'bypass permissions on',
-        'shift+tab to cycle',
-        '/model to change',
-    )
-
-    while asyncio.get_event_loop().time() - inicio < timeout:
+    while loop.time() - inicio < timeout:
         await asyncio.sleep(1.0)
-
-        # Señal PRINCIPAL: la máquina de agent_watch, que no depende de ningún
-        # texto — se calcula del movimiento del pane. Cuando el CLI arrancó y se
-        # asentó (o ya está produciendo), está para recibir.
+        texto = await backend().capturar_async(terminal_id, None, unir=True)
+        pant = bandeja.pantalla_bloqueante(texto)
+        if pant:
+            plan = None if trust_resuelto else plan_aceptar_trust(pant)
+            if plan:
+                print(f'[ready] {session}: trust de la carpeta, eligiendo «Yes, I trust»')
+                await _teclear_plan(terminal_id, plan)
+                trust_resuelto = True
+                await asyncio.sleep(2.5)  # que Claude inicialice tras el trust
+            continue
         try:
             from plotspace.core import agent_watch
             if listo_segun_fase(agent_watch._estados.get(terminal_id)):
-                print(f'[ready] {session}: listo por fase de agent_watch')
+                print(f'[ready] {session}: listo (fase de agent_watch, en su prompt)')
                 await asyncio.sleep(1.5)
                 return True
         except Exception:
             pass
-
-        # Capturar las últimas líneas del pane (por el motor: en Windows no
-        # hay tmux y sin esto el arranque de cada agente se colgaba esperando
-        # un prompt que nunca podía ver).
-        texto = (await backend().capturar_async(terminal_id, 40)).lower()
-
-        # Trust prompt: la opción 1 ya viene seleccionada por default ("Yes, I
-        # trust this folder ✓"), así que basta con Enter para confirmar.
-        if not trust_resuelto and any(p in texto for p in TRUST_PATTERNS):
-            print(f'[ready] {session}: trust prompt detectado, mandando Enter')
-            backend().enviar_tecla(terminal_id, 'Enter')
-            trust_resuelto = True
-            await asyncio.sleep(2.5)  # esperar que Claude inicialice tras el trust
-            continue
-
-        if any(p in texto for p in READY_PATTERNS):
-            # Margen extra: aún viendo el banner, Claude Code puede tardar
-            # 1-2s en aceptar input via tmux send-keys.
+        if any(p in (texto or '').lower() for p in _READY_PATTERNS):
+            # Aún viendo el banner, Claude Code puede tardar 1-2 s en aceptar input.
             print(f'[ready] {session}: agente listo, dando 2s de gracia antes del send')
             await asyncio.sleep(2.0)
             return True
-
-    print(f'[ready] {session}: timeout, voy a intentar el send igual')
+    print(f'[ready] {session}: timeout esperando el prompt del CLI')
     return False
 
 
@@ -1402,24 +1424,58 @@ async def _lanzar_agente_con_tarea(project_id: int, terminal: dict, tarea: str,
                  archivos=len(archivos or []))
 
 
+async def _avisar_chat(project_id: int, es: str, en: str) -> None:
+    """Un mensaje de Jarvis en el chat del proyecto (WS orquestador_mensaje)."""
+    try:
+        from plotspace.core.events import broadcaster
+        await broadcaster.broadcast(project_id, {"type": "orquestador_mensaje",
+                                                 "message": L(es, en)})
+    except Exception:
+        pass
+
+
 async def _entregar_tarea_cuando_listo(project_id: int, terminal_id: int,
                                        nombre: str, texto: str) -> bool:
-    """Espera a que el CLI esté listo (auto-acepta el trust prompt) y le pega
-    la tarea. Si no llega, avisa en el chat. Devuelve si se entregó."""
-    await _esperar_agente_listo(terminal_id, timeout=30.0)
+    """Espera a que el CLI esté en su prompt (acepta solo el trust de Claude
+    Code) y le pega la tarea. Devuelve si se entregó.
+
+    Si el CLI está en una pantalla que termina la persona (tema, login,
+    bypass…), el chat lo dice YA («Claude Code #2 está en su pantalla de
+    configuración — terminala ahí primero») y la tarea espera hasta
+    ESPERA_PANTALLA_S; si no llega, el chat dice que NO se entregó. Antes se
+    pegaba igual y Jarvis contestaba «On it» con la tarea perdida (B1)."""
+    quien = nombre or f'#{terminal_id}'
+    listo = await _esperar_agente_listo(terminal_id, timeout=30.0)
+    if not listo:
+        pant = await _pantalla_que_bloquea(terminal_id, crudo=False)
+        if pant:
+            from plotspace.core.bandeja import motivo_bloqueo
+            await _avisar_chat(
+                project_id,
+                f"⚠️ {motivo_bloqueo(pant, quien)}. Le paso la tarea apenas llegue a su prompt.",
+                f"⚠️ {motivo_bloqueo(pant, quien)}. I'll hand it the task as soon as it "
+                "reaches its prompt.")
+            if not await _esperar_agente_listo(terminal_id, timeout=ESPERA_PANTALLA_S):
+                await _avisar_chat(
+                    project_id,
+                    f"⚠️ No le entregué la tarea a {quien}: su CLI nunca llegó a su prompt. "
+                    "Pedímela de nuevo cuando esté listo.",
+                    f"⚠️ I didn't deliver the task to {quien}: its CLI never reached its "
+                    "prompt. Ask me again once it's ready.")
+                await _avisar_agentes(project_id)
+                return False
     ok = (await send_to_agent(terminal_id, texto)) is not False
     if not ok:
-        try:
-            from plotspace.core.events import broadcaster
-            await broadcaster.broadcast(project_id, {
-                "type": "orquestador_mensaje",
-                "message": L(f"⚠️ No pude entregarle la tarea a {nombre or f'#{terminal_id}'} "
-                             "(su sesión no responde).",
-                             f"⚠️ I couldn't deliver the task to {nombre or f'#{terminal_id}'} "
-                             "(its session isn't responding)."),
-            })
-        except Exception:
-            pass
+        por_que = _motivos_no_entrega.pop(terminal_id, '')
+        if por_que:
+            await _avisar_chat(project_id,
+                               f"⚠️ No le entregué la tarea: {por_que}.",
+                               f"⚠️ I didn't deliver the task: {por_que}.")
+        else:
+            await _avisar_chat(project_id,
+                               f"⚠️ No pude entregarle la tarea a {quien} (su sesión no responde).",
+                               f"⚠️ I couldn't deliver the task to {quien} (its session "
+                               "isn't responding).")
     await _avisar_agentes(project_id)
     return ok
 
@@ -1487,20 +1543,56 @@ async def procesar_task_event_interno(terminal_id: int, event: str, project_id: 
     })
 
 
-async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False) -> bool:
+# tid → por qué la última entrega NO se hizo (la pantalla del CLI no era su
+# prompt). Quien llamó a send_to_agent lo lee con .pop() para decirlo en el chat.
+_motivos_no_entrega: dict = {}
+
+
+async def _pantalla_que_bloquea(terminal_id: int, crudo: bool):
+    """La pantalla del CLI si NO se le puede pegar el texto, o None. Captura
+    fresca (lo visible): agent_watch puede ir un tick atrasado. Un menú
+    numerado deja pasar una respuesta cruda ("2") pero no una tarea."""
+    try:
+        from plotspace.core import bandeja
+        texto = await backend().capturar_async(terminal_id, None, unir=True)
+        pant = bandeja.pantalla_bloqueante(texto)
+    except Exception:
+        return None                       # sin dato: falla abierta (como antes)
+    if not pant:
+        return None
+    if crudo and pant.get('tipo') not in ('setup', 'seleccion', 'continuar'):
+        return None
+    return pant
+
+
+async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False,
+                        registrar: bool = True) -> bool:
     """Envía un texto al agente via tmux (paste). Devuelve True SOLO si el
     pegado llegó al pane (los callers que no lo necesitan lo ignoran).
 
-    `crudo=True` (respuesta a una pregunta en pantalla): el texto va tal cual,
-    sin el "Lee tu CLAUDE.md…" y con UN solo Enter — el segundo Enter a
-    ciegas podía confirmar la opción por defecto de la siguiente pregunta."""
-    if not crudo:
+    Sin prefijos: cada CLI ya carga solo su CLAUDE.md/AGENTS.md (el viejo «Lee
+    tu CLAUDE.md primero» costaba una lectura entera del archivo por entrega).
+
+    `crudo=True` (respuesta a una pregunta en pantalla): el texto va tal cual
+    y con UN solo Enter — el segundo Enter a ciegas podía confirmar la opción
+    por defecto de la siguiente pregunta.
+    `registrar=False`: no es la TAREA de la terminal (el digest del mailbox):
+    no pisa lo que el orquestador ve como «tarea».
+
+    Si el CLI no está en su prompt de entrada (selector de tema, trust, un
+    menú) no se pega NADA y devuelve False; el porqué queda en
+    `_motivos_no_entrega[terminal_id]`."""
+    pant = await _pantalla_que_bloquea(terminal_id, crudo)
+    if pant:
+        from plotspace.core.bandeja import motivo_bloqueo
         try:
-            from plotspace.core import orq_contexto
-            orq_contexto.registrar_envio(terminal_id, mensaje)
+            nombre = await asyncio.to_thread(_nombre_terminal, terminal_id)
         except Exception:
-            pass
-        mensaje = f'Lee tu CLAUDE.md primero. Luego: {mensaje}'
+            nombre = f'#{terminal_id}'
+        _motivos_no_entrega[terminal_id] = motivo_bloqueo(pant, nombre)
+        print(f'[send_to_agent] jarvis_{terminal_id}: no está en su prompt '
+              f'({pant.get("tipo")}: {pant.get("pregunta", "")[:60]}) — no pego nada')
+        return False
     session = f'jarvis_{terminal_id}'
     print(f'[send_to_agent] → {session}: {mensaje[:100]}')
 
@@ -1546,6 +1638,12 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False) -> 
 
     if not pegado:
         return False   # nada llegó al agente: no registrar un SENT que no ocurrió
+    if registrar and not crudo:
+        try:
+            from plotspace.core import orq_contexto
+            orq_contexto.registrar_envio(terminal_id, mensaje)
+        except Exception:
+            pass
 
     # Registrar en task_events con el project_id REAL de la terminal (antes se
     # insertaba 0 fijo → filas corruptas que no matcheaban ningún proyecto).
