@@ -1,0 +1,197 @@
+_estados: dict = {}  # terminal_id → estado de la máquina
+_fin_pendiente: dict = {}  # terminal_id → (desde_monotonic, hash_pane): 'terminé' a confirmar
+
+
+async def _capture_pane(terminal_id: int) -> str:
+    """Pane tmux vía la captura COMPARTIDA con cache: una sola captura por terminal por tick sirve
+    a los tres pollers (antes cada uno forkeaba su propio capture-pane). Es el mismo bloque que el
+    viejo `-S -120`; el estado/keyword se evalúa sobre la COLA, así que ver un poco más de scrollback
+    es inocuo (la detección de TASK_DONE es un monitor APARTE y no pasa por acá)."""
+    return await pane_capture.capturar(terminal_id, ttl=TTL_CAPTURA_PROPIA)
+
+
+async def poller_agentes():
+    """Background task: nunca crashea el servidor (patrón STATE.md)."""
+    while True:
+        await asyncio.sleep(INTERVALO_S)
+        try:
+            await _ciclo()
+        except Exception as e:
+            print(f'[agent-watch] Error en ciclo: {e}')
+
+
+def _rows_activas():
+    conn = get_db()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            'SELECT id AS tid, nombre AS tnombre, project_id AS pid, '
+            'tipo_ia AS tipo_ia, fecha_creacion AS creada '
+            'FROM terminals WHERE activa = 1'
+        )
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+async def reconciliar_al_boot():
+    """Siembra `_estados` desde los panes VIVOS al arrancar el server (una sola
+    vez, en el startup). Sin esto, tras un reload por actualización una terminal
+    que YA venía trabajando se recreaba en 'arrancando' y quedaba atrapada (ver
+    sembrar_estado) → la Live/las cards la daban por idle. Detecta "activa"
+    comparando DOS capturas separadas (un pane que trabaja redibuja su spinner
+    ~cada 1s → cambia); siembra 'trabajando' a esas y 'idle' al resto, y emite
+    agente_trabajando (para el cliente que reconecta; el handshake 'hola' también
+    lleva la lista, así que no depende del timing del broadcast). Best-effort:
+    nunca rompe el startup."""
+    try:
+        rows = await asyncio.to_thread(_rows_activas)
+        if not rows:
+            return
+        # Dos capturas frescas (ttl=0 fuerza captura real, no cache) separadas lo
+        # suficiente para que el spinner de una CLI activa cambie con seguridad.
+        cap1 = await asyncio.gather(*[pane_capture.capturar(r['tid'], ttl=0) for r in rows])
+        await asyncio.sleep(1.3)
+        cap2 = await asyncio.gather(*[pane_capture.capturar(r['tid'], ttl=0) for r in rows])
+        ahora_mono = time.monotonic()
+        ahora_wall = time.time()
+        trabajando = []
+        for row, t1, t2 in zip(rows, cap1, cap2):
+            tid = row['tid']
+            activo = bool(t1) and bool(t2) and _norm_pane(t1) != _norm_pane(t2)
+            edad = edad_desde_creacion(row.get('creada'), ahora_wall)
+            _estados[tid] = sembrar_estado(activo, hash(_norm_pane(t2)), edad, ahora_mono)
+            if activo:
+                trabajando.append(row)
+        for row in trabajando:
+            await broadcaster.broadcast(row['pid'], {
+                'type': 'agente_trabajando',
+                'terminal_id': row['tid'],
+                'terminal_nombre': row['tnombre'],
+            })
+        print(f'[agent-watch] boot reconcile: {len(rows)} terminales, '
+              f'{len(trabajando)} trabajando')
+    except Exception as e:
+        print(f'[agent-watch] reconciliar_al_boot falló: {e}')
+
+
+def _norm_pane(texto: str) -> str:
+    """Limpia ANSI para comparar dos capturas por CONTENIDO (no por bytes de
+    escape/cursor que cambian sin que el agente trabaje)."""
+    return _ANSI_RE.sub('', texto or '')
+
+
+async def _ciclo():
+    # DB SÍNCRONA fuera del event loop (to_thread): bajo WAL + busy_timeout, una colisión de
+    # writers bloquearía el ÚNICO loop hasta 5s (terminales/voz/chat/navegación a la vez). Este
+    # poller corre cada 1s → sin esto, cada tick mete una query sync en el loop.
+    rows = await asyncio.to_thread(_rows_activas)
+
+    # Purga: terminales eliminadas no dejan estado huérfano en memoria
+    vivas = {r['tid'] for r in rows}
+    for tid in list(_estados.keys()):
+        if tid not in vivas:
+            _estados.pop(tid, None)
+            _ultimo_keyword.pop(tid, None)
+            _ultimo_hook.pop(tid, None)
+            _fin_pendiente.pop(tid, None)       # fin a confirmar de una terminal muerta
+            _rotacion_terminal.pop(tid, None)   # cooldown de rotación por terminal
+            _descarte_logueado.pop(tid, None)   # dedupe del audit de descartes
+            _ultimo_resize.pop(tid, None)       # gracia de resize de una terminal muerta
+            # _limite_cuenta NO se purga acá: está keyado por account_id (no por
+            # terminal) y se auto-expira por LIMITE_CUENTA_TTL_S.
+
+    if not rows:
+        return   # sin terminales activas: nada que pollear (CPU idle ≈ 0)
+
+    # Capturas EN PARALELO: antes era un await secuencial por terminal → con N
+    # terminales el ciclo tardaba N×captura y agregaba latencia constante. gather
+    # corta el wall-clock al de la captura más lenta (auditoría perf #7).
+    textos = await asyncio.gather(*[_capture_pane(r['tid']) for r in rows])
+    for row, texto in zip(rows, textos):
+        tid = row['tid']
+        if not texto:
+            continue  # tmux caído / sesión inexistente: saltear sin romper
+        # Auto-rotación de cuenta al pegar el rate-limit. ADITIVO: corre ANTES de
+        # la máquina de estados y NO la toca (ni a los sonidos). Short-circuita
+        # barato (un regex sobre la cola) cuando no hay firma de límite.
+        await _quizas_rotar(row, texto)
+        st = _estados.get(tid) or estado_inicial(ts=time.monotonic())
+        if en_gracia_resize(tid):
+            # Recién redimensionada: la pantalla nueva es la línea de base (ni
+            # cambio ni quietud — la fase queda como estaba). Un «terminé» que se
+            # estaba confirmando sigue, contra la pantalla redibujada.
+            _estados[tid] = dict(st, hash=hash(texto))
+            if tid in _fin_pendiente:
+                _fin_pendiente[tid] = (_fin_pendiente[tid][0], hash(texto))
+            continue
+        nuevo, evento = transicionar(st, hash(texto))
+        # Sello de cuándo entró a la fase ACTUAL ("lleva N min trabajando"). transicionar es pura (no ve el reloj),
+        # así que el timestamp se pone acá, en la capa impura.
+        if nuevo.get('fase') != st.get('fase'):
+            nuevo['fase_desde'] = time.monotonic()
+        elif nuevo.get('fase_desde') is None:
+            nuevo['fase_desde'] = st.get('fase_desde', time.monotonic())
+        nuevo = actualizar_esperando(nuevo, evento, texto)
+        _estados[tid] = nuevo
+        if evento == 'trabajando':
+            # El agente retomó actividad: el frontend apaga el aura de esa
+            # card. Sin supresión ni gracia (apagar de más es inocuo). Y cancela
+            # cualquier 'terminé' que estuviera confirmándose (no terminó).
+            _fin_pendiente.pop(tid, None)
+            await broadcaster.broadcast(row['pid'], {
+                'type': 'agente_trabajando',
+                'terminal_id': tid,
+                'terminal_nombre': row['tnombre'],
+            })
+            continue
+
+        # ¿Hay un 'terminé' PENDIENTE de confirmar? (la máquina ya vio quietud en
+        # un poll anterior). Solo suena si el pane siguió IGUAL CONFIRMACION_FIN_S;
+        # si volvió a cambiar (el agente retomó tras un commit/pausa), se cancela.
+        pend = _fin_pendiente.get(tid)
+        if pend is not None:
+            accion = confirmar_fin(pend, hash(texto), time.monotonic())
+            if accion == 'esperar':
+                continue
+            _fin_pendiente.pop(tid, None)
+            if accion == 'emitir' and not suprimido(tid):
+                await broadcaster.broadcast(row['pid'], {
+                    'type': 'agente_termino',
+                    'terminal_id': tid,
+                    'terminal_nombre': row['tnombre'],
+                })
+                print(f'[agent-watch] agente_termino en terminal {tid} (confirmado)')
+            continue
+
+        if evento != 'evaluar' or suprimido(tid) or en_gracia(nuevo):
+            # suprimido: el cierre del sentinel (o el hook Stop) ya sonó. Ver un
+            # TASK_* impreso en el pane NO silencia: si el agente no escribió el
+            # sentinel-file, este es el único aviso de que terminó.
+            continue
+        if hay_pregunta(texto):
+            # Prompt interactivo a la vista = está esperando AHORA: inmediato, sin
+            # confirmar (no es un "terminé", es "necesito respuesta").
+            await broadcaster.broadcast(row['pid'], {
+                'type': 'agente_espera',
+                'terminal_id': tid,
+                'terminal_nombre': row['tnombre'],
+            })
+            print(f'[agent-watch] agente_espera en terminal {tid}')
+        else:
+            # Candidato a 'terminé': NO suena todavía. Queda pendiente de que el
+            # pane siga quieto CONFIRMACION_FIN_S (se confirma/cancela arriba).
+            _fin_pendiente[tid] = (time.monotonic(), hash(texto))
+
+    # Anillo verde del orbe por PROYECTO (franja): recomputar el estado de trabajo
+    # de cada proyecto de este tick y avisar GLOBAL solo si CAMBIÓ (dedupe adentro).
+    # Se hace acá, sobre el estado ya actualizado, para atrapar TODAS las
+    # transiciones —incluidas las que no emiten sonido (suprimidas/keyword)— y que
+    # el anillo se apague apenas el último agente del workspace deja de trabajar.
+    for pid in {r['pid'] for r in rows}:
+        await _emitir_trabajo_proyecto(pid, rows)
+    # Purga del dedupe: proyectos sin terminales activas ya no pueden estar
+    # trabajando (evita fugas de memoria y un estado 'True' clavado).
+    _pids_vivos = {r['pid'] for r in rows}
+    for pid in [p for p in _proyecto_trabajo_last if p not in _pids_vivos]:
+        _proyecto_trabajo_last.pop(pid, None)
