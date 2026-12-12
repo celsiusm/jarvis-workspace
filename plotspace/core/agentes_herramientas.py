@@ -34,11 +34,13 @@ def _t(nombre, descripcion, props=None, req=None):
 
 
 NAVEGADOR = [
-    _t('navegador_abrir', 'Abre una dirección en TU navegador (persistente: tus sesiones iniciadas quedan).',
+    _t('navegador_abrir', 'Abre una dirección en TU navegador (persistente: tus sesiones iniciadas quedan). '
+       'Devuelve la página en texto: url, título y los elementos con su número.',
        {'url': {'type': 'string'}, 'motivo': _MOTIVO}, ['url']),
-    _t('navegador_ver', 'Mira tu navegador: devuelve una captura y la lista numerada de elementos con los que '
-       'podés interactuar. Usala antes de hacer clic o escribir.'),
-    _t('navegador_click', 'Hace clic en un elemento por su número (de navegador_ver) o en coordenadas x, y de la captura.',
+    _t('navegador_ver', 'Mira tu navegador: una captura (≤1024 px) + hasta 60 elementos numerados + el texto '
+       'visible. Las acciones ya devuelven los elementos: usala cuando necesites ver la página.'),
+    _t('navegador_click', 'Hace clic en un elemento por su número (de la última lista: navegador_ver o la respuesta '
+       'de otra acción) o en coordenadas x, y de la última captura. Devuelve dónde quedó la página.',
        {'ref': {'type': 'integer'}, 'x': {'type': 'number'}, 'y': {'type': 'number'},
         'doble': {'type': 'boolean'}, 'motivo': _MOTIVO}),
     _t('navegador_escribir', 'Escribe texto en un campo (por su número) o donde esté el foco.',

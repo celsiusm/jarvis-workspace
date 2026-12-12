@@ -5,9 +5,11 @@ NAVEGADOR (siempre disponible)
   data/agentes/<id>/navegador: lo que inicia sesión queda iniciado (como los
   bots de OpenBot / Grok Bot). El agente lo maneja con herramientas MCP
   (`navegador_abrir/ver/click/escribir/tecla/scroll/atras`): `ver` devuelve
-  una captura + la lista numerada de elementos con los que se puede
-  interactuar ([3] botón «Iniciar sesión»), y `click`/`escribir` usan ese
-  número. La persona lo mira en vivo (screencast CDP) y puede TOMAR EL
+  una captura (≤1024 px) + la lista numerada de elementos con los que se puede
+  interactuar ([3] botón «Iniciar sesión», ≤60) y ≤2000 caracteres de texto;
+  cada ACCIÓN devuelve dónde quedó y ≤30 elementos renumerados (`texto_estado`),
+  así no hace falta un `ver` por clic. `click`/`escribir` usan el número de la
+  última lista. La persona lo mira en vivo (screencast CDP) y puede TOMAR EL
   CONTROL: mientras lo tiene, las acciones del agente ESPERAN (no se
   rechazan) hasta que lo devuelva — y si la persona cambió algo, el agente
   se entera de dónde quedó en vez de actuar a ciegas. El control vuelve solo
@@ -29,12 +31,10 @@ Chromium ni Windows.
 """
 import asyncio
 import base64
-import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 import time
 from typing import Optional
 from urllib.parse import urlparse
@@ -56,8 +56,12 @@ PAGINA_TIMEOUT_S = 20         # una página que no responde en esto queda «dete
 LEASE_PANTALLA_S = 90         # un agente que dejó de usar la pantalla la suelta sola
 ESPERA_PANTALLA_S = 120       # cuánto espera un agente a que otro suelte mouse y teclado
 
+# Lo que el agente lee de la página, con DIETA (cada token de un `ver` se re-lee en
+# todo el resto del turno): ≤MAX_ELEMENTOS elementos visibles — primero los campos,
+# después botones y lo que tiene nombre, al final lo que no — en el orden de la
+# página, y ≤MAX_TEXTO_VER caracteres de texto. `total` = cuántos había visibles.
 _SNAPSHOT_JS = r"""
-() => {
+(o) => {
   const vis = (el) => {
     const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
     return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'
@@ -68,24 +72,38 @@ _SNAPSHOT_JS = r"""
     + '[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch],[role=option],[role=combobox],'
     + '[role=textbox],[role=searchbox],[contenteditable=""],[contenteditable=true],[onclick]';
   const ROL = { a: 'enlace', button: 'botón', select: 'lista', textarea: 'campo', summary: 'desplegable' };
-  const out = []; let n = 0;
+  const cands = [];
   for (const el of document.querySelectorAll(sel)) {
+    if (cands.length >= 500) break;
     if (!vis(el)) continue;
-    if (n >= 150) break;
-    n++; el.setAttribute('data-jarvis-ref', String(n));
     const tag = el.tagName.toLowerCase();
     let rol = el.getAttribute('role') || ROL[tag] || tag;
     if (tag === 'input') rol = { checkbox: 'casilla', radio: 'opción', submit: 'botón', button: 'botón' }[el.type] || 'campo';
     const nombre = (el.getAttribute('aria-label') || el.innerText || el.placeholder || el.title
-      || el.getAttribute('alt') || el.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+      || el.getAttribute('alt') || el.name || '').trim().replace(/\s+/g, ' ').slice(0, o.nombre);
     const valor = (tag === 'input' || tag === 'textarea') && el.type !== 'password' ? String(el.value || '').slice(0, 40) : '';
-    out.push({ ref: n, rol, nombre, valor });
+    const campo = rol === 'campo' || tag === 'select' || tag === 'textarea' || el.isContentEditable
+      || /^(textbox|searchbox|combobox)$/.test(el.getAttribute('role') || '');
+    const prio = campo ? 0 : !nombre ? 3 : tag === 'a' ? 2 : 1;
+    cands.push({ el, rol, nombre, valor, prio, i: cands.length });
   }
-  const texto = (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').slice(0, 4000);
+  const elegidos = cands.slice().sort((a, b) => a.prio - b.prio || a.i - b.i).slice(0, o.max).sort((a, b) => a.i - b.i);
+  const out = elegidos.map((c, k) => {
+    c.el.setAttribute('data-jarvis-ref', String(k + 1));
+    return { ref: k + 1, rol: c.rol, nombre: c.nombre, valor: c.valor };
+  });
+  const texto = o.texto ? (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').slice(0, o.texto) : '';
   const password = !!document.querySelector('input[type=password]');
-  return { titulo: document.title, url: location.href, elementos: out, texto, password };
+  return { titulo: document.title, url: location.href, elementos: out, total: cands.length, texto, password };
 }
 """
+MAX_ELEMENTOS = 60            # en un navegador_ver
+MAX_TEXTO_VER = 2000          # caracteres del texto visible en un navegador_ver
+MAX_ELEMENTOS_ACCION = 30     # en el estado que devuelve una acción (click, escribir, …)
+MAX_ANCHO_VER = 1024          # la captura de navegador_ver (JPEG): ≤ este ancho
+CALIDAD_VER = 55
+_OPC_VER = {'max': MAX_ELEMENTOS, 'texto': MAX_TEXTO_VER, 'nombre': 80}
+_OPC_ACCION = {'max': MAX_ELEMENTOS_ACCION, 'texto': 0, 'nombre': 60}
 
 # Lo mínimo para saber si la página necesita a la persona (al cargar).
 _NECESIDAD_JS = r"""
@@ -108,22 +126,54 @@ def _fondo(coro) -> asyncio.Task:
 # ─── Puras ────────────────────────────────────────────────────────────────────
 
 
+def _lineas_elementos(snap: dict) -> list:
+    out = []
+    for e in snap.get('elementos') or []:
+        nombre = f' «{e["nombre"]}»' if e.get('nombre') else ''
+        valor = f' = "{e["valor"]}"' if e.get('valor') else ''
+        out.append(f'[{e["ref"]}] {e.get("rol") or "?"}{nombre}{valor}')
+    return out
+
+
+def _cuantos(snap: dict) -> str:
+    n, total = len(snap.get('elementos') or []), int(snap.get('total') or 0)
+    return f' ({n} de {total} visibles; scrolleá o mirá con navegador_ver para ver más)' if total > n else ''
+
+
 def texto_snapshot(snap: dict) -> str:
     """La página como la lee el agente: título, url, elementos numerados, texto."""
     lineas = [f'Página: {snap.get("titulo") or "(sin título)"} — {snap.get("url") or ""}', '']
-    els = snap.get('elementos') or []
+    els = _lineas_elementos(snap)
     if els:
-        lineas.append('Elementos con los que podés interactuar (usá el número en navegador_click / navegador_escribir):')
-        for e in els:
-            nombre = f' «{e["nombre"]}»' if e.get('nombre') else ''
-            valor = f' = "{e["valor"]}"' if e.get('valor') else ''
-            lineas.append(f'[{e["ref"]}] {e.get("rol") or "?"}{nombre}{valor}')
+        lineas.append('Elementos con los que podés interactuar (usá el número en navegador_click / '
+                      f'navegador_escribir){_cuantos(snap)}:')
+        lineas += els
     else:
         lineas.append('No hay elementos interactivos visibles.')
     texto = (snap.get('texto') or '').strip()
     if texto:
         lineas += ['', 'Texto visible:', texto]
     return '\n'.join(lineas)
+
+
+def texto_estado(snap: dict, hecho: str) -> str:
+    """Lo que devuelve una ACCIÓN (abrir, click, escribir, tecla, scroll, atrás): qué
+    pasó + dónde quedó + los elementos (pocos, sin texto ni captura). Así el agente
+    no necesita un navegador_ver después de cada acción; los números válidos son
+    siempre los de la ÚLTIMA lista."""
+    lineas = [f'{hecho} Ahora: {snap.get("url") or ""} — «{snap.get("titulo") or "(sin título)"}».']
+    els = _lineas_elementos(snap)
+    if els:
+        lineas.append(f'Elementos (los números valen para la próxima acción){_cuantos(snap)}:')
+        lineas += els
+    else:
+        lineas.append('No hay elementos interactivos visibles.')
+    return '\n'.join(lineas)
+
+
+def escala_ver(ancho: float) -> float:
+    """La escala de la captura de navegador_ver para que no pase de MAX_ANCHO_VER."""
+    return round(min(1.0, MAX_ANCHO_VER / max(1.0, float(ancho or 1))), 4)
 
 
 def sitio_de(url: str) -> str:
@@ -681,6 +731,7 @@ class NavegadorAgente:
         self.caida = False                  # la pestaña se colgó o crasheó
         self.necesita: Optional[dict] = None  # {tipo: verificacion|login, motivo} de la página actual
         self._enganchadas: set = set()      # id() de las páginas con sus eventos ya puestos
+        self._escala = escala_ver(ANCHO)    # la de la última captura de navegador_ver (x, y del modelo)
 
     @property
     def dir_perfil(self) -> str:
@@ -1109,8 +1160,7 @@ class NavegadorAgente:
                 and self.dialogo:
             return self.texto_dialogo()
         await self._calma()
-        return f'Abrí {self.page.url} — «{await self.page.title()}». Usá navegador_ver para mirarla.' \
-            + self._nota_necesidad()
+        return await self._estado('Abrí la página.')
 
     async def _calma(self):
         try:
@@ -1130,6 +1180,39 @@ class NavegadorAgente:
         return ('\n⚠ Esta página pide iniciar sesión y vos no tenés las credenciales: ya le avisé a la '
                 'persona en el chat para que tome el control e inicie sesión. No inventes datos.')
 
+    async def _estado(self, hecho: str) -> str:
+        """El estado corto tras una acción (texto_estado): url, título y ≤30
+        elementos renumerados. Si la página no contesta, sólo lo hecho."""
+        if self.dialogo:
+            return self.texto_dialogo()
+        try:
+            snap = await asyncio.wait_for(self.page.evaluate(_SNAPSHOT_JS, _OPC_ACCION), 8)
+        except Exception:
+            if self.dialogo:
+                return self.texto_dialogo()
+            return f'{hecho} Ahora: {self._url()}. Mirá con navegador_ver.'
+        return texto_estado(snap, hecho) + self._nota_necesidad()
+
+    async def _captura_ver(self) -> tuple:
+        """(jpeg base64, ancho, alto) de lo visible, achicado a ≤MAX_ANCHO_VER de ancho
+        (CDP con `clip.scale`; el clip va en coordenadas del documento). Las x, y
+        que mande el modelo se re-escalan con `self._escala` en click."""
+        cdp = await self.page.context.new_cdp_session(self.page)
+        try:
+            vv = (await cdp.send('Page.getLayoutMetrics'))['cssVisualViewport']
+            w, h = float(vv['clientWidth']), float(vv['clientHeight'])
+            esc = escala_ver(w)
+            r = await cdp.send('Page.captureScreenshot', {
+                'format': 'jpeg', 'quality': CALIDAD_VER,
+                'clip': {'x': vv['pageX'], 'y': vv['pageY'], 'width': w, 'height': h, 'scale': esc}})
+        finally:
+            try:
+                await cdp.detach()
+            except Exception:
+                pass
+        self._escala = esc
+        return r['data'], round(w * esc), round(h * esc)
+
     async def ver(self) -> tuple:
         """(jpeg_b64 | None, texto). Con un diálogo abierto no se puede mirar
         la página: devuelve sólo el texto del diálogo."""
@@ -1137,8 +1220,8 @@ class NavegadorAgente:
         if self.dialogo:
             return None, self.texto_dialogo()
         try:
-            snap = await asyncio.wait_for(self.page.evaluate(_SNAPSHOT_JS), PAGINA_TIMEOUT_S)
-            img = await asyncio.wait_for(self.page.screenshot(type='jpeg', quality=CALIDAD), PAGINA_TIMEOUT_S)
+            snap = await asyncio.wait_for(self.page.evaluate(_SNAPSHOT_JS, _OPC_VER), PAGINA_TIMEOUT_S)
+            img, w, h = await asyncio.wait_for(self._captura_ver(), PAGINA_TIMEOUT_S)
         except asyncio.TimeoutError:
             if self.dialogo:
                 return None, self.texto_dialogo()
@@ -1147,7 +1230,8 @@ class NavegadorAgente:
                                'una pestaña nueva) y le avisé a la persona.')
         self._marcar_necesidad(snap.get('url') or self._url(), snap.get('titulo') or '',
                                snap.get('texto') or '', bool(snap.get('password')))
-        return base64.b64encode(img).decode('ascii'), texto_snapshot(snap) + self._nota_necesidad()
+        return img, (texto_snapshot(snap) + f'\n\nCaptura de {w}×{h}: las x, y de navegador_click son las de '
+                     'esta captura.' + self._nota_necesidad())
 
     async def captura(self) -> Optional[str]:
         """Una captura rápida para los recibos (None si no se puede ahora)."""
@@ -1170,13 +1254,15 @@ class NavegadorAgente:
                 raise RuntimeError(f'El elemento [{ref}] ya no está: mirá de nuevo con navegador_ver.')
             hecho = await self._accion((loc.dblclick if doble else loc.click)(timeout=8000))
         elif x is not None and y is not None:
-            hecho = await self._accion(self.page.mouse.click(float(x), float(y), click_count=2 if doble else 1))
+            k = self._escala or 1.0                 # de la captura (achicada) a la página
+            hecho = await self._accion(self.page.mouse.click(float(x) / k, float(y) / k,
+                                                              click_count=2 if doble else 1))
         else:
             raise RuntimeError('Falta el número del elemento (ref) o las coordenadas x, y.')
         if hecho is None and self.dialogo:
             return self.texto_dialogo()
         await self._calma()
-        return f'Clic hecho. Ahora: {self.page.url} — «{await self.page.title()}».'
+        return await self._estado('Clic hecho.')
 
     async def escribir(self, texto: str, ref=None, enter=False) -> str:
         await self.asegurar()
@@ -1195,14 +1281,14 @@ class NavegadorAgente:
         if enter and await self._accion(self.page.keyboard.press('Enter')) is None and self.dialogo:
             return self.texto_dialogo()
         await self._calma()
-        return f'Escribí {len(texto)} caracteres{" y apreté Enter" if enter else ""}.'
+        return await self._estado(f'Escribí {len(texto)} caracteres{" y apreté Enter" if enter else ""}.')
 
     async def tecla(self, combo: str) -> str:
         await self.asegurar()
         if await self._accion(self.page.keyboard.press(tecla_playwright(combo))) is None and self.dialogo:
             return self.texto_dialogo()
         await self._calma()
-        return f'Apreté {combo}.'
+        return await self._estado(f'Apreté {combo}.')
 
     async def scroll(self, direccion: str = 'abajo', cantidad: int = 1) -> str:
         await self.asegurar()
@@ -1210,14 +1296,14 @@ class NavegadorAgente:
         await self.page.mouse.move(ANCHO / 2, ALTO / 2)
         await self.page.mouse.wheel(0, dy)
         await asyncio.sleep(0.3)
-        return 'Scroll hecho.'
+        return await self._estado('Scroll hecho.')
 
     async def atras(self) -> str:
         await self.asegurar()
         if await self._accion(self.page.go_back(wait_until='domcontentloaded', timeout=15000)) is None \
                 and self.dialogo:
             return self.texto_dialogo()
-        return f'Volví a {self.page.url}.'
+        return await self._estado('Volví atrás.')
 
     def sitio(self) -> str:
         try:

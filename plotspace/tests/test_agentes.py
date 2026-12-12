@@ -496,6 +496,14 @@ def test_pc_puras():
     assert 'Página: GitHub — https://github.com/login' in t
     assert '[1] campo «Usuario» = "ana"' in t and '[2] botón «Entrar»' in t and 'Iniciá sesión' in t
     assert 'No hay elementos' in PC.texto_snapshot({'elementos': []})
+    # Dieta: los que no entraron se cuentan; el estado tras una acción es corto y sin texto
+    t = PC.texto_snapshot({**snap, 'total': 140})
+    assert '2 de 140' in t and 'navegador_ver' in t
+    e = PC.texto_estado({**snap, 'total': 2}, 'Clic hecho.')
+    assert e.startswith('Clic hecho. Ahora: https://github.com/login — «GitHub»')
+    assert '[2] botón «Entrar»' in e and 'Iniciá sesión' not in e
+    assert PC.MAX_ELEMENTOS == 60 and PC.MAX_TEXTO_VER == 2000 and PC.MAX_ANCHO_VER == 1024
+    assert PC.escala_ver(1280) == 0.8 and PC.escala_ver(900) == 1.0
     assert PC.sitio_de('https://www.github.com/x') == 'github.com' and PC.sitio_de('nada') == ''
     assert PC.tecla_playwright('ctrl+a') == 'Control+a' and PC.tecla_playwright('enter') == 'Enter'
     assert PC.tecla_playwright('f5') == 'F5'

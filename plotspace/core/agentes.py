@@ -422,8 +422,10 @@ def sistema_de(agente: dict, directorio: str, otros: list = None, equipo: list =
     if C.parte_activa('navegador'):
         partes.append('Tenés un navegador propio que persiste (tus sesiones iniciadas quedan): usá las '
                       'herramientas navegador_* de Jarvis (abrir, ver, click, escribir, tecla, scroll). '
-                      'Mirá la página con navegador_ver antes de hacer clic. La persona puede ver tu '
-                      'navegador en vivo y tomar el control; si te dice que lo tomó, esperá.')
+                      'navegador_abrir y cada acción te devuelven dónde quedaste y los elementos con su '
+                      'número: usá esos números (valen los de la última lista). navegador_ver suma una '
+                      'captura y más elementos y texto: usala sólo cuando necesites mirar la página. La '
+                      'persona puede ver tu navegador en vivo y tomar el control; si te dice que lo tomó, esperá.')
     if agente.get('computadora') and C.parte_activa('pantalla'):
         partes.append('También podés usar la computadora de la persona con las herramientas '
                       'pantalla_* (ver, click, escribir, tecla, scroll). Usala solo cuando la '

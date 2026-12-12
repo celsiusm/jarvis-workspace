@@ -57,6 +57,15 @@ def servidor(monkeypatch, tmp_path):
     httpd.shutdown()
 
 
+def _ancho_jpeg(img: bytes) -> int:
+    i = 2
+    while i < len(img) - 9:
+        if img[i] == 0xFF and img[i + 1] in (0xC0, 0xC2):
+            return img[i + 7] * 256 + img[i + 8]
+        i += 2 + img[i + 2] * 256 + img[i + 3]
+    return 0
+
+
 def test_navegador_del_agente_de_punta_a_punta(servidor):
     async def correr():
         nav = PC.NavegadorAgente(7)
@@ -68,14 +77,26 @@ def test_navegador_del_agente_de_punta_a_punta(servidor):
             assert os.path.isdir(nav.dir_perfil)          # perfil persistente propio
             r = await nav.abrir(servidor)
             assert 'Prueba' in r and nav.sitio() == '127.0.0.1'
+            # abrir ya cuenta la página (sin captura): no hace falta un `ver` antes de actuar
+            assert '[1] campo «Tu nombre»' in r and '[2] botón «Saludar»' in r
             img, texto = await nav.ver()
             assert len(img) > 1000 and 'Página: Prueba' in texto
             assert '[1] campo «Tu nombre»' in texto and '[2] botón «Saludar»' in texto
-            await nav.escribir('Ana', ref=1)
-            await nav.click(ref=2)
+            import base64
+            assert _ancho_jpeg(base64.b64decode(img)) == PC.MAX_ANCHO_VER          # ≤1024 px de ancho
+            assert 'Captura de 1024×640' in texto
+            r = await nav.escribir('Ana', ref=1)
+            assert '«Tu nombre» = "Ana"' in r
+            r = await nav.click(ref=2)
             assert await nav.page.text_content('#r') == 'Saludos, Ana'
+            assert r.startswith('Clic hecho. Ahora:') and '[2] botón «Saludar»' in r
             with pytest.raises(RuntimeError):
                 await nav.click(ref=99)
+            # Las coordenadas son las de la captura (achicada): se re-escalan al clic.
+            await nav.page.evaluate("document.getElementById('r').textContent = 'sin saludo'")
+            caja = await nav.page.locator('button').bounding_box()
+            await nav.click(x=(caja['x'] + 10) * 0.8, y=(caja['y'] + 10) * 0.8)
+            assert await nav.page.text_content('#r') == 'Saludos, Ana'
 
             cola = asyncio.Queue(maxsize=8)
             await nav.mirar(cola)
