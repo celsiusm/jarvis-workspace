@@ -9,7 +9,8 @@
 # What's inside: tmux + git + ffmpeg, Node 22 + Claude Code, the Python deps
 # (incl. local dictation via onnx-asr) and Playwright's Chromium for the Web
 # Preview remote browser. NO torch: nothing imports it any more (dictation runs
-# on onnx-asr / faster-whisper / Groq), and it used to add several GB.
+# on onnx-asr or Groq), and it used to add several GB. faster-whisper (the
+# optional STT_MOTOR=whisper engine) is not in the image either.
 #
 # Security when it listens on the network (it does: 0.0.0.0 inside the
 # container): whoever opens Jarvis from ANOTHER machine needs the access token.
@@ -22,7 +23,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Base: Python 3.14 (wheels exist for every dependency, incl. onnxruntime,
-# ctranslate2, av, numpy, playwright, psutil, httptools). If your registry lacks
+# numpy, playwright, psutil, httptools). If your registry lacks
 # it, python:3.13-slim works too: the code uses nothing exclusive to 3.14.
 FROM python:3.14-slim
 

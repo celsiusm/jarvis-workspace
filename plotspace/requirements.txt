@@ -15,7 +15,6 @@ ptyprocess>=0.7.0
 # funcione cuando el motor no corre sobre WSL. Los caminos viejos quedan de
 # respaldo por si psutil no está.
 psutil>=5.9.0
-aiofiles>=23.0.0
 python-multipart>=0.0.6
 httpx>=0.27.0
 python-dotenv>=1.0.0
@@ -24,9 +23,9 @@ python-dotenv>=1.0.0
 # 2026-07-09, memoria deepwork-audio-transcripcion). OJO: onnxruntime 1.24.1
 # tiene incompatibilidad documentada con onnx-asr — cualquier otra ≥1.18 sirve.
 onnx-asr[cpu,hub]>=0.11
-# STT vía de escape (STT_MOTOR=whisper): faster-whisper (CTranslate2) — sin
-# torch (menos RAM/disco y sin el segfault de libtorch bajo Py3.14).
-faster-whisper>=1.1.0
+# STT_MOTOR=whisper (the old engine) is OPTIONAL and not installed by default:
+# faster-whisper (CTranslate2) roughly doubled the install. Whoever wants it:
+#   pip install faster-whisper
 numpy>=1.24.0
 edge-tts>=6.0.0
 # Browser remoto del Web Preview (Fase 2). Es dep de runtime: sin esto,
