@@ -52,7 +52,12 @@ Backend: `plotspace/routers/agentes.py` (`/api/bots`), `routers/rutinas.py`
   agent; scrolling near the top pages back with `?antes=` keeping the view (`_masViejos`).
 - **Waiting on you:** approvals, «Acción necesaria» and an acting tool waiting for the control you took
   (`espera_control`, from `agente_estado.control`: live row «Espera que le devuelvas…» + «Devolver el
-  control»). The model list (`_cargarModelos`) lasts 10 min, is refetched on `jw-modelos` (⚙ → Modelos
+  control»). Approvals go through `P.nuevaAprobacion` / `P.finAprobacion` on `agente_aprobacion[_fin]`
+  (the list AND the `pendientes` count, on the open chat and its row) and repaint the header avatar
+  (`_pintarAvatarTope`), the send button and the dock — never patch `aprobaciones` alone. Cards of category
+  `automatizacion` (routines / asking another agent in a turn a mail, page or webhook triggered) have
+  their own titles in `P.tarjeta`. A schedule runs at most every `R.MIN_MINUTOS` (5): `cuerpo()` and the
+  server preview say why. The model list (`_cargarModelos`) lasts 10 min, is refetched on `jw-modelos` (⚙ → Modelos
   connected/removed a company) and polls while OpenCode is still listing (`error: 'cargando'`).
 - **Rules:** a pending approval card is never repainted (it would eat the click);
   user/agent text always under `data-i18n-skip` and through `P.esc`/`P.md`; new

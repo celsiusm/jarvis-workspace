@@ -27,7 +27,7 @@ plotspace/
 │   ├── correo.py    # IMAP mailboxes: providers, app password 0600 in data/conexiones/<id>/secreto (never in DB/API),
 │   │                # EXAMINE + BODY.PEEK only (never marks read), pure FETCH/mail parsing + filters
 │   ├── vigilancias.py # zero-token watcher engine: mail per connection (60 s) + page watches (public-only SSRF, hash diff);
-│   │                # avisar (notice, no model) · agente (debounced wake) · si_importa (NADA swallowed)
+│   │                # avisar (notice, no model) · agente (debounced wake) · si_importa (cheap filter first)
 │   ├── agentes_computadora.py # «Esta computadora»: parts switches (data/agentes-computadora.json) that filter
 │   │                # catalogo(), diagnose (what's missing + apt command), «Acción necesaria» cards,
 │   │                # per-turn receipts (data/agentes/<id>/recibos), screen panic stop, broadcaster listener
@@ -56,8 +56,8 @@ plotspace/
 │   │                # and the CLI hooks), system, cuentas, fs
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
-│   ├── rutinas.py        # /api/bots/{id}/rutinas|vigilancias, /api/rutinas/*, /api/correo/*, POST /hooks/{token}
-│   ├── agentes_computadora.py # /api/computadora (parts, diagnose, panic stop) + /api/bots/{id}/escritorio-propio,
+│   ├── rutinas.py        # /api/bots/{id}/rutinas, /api/rutinas/*, /api/correo/*, POST /hooks/{token}
+│   ├── agentes_computadora.py # /api/computadora (parts, diagnose, panic stop) + POST /api/bots/{id}/escritorio-propio,
 │   │                     # /navegador/dialogo|pestana, /recibos, /delegaciones (never a bare /api/bots/<word>: it
 │   │                     # collides with /api/bots/{aid} — host-level things live under /api/computadora)
 │   ├── terminals.py      # /api/terminals/* + tmux + task closure (_procesar_keyword_evento, called by the sentinel)
@@ -103,6 +103,26 @@ plotspace/
 - A routine run is ALWAYS enqueued through `agentes.motor.enviar(..., rol='rutina', meta={fuente, ejecucion_id, …})` —
   never run a turn on the side. The person's messages jump ahead of queued automated entries; nothing interrupts
   the running turn. Missed runs are `saltada`, never replayed.
+- **Only the person's turns resume the chat session.** Every other turn (routine, watcher, webhook, another agent's
+  `pedir_a_agente`) runs in a FRESH engine session (`_turno` `aparte`: no `--resume` / `--session`, its session id is
+  never saved) with the same identity + memory + instructions (+ `AVISO_APARTE` in the system prompt); its answer is
+  saved with `meta.aparte = {fuente, nombre}`. The person's next message gets `prefacio_puente` (≤3 runs, ≤1200
+  chars each, newest last; `meta.puente` on that message = how far it covered) — stdin only, the chat keeps their text.
+- Claude records the first request's system prompt (`--system-prompt-snapshot`, on by default) and `--resume`
+  replays it. `data/agentes/<id>/sesion.json` keeps the hash of what the chat session started with; when the
+  agent's identity text changed (memory, instructions, team, other agents) the turn passes
+  `--system-prompt-snapshot off` for the rest of that session — only if `agentes_motores.soporta()` finds the
+  option in the installed CLI's `--help`.
+- «Solo si importa» never wakes the agent directly: `rutinas.filtrar` runs `agentes.consulta_breve` in the
+  background (Claude: `--model haiku --safe-mode --tools ''`, no MCP, no session, neutral cwd
+  `data/agentes/<id>/filtro`; OpenCode: the agent's model, every tool off) on a bounded batch (`lote_triaje`:
+  6 KB total, 900 chars per mail). NADA → the `nada_importante` marker only; it matters → `disparar(...,
+  ejecucion=e, importa=line)` (same run record); the filter failed → the old full turn with `TRIAJE`.
+- Runaway guards: a schedule fires at most every 5 min (`MIN_INTERVALO_MIN`, `cron.intervalo_minimo`, checked by
+  `validar`, the editor preview and `rutina_crear/editar`); per agent 12 automatic runs/hour and 100/day
+  (`MAX_AUTOMATICAS_HORA/DIA`, in memory; over → `omitida` with the reason; «Ejecutar ahora» doesn't count).
+  In a turn TRIGGERED by an untrusted mail/page/webhook, `rutina_crear/editar/borrar` and `pedir_a_agente`
+  (category `automatizacion`) need approval; the person's own turns never ask for them.
 - Queue order in the chat: when the worker pops an entry that waited, `agentes.marcar_envio` stamps
   `meta.tras` (the last message id at that moment) and emits `agente_mensaje_actualizado`; the UI orders by it
   and hides ids still in `cola`. Stop (`motor.parar(aid, devolver=True)`) DELETES the entries that never ran and
@@ -113,8 +133,15 @@ plotspace/
 - «Silenciar 1 h» is server-side: `POST /api/rutinas/{rid}/silenciar {minutos}` pauses it with
   `cursor.silencio_hasta`; `vigilancias.tick` → `rutinas.reanudar_silenciadas` resumes it; DTO `silenciada_hasta`.
 - Third-party text (webhook body, mail, page) reaches the agent wrapped as DATA (`<webhook-payload>`,
-  `<correos-nuevos>`, `<cambio-de-pagina>`, closing tags escaped) and those turns force approval for acting tools
-  (`turno['terceros']`); approvals in unattended turns expire after 30 min (`EXPIRA_DESATENDIDO_S`).
+  `<correos-nuevos>`, `<cambio-de-pagina>`, `<datos>` for the filter, closing tags escaped) and those turns force
+  approval for acting tools (`turno['terceros']`); approvals in unattended turns expire after 30 min
+  (`EXPIRA_DESATENDIDO_S`).
+- Agent turns never inherit a Jarvis pane's markers (`agentes._ENV_FUERA`: `JARVIS_TERMINAL_ID`, `TMUX*`, Claude
+  Code session vars) — the swarm hooks must not fire inside them.
+- Browser tool diet (`agentes_pc`): `navegador_ver` ≤60 elements (fields first), ≤2000 chars of text, a JPEG
+  ≤1024 px wide (CDP `clip.scale`; x, y clicks are scaled back by `_escala`); acting tools return `texto_estado`
+  (url, title, ≤30 renumbered elements) — the numbers valid are always the LAST list's.
+- ⚙ → Computadora: «Tu pantalla» ships OFF (`_DEFECTO`); a key already saved in `agentes-computadora.json` wins.
 - Mail: never `select()` without `readonly=True`, never fetch without `BODY.PEEK`, never `STORE`. imaplib/httpx in
   `asyncio.to_thread`. Page watches only reach PUBLIC IPs (stricter than core/ssrf: no LAN either).
 - Secrets: the app password lives only in `data/conexiones/<id>/secreto` (0600, dir 0700); DTOs expose `clave_pista`.
