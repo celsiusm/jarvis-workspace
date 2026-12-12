@@ -18,7 +18,11 @@ zonas distintas conviven perfecto, y frenarlas reintroduciría el 32% de tráfic
 de permisos que este sistema vino a matar.
 
 Costo: el hook agrega ~157 ms a cada escritura. Es el precio de que la colisión
-no ocurra en vez de avisarla después.
+no ocurra en vez de avisarla después. FUERA de Jarvis no cuesta nada: los
+hooks se registran en el settings GLOBAL del usuario (~/.claude, ~/.qwen), así
+que TODA sesión de Claude Code de la máquina los dispara; el comando arranca
+con un test de shell puro (`[ -z "$JARVIS_TERMINAL_ID$TMUX" ]`) y sale en el
+acto sin lanzar python cuando no corre en un pane de Jarvis (R3).
 
 Reglas del instalador (aprendidas de romper cosas ajenas):
   · Idempotente: correrlo mil veces deja UNA entrada por evento.
@@ -155,7 +159,8 @@ def comando_hook(raiz_repo: str, sistema: Optional[str] = None,
     siempre (`C:\\Program Files\\...`, `C:\\Users\\Juan Pérez\\...`).
 
     `tolerante=False` = comando crudo, para CLIs que no documentan correr el
-    hook con un shell (Antigravity); el resto usa el guard de `_tolerante`.
+    hook con un shell (Antigravity); el resto usa el guard de `_tolerante`
+    (sale sin python fuera de Jarvis o sin el script).
     """
     ruta = os.path.abspath(os.path.join(raiz_repo, 'scripts', NOMBRE_SCRIPT))
     if (sistema or os.name) == 'nt':
@@ -165,17 +170,27 @@ def comando_hook(raiz_repo: str, sistema: Optional[str] = None,
     return _tolerante('python3 -S', ruta)
 
 
-def _tolerante(interprete: str, ruta: str) -> str:
-    """`test ! -f R || <interprete> R`: si el script no está, sale con 0.
+# Fuera de un pane de Jarvis no hay nada que hacer: ni JARVIS_TERMINAL_ID (lo
+# pone cada pane, `-e` de la sesión tmux) ni $TMUX (el respaldo: el hook busca
+# una sesión `jarvis_<id>`). Test de shell puro: sin fork de python.
+GUARDIA_FUERA_DE_JARVIS = '[ -z "$JARVIS_TERMINAL_ID$TMUX" ]'
 
-    Sin esto, un script borrado hace que Python salga con código 2 ("can't
-    open file"), y en UserPromptSubmit el código 2 BLOQUEA el prompt: el
-    usuario no puede mandar ni un mensaje (2026-09-25, server arrancado una
-    vez desde una copia en /tmp que después se borró). Si el script existe,
-    su código de salida pasa intacto. Solo Unix: ahí el CLI corre el hook
-    con `sh -c`."""
+
+def _tolerante(interprete: str, ruta: str) -> str:
+    """`[ fuera de Jarvis ] || test ! -f R || <interprete> R`.
+
+    · Fuera de un pane de Jarvis sale con 0 sin lanzar python: el hook está en
+      el settings GLOBAL y si no, cada sesión de Claude Code de la máquina
+      pagaba un python3 por herramienta (R3).
+    · Si el script no está, sale con 0. Sin esto, un script borrado hace que
+      Python salga con código 2 ("can't open file"), y en UserPromptSubmit el
+      código 2 BLOQUEA el prompt: el usuario no puede mandar ni un mensaje
+      (2026-09-25, server arrancado una vez desde una copia en /tmp que
+      después se borró).
+    Si el script corre, su código de salida pasa intacto. Solo Unix: ahí el
+    CLI corre el hook con `sh -c`."""
     q = shlex.quote(ruta)
-    return f'test ! -f {q} || {interprete} {q}'
+    return f'{GUARDIA_FUERA_DE_JARVIS} || test ! -f {q} || {interprete} {q}'
 
 
 def raiz_es_efimera(raiz_repo: str) -> bool:

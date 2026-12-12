@@ -18,12 +18,14 @@
 #   PreToolUse   → POST /api/swarm/check : asks BEFORE writing; if Jarvis
 #                  answers no, the tool is DENIED with the reason.
 #
-# DOCTRINE: absolute best-effort. Without JARVIS_TERMINAL_ID (claude outside
+# DOCTRINE: absolute best-effort. Outside a Jarvis pane (claude outside
 # Jarvis), without server, with timeout or with any exception → NO-OP that lets
 # it through. A hook must never stop an agent because of a problem of its own:
 # the server may be restarting right when the agent writes.
 #
-# It installs itself (plotspace/core/hooks_cli.py, idempotent, at server boot).
+# It installs itself (plotspace/core/hooks_cli.py, idempotent, at server boot)
+# in the user's GLOBAL CLI settings, behind a pure-shell guard
+# (`[ -z "$JARVIS_TERMINAL_ID$TMUX" ] || …`): outside Jarvis python never starts.
 import json
 import os
 import re
@@ -126,7 +128,6 @@ def _http_crudo(puerto, ruta, cuerpo, timeout):
 
     `Connection: close` avoids having to parse Content-Length or chunked:
     it's read until the server closes."""
-    import socket
     body = json.dumps(cuerpo).encode()
     pedido = (
         f"POST {ruta} HTTP/1.1\r\n"
@@ -379,15 +380,42 @@ def motivo_git_destructivo(comando, cwd=None):
     return None
 
 
+def tid_de_jarvis():
+    """The Jarvis terminal this hook runs in, or None outside Jarvis.
+
+    Every Jarvis pane carries JARVIS_TERMINAL_ID (tmux `-e`). Fallback, only
+    inside tmux: the pane's session is named `jarvis_<id>`."""
+    tid = (os.environ.get("JARVIS_TERMINAL_ID") or "").strip()
+    if tid:
+        return tid if tid.isdigit() else None
+    if not os.environ.get("TMUX"):
+        return None
+    import subprocess
+    argv = ["tmux", "display-message", "-p"]
+    if os.environ.get("TMUX_PANE"):
+        argv += ["-t", os.environ["TMUX_PANE"]]
+    try:
+        r = subprocess.run(argv + ["#{session_name}"], capture_output=True,
+                           text=True, timeout=2)
+    except Exception:
+        return None
+    m = re.match(r"jarvis_(\d+)$", (r.stdout or "").strip())
+    return m.group(1) if m else None
+
+
 def main():
-    tid = os.environ.get("JARVIS_TERMINAL_ID")
-    if not tid:
-        return                      # claude outside Jarvis → no-op
+    tid = tid_de_jarvis()
     try:
         payload = json.load(sys.stdin)
     except Exception:
         return
     if not isinstance(payload, dict):
+        return
+    if not tid:
+        # Outside Jarvis → no-op. Antigravity still needs its `allow` (its hook
+        # blocks the agent's loop without JSON on stdout).
+        if isinstance(payload.get("toolCall"), dict):
+            _permitir()
         return
 
     tool_name, tool_input, es_agy = datos_herramienta(payload)
