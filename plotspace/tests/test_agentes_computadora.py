@@ -53,7 +53,24 @@ def _tipos(eventos):
 
 # ─── Partes y catálogo ────────────────────────────────────────────────────────
 
+def test_tu_pantalla_viene_apagada_y_lo_elegido_se_respeta(entorno):
+    """«Tu pantalla» (el mouse y el teclado de la persona) es opt-in; navegador,
+    escritorio virtual y terminales siguen prendidos. Lo que la persona ya eligió
+    (el archivo tiene la clave) no se toca."""
+    assert C.partes() == {'navegador': True, 'pantalla': False, 'escritorio': True, 'terminales': True}
+    assert not C.parte_activa('pantalla')
+    (entorno['datos'] / 'agentes-computadora.json').write_text('{"pantalla": true, "navegador": false}')
+    C.olvidar_cache()
+    assert C.partes() == {'navegador': False, 'pantalla': True, 'escritorio': True, 'terminales': True}
+    (entorno['datos'] / 'agentes-computadora.json').write_text('{"navegador": true}')     # nunca la eligió
+    C.olvidar_cache()
+    assert C.partes()['pantalla'] is False
+    d = C.diagnostico_de(lambda b: None, {}, False)
+    assert {p['id']: p['activa'] for p in d['partes']}['pantalla'] is False
+
+
 def test_partes_persisten_y_filtran_el_catalogo(entorno, monkeypatch):
+    C.guardar_partes({'pantalla': True})                         # la persona la prendió
     assert C.partes() == {'navegador': True, 'pantalla': True, 'escritorio': True, 'terminales': True}
     monkeypatch.setattr(H, 'backend_pantalla', lambda: 'x11')
     monkeypatch.setattr(C, 'disponible', lambda p: C.parte_activa(p))
@@ -297,6 +314,7 @@ def test_turno_de_mouse_y_teclado_entre_agentes(entorno):
 
 
 def test_freno_de_panico_y_una_aprobacion_por_tarea(entorno, monkeypatch):
+    C.guardar_partes({'pantalla': True})                         # opt-in: la persona la prendió
     ev = entorno['eventos']
     m = A.motor
     a = A.crear({'nombre': 'Ana', 'computadora': True})
@@ -346,6 +364,7 @@ def test_freno_de_panico_y_una_aprobacion_por_tarea(entorno, monkeypatch):
 
 
 def test_recibo_de_la_pantalla_reusa_la_ultima_captura(entorno, monkeypatch):
+    C.guardar_partes({'pantalla': True})                         # opt-in: la persona la prendió
     a = A.crear({'nombre': 'Ana', 'computadora': True})
     aid = a['id']
     p = PC.computadoras.pantalla

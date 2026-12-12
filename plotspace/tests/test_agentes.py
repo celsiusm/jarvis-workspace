@@ -117,7 +117,9 @@ def test_listar_cuenta_no_leidos(entorno):
     assert A.listar()[0]['no_leidos'] == 0
 
 
-def test_argv_y_sistema():
+def test_argv_y_sistema(monkeypatch):
+    from plotspace.core import agentes_computadora as C
+    monkeypatch.setattr(C, '_cache', {**C._DEFECTO, 'pantalla': True})      # la persona prendió «Tu pantalla»
     ag = {'id': 3, 'nombre': 'Writer', 'modelo': 'opus', 'sesion': 'abc', 'computadora': False,
           'instrucciones': 'Sé breve', 'memoria': [{'id': 'x1', 'texto': 'usa pnpm'}]}
     sis = A.sistema_de(ag, '/tmp/w', ['Ops'])
@@ -465,6 +467,8 @@ def test_permiso_para_la_tarea(entorno):
 # ─── Herramientas ─────────────────────────────────────────────────────────────
 
 def test_catalogo_y_memoria(entorno, monkeypatch):
+    from plotspace.core import agentes_computadora as C
+    monkeypatch.setattr(C, '_cache', {**C._DEFECTO, 'pantalla': True})
     a = A.crear({'nombre': 'Ops'})
     nombres = {t['name'] for t in H.catalogo(a)}
     assert {'permiso', 'navegador_ver', 'navegador_click', 'recordar', 'pedir_a_agente'} <= nombres

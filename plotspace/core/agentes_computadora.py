@@ -1,8 +1,9 @@
 """JARVIS — «Esta computadora»: la máquina detrás de los Agentes (fase A).
 
 Como las *parts* de OpenBot (desktop · browser · agents, cada una con su
-switch): acá son cuatro partes que la persona prende o apaga en ⚙ → Agentes →
-«Esta computadora», persistidas en data/agentes-computadora.json:
+switch): acá son cuatro partes que la persona prende o apaga en ⚙ →
+Computadora, persistidas en data/agentes-computadora.json («Tu pantalla» viene
+apagada; las demás, prendidas):
 
   navegador    el Chromium propio de cada agente (navegador_*)
   pantalla     la computadora de la persona (pantalla_*; además el agente
@@ -38,7 +39,10 @@ from typing import Optional
 from plotspace.core.datadir import ruta_data
 
 PARTES = ('navegador', 'pantalla', 'escritorio', 'terminales')
-_DEFECTO = {p: True for p in PARTES}
+# «Tu pantalla» (mouse y teclado de la persona) es opt-in: la parte más riesgosa y
+# la de soporte más angosto (WSL o X11). Lo que la persona ya eligió — la clave
+# está en el archivo — se respeta; las demás partes arrancan prendidas.
+_DEFECTO = {'navegador': True, 'pantalla': False, 'escritorio': True, 'terminales': True}
 _cache: Optional[dict] = None
 
 APT_ESCRITORIO = 'sudo apt install xvfb openbox x11-utils xdotool imagemagick'
@@ -198,8 +202,10 @@ def diagnostico_de(which, entorno: dict, wsl: bool, existe=os.path.exists, activ
                       _L('Un Chromium con su perfil (sus sesiones quedan iniciadas). Lo mirás en vivo y podés tomar el control.',
                          'A Chromium with its own profile (its sign-ins persist). Watch it live and take control.')),
         'pantalla': (_L('Tu pantalla', 'Your screen'),
-                     _L('Que un agente use tu mouse y teclado. Además, cada agente necesita «Puede usar tu computadora».',
-                        'Let an agent use your mouse and keyboard. Each agent also needs «Can use your computer».')),
+                     _L('Que un agente use tu mouse y teclado. Viene apagada: prendela sólo si lo necesitás. '
+                        'Además, cada agente necesita «Puede usar tu computadora».',
+                        'Let an agent use your mouse and keyboard. Off by default: turn it on only if you need it. '
+                        'Each agent also needs «Can use your computer».')),
         'escritorio': (_L('Escritorio virtual', 'Virtual desktop'),
                        _L('Una pantalla aparte para cada agente: abre programas con ventanas sin tocar la tuya.',
                           'A separate screen for each agent: it opens windowed apps without touching yours.')),
