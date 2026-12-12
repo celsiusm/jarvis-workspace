@@ -36,6 +36,14 @@ def test_env_sin_credenciales_de_api():
     assert 'ANTHROPIC_API_KEY' in base
 
 
+def test_env_sin_la_identidad_de_un_pane_de_jarvis():
+    """Server arrancado desde una terminal de Jarvis: el orquestador no es esa
+    terminal (los hooks del enjambre le atribuirían cosas)."""
+    env = orq_cli._env_suscripcion({'PATH': '/usr/bin', 'JARVIS_TERMINAL_ID': '4',
+                                    'TMUX': '/tmp/tmux-0/default,1,0', 'TMUX_PANE': '%1'})
+    assert not {'JARVIS_TERMINAL_ID', 'TMUX', 'TMUX_PANE'} & set(env)
+
+
 # ─── Argv (la receta medida: 73s→13s con safe-mode + sin autoupdater) ────────
 
 def test_argv_receta_completa():

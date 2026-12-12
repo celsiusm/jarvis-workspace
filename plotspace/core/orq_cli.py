@@ -101,10 +101,13 @@ def error_de_resultado(resultado) -> OrqCliError:
 
 def _env_suscripcion(base: dict = None) -> dict:
     """Env del subproceso: SIN credenciales de API (fuerza el OAuth de la
-    suscripción activa) y sin ruido de red por llamada. No muta `base`."""
+    suscripción activa) y sin ruido de red por llamada. Tampoco la identidad
+    de un pane de Jarvis (si el server se arrancó desde uno): el orquestador
+    no es una terminal del enjambre. No muta `base`."""
     env = dict(os.environ if base is None else base)
     for k in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
-              'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT'):
+              'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
+              'JARVIS_TERMINAL_ID', 'TMUX', 'TMUX_PANE'):
         env.pop(k, None)
     env.update(
         DISABLE_AUTOUPDATER='1',
