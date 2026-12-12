@@ -83,6 +83,16 @@ def categoria(nombre: str) -> str:
     return 'otro'
 
 
+def categoria_de(nombre: str, entrada=None) -> str:
+    """Como `categoria`, mirando también la entrada: REANUDAR una rutina
+    (`rutina_pausar` con pausada=false) vuelve a encender trabajo automático, así
+    que en un turno que disparó un tercero pide aprobación como crearla. Pausar no."""
+    if herramienta_corta(nombre) == 'rutina_pausar' and isinstance(entrada, dict) \
+            and entrada.get('pausada') is False:
+        return AUTOMATIZACION
+    return categoria(nombre)
+
+
 def permisos_normalizados(p) -> dict:
     """Mezcla lo guardado con los valores por defecto; valores raros → defecto.
     `sitios` = hosts donde el navegador puede actuar sin preguntar («Siempre en

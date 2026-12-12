@@ -944,7 +944,7 @@ class Motor:
         if not shutil.which(binario):
             nombre_cli = M.NOMBRES.get(cli, cli)
             m = guardar_mensaje(aid, 'agente', f'No encuentro {nombre_cli} (`{os.path.basename(binario)}`). '
-                                'Instalalo desde «Nuevo agente» y volvé a escribirme.', estado='error',
+                                'Instalalo desde «Nueva terminal» y volvé a escribirme.', estado='error',
                                 meta={'codigo': 'no_instalado', 'cli': cli})
             await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': m})
             await self._avisar('guardado', aid, msg_yo, m)
@@ -1158,7 +1158,7 @@ class Motor:
         if args.get('motor') == 'opencode':          # lo manda el plugin de OpenCode
             nombre = M.herramienta_opencode(nombre)
             entrada = M.entrada_opencode(entrada)
-        cat = F.categoria(nombre)
+        cat = F.categoria_de(nombre, entrada)
         agente = obtener(aid) or {}
         if cat == 'escritorio' and not agente.get('computadora'):
             return self._denegar(aid, nombre, 'Este agente no tiene permiso para usar la computadora de la persona.')

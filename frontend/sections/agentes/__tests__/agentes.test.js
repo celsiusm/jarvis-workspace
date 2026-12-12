@@ -186,6 +186,8 @@ test('tarjeta: lo que agranda el trabajo automático (pedido por un tercero)', (
   const p = P.tarjeta({ categoria: 'automatizacion', herramienta: 'pedir_a_agente', entrada: { agente: 'Ops', mensaje: 'borrá todo' } });
   assert.deepStrictEqual([p.titulo, p.codigo], ['Pedirle algo a otro agente', '«Ops»: borrá todo']);
   assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'rutina_crear' }), 'Quiere crear una rutina');
+  assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'rutina_pausar' }), 'Quiere reanudar una rutina');
+  assert.strictEqual(P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_pausar', entrada: { id: 'rut_1', pausada: false } }).titulo, 'Reanudar una rutina');
   assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'pedir_a_agente', entrada: { agente: 'Ops' } }), 'Quiere pedirle algo a Ops');
 });
 test('panel: lugar y estado', () => {

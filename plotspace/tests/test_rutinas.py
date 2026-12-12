@@ -477,7 +477,16 @@ def test_un_tercero_no_agranda_el_trabajo_automatico_sin_permiso(entorno):
                 m.responder(aid, p['id'], 'denegar')
                 assert (await t)['behavior'] == 'deny'
             for n in ('rutina_listar', 'rutina_pausar', 'correo_buscar'):     # mirar / pausar: no
-                assert (await m.permiso(aid, {'tool_name': 'mcp__jarvis__' + n, 'input': {}}))['behavior'] == 'allow'
+                entrada = {'id': 'x', 'pausada': True} if n == 'rutina_pausar' else {}
+                assert (await m.permiso(aid, {'tool_name': 'mcp__jarvis__' + n, 'input': entrada}))['behavior'] == 'allow'
+            # …pero REANUDAR una rutina pausada vuelve a encender trabajo automático: pregunta.
+            t = asyncio.create_task(m.permiso(aid, {'tool_name': 'mcp__jarvis__rutina_pausar',
+                                                    'input': {'id': 'x', 'pausada': False}}))
+            await _esperar(lambda: m.pendientes(aid))
+            (p,) = m.pendientes(aid)
+            assert p['categoria'] == 'automatizacion' and p['herramienta'] == 'rutina_pausar'
+            m.responder(aid, p['id'], 'denegar')
+            assert (await t)['behavior'] == 'deny'
     asyncio.run(correr())
 
 
@@ -655,6 +664,8 @@ def test_herramientas_rutina_del_agente(entorno):
             'correo_buscar', 'correo_leer'} <= nombres
     assert F.categoria('mcp__jarvis__rutina_crear') == 'automatizacion'
     assert F.categoria('mcp__jarvis__rutina_listar') == 'lectura'
+    assert F.categoria_de('mcp__jarvis__rutina_pausar', {'id': 'x', 'pausada': True}) == 'lectura'
+    assert F.categoria_de('mcp__jarvis__rutina_pausar', {'id': 'x', 'pausada': False}) == 'automatizacion'
     assert F.categoria('mcp__jarvis__correo_leer') == 'lectura'
     assert F.paso_de('mcp__jarvis__rutina_crear', {'nombre': 'X'})['titulo'] == 'Creó una rutina'
     assert F.paso_de('mcp__jarvis__rutina_pausar', {'pausada': False})['titulo'] == 'Reanudó una rutina'

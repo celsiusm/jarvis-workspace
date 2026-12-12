@@ -2079,6 +2079,8 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Quiere cambiar una rutina": "Wants to change a routine",
   "Quiere borrar una rutina": "Wants to delete a routine",
   "Quiere pedirle algo a {x}": "Wants to ask {x}",
+  "Quiere reanudar una rutina": "Wants to resume a routine",
+  "Reanudar una rutina": "Resume a routine",
 });
 
 // ── W3 (2026-12): shell, voice, updater, Web Preview, Settings — self-contained block ──

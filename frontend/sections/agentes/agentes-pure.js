@@ -108,7 +108,7 @@
     if (ap.categoria === 'automatizacion') {
       if (ap.herramienta === 'pedir_a_agente') return t('Quiere pedirle algo a {x}').replace('{x}', recorte(e.agente || '', 40));
       return t({ rutina_crear: 'Quiere crear una rutina', rutina_editar: 'Quiere cambiar una rutina',
-        rutina_borrar: 'Quiere borrar una rutina' }[ap.herramienta] || 'Te pide permiso');
+        rutina_borrar: 'Quiere borrar una rutina', rutina_pausar: 'Quiere reanudar una rutina' }[ap.herramienta] || 'Te pide permiso');
     }
     return t('Te pide permiso');
   }
@@ -339,7 +339,7 @@
         // disparó un correo, una página o un webhook pregunta (core/agentes_flujo).
         const h = ap.herramienta;
         if (h === 'pedir_a_agente') { titulo = t('Pedirle algo a otro agente'); codigo = `«${e.agente || '?'}»: ${recorte(e.mensaje, 300)}`; break; }
-        titulo = t({ rutina_crear: 'Crear una rutina', rutina_editar: 'Cambiar una rutina', rutina_borrar: 'Borrar una rutina' }[h] || 'Usar una herramienta');
+        titulo = t({ rutina_crear: 'Crear una rutina', rutina_editar: 'Cambiar una rutina', rutina_borrar: 'Borrar una rutina', rutina_pausar: 'Reanudar una rutina' }[h] || 'Usar una herramienta');
         const cuando = e.cuando == null ? '' : (typeof e.cuando === 'string' ? e.cuando : JSON.stringify(e.cuando));
         codigo = [e.nombre ? `«${e.nombre}»` : (e.id || ''), recorte(cuando, 160), recorte(e.que_hacer, 200)].filter(Boolean).join(' · ');
         break;
