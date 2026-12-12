@@ -60,7 +60,7 @@ Your data, the CLI logins and the token live in the volumes, not in the image.
 ## Notes
 
 - The image includes Claude Code. Other CLIs install from the UI (the **Install**
-  pill in the terminal picker).
-- Voice dictation: set `GROQ_API_KEY` (free key) or set it from the UI; it is
-  stored in the data volume.
+  button in the New terminal list).
+- Voice dictation runs inside the container. A free Groq key (Settings → Voice, or
+  `GROQ_API_KEY`) sends it to Groq instead; the key is stored in the data volume.
 - Build the image yourself: `docker compose up -d --build`.

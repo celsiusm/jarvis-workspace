@@ -4,7 +4,8 @@ Fork, branch, PR. Keep it small.
 
 ## Setup
 
-Follow the [native install](README.md#install) (`./install.sh` from a clone, or the one-liner there), then:
+Install from a clone (see [Install](README.md#install) — `./install.sh` from the repo
+root does it all), then:
 
 ```bash
 bash scripts/setup-hooks.sh   # blocks secrets; don't skip
@@ -14,8 +15,8 @@ bash scripts/setup-hooks.sh   # blocks secrets; don't skip
 
 ```bash
 source venv/bin/activate
-python -m pytest
-node frontend/sections/**/__tests__/*.test.js
+python -m pytest plotspace/tests/ -q
+for t in $(find frontend -path '*__tests__*' -name '*.test.js' | sort); do node "$t" || break; done
 ```
 
 No build step, no linter.
@@ -23,9 +24,12 @@ No build step, no linter.
 ## Style
 
 - Frontend: vanilla HTML/CSS/JS — no frameworks, no npm
-- Colors: `var(--ob-*)`, never raw hex
+- Design: read [`frontend/shared/DESIGN.md`](frontend/shared/DESIGN.md). Colors come from
+  `var(--ob-*)` tokens, never raw hex; controls from `shared/controls.css`
 - tmux/git: synchronous `subprocess.run` (async `create_subprocess_exec` hangs)
-- After frontend edits, bump `?v=N` on the `<script>` / `<link>` in HTML
+- After frontend edits, bump `?v=N` on the `<script>` / `<link>` in
+  `frontend/shell/workspace.html`
+- New UI text is written in Spanish and translated in `frontend/shared/i18n-dict.js`
 
 ## Don't commit
 
