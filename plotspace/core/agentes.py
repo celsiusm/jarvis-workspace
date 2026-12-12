@@ -7,7 +7,10 @@ headless, una vez por turno, retomando su propia sesión:
 
     claude -p --resume <sesion> --output-format stream-json …
 
-así la conversación nunca se pierde y no se gasta API paga. Cada turno:
+así la conversación nunca se pierde y no se gasta API paga. Lo que NO escribió
+la persona (rutinas, vigilancias, webhooks, pedidos de otros agentes) corre en
+una sesión APARTE y su respuesta le llega a la persona — y al agente, con
+`prefacio_puente`, en el próximo mensaje de ella. Cada turno:
   1. el mensaje de la persona entra a la COLA del agente (FIFO: si está
      trabajando, espera su turno — «en cola»);
   2. se lanza el CLI en la carpeta del agente, con el puente MCP de Jarvis
@@ -35,6 +38,7 @@ from typing import Optional
 from plotspace.core import agentes_flujo as F
 from plotspace.core import agentes_motores as M
 from plotspace.core.database import get_db
+from plotspace.core.idioma_ui import L
 
 # ─── Identidad ────────────────────────────────────────────────────────────────
 # Doce colores (como los avatares de OpenBot) y las formas del avatar vivo.
@@ -95,7 +99,7 @@ def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> d
     if 'nombre' in datos or not parcial:
         nombre = str(datos.get('nombre') or '').strip()
         if not nombre:
-            raise ValueError('El agente necesita un nombre.')
+            raise ValueError(L('El agente necesita un nombre.', 'The agent needs a name.'))
         out['nombre'] = nombre[:MAX_NOMBRE]
     if 'instrucciones' in datos:
         out['instrucciones'] = str(datos.get('instrucciones') or '').strip()[:MAX_INSTRUCCIONES]
@@ -103,19 +107,19 @@ def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> d
     if 'cli' in datos:
         cli = str(datos.get('cli') or 'claude')
         if cli not in CLIS:
-            raise ValueError(f'Motor no soportado: {cli}')
+            raise ValueError(L(f'Motor no soportado: {cli}', f'Unsupported engine: {cli}'))
         out['cli'] = cli
         if 'modelo' not in datos and cli != cli_actual:
             out['modelo'] = M.modelo_por_defecto(cli)      # cambió de motor: su modelo de siempre
     if 'modelo' in datos:
         modelo = str(datos.get('modelo') or '').strip()
         if not M.modelo_valido(cli, modelo):
-            raise ValueError('Modelo inválido.')
+            raise ValueError(L('Modelo inválido.', 'Invalid model.'))
         out['modelo'] = modelo
     if 'equipo' in datos:
         eq = datos.get('equipo') or []
         if not isinstance(eq, list):
-            raise ValueError('El equipo tiene que ser una lista de agentes.')
+            raise ValueError(L('El equipo tiene que ser una lista de agentes.', 'The team must be a list of agents.'))
         ids = []
         for x in eq:
             try:
@@ -419,8 +423,10 @@ def sistema_de(agente: dict, directorio: str, otros: list = None, equipo: list =
     if C.parte_activa('navegador'):
         partes.append('Tenés un navegador propio que persiste (tus sesiones iniciadas quedan): usá las '
                       'herramientas navegador_* de Jarvis (abrir, ver, click, escribir, tecla, scroll). '
-                      'Mirá la página con navegador_ver antes de hacer clic. La persona puede ver tu '
-                      'navegador en vivo y tomar el control; si te dice que lo tomó, esperá.')
+                      'navegador_abrir y cada acción te devuelven dónde quedaste y los elementos con su '
+                      'número: usá esos números (valen los de la última lista). navegador_ver suma una '
+                      'captura y más elementos y texto: usala sólo cuando necesites mirar la página. La '
+                      'persona puede ver tu navegador en vivo y tomar el control; si te dice que lo tomó, esperá.')
     if agente.get('computadora') and C.parte_activa('pantalla'):
         partes.append('También podés usar la computadora de la persona con las herramientas '
                       'pantalla_* (ver, click, escribir, tecla, scroll). Usala solo cuando la '
@@ -462,23 +468,42 @@ def mcp_config(agente_id, token: str, url: str, python: str = None) -> str:
     }}})
 
 
-def argv_claude(agente: dict, sistema: str, mcp: str, binario: str = 'claude') -> list:
+def argv_claude(agente: dict, sistema: str, mcp: str, binario: str = 'claude',
+                aparte: bool = False, snapshot_off: bool = False) -> list:
+    """`aparte`: una sesión NUEVA (turnos automáticos), nunca el chat de la persona.
+    `snapshot_off`: el system prompt se arma de nuevo en cada pedido (ver
+    `_snapshot_viejo`): sin eso, `--resume` reusa el del primer turno."""
     argv = [binario, '-p',
             '--model', agente.get('modelo') or 'sonnet',
             '--verbose', '--output-format', 'stream-json', '--include-partial-messages',
             '--append-system-prompt', sistema,
             '--mcp-config', mcp,
             '--permission-prompt-tool', 'mcp__jarvis__permiso']
-    if agente.get('sesion'):
+    if agente.get('sesion') and not aparte:
         argv += ['--resume', agente['sesion']]
+        if snapshot_off:
+            argv += ['--system-prompt-snapshot', 'off']
     return argv
 
 
+# Lo que un server lanzado DESDE una terminal de Jarvis hereda de su pane: con
+# JARVIS_TERMINAL_ID (o TMUX → la sesión `jarvis_<id>`) los hooks del enjambre se
+# disparaban dentro del turno del agente (briefings, ediciones atribuidas a esa
+# terminal, el guard de commits) y los marcadores de sesión de Claude Code lo
+# confundían con un subproceso suyo.
+_ENV_FUERA = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
+              'NO_COLOR', 'FORCE_COLOR', 'NODE_DISABLE_COLORS', 'CI',
+              'JARVIS_TERMINAL_ID', 'TMUX', 'TMUX_PANE',
+              'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SESSION_ID',
+              'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_PID', 'CLAUDE_EFFORT',
+              'AI_AGENT', 'TRACEPARENT')
+
+
 def env_agente(base: dict = None) -> dict:
-    """La suscripción, nunca la API paga; el MCP puede esperar una aprobación."""
+    """La suscripción, nunca la API paga; el MCP puede esperar una aprobación.
+    Sin las marcas de un pane de Jarvis (`_ENV_FUERA`)."""
     env = dict(os.environ if base is None else base)
-    for k in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE',
-              'CLAUDE_CODE_ENTRYPOINT', 'NO_COLOR', 'FORCE_COLOR'):
+    for k in _ENV_FUERA:
         env.pop(k, None)
     env.update(DISABLE_AUTOUPDATER='1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
                MCP_TOOL_TIMEOUT=str(60 * 60 * 1000), MCP_TIMEOUT='30000')
@@ -489,6 +514,177 @@ def url_local() -> str:
     from plotspace.core.escucha import host_puerto_actuales
     _, puerto = host_puerto_actuales()
     return f'http://127.0.0.1:{puerto}'
+
+
+# ─── Sesión aparte (turnos automáticos) y el puente al chat ──────────────────
+# Una rutina, una vigilancia, un webhook o el pedido de otro agente corren en una
+# sesión NUEVA del motor (con la misma identidad, memoria e instrucciones): antes
+# retomaban el chat entero de la persona en cada corrida (todo su historial
+# re-leído por un chequeo de cron) y le dejaban los datos y los NADA adentro.
+# Lo que respondieron se ve en el chat como siempre, y el próximo mensaje de la
+# PERSONA le lleva al agente un prefacio corto con eso («contame más» funciona).
+MAX_PUENTE = 3                 # corridas que entran al prefacio (las más nuevas)
+MAX_PUENTE_CHARS = 1200        # de cada respuesta
+_NOMBRE_FUENTE = {'rutina': 'Rutina', 'webhook': 'Webhook', 'correo': 'Vigilancia de correo',
+                  'pagina': 'Vigilancia de página', 'agente': 'Pedido de'}
+AVISO_APARTE = ('Este turno es una corrida automática (una rutina, una vigilancia, un webhook o el pedido '
+                'de otro agente) en una sesión aparte: no ves tu conversación con la persona. Tu respuesta '
+                'final se muestra en su chat (y, si te lo pidió otro agente, se le entrega a él).')
+
+
+def prefacio_puente(items: list) -> str:
+    """El prefacio del mensaje de la persona: lo que respondieron las corridas
+    aparte (las últimas MAX_PUENTE, la más nueva al final, cada una recortada).
+    `items` = [{fuente, nombre, ts, texto}] en orden. '' si no hay nada."""
+    items = [x for x in (items or []) if str(x.get('texto') or '').strip()][-MAX_PUENTE:]
+    if not items:
+        return ''
+    partes = ['[Jarvis: mientras tanto corrieron trabajos automáticos en sesiones aparte (no están en esta '
+              'conversación). Lo que respondiste en cada uno, del más viejo al más nuevo:]']
+    for x in items:
+        texto = str(x['texto']).strip()
+        if len(texto) > MAX_PUENTE_CHARS:
+            texto = texto[:MAX_PUENTE_CHARS - 1] + '…'
+        cuando = str(x.get('ts') or '')[:16].replace('T', ' ')
+        cab = f'{_NOMBRE_FUENTE.get(x.get("fuente"), "Corrida")} «{x.get("nombre") or "?"}»'
+        partes.append(f'— {cab}' + (f' · {cuando}' if cuando else '') + f':\n{texto}')
+    partes.append('[Fin de lo automático. Ahora te escribe la persona:]')
+    return '\n\n'.join(partes) + '\n\n'
+
+
+def _actualizar_meta(mid, cambios: dict) -> None:
+    conn = get_db()
+    try:
+        r = conn.execute('SELECT meta FROM agente_mensajes WHERE id=?', (int(mid),)).fetchone()
+        if not r:
+            return
+        try:
+            meta = json.loads(r['meta'] or '{}')
+        except ValueError:
+            meta = {}
+        meta.update(cambios)
+        conn.execute('UPDATE agente_mensajes SET meta=? WHERE id=?', (json.dumps(meta, ensure_ascii=False), int(mid)))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def puente(aid, msg_yo: dict) -> str:
+    """El prefacio para este mensaje de la persona: las respuestas de corridas aparte
+    desde que arrancó su turno ANTERIOR (lo que ese ya llevó no se repite). Anota en
+    el mensaje hasta dónde se cubrió (`meta.puente`)."""
+    aid, mid = int(aid), int(msg_yo['id'])
+    conn = get_db()
+    try:
+        filas = conn.execute("SELECT id, rol, texto, meta, ts, estado FROM agente_mensajes WHERE agente_id=? "
+                             "AND rol IN ('yo', 'agente') ORDER BY id DESC LIMIT 400", (aid,)).fetchall()
+        tope = conn.execute('SELECT MAX(id) FROM agente_mensajes WHERE agente_id=?', (aid,)).fetchone()[0] or mid
+    finally:
+        conn.close()
+    filas = [_msg_dict(f) for f in filas]
+    previo = next((f for f in filas if f['rol'] == 'yo' and f['id'] < mid and not f['meta'].get('de')
+                   and not es_automatica(f)), None)
+    desde = max(previo['id'], int(previo['meta'].get('puente') or 0)) if previo else 0
+    items = []
+    for f in reversed(filas):
+        ap = f['meta'].get('aparte')
+        if f['rol'] == 'agente' and f['id'] > desde and ap and f['estado'] == 'ok':
+            items.append({'fuente': ap.get('fuente'), 'nombre': ap.get('nombre'), 'ts': f['ts'], 'texto': f['texto']})
+    _actualizar_meta(mid, {'puente': int(tope)})
+    return prefacio_puente(items)
+
+
+TIMEOUT_BREVE_S = 180
+
+
+async def consulta_breve(agente: dict, sistema: str, prompt: str, timeout: float = TIMEOUT_BREVE_S) -> dict:
+    """Una pregunta corta al motor del agente SIN herramientas, sin MCP y sin sesión
+    (el filtro «solo si importa» de las vigilancias): Claude con un modelo chico,
+    OpenCode con el del agente. Corre en una carpeta neutra (ni el CLAUDE.md ni el
+    AGENTS.md del proyecto). Nada queda en el chat ni en la sesión del agente.
+    → {'ok': bool, 'texto': str, 'error': str}."""
+    cli = agente.get('cli') or 'claude'
+    binario = M.binario(cli)
+    if not shutil.which(binario):
+        return {'ok': False, 'texto': '', 'error': 'no_instalado'}
+    from plotspace.core import datadir
+    carpeta = datadir.ruta_data('agentes', str(int(agente['id'])), 'filtro')
+    os.makedirs(carpeta, exist_ok=True)
+    if cli == 'opencode':
+        from plotspace.core import proveedores as PV
+        instr = os.path.join(carpeta, 'sistema.md')
+        with open(instr, 'w', encoding='utf-8') as f:
+            f.write(sistema)
+        argv = M.argv_breve_opencode(agente, binario, carpeta)
+        env = M.env_opencode(env_agente(), M.config_breve_opencode(instr, PV.config_turno()), {}, carpeta)
+    else:
+        argv = M.argv_breve_claude(binario, sistema)
+        env = env_agente()
+        env['PWD'] = carpeta
+    proc = await asyncio.create_subprocess_exec(
+        *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT, cwd=carpeta, env=env, limit=8 * 1024 * 1024)
+    try:
+        salida, _ = await asyncio.wait_for(proc.communicate(str(prompt).encode('utf-8')), timeout)
+    except asyncio.TimeoutError:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.wait()
+        return {'ok': False, 'texto': '', 'error': 'timeout'}
+    lector = M.lector(cli)
+    fin = None
+    lineas = salida.decode('utf-8', 'replace').splitlines()
+    for linea in lineas:
+        for ev in lector.eventos(linea):
+            if ev['t'] == 'fin':
+                fin = ev
+    fin = fin or lector.cerrar(proc.returncode)
+    if not fin:
+        return {'ok': False, 'texto': '', 'error': ' · '.join(x.strip()[:200] for x in lineas[-3:] if x.strip())
+                or 'el CLI terminó sin responder'}
+    texto = str(fin.get('texto') or '').strip()
+    return {'ok': bool(fin['ok']), 'texto': texto if fin['ok'] else '', 'error': '' if fin['ok'] else texto}
+
+
+def _ruta_sesion(aid) -> str:
+    from plotspace.core import datadir
+    return datadir.ruta_data('agentes', str(int(aid)), 'sesion.json')
+
+
+def _huella(texto: str) -> str:
+    import hashlib
+    return hashlib.sha256(str(texto or '').encode('utf-8')).hexdigest()
+
+
+def registrar_sistema(aid, sesion: str, sistema: str) -> None:
+    """Con qué system prompt arrancó la sesión de Claude del chat (su snapshot)."""
+    ruta = _ruta_sesion(aid)
+    try:
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta, 'w', encoding='utf-8') as f:
+            json.dump({'sesion': sesion, 'sistema': _huella(sistema)}, f)
+    except OSError:
+        pass
+
+
+def _snapshot_viejo(agente: dict, sistema: str, binario: str) -> bool:
+    """¿Hay que pedirle a Claude que NO reuse el system prompt grabado? Claude Code
+    2.1 graba el del primer pedido de la conversación (`--system-prompt-snapshot`,
+    `on` por defecto) y `--resume` lo reenvía tal cual hasta compactar: la memoria
+    nueva (`recordar`), las instrucciones editadas o el equipo no llegaban nunca. Si lo
+    que sabe el agente cambió desde que arrancó esta sesión (o no se sabe), va `off`
+    — y queda así: volver a `on` reenviaría el viejo. Sin cambios sigue el snapshot,
+    que mantiene estable el caché. Sólo si el CLI tiene la opción."""
+    try:
+        with open(_ruta_sesion(agente['id']), encoding='utf-8') as f:
+            reg = json.load(f)
+    except (OSError, ValueError):
+        reg = {}
+    if isinstance(reg, dict) and reg.get('sesion') == agente.get('sesion') and reg.get('sistema') == _huella(sistema):
+        return False
+    return M.soporta(binario, '--system-prompt-snapshot')
 
 
 # ─── Motor: colas, turnos, aprobaciones ───────────────────────────────────────
@@ -646,9 +842,9 @@ class Motor:
         aid = int(aid)
         texto = str(texto or '').strip()[:MAX_MENSAJE]
         if not texto:
-            raise ValueError('El mensaje está vacío.')
+            raise ValueError(L('El mensaje está vacío.', 'The message is empty.'))
         if not obtener(aid):
-            raise LookupError('No existe ese agente.')
+            raise LookupError(L('No existe ese agente.', 'No such agent.'))
         en_cola = self.trabajando(aid)
         meta = dict(meta or {})
         if en_cola:
@@ -761,6 +957,8 @@ class Motor:
         entrada = msg_yo.get('meta') or {}
         # De dónde vino el turno: la persona, otro agente o una rutina/vigilancia.
         fuente = entrada.get('fuente') or ('agente' if entrada.get('de') else 'persona')
+        # Todo lo que NO escribió la persona corre en una sesión aparte (ver prefacio_puente).
+        aparte = fuente != 'persona'
         turno.update(inicio=inicio, mensaje_id=msg_yo['id'], parado=False, fuente=fuente,
                      confiar=bool(entrada.get('confiar')),
                      terceros=fuente in FUENTES_DE_TERCEROS and not entrada.get('confiar'))
@@ -776,17 +974,24 @@ class Motor:
                    'modelo': M.nombre_modelo(por_id[i]['modelo'])}
                   for i in (agente.get('equipo') or []) if i in por_id and i != aid]
         sistema = sistema_de(agente, directorio, otros, equipo)
-        argv, env = self._lanzamiento(agente, cli, binario, sistema)
+        if aparte:
+            sistema += '\n\n' + AVISO_APARTE
+        snapshot_off = False
+        if not aparte and cli == 'claude' and agente.get('sesion'):
+            snapshot_off = await asyncio.to_thread(_snapshot_viejo, agente, sistema, binario)
+        argv, env = self._lanzamiento(agente, cli, binario, sistema, aparte=aparte, snapshot_off=snapshot_off)
+        prompt = msg_yo['texto']
+        de = entrada.get('de')
+        if de:
+            prompt = (f'[Pedido de otro agente, «{de}». Respondé a ese pedido: tu respuesta final se le '
+                      f'entrega a él.]\n\n{prompt}')
+        elif not aparte:
+            prompt = (await asyncio.to_thread(puente, aid, msg_yo)) + prompt
         proc = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT, cwd=directorio if os.path.isdir(directorio) else None,
             env=env, limit=8 * 1024 * 1024)
         self._procs[aid] = proc
-        prompt = msg_yo['texto']
-        de = (msg_yo.get('meta') or {}).get('de')
-        if de:
-            prompt = (f'[Pedido de otro agente, «{de}». Respondé a ese pedido: tu respuesta final se le '
-                      f'entrega a él.]\n\n{prompt}')
         try:
             proc.stdin.write(prompt.encode('utf-8'))
             await proc.stdin.drain()
@@ -845,8 +1050,11 @@ class Motor:
                     fin['texto'] = ' · '.join(crudo[-3:])
                 F.aplicar(turno, fin, time.time())
 
-        if sesion and sesion != agente.get('sesion'):
+        # La sesión de una corrida aparte se tira: el chat sigue en la suya.
+        if sesion and not aparte and sesion != agente.get('sesion'):
             _set(aid, sesion=sesion)
+            if cli == 'claude':
+                registrar_sistema(aid, sesion, sistema)
         dur = int((time.time() - inicio) * 1000)
         if turno.get('parado'):
             F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
@@ -865,6 +1073,8 @@ class Motor:
                 from plotspace.core.orq_cli import diagnosticar
                 turno['meta_codigo'] = diagnosticar(fin.get('texto') or '')['codigo']
         meta = {'codigo': turno['meta_codigo']} if turno.get('meta_codigo') else {}
+        if aparte:          # el puente se lo cuenta a la persona en su próximo turno
+            meta['aparte'] = {'fuente': fuente, 'nombre': entrada.get('rutina') or entrada.get('de') or ''}
         salida = {'rol': 'agente', 'texto': texto, 'pasos': turno['pasos'], 'estado': estado,
                   'meta': meta, 'dur_ms': dur}
         # Una rutina «solo si es importante» que respondió NADA se guarda como un
@@ -879,10 +1089,13 @@ class Motor:
         if fut and not fut.done():
             fut.set_result(texto if estado == 'ok' else f'({estado}) {texto}'.strip())
 
-    def _lanzamiento(self, agente: dict, cli: str, binario: str, sistema: str) -> tuple:
-        """(argv, env) del turno según el motor del agente."""
+    def _lanzamiento(self, agente: dict, cli: str, binario: str, sistema: str,
+                     aparte: bool = False, snapshot_off: bool = False) -> tuple:
+        """(argv, env) del turno según el motor del agente. `aparte` = sesión nueva."""
         aid = int(agente['id'])
         url = url_local()
+        if aparte:
+            agente = {**agente, 'sesion': ''}
         if cli == 'opencode':
             from plotspace.core.datadir import ruta_data
             base = ruta_data('agentes', str(aid))
@@ -901,7 +1114,8 @@ class Motor:
         env = env_agente()
         if agente.get('directorio'):
             env['PWD'] = agente['directorio']
-        return (argv_claude(agente, sistema, mcp_config(aid, self.token(aid), url), binario), env)
+        return (argv_claude(agente, sistema, mcp_config(aid, self.token(aid), url), binario,
+                            aparte=aparte, snapshot_off=snapshot_off), env)
 
     # ── pedido entre agentes (herramienta pedir_a_agente) ──
     async def pedir(self, aid, nombre_destino: str, mensaje: str, cadena: list = None) -> str:
@@ -958,8 +1172,12 @@ class Motor:
             sitio = computadoras.nav(aid).sitio()
         turno = self._turnos.get(aid) or {}
         # Trabajo que pidió un tercero (correo, página, webhook) o que leyó un
-        # correo: lo que actúa pregunta aunque el agente tenga «Permitir».
+        # correo: lo que actúa pregunta aunque el agente tenga «Permitir». Y en
+        # los turnos que DISPARÓ un tercero no confiable, también lo que agranda el
+        # trabajo automático (crear/editar/borrar rutinas, pedir a otro agente).
         forzar = bool(turno.get('terceros')) and cat in CATEGORIAS_QUE_ACTUAN
+        if cat == F.AUTOMATIZACION:
+            forzar = turno.get('fuente') in FUENTES_DE_TERCEROS and not turno.get('confiar')
         if cat in self._tarea_ok.get(aid, set()) or (
                 not forzar and F.decidir(agente.get('permisos'), cat, sitio) == 'permitir'):
             return {'behavior': 'allow', 'updatedInput': entrada}

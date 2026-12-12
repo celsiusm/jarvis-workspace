@@ -15,6 +15,8 @@
   const dos = (n) => String(n).padStart(2, '0');
 
   const MODOS = ['dia', 'habiles', 'semana', 'minutos', 'horas', 'personalizado'];
+  // Lo más seguido que puede correr un horario (core/rutinas.MIN_INTERVALO_MIN).
+  const MIN_MINUTOS = 5;
   // Lunes primero (como en el selector); el número es el del cron (0 = domingo).
   const DIAS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']];
 
@@ -134,6 +136,9 @@
     if (disp === 'horario') {
       const cron = cronDe(f.preset);
       if (!cron) return { error: t('Completá cuándo corre.') };
+      if ((f.preset || {}).modo === 'minutos' && Number((f.preset || {}).cada) < MIN_MINUTOS) {
+        return { error: t('Una rutina puede correr como mucho cada 5 minutos.') };
+      }
       out.cron = cron;
       if (f.zona) out.zona = f.zona;
     } else if (disp === 'una_vez') {
@@ -203,7 +208,7 @@
     return xs.filter((p) => p.soportado !== false).concat(xs.filter((p) => p.soportado === false));
   }
 
-  const api = { MODOS, DIAS, cronDe, presetDe, direcciones, formDe, cuerpo, lineaHallazgo, duracion, fechaManana,
+  const api = { MODOS, MIN_MINUTOS, DIAS, cronDe, presetDe, direcciones, formDe, cuerpo, lineaHallazgo, duracion, fechaManana,
     K_SILENCIO, leerSilencios, guardarSilencios, vencidos, ordenarProveedores };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesRutinasPure = api;

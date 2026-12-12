@@ -88,6 +88,17 @@ def test_dia_del_mes_o_dia_de_semana_como_vixie():
     assert C.siguiente('0 0 13 * *', 'UTC', u(2026, 12, 1)) == u(2026, 12, 13)
 
 
+@pytest.mark.parametrize('expr, minutos', [
+    ('* * * * *', 1), ('*/2 * * * *', 2), ('*/5 * * * *', 5), ('0,2 * * * *', 2), ('*/15 * * * *', 15),
+    ('0 * * * *', 60), ('0 */2 * * *', 120), ('0 8 * * *', 1440), ('30 8 * * 1-5', 1440), ('@hourly', 60),
+    ('0,58 0,23 * * *', 2),                  # 23:58 → 0:00 del día siguiente
+    ('0,59 0,23 * * 1', 59),                 # sólo lunes: de 23:59 al otro día no hay disparo
+    ('59 23 * * 1,2', 1440), ('0 0 29 2 *', 1440),
+])
+def test_intervalo_minimo(expr, minutos):
+    assert C.intervalo_minimo(expr) == minutos
+
+
 def test_nunca_corre_y_bisiesto():
     assert C.siguiente('0 0 31 2 *', 'UTC', u(2026, 1, 1)) is None
     assert C.siguiente('0 0 30 2 *', 'UTC', u(2026, 1, 1)) is None

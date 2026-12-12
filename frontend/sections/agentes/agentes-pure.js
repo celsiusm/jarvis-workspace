@@ -52,6 +52,35 @@
     return 'idle';
   }
 
+  // Aprobaciones en vivo (WS agente_aprobacion / agente_aprobacion_fin): la lista
+  // y el conteo `pendientes` van juntos, así `necesita()` — el «!» del avatar,
+  // «Te está esperando», el chip de la fila — se apaga apenas se resuelve.
+  // `a` = el detalle (con `aprobaciones`) o una fila de la lista (con `aprobacion`).
+  function nuevaAprobacion(a, ap) {
+    if (!a || !ap) return a;
+    a.aprobaciones = (a.aprobaciones || []).filter((x) => x.id !== ap.id).concat([ap]);
+    a.pendientes = a.aprobaciones.length;
+    if (!a.aprobacion) a.aprobacion = a.aprobaciones[0];
+    a.estado_vivo = 'esperando';
+    return a;
+  }
+  function finAprobacion(a, id) {
+    if (!a) return a;
+    if (Array.isArray(a.aprobaciones)) {
+      a.aprobaciones = a.aprobaciones.filter((x) => x.id !== id);
+      a.pendientes = a.aprobaciones.length;
+    } else if (a.aprobacion && a.aprobacion.id === id) {
+      a.pendientes = Math.max(0, (a.pendientes | 0) - 1);
+    }
+    if (a.aprobacion && a.aprobacion.id === id) a.aprobacion = (a.aprobaciones || [])[0] || null;
+    // El `agente_estado` que sigue trae el estado real; hasta entonces, sin nada
+    // pendiente ni el control esperado, ya no «espera».
+    if (!(a.pendientes | 0) && a.estado_vivo === 'esperando' && !a.espera_control) {
+      a.estado_vivo = a.turno ? 'trabajando' : 'libre';
+    }
+    return a;
+  }
+
   function secciones(agentes, filtro) {
     const f = String(filtro || '').trim().toLowerCase();
     const vivos = (agentes || []).filter((a) => !a.archivado && (!f || String(a.nombre).toLowerCase().includes(f)));
@@ -76,6 +105,11 @@
     if (ap.categoria === 'archivos') return t('Quiere cambiar {x}').replace('{x}', recorte(base(e.file_path || ap.detalle), 60));
     if (ap.categoria === 'navegador') return ap.sitio ? t('Quiere usar el navegador en {x}').replace('{x}', ap.sitio) : t('Quiere usar el navegador');
     if (ap.categoria === 'escritorio') return t('Quiere usar tu computadora');
+    if (ap.categoria === 'automatizacion') {
+      if (ap.herramienta === 'pedir_a_agente') return t('Quiere pedirle algo a {x}').replace('{x}', recorte(e.agente || '', 40));
+      return t({ rutina_crear: 'Quiere crear una rutina', rutina_editar: 'Quiere cambiar una rutina',
+        rutina_borrar: 'Quiere borrar una rutina' }[ap.herramienta] || 'Te pide permiso');
+    }
     return t('Te pide permiso');
   }
 
@@ -300,6 +334,16 @@
         codigo = `${t(ap.titulo || 'Usó su escritorio virtual')}${ap.detalle ? ' · ' + ap.detalle : ''}`;
         break;
       case 'web': titulo = t('Usar la web'); codigo = ap.detalle || ''; break;
+      case 'automatizacion': {
+        // Crear/cambiar/borrar rutinas o pedirle algo a otro agente: en los turnos que
+        // disparó un correo, una página o un webhook pregunta (core/agentes_flujo).
+        const h = ap.herramienta;
+        if (h === 'pedir_a_agente') { titulo = t('Pedirle algo a otro agente'); codigo = `«${e.agente || '?'}»: ${recorte(e.mensaje, 300)}`; break; }
+        titulo = t({ rutina_crear: 'Crear una rutina', rutina_editar: 'Cambiar una rutina', rutina_borrar: 'Borrar una rutina' }[h] || 'Usar una herramienta');
+        const cuando = e.cuando == null ? '' : (typeof e.cuando === 'string' ? e.cuando : JSON.stringify(e.cuando));
+        codigo = [e.nombre ? `«${e.nombre}»` : (e.id || ''), recorte(cuando, 160), recorte(e.que_hacer, 200)].filter(Boolean).join(' · ');
+        break;
+      }
       default: titulo = t('Usar una herramienta'); codigo = ap.herramienta || '';
     }
     const enCarpeta = ap.categoria === 'comandos' || ap.categoria === 'archivos';
@@ -574,7 +618,7 @@
     return (agentes || []).filter((a) => a.id !== id && (a.equipo || []).map(Number).includes(Number(id)));
   }
 
-  const api = { esc, ms, fill, animo, necesita, rutinaDeTexto, TARJETAS, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, ICONO_FUENTE,
+  const api = { esc, ms, fill, animo, necesita, nuevaAprobacion, finAprobacion, rutinaDeTexto, TARJETAS, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, ICONO_FUENTE,
     pistaRutina, proximaDe, estadoCorrida, marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola,
     computadoraEnUso, host, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, filtrarGrupos, grupoDe, motorDeModelo, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
     transcurrido, items, ordenar, esperaControl, separador, tarjeta, lugar, estadoPanel, tinta, md, recorte, FRASES };
