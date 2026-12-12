@@ -133,6 +133,21 @@ def test_argv_y_sistema():
     assert 'ANTHROPIC_API_KEY' not in env and 'CLAUDECODE' not in env and env['PATH'] == '/bin'
 
 
+def test_env_agente_sin_marcas_del_pane():
+    """Un server lanzado desde una terminal de Jarvis hereda JARVIS_TERMINAL_ID y
+    TMUX: si llegaban al turno del agente, los hooks del enjambre se disparaban
+    adentro (briefings, ediciones atribuidas a esa terminal, el guard de commits)."""
+    base = {'PATH': '/bin', 'HOME': '/h', 'JARVIS_TERMINAL_ID': '7', 'TMUX': '/tmp/tmux-0/default,1,0',
+            'TMUX_PANE': '%3', 'CLAUDE_CODE_SESSION_ID': 's', 'CLAUDE_CODE_CHILD_SESSION': '1',
+            'CLAUDE_CODE_SSE_PORT': '9', 'CI': '1', 'JARVIS_DATA_DIR': '/d'}
+    env = A.env_agente(base)
+    for k in ('JARVIS_TERMINAL_ID', 'TMUX', 'TMUX_PANE', 'CLAUDE_CODE_SESSION_ID',
+              'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SSE_PORT', 'CI'):
+        assert k not in env, k
+    assert env['PATH'] == '/bin' and env['HOME'] == '/h' and env['JARVIS_DATA_DIR'] == '/d'
+    assert base['JARVIS_TERMINAL_ID'] == '7'            # no muta lo que recibe
+
+
 # ─── Motor con el CLI falso ───────────────────────────────────────────────────
 
 def test_un_turno_completo(entorno):

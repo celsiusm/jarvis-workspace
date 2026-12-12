@@ -474,11 +474,24 @@ def argv_claude(agente: dict, sistema: str, mcp: str, binario: str = 'claude') -
     return argv
 
 
+# Lo que un server lanzado DESDE una terminal de Jarvis hereda de su pane: con
+# JARVIS_TERMINAL_ID (o TMUX → la sesión `jarvis_<id>`) los hooks del enjambre se
+# disparaban dentro del turno del agente (briefings, ediciones atribuidas a esa
+# terminal, el guard de commits) y los marcadores de sesión de Claude Code lo
+# confundían con un subproceso suyo.
+_ENV_FUERA = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
+              'NO_COLOR', 'FORCE_COLOR', 'NODE_DISABLE_COLORS', 'CI',
+              'JARVIS_TERMINAL_ID', 'TMUX', 'TMUX_PANE',
+              'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_CODE_SESSION_ID',
+              'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_PID', 'CLAUDE_EFFORT',
+              'AI_AGENT', 'TRACEPARENT')
+
+
 def env_agente(base: dict = None) -> dict:
-    """La suscripción, nunca la API paga; el MCP puede esperar una aprobación."""
+    """La suscripción, nunca la API paga; el MCP puede esperar una aprobación.
+    Sin las marcas de un pane de Jarvis (`_ENV_FUERA`)."""
     env = dict(os.environ if base is None else base)
-    for k in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE',
-              'CLAUDE_CODE_ENTRYPOINT', 'NO_COLOR', 'FORCE_COLOR'):
+    for k in _ENV_FUERA:
         env.pop(k, None)
     env.update(DISABLE_AUTOUPDATER='1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
                MCP_TOOL_TIMEOUT=str(60 * 60 * 1000), MCP_TIMEOUT='30000')
