@@ -344,6 +344,12 @@
     if (global.innerWidth > 700) setTimeout(() => { if (document.activeElement === document.body || !document.activeElement) ta.focus(); }, 30);
   }
 
+  // El avatar del tope del chat (su ánimo: el «!» cuando te espera) sin repintar el chat.
+  function _pintarAvatarTope() {
+    const b = S.main && S.det && S.vista === 'chat' ? $('.agv-nombre', S.main) : null;
+    if (b) b.innerHTML = `${_avatar(S.det, 26)}<b data-i18n-skip>${esc(S.det.nombre)}</b>`;
+  }
+
   // Arriba a la derecha: el modelo («Gratis»), el monitor de su computadora y los detalles.
   function _pintarEsquina() {
     const el = S.main && $('#agv-esq', S.main);
@@ -1432,7 +1438,7 @@
           if (d.estado === 'trabajando' && det.estado_vivo !== 'trabajando') det._desde = Date.now() / 1000;
           det.estado_vivo = d.estado; det.en_cola = d.cola; det.espera_control = d.control || null;
           if (chat) _pintarVivo();
-          _pintarBoton(); _pintarDockPronto();
+          _pintarBoton(); _pintarAvatarTope(); _pintarDockPronto();
         }
         if (d.control && d.control !== antes && !_viendo(id) && ag) {
           _toast(`${ag.nombre}: ${P.esperaControl(d.control, t)}`, 'warning', 10000, { accion: { texto: t('Ver'), alHacer: () => _irA(id) } });
@@ -1441,12 +1447,16 @@
         break;
       }
       case 'agente_aprobacion':
-        if (det) { det.aprobaciones = (det.aprobaciones || []).filter((x) => x.id !== d.aprobacion.id).concat([d.aprobacion]); if (chat) _pintarVivo(); }
+        if (det) { P.nuevaAprobacion(det, d.aprobacion); if (chat) _pintarVivo(); _pintarBoton(); _pintarAvatarTope(); _pintarDockPronto(); }
+        if (_ag(id)) P.nuevaAprobacion(_ag(id), d.aprobacion);
         if (!_viendo(id)) _avisarAprobacion(id, d.aprobacion);
         _listaPronto();
         break;
       case 'agente_aprobacion_fin':
-        if (det) { det.aprobaciones = (det.aprobaciones || []).filter((x) => x.id !== d.id); if (S.abierto) _pintarVivo(); }
+        // B2: sin esto, «Te está esperando» y el «!» del avatar quedaban hasta recargar.
+        if (det) { P.finAprobacion(det, d.id); if (S.abierto) _pintarVivo(); _pintarBoton(); _pintarAvatarTope(); _pintarDockPronto(); }
+        if (_ag(id)) P.finAprobacion(_ag(id), d.id);
+        _avisarShell('necesita', id);
         _listaPronto();
         break;
       case 'agente_cola':

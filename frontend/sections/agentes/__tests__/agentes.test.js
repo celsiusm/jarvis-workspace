@@ -152,6 +152,30 @@ test('tarjeta de permiso por categoría', () => {
   assert.deepStrictEqual([n.titulo, n.codigo, n.sitio], ['Usar el navegador en github.com', 'Clic [4]', 'github.com']);
   assert.strictEqual(P.tarjeta({ categoria: 'escritorio', titulo: 'Usó la computadora', detalle: '10, 20' }).soloTarea, true);
 });
+test('aprobación resuelta: «Te está esperando» y el «!» se apagan sin recargar (B2)', () => {
+  const ap = { id: 'a1', categoria: 'comandos' };
+  const det = { id: 3, estado_vivo: 'esperando', pendientes: 1, aprobaciones: [ap], ultimo: { rol: 'agente', ts: hace(1) } };
+  assert.strictEqual(P.animo(det, AHORA), 'esperando');
+  P.nuevaAprobacion(det, { id: 'a2', categoria: 'archivos' });
+  P.nuevaAprobacion(det, { id: 'a2', categoria: 'archivos' });            // repetida: no suma
+  assert.deepStrictEqual([det.pendientes, det.aprobaciones.length], [2, 2]);
+  P.finAprobacion(det, 'a1');
+  assert.deepStrictEqual([det.pendientes, det.estado_vivo, P.animo(det, AHORA)], [1, 'esperando', 'esperando']);
+  P.finAprobacion(det, 'a2');                                              // denegada → el turno termina
+  assert.strictEqual(det.pendientes, 0);
+  assert.notStrictEqual(P.animo(det, AHORA), 'esperando');
+  assert.notStrictEqual(P.estadoPanel(det).clase, 'wait');
+  // La fila de la lista (sin la lista de aprobaciones, con la primera en `aprobacion`)
+  const fila = { id: 3, estado_vivo: 'esperando', pendientes: 1, aprobacion: ap };
+  P.finAprobacion(fila, 'a1');
+  assert.deepStrictEqual([fila.pendientes, fila.aprobacion, P.necesita(fila)], [0, null, false]);
+  assert.notStrictEqual(P.chipFila(fila).tipo, 'aprobar');
+  // Si todavía espera que le devuelvas el navegador, sigue esperando
+  const ctrl = { estado_vivo: 'esperando', pendientes: 1, aprobaciones: [ap], espera_control: 'navegador' };
+  P.finAprobacion(ctrl, 'a1');
+  assert.strictEqual(ctrl.estado_vivo, 'esperando');
+  assert.strictEqual(P.finAprobacion(null, 'x'), null);
+});
 test('tarjeta: lo que agranda el trabajo automático (pedido por un tercero)', () => {
   const r = P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_crear', terceros: true,
     entrada: { nombre: 'Spam', cuando: '{"cron": "*/5 * * * *"}' } });

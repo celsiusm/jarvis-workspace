@@ -52,6 +52,35 @@
     return 'idle';
   }
 
+  // Aprobaciones en vivo (WS agente_aprobacion / agente_aprobacion_fin): la lista
+  // y el conteo `pendientes` van juntos, así `necesita()` — el «!» del avatar,
+  // «Te está esperando», el chip de la fila — se apaga apenas se resuelve.
+  // `a` = el detalle (con `aprobaciones`) o una fila de la lista (con `aprobacion`).
+  function nuevaAprobacion(a, ap) {
+    if (!a || !ap) return a;
+    a.aprobaciones = (a.aprobaciones || []).filter((x) => x.id !== ap.id).concat([ap]);
+    a.pendientes = a.aprobaciones.length;
+    if (!a.aprobacion) a.aprobacion = a.aprobaciones[0];
+    a.estado_vivo = 'esperando';
+    return a;
+  }
+  function finAprobacion(a, id) {
+    if (!a) return a;
+    if (Array.isArray(a.aprobaciones)) {
+      a.aprobaciones = a.aprobaciones.filter((x) => x.id !== id);
+      a.pendientes = a.aprobaciones.length;
+    } else if (a.aprobacion && a.aprobacion.id === id) {
+      a.pendientes = Math.max(0, (a.pendientes | 0) - 1);
+    }
+    if (a.aprobacion && a.aprobacion.id === id) a.aprobacion = (a.aprobaciones || [])[0] || null;
+    // El `agente_estado` que sigue trae el estado real; hasta entonces, sin nada
+    // pendiente ni el control esperado, ya no «espera».
+    if (!(a.pendientes | 0) && a.estado_vivo === 'esperando' && !a.espera_control) {
+      a.estado_vivo = a.turno ? 'trabajando' : 'libre';
+    }
+    return a;
+  }
+
   function secciones(agentes, filtro) {
     const f = String(filtro || '').trim().toLowerCase();
     const vivos = (agentes || []).filter((a) => !a.archivado && (!f || String(a.nombre).toLowerCase().includes(f)));
@@ -589,7 +618,7 @@
     return (agentes || []).filter((a) => a.id !== id && (a.equipo || []).map(Number).includes(Number(id)));
   }
 
-  const api = { esc, ms, fill, animo, necesita, rutinaDeTexto, TARJETAS, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, ICONO_FUENTE,
+  const api = { esc, ms, fill, animo, necesita, nuevaAprobacion, finAprobacion, rutinaDeTexto, TARJETAS, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, ICONO_FUENTE,
     pistaRutina, proximaDe, estadoCorrida, marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola,
     computadoraEnUso, host, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, filtrarGrupos, grupoDe, motorDeModelo, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
     transcurrido, items, ordenar, esperaControl, separador, tarjeta, lugar, estadoPanel, tinta, md, recorte, FRASES };
