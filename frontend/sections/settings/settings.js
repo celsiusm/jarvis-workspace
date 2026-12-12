@@ -903,7 +903,7 @@
     }
 
     // «Actualizado hace N s»: when what is shown was MEASURED (the oldest
-    // `visto` of the API data), not when the response arrived (60 s server cache).
+    // `visto` of the API data), not when the response arrived (5 min server cache).
     function _pintarActualizado() {
       const el = wrap.querySelector('#cu-upd');
       if (!el) return;
@@ -993,7 +993,7 @@
     }
     // THE section loop (one, every 4 s while open): re-reads accounts, advances
     // «Actualizado hace N s» and asks for usage again once what's shown is past
-    // the server cache (60 s).
+    // the server cache (5 min: usage scrapes vendor endpoints).
     const _tick = setInterval(() => {
       if (gen !== _ctaGen || !wrap.isConnected) {
         clearInterval(_tick); window.removeEventListener('focus', refrescarSilencioso); return;
@@ -1001,7 +1001,7 @@
       if (!_visible()) return;
       refrescarSilencioso();
       _pintarActualizado();
-      if (!_usoCargando && _usoLlego && Date.now() - _usoLlego > 60000) _cargarUso();
+      if (!_usoCargando && _usoLlego && Date.now() - _usoLlego > 300000) _cargarUso();
     }, 4000);
     window.addEventListener('focus', refrescarSilencioso);
 

@@ -602,6 +602,7 @@ function conectarEventosWs() {
       // salta entre commits ni en pausas de pensamiento). Esta es LA señal de
       // "terminó todo", no el commit. Acorde ascendente.
       _faseTerminales[data.terminal_id] = 'quieto';
+      _trabWs.delete(String(data.terminal_id));
       document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.remove('t-trabajando');
       _sonarFinDedup(data.terminal_id);
       _marcarAviso(data.terminal_id, 'fin');
@@ -614,6 +615,7 @@ function conectarEventosWs() {
       // El agente quedó esperando una respuesta del usuario (prompt y/n,
       // permiso) — mismas notas graves de atención que TASK_BLOCKED.
       _faseTerminales[data.terminal_id] = 'quieto';
+      _trabWs.delete(String(data.terminal_id));
       document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.remove('t-trabajando');
       sonarEventoTarea('TASK_BLOCKED');
       _marcarAviso(data.terminal_id, 'espera');
@@ -639,8 +641,9 @@ function conectarEventosWs() {
     } else if (data.type === 'agente_trabajando') {
       // El agente retomó actividad: el aura vieja ya no informa nada.
       _faseTerminales[data.terminal_id] = 'trabajando';
-      // Marca la card como "trabajando" → el brillo líquido del chrome se anima
-      // SOLO mientras el agente trabaja (pedido del usuario 2026-07-06).
+      _trabWs.set(String(data.terminal_id), { noDesde: 0 });
+      // Marca la card como "trabajando" (spinner del logo) SOLO mientras el
+      // agente trabaja; el poll de /api/agentes la reconcilia por nivel.
       document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.add('t-trabajando');
       window.TerminalAura?.apagar?.(data.terminal_id);
       // Y si el banner de update estaba visible, se esconde al toque.
@@ -1216,7 +1219,7 @@ function _sbTonoDe(p) {
 
 // AURA + figura de grilla = "este workspace tiene agentes trabajando" (la fila
 // NO cambia de tamaño). La prende/apaga el evento global `proyecto_trabajo`
-// (agent_watch) + el reconciliador de 3s.
+// (agent_watch) + el nivel del poll de /api/agentes (_aplicarNivelesVivos).
 // HISTÉRESIS del repliegue (pedido 2026-07-12): agent_watch apaga a los ~16s de
 // panes quietos, pero una tarea real tiene pausas más largas (test silencioso,
 // prompt de permiso, agente pensando) → el aura "parpadeaba" en medio del
@@ -1911,8 +1914,8 @@ function actualizarSidebarBadge(count) {
 // ─── Atención entre proyectos (core/atencion.py → shared/atencion.js) ───
 // Agentes de OTROS proyectos que esperan respuesta / se bloquearon / fallaron /
 // se quedaron sin cuota: la fila de su proyecto se marca (contador ámbar + la
-// lista en el tooltip). Llega por NIVEL en el poll de /api/projects/working
-// (self-healing) y al instante por el WS global `proyecto_atencion`. El proyecto
+// lista en el tooltip). Llega por NIVEL en el poll de /api/agentes
+// (_aplicarNivelesVivos, self-healing) y al instante por el WS global `proyecto_atencion`. El proyecto
 // que estás mirando no se marca: ahí avisan sus propias cards.
 let _sbAtencionRaw = {};   // {pid: [avisos]} tal cual el server (incluye el activo)
 function _sbAplicarAtencion() {
@@ -3429,107 +3432,75 @@ function cerrarTodasLasTerminales() {
   [...terminales.keys()].forEach(id => eliminarTerminal(id));
 }
 
-// ─── Títulos vivos: la card dice QUÉ está haciendo el agente ──────
+// ─── Live levels: titles, working state, rings, counts — ONE poll ──────
 // Claude Code (y toda CLI que publique OSC title) escribe en el título del
-// pane de tmux un resumen corto de su tarea actual. El backend lo sirve ya
-// limpio y en batch (GET /api/projects/{id}/terminal-titles, una pasada de
-// tmux). Mientras hay título, .t-name lo muestra tal cual; cuando la CLI no
-// publica nada (shell pelado) vuelve el nombre de la DB. En ambos casos es de
-// SOLO LECTURA y el hover (title) muestra el texto completo. Sin IA, sin "…".
-// El título va TAL CUAL lo escribe el agente (no se manda a traducir: era
-// mandar a Google lo que hace cada agente, solo para una línea de estado).
-async function _actualizarTitulosVivos() {
-  // Sin proyecto, pestaña oculta o sin terminales: no gastar un fetch que no
-  // tiene nada que actualizar (el camino rápido lo cubre _pingTitulos por WS).
-  if (!projectId || document.hidden || terminales.size === 0) return;
-  let data;
-  const pid = projectId;
-  try {
-    const r = await fetch(`/api/projects/${pid}/terminal-titles`);
-    if (!r.ok) return;
-    data = await r.json();
-  } catch (_) { return; }  // server reiniciando: el próximo tick reintenta
-  // Respuesta del proyecto anterior (cambio mientras viajaba): su 'trabajando'
-  // apagaba el brillo de las cards del proyecto nuevo hasta el próximo tick.
-  if (String(pid) !== String(projectId)) return;
-  for (const [tid, titulo] of Object.entries(data.titles || {})) {
-    const el = document.getElementById(`name-${tid}`);
-    if (!el || document.activeElement === el) continue;  // no pisar edición en curso
-    if (titulo) {
-      if (el.textContent !== titulo) el.textContent = titulo;
-      el.title = titulo;                 // hover = título vivo completo
-      el.classList.add('t-name-live');
-    } else if (el.classList.contains('t-name-live')) {
-      // El agente dejó de publicar título → restaurar el nombre real de la DB.
-      el.classList.remove('t-name-live');
-      el.textContent = el.dataset.nombre || el.textContent;
-      el.title = el.textContent;         // hover = nombre completo
+// pane de tmux un resumen corto de su tarea actual; agent_watch sabe quién
+// trabaja; core/atencion quién te necesita. TODO eso llega en la respuesta de
+// GET /api/agentes, que la barra lateral pollea cada 4 s (y al instante tras
+// cada evento WS de agente) y publica como `jw-agentes-vivos`. Antes el shell
+// polleaba además /terminal-titles y /projects/working cada 3 s cada uno para
+// la MISMA respuesta (40 pedidos/min con la pestaña quieta).
+// Mientras hay título, .t-name lo muestra tal cual; cuando la CLI no publica
+// nada (shell pelado) vuelve el nombre de la DB. SOLO lectura; el hover
+// (title) muestra el texto completo. El título va TAL CUAL lo escribe el
+// agente (no se manda a traducir).
+// Working state per card = the poll OR the WS edge (agente_trabajando not yet
+// closed by agente_termino/espera): agent_watch keeps a terminal working while
+// it CONFIRMS the end, but its phase already reads idle — the edge bridges
+// that window; an edge the poll contradicts > 20 s is dropped (lost events).
+const _trabWs = new Map();            // tid(String) → {noDesde} (WS agente_trabajando)
+const _TRAB_GRACIA_MS = 20000;
+function _aplicarNivelesVivos(agentes) {
+  if (document.hidden) return;
+  const P = window.JarvisSidebarPure;
+  if (!P?.nivelesVivos) return;
+  const v = P.nivelesVivos(agentes, projectId);
+  // 1 · titles of the open project's cards
+  if (projectId) {
+    for (const [tid, titulo] of Object.entries(v.titulos)) {
+      const el = document.getElementById(`name-${tid}`);
+      if (!el || document.activeElement === el) continue;  // no pisar edición en curso
+      if (titulo) {
+        if (el.textContent !== titulo) el.textContent = titulo;
+        el.title = titulo;                 // hover = título vivo completo
+        el.classList.add('t-name-live');
+      } else if (el.classList.contains('t-name-live')) {
+        // El agente dejó de publicar título → restaurar el nombre real de la DB.
+        el.classList.remove('t-name-live');
+        el.textContent = el.dataset.nombre || el.textContent;
+        el.title = el.textContent;         // hover = nombre completo
+      }
+    }
+    // 2 · working state of the cards (level, self-healing after a reload)
+    const on = P.fusionarTrabajo(_trabWs, v.trabajando, Date.now(), _TRAB_GRACIA_MS);
+    for (const tid of terminales.keys()) {
+      document.getElementById(`terminal-card-${tid}`)?.classList.toggle('t-trabajando', on.has(String(tid)));
     }
   }
-  // Estado 'trabajando' EN VIVO (nivel): el brillo Liquid Glass del chrome se
-  // anima SOLO en las que trabajan. Este poll repara lo que el WS
-  // agente_trabajando (edge-triggered) no cubre — p.ej. las que YA venían
-  // trabajando cuando cargó/recargó la página (nunca reciben la transición).
-  const _trab = new Set((data.trabajando || []).map(String));
-  for (const tid of terminales.keys()) {
-    document.getElementById(`terminal-card-${tid}`)?.classList.toggle('t-trabajando', _trab.has(String(tid)));
-  }
-  window.JarvisSidebar?.pintarTerminales?.();   // the nested rows show the same live titles
-}
-// Poll de red de seguridad (cross-evento), pero el feedback rápido lo da _pingTitulos()
-// disparado por los eventos WS de actividad del agente (abajo). Sin esperar hasta 5s.
-setInterval(_actualizarTitulosVivos, 3000);
-let _titDeb = 0;
-// Cada actividad de agente (los 3 call sites son los handlers agente_*) refresca
-// títulos Y reconcilia el anillo del orbe → reparación rápida del proyecto activo
-// además del poll de 3s y del edge `proyecto_trabajo`.
-function _pingTitulos() { clearTimeout(_titDeb); _titDeb = setTimeout(_actualizarTitulosVivos, 200); _pingAnillos(); }
-
-// ─── Anillo verde del orbe: reconciliación por NIVEL (self-healing) ───
-// El anillo (= "este workspace tiene agentes trabajando") se maneja por NIVEL,
-// igual que el brillo Liquid Glass de las cards: cada 3s (+ debounced tras
-// eventos de agente) se consulta el estado REAL de TODOS los proyectos y se
-// re-aplica a cada fila. Así un evento `proyecto_trabajo` perdido (hiccup/
-// reconexión de WS) o un re-render que resetee la clase se AUTO-REPARAN en ≤3s
-// — el anillo NUNCA se queda trabado en OFF mientras el agente sigue trabajando.
-// El evento `proyecto_trabajo` (edge) sigue dando el encendido/apagado instantáneo;
-// este poll es la red de seguridad que lo hace confiable al pie de la letra.
-async function _reconciliarAnillos() {
-  if (document.hidden) return;
-  let ids, counts, atencion;
-  try {
-    const r = await fetch('/api/projects/working');
-    if (!r.ok) return;   // backend viejo (404) / server reiniciando → reintenta luego
-    const data = await r.json();
-    ids = new Set((data.ids || []).map(String));
-    counts = data.counts || null;   // null = backend viejo: no tocar los contadores
-    atencion = data.atencion || null;
-  } catch { return; }
-  for (const p of _sbProyectos) _sbAplicarTrabajo(p.id, ids.has(String(p.id)));
-  if (atencion) { _sbAtencionRaw = atencion; _sbAplicarAtencion(); }
-  // Contador de terminales de los OTROS workspaces (mismo NIVEL, mismo poll):
-  // sin esto se congelaba en el valor del último GET /api/projects — nada avisa
-  // cuando otro workspace abre o cierra terminales, así que quedaba invisible
-  // (o mentiroso) mientras el usuario no recargara. El proyecto ACTIVO queda
-  // afuera a propósito: ahí manda `terminales.size` (verdad local, instantánea).
-  if (counts) for (const p of _sbProyectos) {
+  // 3 · project rings (the 60 s fold-back grace lives in _sbAplicarTrabajo)
+  for (const p of _sbProyectos) _sbAplicarTrabajo(p.id, v.proyectos.has(String(p.id)));
+  // 4 · attention of every project
+  _sbAtencionRaw = v.atencion; _sbAplicarAtencion();
+  // 5 · terminal count of the OTHER projects (the open one: terminales.size)
+  for (const p of _sbProyectos) {
     if (String(p.id) === String(projectId)) continue;
-    const n = counts[String(p.id)] || 0;
-    p.terminales_activas = n;
+    p.terminales_activas = v.counts[String(p.id)] || 0;
   }
   // Persistir qué fichas están grandes AHORA (señal + gracias en curso): el
   // próximo page load (reload / update del server) arranca de acá, no de cero.
   // Recién DESPUÉS del overlay del primer fetch — si no, un tick temprano con la
   // señal fría pisaría la memoria de la página anterior antes de usarla.
   if (cargarSidebar._overlayHecho) {
-    const grandes = new Set([...ids]);
+    const grandes = new Set([...v.proyectos]);
     for (const k of _sbRepliegueTimers.keys()) grandes.add(k);
     _sbPersistirFichas(grandes);
   }
+  window.JarvisSidebar?.pintarTerminales?.();   // the nested rows show the same live titles
 }
-setInterval(_reconciliarAnillos, 3000);
-let _anillosDeb = 0;
-function _pingAnillos() { clearTimeout(_anillosDeb); _anillosDeb = setTimeout(_reconciliarAnillos, 250); }
+window.addEventListener('jw-agentes-vivos', (e) => _aplicarNivelesVivos(e.detail?.agentes || []));
+// A WS agent event → the ONE poll right away (debounced), not three fetches.
+function _pingTitulos() { _pingSidebar(); }
+function _pingAnillos() { _pingSidebar(); }
 let _sidebarDeb = 0;
 function _pingSidebar() { clearTimeout(_sidebarDeb); _sidebarDeb = setTimeout(() => window.JarvisSidebar?.refrescar?.(), 300); }
 

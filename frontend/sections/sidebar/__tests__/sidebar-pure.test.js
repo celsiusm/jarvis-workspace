@@ -183,4 +183,53 @@ assert.strictEqual(S.claseAnillo(80), 'medio');
 assert.strictEqual(S.claseAnillo(100), 'alto');
 assert.strictEqual(S.claseAnillo('x'), '');
 
+
+// ── nivelesVivos: ONE poll (/api/agentes) feeds titles, working state, the
+//    project rings, the terminal counts and the cross-project attention ──
+{
+  const ags = [
+    { id: 1, project_id: 7, nombre: 'A', titulo: 'arreglando el login', fase: 'trabajando', estado: 'trabajando', atencion: null },
+    { id: 2, project_id: 7, nombre: 'B', titulo: null, fase: 'idle', estado: 'quieto', atencion: null },
+    { id: 3, project_id: 9, nombre: 'C', titulo: 'x', fase: 'idle', estado: 'esperando',
+      atencion: { motivo: 'espera', detalle: '¿Seguro?', ts: 123 } },
+    // synthetic «espera» (no ts): the server added it from the screen, not from core/atencion
+    { id: 4, project_id: 9, nombre: 'D', fase: 'idle', estado: 'esperando', atencion: { motivo: 'espera', detalle: '', ts: null } },
+  ];
+  const v = S.nivelesVivos(ags, 7);
+  assert.deepStrictEqual(v.titulos, { 1: 'arreglando el login', 2: null });
+  assert.deepStrictEqual([...v.trabajando].sort(), ['1']);
+  assert.deepStrictEqual([...v.proyectos], ['7']);
+  assert.deepStrictEqual(v.counts, { 7: 2, 9: 2 });
+  assert.deepStrictEqual(v.atencion, { 9: [{ terminal_id: 3, terminal_nombre: 'C', motivo: 'espera', detalle: '¿Seguro?', ts: 123 }] });
+  // garbage in → empty levels, never a throw
+  const vacio = S.nivelesVivos(null, 1);
+  assert.deepStrictEqual(vacio.titulos, {});
+  assert.strictEqual(vacio.trabajando.size, 0);
+  assert.deepStrictEqual(vacio.counts, {});
+}
+
+// ── fusionarTrabajo: WS edges + the poll, without flicker or stuck state ──
+{
+  const G = 20000;
+  const ws = new Map();
+  // agente_trabajando arrived for 5; the poll still says idle (confirming the end)
+  ws.set('5', { noDesde: 0 });
+  let on = S.fusionarTrabajo(ws, new Set(), 1000, G);
+  assert.ok(on.has('5'), 'the WS edge keeps it on while the poll lags');
+  on = S.fusionarTrabajo(ws, new Set(), 15000, G);
+  assert.ok(on.has('5'), 'still inside the grace');
+  // poll confirms it again → the grace resets
+  on = S.fusionarTrabajo(ws, new Set(['5']), 16000, G);
+  assert.ok(on.has('5'));
+  assert.strictEqual(ws.get('5').noDesde, 0);
+  // a lost agente_termino: the poll says idle for longer than the grace → dropped
+  S.fusionarTrabajo(ws, new Set(), 17000, G);
+  on = S.fusionarTrabajo(ws, new Set(), 17000 + G + 1, G);
+  assert.ok(!on.has('5'));
+  assert.ok(!ws.has('5'));
+  // the poll alone turns it on (a page loaded mid-task gets no edge)
+  on = S.fusionarTrabajo(new Map(), new Set(['8']), 0, G);
+  assert.ok(on.has('8'));
+}
+
 console.log('sidebar-pure: ok');
