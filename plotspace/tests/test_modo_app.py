@@ -1,9 +1,5 @@
-# Contratos del "modo app" (shell de escritorio) — Hito 1 del Escalón A.
-#
-# El shell lanza el backend con JARVIS_PORT propio y se loguea solo vía
-# GET /login?token=<token> (lee el token del data dir y abre el webview ya
-# autenticado). Estos tests fijan ese contrato: si alguien lo rompe, el shell
-# de escritorio deja de poder abrir la app.
+# El puerto REAL de Jarvis (JARVIS_PORT) es el que dev_detect excluye de la
+# detección de dev servers.
 
 import importlib
 import os
@@ -28,18 +24,3 @@ def test_puerto_jarvis_sigue_env_en_dev_detect():
         else:
             os.environ['JARVIS_PORT'] = previo
         importlib.reload(dd)
-
-
-def test_contrato_auto_login_del_shell():
-    """GET /login (con o sin query vieja) → redirect a '/'."""
-    from fastapi.testclient import TestClient
-
-    import plotspace.main as main
-
-    client = TestClient(main.app)
-    ok = client.get('/login', follow_redirects=False)
-    assert ok.status_code == 302
-    assert ok.headers['location'] == '/'
-    legacy = client.get('/login', params={'token': 'ignored'}, follow_redirects=False)
-    assert legacy.status_code == 302
-    assert legacy.headers['location'] == '/'

@@ -15,7 +15,6 @@ from datetime import datetime
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -59,29 +58,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS: la app es same-origin (el frontend lo sirve el mismo server), así que
-# CORS solo hace falta para tolerar requests del propio origen. Con `*` +
-# credentials, Starlette REFLEJA el Origin del atacante → una web maliciosa
-# podía leer respuestas autenticadas. Restringido a localhost/127.0.0.1/IP
-# (incluye la IP de LAN del celular); los dominios externos quedan afuera.
-# El regex viejo `(?:\d{1,3}\.){3}\d{1,3}` matcheaba CUALQUIER IPv4 —incluidas
-# las públicas— así que una web servida desde una IP pública cruda quedaba
-# reflejada con credentials. Acotado a loopback + LAN privada (RFC1918), que
-# es el único acceso legítimo (localhost o la IP de LAN del celular).
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=(
-        r"^https?://("
-        r"localhost|127\.0\.0\.1|\[::1\]"
-        r"|10\.(?:\d{1,3}\.){2}\d{1,3}"
-        r"|192\.168\.\d{1,3}\.\d{1,3}"
-        r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}"
-        r")(?::\d+)?$"
-    ),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Sin CORSMiddleware A PROPÓSITO: la UI es same-origin (este mismo server la
+# sirve), así que no necesita CORS. Con él, cualquier página de otro puerto local
+# (un dev server con código de terceros) o de la LAN podía LEER la API con
+# credentials. Las mutaciones las cuida el chequeo de Origin del middleware http.
 
 init_db()
 
@@ -555,12 +535,6 @@ async def _middleware_http(request: Request, call_next):
     if request.url.path in _HTML_PAGES or request.url.path.endswith('.html'):
         resp.headers.setdefault('Cache-Control', 'no-cache')
     return resp
-
-
-@app.get("/login")
-async def auth_login_url():
-    """Ruta vieja del token: ahora no hay login. Manda al home."""
-    return RedirectResponse('/', status_code=302)
 
 
 # ─── Páginas HTML ─────────────────────────────────────────────────────────────
