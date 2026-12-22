@@ -263,7 +263,7 @@ def listar(project_id: int, cwd: str) -> dict:
     open PR of ours whose content they already are ({pr, rama}), and 'gen' (tool
     output). n/mas/menos count what is still to publish."""
     from plotspace.core import autoria, publicar_flujo
-    rc, filas = git_estado.cambios(cwd)
+    rc, filas = git_estado.cambios(cwd) if os.path.exists(os.path.join(cwd, '.git')) else (1, [])
     if rc != 0:
         return {'git': False, 'grupos': [], 'n': 0, 'mas': 0, 'menos': 0}
     # Authorship of what is no longer changed goes away — only with git answering

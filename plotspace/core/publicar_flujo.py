@@ -208,9 +208,13 @@ def _vista(p: dict) -> dict:
 
 def estado(pid, cwd: str) -> dict:
     """The poll. Never talks to the network."""
-    rc, filas = git_estado.cambios(cwd)
+    propio = os.path.exists(os.path.join(cwd, '.git'))
+    rc, filas = git_estado.cambios(cwd) if propio else (1, [])
     if rc != 0:
-        return {'git': False, 'n': 0, 'nuevo': os.path.isdir(cwd), 'prs': [], 'huella': 'sin-git'}
+        # `nuevo` = it can start saving versions. Not when git just failed to answer,
+        # nor for a folder inside someone else's repo.
+        nuevo = not propio and os.path.isdir(cwd) and not G.es_repo(cwd)
+        return {'git': False, 'n': 0, 'nuevo': nuevo, 'prs': [], 'huella': 'sin-git'}
     r = refs(cwd)
     prs = registro(pid)
     for p in list(prs):
@@ -332,10 +336,8 @@ def mezclar(pid, cwd: str, numero: int, sha: str) -> dict:
     r = refs(cwd)
     repo, _ = destino_pr(cwd, r)
     metodo = github.metodo_mezcla(github.info_repo(cwd, repo))
-    args = ['pr', 'merge', str(numero), '-R', repo, f'--{metodo}']
-    if len(str(sha)) == 40 and all(c in '0123456789abcdef' for c in str(sha)):
-        args += ['--match-head-commit', sha]
-    rc, out, err = github.gh(cwd, *args)
+    exacto = ['--match-head-commit', sha] if len(str(sha)) == 40 and all(c in '0123456789abcdef' for c in str(sha)) else []
+    rc, out, err = github.gh_con(cwd, ['pr', 'merge', str(numero), '-R', repo, f'--{metodo}'], exacto)
     if rc != 0:
         s = G.error_git(out, err, 'gh pr merge')
         if 'head branch was modified' in s.lower() or 'head sha' in s.lower():
@@ -682,8 +684,8 @@ def _paso_release(ctx) -> str:
         from urllib.parse import quote
         ctx['resultado']['abrir_url'] = f"{host['web']}/releases/new?tag={quote(tag)}&title={quote(tag)}&body={quote(ctx['notas'][:3000])}"
         return ''
-    rc, out, err = github.gh(cwd, 'release', 'create', tag, '-R', host['gh_repo'], '--verify-tag', '--title', tag,
-                             '--notes-file', '-', entrada=ctx['notas'] or tag)
+    rc, out, err = github.gh_con(cwd, ['release', 'create', tag, '-R', host['gh_repo'], '--title', tag, '--notes-file', '-'],
+                                 ['--verify-tag'], entrada=ctx['notas'] or tag)
     if rc != 0 and 'already exists' not in err:
         raise P.explicar(G.error_git(out, err, 'gh release create'), gh_instalado=True)
     ctx['resultado']['url'] = f"{host['web']}/releases/tag/{tag}"

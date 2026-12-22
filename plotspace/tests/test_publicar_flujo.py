@@ -249,8 +249,18 @@ def test_sin_git(tmp_path, monkeypatch):
     a = Api(m)
     assert a.estado()['git'] is False and a.get('/publicar/preparar')['sin_versiones'] is True
     assert a.get('/review') == {'git': False, 'grupos': [], 'n': 0, 'mas': 0, 'menos': 0}
+    assert a.estado()['nuevo'] is True
     r = a.post('/publicar/iniciar')
     assert r['ok'] and r['estado']['git'] and r['estado']['n'] == 0
+
+
+def test_una_carpeta_dentro_de_otro_repo_no_se_toca(a):
+    os.makedirs(os.path.join(a.m.d, 'web'))
+    a.m.d = os.path.join(a.m.d, 'web')
+    b = Api(a.m)
+    e = b.estado()
+    assert (e['git'], e['nuevo']) == (False, False)
+    assert b.post('/publicar/iniciar')['error']['codigo'] == 'anidado'
 
 
 def test_enlazar_un_repo_que_ya_existe(tmp_path, monkeypatch):
@@ -443,6 +453,17 @@ def test_sugerir_con_y_sin_ia(a, monkeypatch):
     assert '+carrito' in pedidos[0]
     assert a.post('/publicar/sugerir', archivos=['app.js'])['ia'] is False, 'out of quota: the plain one'
     assert a.post('/publicar/sugerir', archivos=[])['ok'] is False
+
+
+def test_un_gh_viejo_sin_esos_comandos(a):
+    a.m.guion(auth_token={'rc': 1, 'err': 'unknown command "token" for "gh auth"'},
+              release_create={'rc': 1, 'err': 'unknown flag: --verify-tag'})
+    assert github.conectado(fresco=True) is True and a.m.llamadas('auth status')
+    a.m.guion(auth_token={'rc': 1, 'err': 'no oauth token'})
+    assert github.conectado(fresco=True) is False
+    a.m.guion(release_create={'rc': 1, 'err': 'unknown flag: --verify-tag'})
+    github.gh_con(a.m.d, ['release', 'create', 'v1'], ['--verify-tag'])
+    assert [c['args'] for c in a.m.llamadas('release create')] == [['release', 'create', 'v1', '--verify-tag'], ['release', 'create', 'v1']]
 
 
 # ─── URLs of other hosts (pure) ──────────────────────────────────────────────

@@ -117,8 +117,8 @@
     const l = $('.rv-l');
     if (!l || !_data) return;
     if (!_data.git || (!_data.grupos.length)) {
-      const sin = !_data.git || J.estado()?.nuevo;
-      l.innerHTML = sin
+      const sin = J.estado()?.nuevo;
+      l.innerHTML = !_data.git && !sin ? `<p class="rv-nada">${esc(T('No se pudieron leer los cambios de esta carpeta.'))}</p>` : sin
         ? `<div class="empty-state">${ico('history', 20)}<p class="empty-state__title">${esc(T('Este proyecto no guarda versiones'))}</p><p class="empty-state__desc">${esc(T('Guardalas para ver qué cambia cada agente y poder volver atrás.'))}</p><div class="empty-state__actions"><button type="button" class="btn btn--primary" data-empezar>${esc(T('Empezar a guardar versiones'))}</button></div></div>`
         : `<div class="empty-state">${ico('check', 20)}<p class="empty-state__title">${esc(T('Todo guardado'))}</p><p class="empty-state__desc">${esc(T('Cuando un agente cambie un archivo, lo ves acá.'))}</p></div>`;
       _pintarEnvio();

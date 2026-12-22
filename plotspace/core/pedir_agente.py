@@ -61,7 +61,8 @@ def prompt_check(pr: dict, check: dict, log: str, en_base: bool) -> str:
     """«Fix this failing check». PURE."""
     donde = ('The working tree you are in has the code of that PR (nothing to check out).' if en_base
              else f"You are on the PR's branch `{pr['rama']}`.")
-    out = [f"Goal: make the check «{check['nombre']}» of pull request #{pr['numero']} (`{pr['rama']}` → `{pr['base']}`) pass.",
+    nombre = ' '.join(str(check['nombre']).replace('«', '').replace('»', '').split())[:80]      # named by whoever wrote the CI
+    out = [f"Goal: make the check «{nombre}» of pull request #{pr['numero']} (`{pr['rama']}` → `{pr['base']}`) pass.",
            f"Context: {donde}"]
     if check.get('url'):
         out.append(f"Details: {check['url']}")

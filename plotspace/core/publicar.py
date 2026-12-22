@@ -715,6 +715,10 @@ def empezar(cwd: str) -> dict:
     commit with everything that isn't ignored nor looks like a secret."""
     if not os.path.isdir(cwd):
         raise Traba('ruta', L('La carpeta del proyecto no existe.', "The project's folder does not exist."))
+    if G.es_repo(cwd) and not os.path.exists(os.path.join(cwd, '.git')):
+        raise Traba('anidado', L('Esta carpeta es parte de otro proyecto que ya guarda versiones.',
+                                 'This folder is part of another project that already saves versions.'),
+                    L('Abrí en Jarvis la carpeta principal de ese proyecto.', "Open that project's main folder in Jarvis."))
     if not G.es_repo(cwd):
         rc, out, err = G.git(cwd, 'init', '-q', '-b', 'main')
         if rc != 0:                                   # git < 2.28 has no -b

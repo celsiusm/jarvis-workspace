@@ -53,6 +53,13 @@ def gh(cwd: str, *args: str, timeout: int = TIMEOUT, entrada: Optional[str] = No
         return -1, '', str(e)
 
 
+def gh_con(cwd: str, args: List[str], extra: List[str], **kw) -> Tuple[int, str, str]:
+    """`gh args extra…`, and without `extra` when this gh is too old to know them
+    (Ubuntu 22.04 ships 2.4)."""
+    r = gh(cwd, *args, *extra, **kw)
+    return gh(cwd, *args, **kw) if r[0] != 0 and 'unknown flag' in r[2] else r
+
+
 _sesiones: dict = {}          # host → (monotonic, bool)
 _SESION_TTL_S = 30
 
@@ -64,7 +71,11 @@ def conectado(host: str = 'github.com', fresco: bool = False) -> bool:
     hit = _sesiones.get(host)
     if hit and not fresco and time.monotonic() - hit[0] < _SESION_TTL_S:
         return hit[1]
-    ok = gh(os.path.expanduser('~'), 'auth', 'token', '--hostname', host, timeout=10)[0] == 0
+    casa = os.path.expanduser('~')
+    rc, _, err = gh(casa, 'auth', 'token', '--hostname', host, timeout=10)
+    if rc != 0 and 'unknown command' in err:           # gh < 2.17
+        rc = gh(casa, 'auth', 'status', '--hostname', host, timeout=15)[0]
+    ok = rc == 0
     _sesiones[host] = (time.monotonic(), ok)
     return ok
 

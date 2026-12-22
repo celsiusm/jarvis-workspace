@@ -2300,6 +2300,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Este proyecto no guarda versiones": "This project doesn't save versions",
   "Guardalas para ver qué cambia cada agente y poder volver atrás.": "Save them to see what each agent changes and be able to go back.",
   "Todo guardado": "Everything is saved",
+  "No se pudieron leer los cambios de esta carpeta.": "The changes of this folder couldn't be read.",
   "Cuando un agente cambie un archivo, lo ves acá.": "When an agent changes a file, you see it here.",
   "También escribió acá: {n}": "Also wrote here: {n}",
   "No publicarlo nunca": "Never publish it",
