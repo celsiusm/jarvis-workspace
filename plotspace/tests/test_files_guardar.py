@@ -172,7 +172,7 @@ def test_texto_roto_se_ve_pero_no_se_guarda(p):
     (p.dir / 'log.txt').write_bytes(datos)
     d = p.leer('log.txt').json()
     assert d['content'].startswith('canción') and d['solo_lectura'] is True and d['razon'] == 'codificacion'
-    assert 'UTF-8' in d['motivo']
+    assert 'no son texto' in d['motivo']
     r = p.guardar('log.txt', d['content'], version=d['version'])
     assert r.status_code == 409 and r.json()['codigo'] == 'solo_lectura' and r.json()['detail'] == d['motivo']
     assert (p.dir / 'log.txt').read_bytes() == datos
