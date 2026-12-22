@@ -1389,7 +1389,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Reiniciar Jarvis": "Restart Jarvis",
   "Reiniciar": "Restart",
   "Mejoras y arreglos varios.": "Assorted improvements and fixes.",
-  "Jarvis se reinicia unos segundos y esta página se recarga sola. Tus agentes siguen trabajando.": "Jarvis restarts for a few seconds and this page reloads by itself. Your agents keep working.",
+  "Jarvis se reinicia unos segundos y esta página se recarga sola. Las terminales siguen trabajando.": "Jarvis restarts for a few seconds and this page reloads by itself. The terminals keep working.",
   "Comprobando que la versión nueva arranque…": "Checking that the new version starts…",
   "Descargando la versión nueva y comprobando que arranque…": "Downloading the new version and checking that it starts…",
   "Jarvis sigue andando con la versión de siempre.": "Jarvis keeps running on the current version.",

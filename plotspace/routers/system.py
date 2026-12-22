@@ -795,10 +795,10 @@ def _ff_upstream() -> tuple:
         archivos = [l[3:].strip() for l in sucio.splitlines() if len(l) > 3][:6]
         lista = ', '.join(archivos)
         return False, {'codigo': 'cambios_locales',
-                       'error': L(f'Hay cambios sin commitear en tu copia ({lista}). No toqué nada: '
-                                  'guardalos (commit o stash) y volvé a intentar.',
-                                  f'Your copy has uncommitted changes ({lista}). Nothing was touched: '
-                                  'commit or stash them and try again.')}
+                       'error': L(f'Cambiaste archivos de Jarvis en esta computadora ({lista}) y la versión nueva los pisaría. '
+                                  'Guardá esos cambios o deshacelos y volvé a intentar.',
+                                  f'You changed files of Jarvis on this computer ({lista}) and the new version would '
+                                  'overwrite them. Commit those changes or undo them and try again.')}
     viejo = (_git('rev-parse', 'HEAD') or '').strip()
     rc, _out, err = _fetch_upstream(rama)
     if rc != 0:

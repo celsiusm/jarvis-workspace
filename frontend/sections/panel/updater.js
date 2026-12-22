@@ -127,7 +127,7 @@
     global.toast?.(t(sinRed ? 'No se pudo buscar actualizaciones (¿sin conexión?)' : 'Jarvis está al día'), sinRed ? 'warning' : 'success');
   }
 
-  const SIGUE = 'Jarvis se reinicia unos segundos y esta página se recarga sola. Tus agentes siguen trabajando.';
+  const SIGUE = 'Jarvis se reinicia unos segundos y esta página se recarga sola. Las terminales siguen trabajando.';
   const A_LA_VISTA = 6;
   /** The news as they were written (the commits' subjects), the first ones of each kind in sight. */
   function _novedades() {
@@ -193,10 +193,13 @@
     _quitarAviso();
     let cuerpo = null;
     if (mal.detalle) {
-      cuerpo = document.createElement('pre');
-      cuerpo.className = 'jw-up-err';
-      cuerpo.setAttribute('data-i18n-skip', '');
-      cuerpo.textContent = mal.detalle;
+      const pre = document.createElement('pre'), titulo = document.createElement('summary');
+      pre.className = 'jw-up-err';
+      pre.setAttribute('data-i18n-skip', '');
+      pre.textContent = mal.detalle;
+      titulo.textContent = t('Detalle técnico');
+      cuerpo = document.createElement('details');
+      cuerpo.append(titulo, pre);
     }
     const noArranca = !!mal.detalle && (!mal.codigo || mal.codigo === 'canary');       // the title already says it
     global.ui.dialogo({
