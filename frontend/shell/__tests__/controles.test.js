@@ -6,9 +6,9 @@
 // para asignar Mouse·adelante.
 
 const assert = require('assert');
-const PttCaptura = require('../ptt-captura.js');
+const Controles = require('../controles.js');
 
-const decision = (o) => PttCaptura.decisionMouse(o);
+const decision = (o) => Controles.decisionMouse(o);
 
 // ── 1. El caso del bug: botón no-primario ENCIMA del botón de reasignar ──
 for (const button of [1, 2, 3, 4]) {
@@ -42,22 +42,22 @@ assert.strictEqual(decision({ button: 0 }), 'bindear');
 // ── 6. Tragar los eventos que siguen al mousedown capturado ──
 // Sin esto, el click que cierra el mousedown que acabamos de capturar le pega
 // de nuevo al botón de reasignar y REABRE la captura.
-assert.strictEqual(PttCaptura.debeTragar({ button: 0, capturado: true }), true,
+assert.strictEqual(Controles.debeTragar({ button: 0, capturado: true }), true,
   'ya capturamos: el mouseup/click de ESE mismo apretón se traga');
-assert.strictEqual(PttCaptura.debeTragar({ button: 0, capturado: false }), false,
+assert.strictEqual(Controles.debeTragar({ button: 0, capturado: false }), false,
   'sin captura, el click izquierdo tiene que llegar a la UI');
-assert.strictEqual(PttCaptura.debeTragar({ button: 3, capturado: false }), true,
+assert.strictEqual(Controles.debeTragar({ button: 3, capturado: false }), true,
   'los laterales se tragan siempre: sino el browser navega back/forward');
-assert.strictEqual(PttCaptura.debeTragar({ button: 4, capturado: false }), true);
-assert.strictEqual(PttCaptura.debeTragar({ button: 1, capturado: false }), false);
+assert.strictEqual(Controles.debeTragar({ button: 4, capturado: false }), true);
+assert.strictEqual(Controles.debeTragar({ button: 1, capturado: false }), false);
 
-console.log('✓ ptt-captura: decisiones de captura de binding del mouse');
+console.log('✓ controles: decisiones de captura de binding del mouse');
 
 // ── 7. Keys: the capture must not save a binding that breaks something ──
 // E2E 2026-12: pressing Ctrl+Y to rebind «Nueva terminal rápida» (Ctrl + key)
 // saved «ControlLeft» (the first keydown) and the shortcut died; pressing K
 // made it Ctrl+K and the palette stopped opening.
-const tecla = (code, modo) => PttCaptura.decisionTecla({ code, modo });
+const tecla = (code, modo) => Controles.decisionTecla({ code, modo });
 // press (Ctrl + key): a modifier alone is the start of the chord → keep listening
 for (const code of ['ControlLeft', 'ControlRight', 'ShiftLeft', 'AltLeft', 'MetaLeft', 'AltGraph']) {
   assert.deepStrictEqual(tecla(code, 'press'), { accion: 'esperar' }, code);
@@ -84,4 +84,29 @@ for (const code of ['KeyA', 'Digit1', 'Space', 'Enter', 'Tab', 'Backspace', 'Com
 assert.deepStrictEqual(tecla('', 'hold'), { accion: 'esperar' });
 assert.deepStrictEqual(tecla('Unidentified', 'press'), { accion: 'esperar' });
 
-console.log('✓ ptt-captura: decisiones de captura de teclas (modificadores, atajos ocupados, teclas de escritura)');
+console.log('✓ controles: decisiones de captura de teclas (modificadores, atajos ocupados, teclas de escritura)');
+
+// ── 8. coincide: a modifier counts on either side, but AltGr is a typing key ──
+const { coincide, etiqueta, leer } = Controles;
+assert.ok(coincide('AltLeft', 'AltLeft') && coincide('ControlLeft', 'ControlRight') && coincide('F8', 'F8'));
+assert.ok(!coincide('AltLeft', 'AltRight'), 'AltGr writes @ } { on latin layouts');
+assert.ok(coincide('AltRight', 'AltRight') && coincide('AltRight', 'AltLeft'));
+assert.ok(!coincide('AltLeft', 'ControlLeft') && !coincide('AltLeft', 'KeyA') && !coincide('F8', 'F9'));
+
+// ── 9. etiqueta / leer ──
+assert.strictEqual(etiqueta({ type: 'key', value: 'AltLeft' }), 'Alt');
+assert.strictEqual(etiqueta({ type: 'key', value: 'KeyY' }), 'Y');
+assert.strictEqual(etiqueta({ type: 'key', value: 'Digit4' }), '4');
+assert.strictEqual(etiqueta({ type: 'key', value: 'F8' }), 'F8');
+assert.strictEqual(etiqueta({ type: 'mouse', value: 4 }), 'Mouse · adelante');
+assert.strictEqual(etiqueta({ type: 'mouse', value: 7 }), 'Mouse · botón 7');
+assert.strictEqual(etiqueta(null), 'Sin asignar');
+const F = { type: 'key', value: 'AltLeft' };
+assert.deepStrictEqual(leer(null, F), F);
+assert.deepStrictEqual(leer('{"type":"mouse","value":3}', F), { type: 'mouse', value: 3 });
+assert.deepStrictEqual(leer('roto{', F), F);
+assert.deepStrictEqual(leer('{"type":"key"}', F), F);
+assert.strictEqual(leer('null', F), null, 'the person left it without a key');
+assert.notStrictEqual(leer(null, F), F, 'a copy: nobody edits the default');
+
+console.log('✓ controles: teclas, etiquetas y lo guardado');

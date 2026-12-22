@@ -1,7 +1,8 @@
 import asyncio
-import base64
 import contextlib
 import gc
+import glob
+import importlib.util
 import os
 import shutil
 import tempfile
@@ -134,13 +135,6 @@ def _duracion_wav(path: str):
     except Exception:
         return None
 
-VOZ_PRINCIPAL = "es-PY-TaniaNeural"
-VOZ_FALLBACK  = "es-AR-TomasNeural"
-# Voces en inglés (cuando la UI está en EN) — registro femenino/elegante, coherente
-# con la voz española. Se usan p.ej. en el saludo de bienvenida (/welcome?lang=en).
-VOZ_EN          = "en-GB-SoniaNeural"
-VOZ_EN_FALLBACK = "en-US-AriaNeural"
-
 
 # ─── Whisper ──────────────────────────────────────────────────────────────────
 
@@ -249,9 +243,47 @@ def _worker_habilitado() -> bool:
     return os.getenv("STT_WORKER", "on").strip().lower() not in ("off", "0", "no", "false")
 
 
+async def _al_terminar_carga(error: dict | None):
+    """The worker finished loading the model (or failed). If the person had asked
+    for the download (⚙ → Voz → «Usar el motor de esta PC»), tell them: it takes
+    minutes and they are doing something else."""
+    global _descarga_pedida
+    if not _descarga_pedida:
+        return
+    _descarga_pedida = False
+    from plotspace.core.events import broadcaster
+    await broadcaster.broadcast_global({
+        'type': 'voz_motor', 'ok': error is None,
+        'error': mensaje_error_carga(error['codigo'], error['error']) if error else ''})
+
+
+_descarga_pedida = False
 # El manager del worker STT (spawn perezoso: no hay proceso hasta el primer
 # prewarm/dictado; la descarga por ocio lo mata y la RAM vuelve al SO entera).
-_worker_stt = stt_proc.WorkerSTT()
+_worker_stt = stt_proc.WorkerSTT(al_terminar_carga=_al_terminar_carga)
+
+
+def _modelo_descargado() -> bool:
+    """Is parakeet in the Hugging Face cache? Looked up by hand: importing
+    huggingface_hub takes longer than the key press that asks."""
+    hub = os.getenv('HF_HUB_CACHE') or os.path.join(
+        os.getenv('HF_HOME') or os.path.join(
+            os.getenv('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache'), 'huggingface'), 'hub')
+    return bool(glob.glob(os.path.join(hub, 'models--istupakov--parakeet-tdt-0.6b-v3-onnx',
+                                       'snapshots', '*', 'encoder-model?int8.onnx')))
+
+
+def _estado_local() -> str:
+    """The local engine, without loading anything: 'listo' · 'descargando' ·
+    'sin_modelo' (installed; the model, ~640 MB, not downloaded yet) · 'sin_motor'."""
+    if _worker_stt.listo or _whisper_model is not None:
+        return 'listo'
+    whisper = _stt_motor() == 'whisper'
+    if importlib.util.find_spec('faster_whisper' if whisper else 'onnx_asr') is None:
+        return 'sin_motor'
+    if whisper or _modelo_descargado():     # whoever sets STT_MOTOR=whisper knows it downloads
+        return 'listo'
+    return 'descargando' if _worker_stt.vivo else 'sin_modelo'
 
 
 def mensaje_error_carga(codigo: str, detalle: str = '') -> str:
@@ -357,7 +389,8 @@ async def _descargar_ociosos():
     entera, sin gc ni malloc_trim) y/o descarga el modelo in-proc del modo viejo."""
     umbral = _umbral_ocio()
     ahora = time.monotonic()
-    if _worker_stt.vivo and _debe_descargar(_whisper_ultimo_uso, ahora, umbral):
+    # `listo`, not `vivo`: a worker still downloading its model isn't idle.
+    if _worker_stt.listo and _debe_descargar(_whisper_ultimo_uso, ahora, umbral):
         if await _worker_stt.terminar():
             print("[voice] worker STT descargado por ocio — RAM devuelta al SO")
     if _whisper_model is not None and _debe_descargar(_whisper_ultimo_uso, ahora, umbral):
@@ -454,66 +487,6 @@ def _whisper_kwargs(translate: bool) -> dict:
     }
 
 
-# ─── TTS con edge-tts (the optional spoken welcome) ──────────────────────────
-# Synthesized ONCE per (text, voice) and kept on disk in the data dir: before,
-# every page load called Microsoft's speech service for the same fixed phrase.
-
-def _dir_cache_tts() -> str:
-    from plotspace.core.datadir import ruta_data
-    return ruta_data('tts-cache')
-
-
-def _clave_tts(texto: str, voz: str) -> str:
-    import hashlib
-    return hashlib.sha256(f'{voz}\0{texto}'.encode('utf-8')).hexdigest()[:32]
-
-
-async def _sintetizar_edge(texto: str, voz: str, ruta: str):
-    """edge-tts → mp3 en `ruta`. Aislada para los tests (no tocan la red)."""
-    import edge_tts
-    await edge_tts.Communicate(texto, voz).save(ruta)
-
-
-async def _texto_a_base64(texto: str, voces: list[str] | None = None) -> str:
-    """Audio de `texto` en base64, de la cache en disco o sintetizado (y guardado).
-    `voces` = voces a probar en orden; cualquiera ya cacheada gana sin red."""
-    voces = voces or [VOZ_PRINCIPAL, VOZ_FALLBACK]
-    carpeta = _dir_cache_tts()
-    for voz in voces:
-        ruta = os.path.join(carpeta, _clave_tts(texto, voz) + '.mp3')
-        try:
-            with open(ruta, 'rb') as f:
-                data = f.read()
-            if data:
-                return base64.b64encode(data).decode('utf-8')
-        except OSError:
-            continue
-    os.makedirs(carpeta, exist_ok=True)
-    ultimo_error = None
-    for voz in voces:
-        destino = os.path.join(carpeta, _clave_tts(texto, voz) + '.mp3')
-        # Temp file in the same folder + rename: two concurrent loads never
-        # read a half-written mp3, and a failure leaves nothing behind.
-        fd, tmp_path = tempfile.mkstemp(suffix='.part', prefix='tts_', dir=carpeta)
-        os.close(fd)
-        try:
-            await _sintetizar_edge(texto, voz, tmp_path)
-            with open(tmp_path, 'rb') as f:
-                data = f.read()
-            if not data:
-                raise RuntimeError('edge-tts devolvió audio vacío')
-            os.replace(tmp_path, destino)
-            return base64.b64encode(data).decode('utf-8')
-        except Exception as e:
-            ultimo_error = e
-        finally:
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
-    raise RuntimeError(f"edge-tts falló con todas las voces: {ultimo_error}")
-
-
 # ─── Modelos ──────────────────────────────────────────────────────────────────
 
 class TranslateRequest(BaseModel):
@@ -590,8 +563,24 @@ class GroqKeyIn(BaseModel):
 
 @router.get("/setup")
 def voice_setup():
-    """¿Hay Groq listo para dictar? Lo usa el modal de primer arranque."""
-    return {"groq": _groq_habilitado(), "motor": _stt_motor()}
+    """Can this Jarvis transcribe right now? `lista` = yes: the voice key asks once,
+    before opening the microphone. `groq` / `local` say with what (see _estado_local)."""
+    groq, local = _groq_habilitado(), _estado_local()
+    return {"groq": groq, "motor": _stt_motor(), "local": local, "lista": groq or local == "listo"}
+
+
+@router.post("/local")
+async def usar_motor_local():
+    """«Usar el motor de esta PC»: download the model now (~640 MB, once) in the
+    worker process. Answers right away; the end arrives as a `voz_motor` event."""
+    global _descarga_pedida, _whisper_ultimo_uso
+    if _estado_local() == 'sin_motor':
+        raise HTTPException(status_code=503, detail=mensaje_error_carga('sin_motor_local'))
+    _worker_stt.olvidar_fallo()             # they asked: try again even inside the back-off
+    _descarga_pedida = not _worker_stt.listo
+    _whisper_ultimo_uso = time.monotonic()
+    await _worker_stt.asegurar()
+    return {"local": _estado_local()}
 
 
 @router.post("/groq-key")
@@ -621,31 +610,6 @@ def guardar_groq_key(body: GroqKeyIn):
     os.environ["GROQ_API_KEY"] = key
     os.environ["STT_MOTOR"] = "groq"
     return {"groq": True, "motor": "groq"}
-
-
-class BienvenidaIn(BaseModel):
-    lang: str = "es"
-
-
-@router.post("/welcome")
-async def bienvenida(body: BienvenidaIn | None = None):
-    """El audio del saludo de bienvenida, en base64. POST: tiene efectos (la
-    síntesis y la cache en disco). Solo lo pide el frontend cuando la persona
-    prendió «Saludo hablado al abrir» (⚙ → Voz; apagado por defecto).
-
-    `lang` (es|en) elige el TEXTO y la VOZ, así el saludo HABLADO sigue el idioma
-    de la UI (el texto coincide con el saludo mostrado en el hero del orquestador).
-    """
-    lang = (body.lang if body else "es") or "es"
-    en = str(lang).lower().startswith("en")
-    texto = "What should we do, sir?" if en else "¿Qué hacemos, señor?"
-    voces = [VOZ_EN, VOZ_EN_FALLBACK] if en else [VOZ_PRINCIPAL, VOZ_FALLBACK]
-    try:
-        audio_b64 = await _texto_a_base64(texto, voces)
-        return {"ok": True, "audio_base64": audio_b64}
-    except Exception as e:
-        print(f"[voice/welcome] Error generando bienvenida: {e}")
-        return {"ok": True, "audio_base64": None}
 
 
 # Recorta el silencio de PUNTA y FINAL antes de Whisper → menos audio = transcribe
