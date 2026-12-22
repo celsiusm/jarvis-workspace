@@ -3120,9 +3120,10 @@ function _cargarEstadoClis() {
 
 // Opens a terminal in THIS project: the CLI `tipo` and, if there is one, the task it
 // is born with (the server hands it over when the CLI is ready; WS `terminal_tarea`).
+// Resolves true if it was opened.
 async function _quickCrearTerminal(tipo, tarea) {
-  if (!projectId) { abrirLauncher(); return; }
-  if (_topeTerminales()) return;
+  if (!projectId) { abrirLauncher(); return false; }
+  if (_topeTerminales()) return false;
   try {
     const res = await fetch(`/api/projects/${projectId}/terminals/batch`, {
       method:  'POST',
@@ -3136,8 +3137,11 @@ async function _quickCrearTerminal(tipo, tarea) {
     const id = d[0]?.id;                       // you just asked for it: you are in it
     if (window.JarvisVista?.enFoco?.()) window.JarvisVista.ver(id); else window.JarvisTarjetas?.activar?.(id);
     window.JarvisSidebar?.refrescar?.();
+    return true;
   } catch (err) {
-    toast(_sbT('No se pudo crear la terminal: {m}').replace('{m}', () => _sbT(err.message)), 'error');
+    toast(_sbT('No se pudo crear la terminal: {m}').replace('{m}', () => _sbT(err.message)), 'error', 12000,
+      tarea ? { accion: { texto: _sbT('Copiar la tarea'), alHacer: () => navigator.clipboard?.writeText(tarea) } } : undefined);
+    return false;
   }
 }
 window.JarvisCrearTerminal = _quickCrearTerminal;

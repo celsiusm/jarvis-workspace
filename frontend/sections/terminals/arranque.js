@@ -45,13 +45,15 @@
     $('arr-empezar').textContent = falta ? `${t('Instalar')} ${op.label}` : t('Empezar');
   }
 
-  function _empezar() {
+  async function _empezar() {
     if (Q().faltaDe(_tipo)) { global.JarvisCliInstalar?.instalar?.(_tipo); return; }
     const ta = $('arr-tarea');
-    const tarea = ta.value.trim();
-    ta.value = '';
-    Q().crecer(ta, 8);
-    global.JarvisCrearTerminal?.(_tipo, tarea);
+    const b = $('arr-empezar');
+    if (b.disabled) return;
+    b.disabled = true;
+    const ok = await global.JarvisCrearTerminal(_tipo, ta.value.trim());
+    b.disabled = false;
+    if (ok) { ta.value = ''; Q().crecer(ta, 8); }          // it failed: what you wrote is still here
   }
 
   /** The empty project is on screen (workspace.js/actualizarVista calls it). */
