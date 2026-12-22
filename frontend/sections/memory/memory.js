@@ -206,11 +206,11 @@
     if (_borrador?.fuente != null) _fuente = _borrador.fuente;
     const { titulo, cuerpo } = _borrador || _original();
     v.innerHTML = `<div class="mem-doc mem-ed">
-        <header class="mem-cab"><input type="text" id="mem-titulo" maxlength="120" autocomplete="off" value="${esc(titulo)}"
+        <header class="mem-cab"><input class="input" type="text" id="mem-titulo" maxlength="120" autocomplete="off" value="${esc(titulo)}"
             placeholder="${esc(_t('Título: de qué trata'))}" aria-label="${esc(_t('Título'))}">
           <button class="btn btn--ghost" data-mem="cancelar" type="button">${esc(_t('Cancelar'))}</button>
           <button class="btn btn--primary" data-mem="guardar" id="mem-guardar" type="button" data-tip="${esc(_t('Guardar'))}" data-tip-kbd="Ctrl S">${esc(_t('Guardar'))}</button></header>
-        <textarea id="mem-c" spellcheck="true" aria-label="${esc(_t('Texto de la nota'))}"
+        <textarea class="textarea" id="mem-c" spellcheck="true" aria-label="${esc(_t('Texto de la nota'))}"
           placeholder="${esc(_t('Lo que tienen que saber: una decisión, un comando, algo que ya salió mal…'))}"></textarea></div>`;
     const t = v.querySelector('#mem-titulo'), c = v.querySelector('#mem-c'), b = v.querySelector('#mem-guardar');
     c.value = cuerpo;

@@ -18,7 +18,6 @@
 
 /* Editor: the same sheet, writable */
 .mem-ed { display: flex; flex-direction: column; gap: var(--sp-3); box-sizing: border-box; height: 100%; }
-.mem-ed :is(input, textarea) { min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); }
-.mem-ed input { flex: 1 1 auto; height: var(--h-md); font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); }
-.mem-ed textarea { flex: 1 1 auto; min-height: 0; resize: none; font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
-.mem-ed :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+.mem-ed .mem-cab { align-items: center; }
+.mem-ed .input { flex: 1 1 auto; font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); }
+.mem-ed .textarea { flex: 1 1 auto; min-height: 0; resize: none; font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
