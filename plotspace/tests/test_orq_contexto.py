@@ -5,6 +5,8 @@ import asyncio
 import json
 import subprocess
 
+import pytest
+
 from plotspace.core import orq_contexto as oc
 
 
@@ -219,7 +221,7 @@ def test_titulos_contexto_para_mostrar_que_vio():
 
 
 def test_stream_sse_emite_contexto_progreso_reinicio_y_done(tmp_path, monkeypatch):
-    _proyecto(tmp_path)
+    ruta = _proyecto(tmp_path)
     import plotspace.routers.orchestrator as orch
     from plotspace.core import orq_cli, pane_capture
 
@@ -228,7 +230,10 @@ def test_stream_sse_emite_contexto_progreso_reinicio_y_done(tmp_path, monkeypatc
     monkeypatch.setattr(pane_capture, 'capturar', pane)
     monkeypatch.setattr(orch, '_guard_cli', lambda: None)
 
-    async def falso_stream(*a, **k):
+    prompts = []
+
+    async def falso_stream(prompt, *a, **k):
+        prompts.append(prompt)
         yield {'tipo': 'delta', 'texto': '{"message": "mir'}
         yield {'tipo': 'herramienta', 'nombre': 'Read', 'detalle': 'main.py'}
         yield {'tipo': 'reinicio'}
@@ -242,8 +247,15 @@ def test_stream_sse_emite_contexto_progreso_reinicio_y_done(tmp_path, monkeypatc
                 'cerradas': []}
     monkeypatch.setattr(orch, '_procesar_respuesta_orquestador', procesar)
 
+    foto = ruta / 'captura.png'
+    foto.write_bytes(b'x')
+
     async def correr():
-        resp = await orch.chat_orquestador_stream(orch.ChatRequest(project_id=1, message='hola'))
+        resp = await orch.chat_orquestador_stream(orch.ChatRequest(
+            project_id=1, message='hola', turno='t1', adjuntos=[str(foto), '/etc/passwd']))
+        with pytest.raises(orch.HTTPException) as otra:
+            await orch.chat_orquestador_stream(orch.ChatRequest(project_id=1, message='y esto'))
+        assert otra.value.status_code == 409 and otra.value.detail['turno'] == 't1', 'so the page can wait for it'
         return [json.loads(c[5:]) async for c in resp.body_iterator]
     evs = asyncio.run(correr())
     tipos = [e['type'] for e in evs]
@@ -251,3 +263,4 @@ def test_stream_sse_emite_contexto_progreso_reinicio_y_done(tmp_path, monkeypatc
     assert {'type': 'progreso', 'herramienta': 'Read', 'detalle': 'main.py'} in evs
     assert tipos.index('reinicio') < len(tipos) - 1
     assert tipos[-2:] == ['done', 'fin']
+    assert str(foto) in prompts[0] and '/etc/passwd' not in prompts[0]

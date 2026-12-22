@@ -68,7 +68,7 @@ The system appends the agent's files and how to close the task (done or blocked)
 - A TASK_BLOCKED/TASK_ERROR (in [Eventos] or a terminal's "último cierre"): read its reason AND its screen first. If the fix is obvious (missing info, an unforeseen dependency), send THAT agent what it lacks with enviar_prompt (if free) — never repeat the instruction that failed. If it needs the user's decision, ask ONE concrete question. Never escalate without diagnosing.
 - Never assign files another agent is editing (🔒 or [Coordinación]) nor redo what the latest commits did. The project guide's rules win over your preferences.
 - Status questions get precise answers: which agents you launched, which closed (TASK_DONE), which preview is live in [Dev servers]. Bad: "How can I help?" Good: "Notes is done, its changes are waiting for your review. Preview at localhost:5173. Tests now?"
-- An attached image: describe it in one line and plan from it.
+- Attached files: Read them first and plan from them.
 
 ## Tone of `message`
 Concise, direct, technical, plain words, no filler, no emojis, no forms of address («sir»), never asking for approval. Start right away ("Done.", "Launching Backend.", or the plan). Confirmations: one sentence. Plans and reports: one line per agent. Questions: ONE concrete question, never a list ("Postgres or SQLite?"). If the doubt is reasonable, assume the stack's usual choice and say so in one line ("Assuming pytest — tell me if you want another."). Language: the one the [Idioma] block names; without it, the user's.
@@ -109,8 +109,8 @@ def _bloque_idioma() -> str:
 class ChatRequest(BaseModel):
     project_id: int
     message: str
-    image_base64: Optional[str] = None
-    media_type: Optional[str] = None
+    # Paths of what the person attached (an upload, or a file of the project).
+    adjuntos: Optional[list] = None
     # Turnos PREVIOS del thread activo ([{role, content}, ...]) — el frontend ya
     # los tiene para pintar el chat; mandarlos da memoria conversacional real.
     # Untrusted: se sanean server-side en _mensajes_con_historial.
@@ -648,14 +648,11 @@ async def _preparar_contexto_chat(req):
     bloques.append(f"[Orden]\n{req.message}")
     msg_con_ctx = "\n\n".join(bloques)
 
-    # claude -p: la imagen no viaja inline — se guarda a archivo y el
-    # orquestador la mira con Read.
     _guard_cli()
-    if req.image_base64:
-        ruta_img = _guardar_imagen_temporal(req.image_base64, req.media_type)
-        if ruta_img:
-            msg_con_ctx += (f"\n\n[Imagen adjunta del usuario guardada en "
-                            f"{ruta_img} — mirala con Read antes de responder]")
+    from plotspace.core.conversacion import envio
+    adjuntos = await asyncio.to_thread(envio.adjuntos_validos, req.adjuntos, project.get('ruta'))
+    if adjuntos:
+        msg_con_ctx += "\n\n[Archivos adjuntos — miralos con Read antes de responder]\n" + "\n".join(f"- {r}" for r in adjuntos)
 
     # Memoria conversacional: los turnos previos del chat (saneados) preceden
     # al mensaje actual — "ahora agregale X" por fin tiene ancla.
@@ -692,22 +689,6 @@ def _guard_cli():
             "message": L("Jarvis piensa con Claude Code, que no está instalado en esta computadora.",
                          "Jarvis thinks with Claude Code, which isn't installed on this computer."),
         })
-
-
-def _guardar_imagen_temporal(image_base64: str, media_type: str = None):
-    """Imagen del chat → archivo temporal legible por el Read del orquestador.
-    None si no se pudo (la llamada sigue sin imagen, jamás rompe el chat)."""
-    import base64
-    from plotspace.core import subidas
-    try:
-        ext = {'image/png': '.png', 'image/jpeg': '.jpg',
-               'image/webp': '.webp', 'image/gif': '.gif'}.get(media_type or '', '.png')
-        with subidas.abrir('chat' + ext) as f:
-            f.write(base64.b64decode(image_base64))
-            return f.name
-    except Exception as e:
-        print(f'[orquestador] no pude guardar la imagen adjunta: {e}')
-        return None
 
 
 def _mensaje_error_orq(e) -> str:
@@ -787,17 +768,20 @@ def _seguir(turno) -> StreamingResponse:
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+def _si_esta_libre(project_id: int) -> None:
+    t = orq_turno.en_curso(project_id)
+    if t:
+        raise HTTPException(status_code=409, detail={"error": "ocupado", "turno": t.id, "message": L(
+            "Jarvis todavía está contestando lo anterior.", "Jarvis is still answering the previous one.")})
+
+
 @router.post("/chat-stream")
 async def chat_orquestador_stream(req: ChatRequest):
     """Asks Jarvis and follows the answer (SSE). The question goes on if the page leaves:
     GET /chat-stream/{project}/{turno} picks it up from the beginning."""
-    if orq_turno.en_curso(req.project_id):
-        raise HTTPException(status_code=409, detail={"error": "ocupado", "message": L(
-            "Jarvis todavía está contestando lo anterior.", "Jarvis is still answering the previous one.")})
+    _si_esta_libre(req.project_id)
     project, terminals_activas, mensajes = await _preparar_contexto_chat(req)
-    if orq_turno.en_curso(req.project_id):       # two windows asked at once
-        raise HTTPException(status_code=409, detail={"error": "ocupado", "message": L(
-            "Jarvis todavía está contestando lo anterior.", "Jarvis is still answering the previous one.")})
+    _si_esta_libre(req.project_id)       # two windows asked at once
     return _seguir(orq_turno.lanzar(req.project_id, (req.turno or uuid.uuid4().hex)[:64],
                                     lambda: _turno_del_chat(req, project, terminals_activas, mensajes)))
 
