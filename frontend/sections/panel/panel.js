@@ -256,7 +256,13 @@
     /** Somebody wants to see a terminal: a maximized panel steps aside. */
     dejarVer() { if (_s.max) _hacer({ tipo: 'maximizar', valor: false }); },
     /** `quien` ('archivo', 'pagina') has something open that needs about half of the room. */
-    pedirLugar(quien, si) {
+    pedirLugar(quien, si, pid) {
+      if (pid != null && String(pid) !== _pid) {         // that section changed project first
+        const otro = new Set((leer(`jarvis.dock.lugar.${pid}`) || '').split(',').filter(Boolean));
+        if (si) otro.add(quien); else otro.delete(quien);
+        guardar(`jarvis.dock.lugar.${pid}`, [...otro].join(',') || null);
+        return;
+      }
       if (_lugar.has(quien) === !!si) return;
       if (si) _lugar.add(quien); else _lugar.delete(quien);
       _pintar();

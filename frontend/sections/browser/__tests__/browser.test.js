@@ -59,8 +59,8 @@ assert.deepStrictEqual(M('toString', 500, 500), { w: 500, h: 500, escala: 1 }, '
 }
 
 // ── the line that goes next to the screenshot ──────────────────────────────
-assert.strictEqual(P.textoParaAgente({ url: 'http://localhost:5173/', ancho: 390, alto: 844, errores: [] }), 'Así se ve http://localhost:5173/ (390×844). ');
-assert.strictEqual(P.textoParaAgente({ url: 'u', ancho: 1, alto: 2, errores: ['a\n  b', '', 'c'] }), 'Así se ve u (1×2). Errores en la consola: a b | c ', 'one line: a newline would send it');
+assert.strictEqual(P.textoDeCaptura({ url: 'http://localhost:5173/', ancho: 390, alto: 844, errores: [] }), 'Así se ve http://localhost:5173/ (390×844). ');
+assert.strictEqual(P.textoDeCaptura({ url: 'u', ancho: 1, alto: 2, errores: ['a\n  b', '', 'c'] }), 'Así se ve u (1×2). Errores en la consola: a b | c ', 'one line: a newline would send it');
 
 // ── suggestions: the project's servers first, no repeats ───────────────────
 {
@@ -69,5 +69,29 @@ assert.strictEqual(P.textoParaAgente({ url: 'u', ancho: 1, alto: 2, errores: ['a
   assert.deepStrictEqual(P.sugerencias('git', serv, rec).map((x) => x.url), ['https://github.com/x']);
   assert.deepStrictEqual(P.sugerencias('dev', serv, rec).map((x) => x.titulo), ['dev'], 'by name too');
   assert.strictEqual(P.sugerencias('', serv, rec, 1).length, 1);
+}
+// ── the server of a page: is it there, did it crash, did it stop? ───────────
+{
+  const D = P.servidorDe, u = 'http://localhost:5173/carrito?x=1#b';
+  const web = { id: 't9', nombre: 'dev', comando: 'npm run dev', carpeta: '', estado: 'corriendo', url: 'http://localhost:5173' };
+  assert.strictEqual(D(u, null, []), null, 'a page whose server was never seen: nothing to say');
+  assert.strictEqual(D('https://github.com/a', null, [web]), null);
+  assert.strictEqual(D(u, null, [web]).estado, 'corriendo');
+  assert.deepStrictEqual(D(u, web, []), { estado: 'parado', s: web });
+  const caido = { ...web, estado: 'caido', url: null, error: 'Falta un módulo' };
+  assert.deepStrictEqual(D(u, web, [caido]), { estado: 'caido', s: caido });
+  assert.strictEqual(D(u, web, [{ ...web, id: 't12', estado: 'arrancando', url: null }]).estado, 'arrancando', 'run again: another id, the same command');
+  assert.strictEqual(D(u, web, [{ ...web, url: null }]).estado, 'arrancando', 'alive, its port still unknown');
+  assert.strictEqual(D(u, web, [{ ...web, id: 't12', comando: 'npm run api', url: 'http://localhost:8000' }]).estado, 'parado', 'another server is not this one');
+  const otro = D(u, web, [{ ...web, url: 'http://localhost:5174' }]);
+  assert.deepStrictEqual([otro.estado, otro.url], ['mudado', 'http://localhost:5174/carrito?x=1#b'], 'the same place on its new port');
+}
+
+// ── the pages kept for a project ───────────────────────────────────────────
+{
+  const G = P.paginasGuardadas;
+  for (const x of [null, '', '{', '[]', '{"urls":3}', '"a"']) assert.deepStrictEqual(G(x), { urls: [], i: 0 }, String(x));
+  assert.deepStrictEqual(G(JSON.stringify({ urls: ['http://a.com', 'javascript:x', 7, 'http://b.com'], i: 9 })), { urls: ['http://a.com', 'http://b.com'], i: 1 });
+  assert.strictEqual(G(JSON.stringify({ urls: Array(9).fill('http://a.com') })).urls.length, 5);
 }
 console.log('browser.test.js OK');

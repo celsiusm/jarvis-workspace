@@ -1466,11 +1466,14 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Falta instalar el navegador": "The browser isn't installed yet", "Jarvis usa su propio Chromium. Se descarga una sola vez.": "Jarvis uses its own Chromium. It downloads only once.",
   "El comando ya está escrito: apretá Enter. Cuando termine, tocá «Reintentar».": "The command is already typed: press Enter. When it finishes, press «Retry».",
   "Se cortó la conexión con el navegador": "The connection with the browser was lost", "No se pudo abrir {h}": "Couldn't open {h}",
-  "Mandar al agente": "Send to the agent", "Mandar al agente (la página tiene {n} errores)": "Send to the agent (the page has {n} errors)",
-  "Pegar una captura en…": "Paste a screenshot into…", "Espera una respuesta tuya": "Waiting for your answer", "Nueva terminal…": "New terminal…",
+  "Mandar captura a una terminal": "Send a screenshot to a terminal", "Mandar captura a una terminal (la página tiene {n} errores)": "Send a screenshot to a terminal (the page has {n} errors)",
+  "Mandar una captura a…": "Send a screenshot to…", "Nueva terminal…": "New terminal…",
   "Así se ve {u} ({w}×{a}).": "This is how {u} looks ({w}×{a}).", "Errores en la consola:": "Console errors:",
   "No se pudo sacar la captura. Recargá la página y probá de nuevo.": "Couldn't take the screenshot. Reload the page and try again.",
-  "La terminal está reconectando": "The terminal is reconnecting", "Pegado en {n}. Escribí qué querés y apretá Enter.": "Pasted into {n}. Type what you want and press Enter.",
+  "La terminal está reconectando": "The terminal is reconnecting", "La captura está en {n}. Escribí qué querés y mandalo.": "The screenshot is in {n}. Type what you want and send it.",
+  "Cerrar la página": "Close the page", "Elegir cómo ejecutarlo": "Choose how to run it", "Volver a ejecutar": "Run again",
+  "{n} está arrancando…": "{n} is starting…", "{h} dejó de funcionar": "{h} stopped",
+  "El servidor de esta página se detuvo. Cuando vuelva, la página se abre sola.": "The server of this page stopped. When it's back, the page opens by itself.",
 });
 
 // Agentes: each one with its own computer, one list of automations.

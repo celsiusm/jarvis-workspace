@@ -91,7 +91,7 @@
     _vista = _docs.length ? vista : 'arbol';
     const p = pane();
     if (p) p.dataset.vista = _vista;
-    global.JarvisDock?.pedirLugar?.('archivo', _docs.length > 0);
+    global.JarvisDock?.pedirLugar?.('archivo', _docs.length > 0, _pid);
     _recordar();
     _avisar();
   }

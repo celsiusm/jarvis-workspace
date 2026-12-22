@@ -1,4 +1,4 @@
-/* JARVIS — «Navegador» (dock tab): tabs only with two or more, one toolbar, one page.
+/* JARVIS — «Navegador» (panel tab): tabs only with two or more, one toolbar, one page.
    The page is a frame painted by the server's Chromium (core/remote_browser.py).
    Tokens and primitives only; no blur (live terminals next to it). */
 
@@ -24,9 +24,6 @@
 .br-url:not(:placeholder-shown) { font-family: var(--font-mono); }
 .br-barra .btn-icon > .dot { position: absolute; top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--content); }
 .br-barra .btn-icon > .dot[hidden] { display: none; }
-/* narrow panel: the address keeps its room («Abrir en tu navegador» is also in ⋯) */
-@container (max-width: 420px) { #br-externo { display: none; } }
-@container (max-width: 330px) { #br-adelante { display: none; } }
 
 /* Suggestions under the address (inside a ui.popover) */
 .popover.br-sug-pop { max-width: none; margin-left: var(--sp-2); }
@@ -68,4 +65,3 @@ html[data-kbd] .br-pagina:focus-visible { box-shadow: inset 0 0 0 2px var(--acce
 .br-serv__tx small { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--muted); }
 .br-serv__tx :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .br-serv__ir { flex: none; font: 500 var(--text-sm)/1 var(--font-ui); color: var(--text); }
-.br-serv:hover .br-serv__ir { color: var(--text); }
