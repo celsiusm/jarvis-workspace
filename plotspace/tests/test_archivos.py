@@ -160,3 +160,15 @@ def test_lo_de_las_herramientas_va_al_final_del_arbol(P):
     for r in ('.jarvis/x', '.github/x', 'src/x', 'Docs/x', '.prettierrc', 'app.js'):
         P.poner(r)
     assert [n['name'] for n in P.pedir('GET', '/tree').json()['children']] == ['Docs', 'src', '.github', '.jarvis', 'app.js', '.prettierrc']
+
+
+def test_a_path_with_a_nul_is_refused_everywhere(P):
+    malo = 'a\0.png'
+    pedidos = [('GET', '/raw', {'params': {'path': malo}}), ('GET', '/read', {'params': {'path': malo}}),
+               ('POST', '/save', {'json': {'path': malo, 'content': 'x'}}), ('POST', '/mkdir', {'json': {'path': malo}}),
+               ('POST', '/extract-zip', {'json': {'path': malo}}), ('DELETE', '', {'params': {'path': malo}}),
+               ('POST', '/mover', {'json': {'de': malo, 'a': 'b'}}), ('POST', '/mover', {'json': {'de': 'b', 'a': malo}})]
+    P.poner('b')
+    for metodo, ruta, kw in pedidos:
+        assert P.pedir(metodo, ruta, **kw).status_code == 400, (metodo, ruta)
+    assert P.pedir('GET', '/git-status', params={'abierto': [malo]}).json()['disco'] == {malo: None}

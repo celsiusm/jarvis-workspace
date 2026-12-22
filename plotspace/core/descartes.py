@@ -7,11 +7,14 @@ import json
 import os
 import re
 import secrets
+import subprocess
+import tempfile
 from datetime import datetime
 from typing import List, Optional
 
 from plotspace.core import autoria, git_estado, wip_snapshots
 from plotspace.core import git_repo as G
+from plotspace.core.wip_snapshots import SinCopia
 
 ESPACIO = 'refs/jarvis/descarte/'
 DIAS, MAX = 7, 20
@@ -19,15 +22,21 @@ _ID = re.compile(r'^\d{8}-\d{6}-[0-9a-f]{4}$')
 
 
 def guardar(cwd: str, pid: int, rels: List[str], autores: dict) -> Optional[str]:
-    """Copy first → the id of this discard. None = no copy (`ultimo_fallo()`): then
-    nothing may be discarded. `autores` = {path: {tid, nombre}}."""
+    """Copy first → the id of this discard. None = there is nothing uncommitted. When the
+    copy couldn't be made or kept: SinCopia, and nothing may be discarded.
+    `autores` = {path: {tid, nombre}}."""
     datos = json.dumps({'proyecto': int(pid), 'archivos': rels, 'autores': autores})
-    commit = wip_snapshots.sacar_foto(cwd, f'discarded in Jarvis\n\n{datos}\n')
-    if not commit:
-        return None
-    ident = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
-    if G.git(cwd, 'update-ref', ESPACIO + ident, commit)[0] != 0:
-        return None
+    try:
+        with tempfile.TemporaryDirectory(prefix='jarvis-') as tmp:
+            commit = wip_snapshots.sacar_foto(cwd, f'discarded in Jarvis\n\n{datos}\n', os.path.join(tmp, 'index'))
+        if not commit:
+            return None
+        ident = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
+        rc, out, err = G.git(cwd, 'update-ref', ESPACIO + ident, commit)
+        if rc != 0:
+            raise SinCopia(G.error_git(out, err, 'git update-ref'))
+    except (OSError, subprocess.SubprocessError) as e:
+        raise SinCopia(f'{type(e).__name__}: {e}') from None
     _podar(cwd)
     return ident
 

@@ -122,7 +122,7 @@ def _safe_join(base: str, rel: str) -> str:
     rel = rel.lstrip('/').replace('\\', '/')
     full = os.path.normpath(os.path.join(base, rel))
     base_norm = os.path.normpath(base)
-    if not full.startswith(base_norm + os.sep) and full != base_norm:
+    if '\0' in rel or (not full.startswith(base_norm + os.sep) and full != base_norm):
         raise HTTPException(status_code=400, detail=L('Esa ruta está fuera del proyecto', 'That path is outside the project'))
 
     real_full = os.path.realpath(full)

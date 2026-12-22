@@ -12,7 +12,7 @@ import re
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from plotspace.core import git_estado
+from plotspace.core import escritura, git_estado
 from plotspace.core import git_repo
 from plotspace.core import publicar as P
 from plotspace.core.database import get_db
@@ -170,7 +170,7 @@ def _duenos_para(project_id: int) -> list:
 def _path_relativo_seguro(base: str, rel: str):
     """The clean relative path if it stays inside the project (links included), or None."""
     rel = (rel or '').replace('\\', '/').lstrip('/')
-    if not rel:
+    if not rel or '\0' in rel:
         return None
     full = os.path.normpath(os.path.join(base, rel))
     base_norm = os.path.normpath(base)
@@ -398,13 +398,12 @@ def ignorar(project_id: int, body: dict = Body(default=None)):
     if os.path.islink(ruta):
         raise HTTPException(status_code=400, detail=".gitignore")
     try:
-        with open(ruta, encoding='utf-8', newline='') as f:
-            texto = f.read()
+        with open(ruta, 'rb') as f:
+            antes = f.read()
     except FileNotFoundError:
-        texto = ''
+        antes = b''
     patron = '/' + re.sub(r'([\\*?\[\]#! ])', r'\\\1', rel)
-    with open(ruta, 'w', encoding='utf-8', newline='') as f:
-        f.write(texto + ('' if not texto or texto.endswith('\n') else '\n') + patron + '\n')
+    escritura.escribir_atomico(ruta, antes + (b'' if not antes or antes.endswith(b'\n') else b'\n') + os.fsencode(patron) + b'\n')
     git_estado.invalidar(cwd)
     return {"ok": True}
 
@@ -428,13 +427,14 @@ def revertir_archivos(project_id: int, body: dict = Body(default=None)):
     _repo_o_400(cwd)
     rels = _rels_seguros(cwd, (body or {}).get('archivos'))
 
-    from plotspace.core import descartes, wip_snapshots
-    ident = descartes.guardar(cwd, project_id, rels, _autores_de(project_id, rels))
-    if not ident and wip_snapshots.ultimo_fallo():
+    from plotspace.core import descartes
+    try:
+        if not descartes.guardar(cwd, project_id, rels, _autores_de(project_id, rels)):
+            return {"ok": False, "error": L("Esos archivos ya no tienen cambios", "Those files have no changes any more")}
+    except descartes.SinCopia as e:
         return {"ok": False,
                 "error": L("No pude guardar una copia antes de descartar, así que no descarté nada: ",
-                           "I couldn't save a copy before discarding, so I discarded nothing: ")
-                         + wip_snapshots.ultimo_fallo()}
+                           "I couldn't save a copy before discarding, so I discarded nothing: ") + str(e)}
 
     nuevos = _untracked(cwd)
     limpiar = [r for r in rels if r.rstrip('/') in nuevos]
@@ -478,8 +478,9 @@ def deshacer_descarte(project_id: int, body: dict = Body(default=None)):
     pisaria = descartes.cambiados_despues(cwd, d)
     if pisaria and (body or {}).get('igual') is not True:
         return {"ok": False, "pisaria": pisaria}
-    if pisaria:
-        wip_snapshots.snapshot_wip(cwd)
+    if pisaria and not wip_snapshots.snapshot_wip(cwd):
+        return {"ok": False, "error": L("No pude guardar una copia de lo que hay ahora, así que no toqué nada: ",
+                                        "I couldn't save a copy of what is there now, so I touched nothing: ") + wip_snapshots.ultimo_fallo()}
     try:
         return {"ok": True, "restaurados": descartes.restaurar(cwd, project_id, d)}
     except (RuntimeError, OSError) as e:

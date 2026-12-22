@@ -24,7 +24,7 @@ import sys
 import time
 from typing import Dict, List, Optional, Tuple
 
-from plotspace.core import git_estado
+from plotspace.core import escritura, git_estado
 from plotspace.core import git_repo as G
 from plotspace.core.idioma_ui import L
 
@@ -771,8 +771,7 @@ def empezar(cwd: str) -> dict:
             raise explicar(G.error_git(out, err, 'git init'))
     ign = os.path.join(cwd, '.gitignore')
     if not os.path.exists(ign):
-        with open(ign, 'w', encoding='utf-8') as f:
-            f.write(GITIGNORE)
+        escritura.escribir_atomico(ign, GITIGNORE.encode())
     git_estado.invalidar(cwd)
     rels = [p for p in G.git(cwd, 'ls-files', '--others', '--exclude-standard', '-z', timeout=60)[1].split('\0')
             if p and not p.endswith('/') and not nombre_secreto(p)]
@@ -978,15 +977,13 @@ def subir_version(cwd: str, vieja_tag: str, nueva_tag: str) -> Optional[str]:
         full = os.path.join(cwd, nombre)
         with open(full, encoding='utf-8', newline='') as f:
             originales[nombre] = f.read()
-        with open(full, 'w', encoding='utf-8', newline='') as f:
-            f.write(texto)
+        escritura.escribir_atomico(full, texto.encode())
     git_estado.invalidar(cwd)
     try:
         return commitear(cwd, None, list(cambia), f'chore(release): {nueva_tag}')['commit']
     except Traba:
         for nombre, texto in originales.items():
-            with open(os.path.join(cwd, nombre), 'w', encoding='utf-8', newline='') as f:
-                f.write(texto)
+            escritura.escribir_atomico(os.path.join(cwd, nombre), texto.encode())
         git_estado.invalidar(cwd)
         raise
 

@@ -31,7 +31,7 @@ _fallo: dict = {'motivo': ''}
 
 
 def ultimo_fallo() -> str:
-    """The reason of the last failed copy ('' if the last one was fine)."""
+    """Why the last snapshot_wip failed ('' if it was fine)."""
     return _fallo['motivo']
 
 
@@ -63,59 +63,65 @@ def _identidad_si_falta(repo: str):
     return None if rc == 0 else dict(_JARVIS_IDENT)
 
 
-def sacar_foto(repo: str, mensaje: str):
+class SinCopia(Exception):
+    """The copy couldn't be made; the message says why."""
+
+
+def sacar_foto(repo: str, mensaje: str, indice: str = None):
     """The whole working tree, uncommitted work included, as a loose commit → its sha.
-    None if there is nothing uncommitted, or if it failed (`ultimo_fallo()` says why)."""
+    None = there is nothing uncommitted. SinCopia = it failed. `indice`: where to build it;
+    two copies at once must not share it, or one comes out empty."""
+    rc, sucio = _git(repo, 'status', '--porcelain')
+    if rc != 0:
+        raise SinCopia(f'git status failed in {repo}')
+    if not sucio.strip():
+        return None
+    # In a linked worktree or a submodule `.git` is a file, and a project that is
+    # a folder of a bigger repository has none: ask git where it lives.
+    rc, dir_git = _git(repo, 'rev-parse', '--git-dir')
+    if rc != 0:
+        raise SinCopia(f'no .git for {repo}')
+    idx = indice or os.path.join(os.path.abspath(os.path.join(repo, dir_git)), 'jarvis-wip-index')
+    env = {'GIT_INDEX_FILE': idx}
+    _limpiar_lock(idx)
     try:
-        rc, sucio = _git(repo, 'status', '--porcelain')
+        # Seeded from HEAD, with the whole tree on top. Before the first commit it
+        # starts empty and the copy has no parent.
+        rc, head = _git(repo, 'rev-parse', '--verify', '--quiet', 'HEAD')
+        if _git(repo, 'read-tree', 'HEAD' if rc == 0 else '--empty', env=env)[0] != 0:
+            raise SinCopia(f'read-tree failed in {repo}')
+        if _git(repo, 'add', '-A', env=env, timeout=TIMEOUT_ADD_S)[0] != 0:
+            raise SinCopia(f'add -A failed in {repo}')
+        rc, tree = _git(repo, 'write-tree', env=env)
         if rc != 0:
-            return _fallar(f'git status failed in {repo}')
-        if not sucio.strip():
-            _fallo['motivo'] = ''
-            return None
-        # In a linked worktree or a submodule `.git` is a file, and a project that is
-        # a folder of a bigger repository has none: ask git where it lives.
-        rc, dir_git = _git(repo, 'rev-parse', '--git-dir')
-        if rc != 0:
-            return _fallar(f'no .git for {repo}')
-        idx = os.path.join(os.path.abspath(os.path.join(repo, dir_git)), 'jarvis-wip-index')
-        env = {'GIT_INDEX_FILE': idx}
-        _limpiar_lock(idx)
-        try:
-            # Seeded from HEAD, with the whole tree on top. Before the first commit it
-            # starts empty and the copy has no parent.
-            rc, head = _git(repo, 'rev-parse', '--verify', '--quiet', 'HEAD')
-            if _git(repo, 'read-tree', 'HEAD' if rc == 0 else '--empty', env=env)[0] != 0:
-                return _fallar(f'read-tree failed in {repo}')
-            if _git(repo, 'add', '-A', env=env, timeout=TIMEOUT_ADD_S)[0] != 0:
-                return _fallar(f'add -A failed in {repo}')
-            rc, tree = _git(repo, 'write-tree', env=env)
-            if rc != 0:
-                return _fallar(f'write-tree failed in {repo}')
-            rc, commit = _git(repo, 'commit-tree', tree, *(['-p', head] if head else []), '-F', '-',
-                              env=_identidad_si_falta(repo), entrada=mensaje)
-            if rc != 0:
-                return _fallar(f'commit-tree failed in {repo}')
-        finally:
-            try:
-                os.remove(idx)
-            except OSError:
-                pass
-            _limpiar_lock(idx)
-        _fallo['motivo'] = ''
+            raise SinCopia(f'write-tree failed in {repo}')
+        rc, commit = _git(repo, 'commit-tree', tree, *(['-p', head] if head else []), '-F', '-',
+                          env=_identidad_si_falta(repo), entrada=mensaje)
+        if rc != 0 or not commit:
+            raise SinCopia(f'commit-tree failed in {repo}')
         return commit
-    except Exception as e:
-        return _fallar(f'{type(e).__name__} in {repo}: {e}')
+    finally:
+        try:
+            os.remove(idx)
+        except OSError:
+            pass
+        _limpiar_lock(idx)
 
 
 def snapshot_wip(repo: str, keep: int = KEEP):
     """A copy on refs/jarvis/wip/<ts>, keeping the last `keep` → the ref, or None."""
-    commit = sacar_foto(repo, 'wip snapshot (Jarvis)')
+    try:
+        commit = sacar_foto(repo, 'wip snapshot (Jarvis)')
+        ref = f"refs/jarvis/wip/{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        if commit and _git(repo, 'update-ref', ref, commit)[0] != 0:
+            raise SinCopia(f'update-ref failed in {repo}')
+    except SinCopia as e:
+        return _fallar(str(e))
+    except Exception as e:
+        return _fallar(f'{type(e).__name__} in {repo}: {e}')
+    _fallo['motivo'] = ''
     if not commit:
         return None
-    ref = f"refs/jarvis/wip/{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-    if _git(repo, 'update-ref', ref, commit)[0] != 0:
-        return _fallar(f'update-ref failed in {repo}')
     _podar(repo, keep)
     return ref
 
