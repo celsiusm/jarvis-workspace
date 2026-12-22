@@ -453,6 +453,33 @@ def test_fase_default_idle_para_tid_desconocido():
     assert cambios_de_roster(roster, roster, {}, {}, tid_pid) == set()
 
 
+# ─── What the browser receives ────────────────────────────────────────────────
+
+def test_los_eventos_son_un_aviso_no_la_foto_entera(tmp_path, monkeypatch):
+    """The page reads the state it needs from GET /api/agentes; every edit of every
+    agent used to push the whole project to every open window."""
+    import asyncio
+    from plotspace.core import agent_live
+    salieron = []
+
+    async def _bc(pid, data):
+        salieron.append((pid, data))
+    monkeypatch.setattr(agent_live.broadcaster, 'broadcast', _bc)
+    monkeypatch.setattr(agent_live, '_fases_agent_watch', lambda: {})
+    monkeypatch.setattr(agent_live, 'estados_de', lambda rows: {})
+    filas = [{'tid': 4, 'tnombre': 'Frontend', 'tipo_ia': 'claude', 'pid': 7, 'ruta': str(tmp_path)}]
+    monkeypatch.setattr(agent_live, '_rows_de', lambda pid=None: filas)
+
+    asyncio.run(agent_live.publicar_roster(7))
+    asyncio.run(agent_live._registrar_conflicto(7, 'app.js', {'nombre': 'Tests'}, filas[0], 1.0))
+    assert salieron == [
+        (7, {'type': 'live_update'}),
+        (7, {'type': 'conflicto_archivo', 'archivo': 'app.js', 'dueno_nombre': 'Tests',
+             'intruso_nombre': 'Frontend', 'terminal_id': 4}),
+    ]
+    assert (tmp_path / '.jarvis' / 'LIVE.md').exists()       # what the agents read is still written
+
+
 # ─── _on_evento_broadcast (push instantáneo ante cambios de fase) ─────────────
 
 def test_listener_ignora_eventos_que_no_son_de_fase():
@@ -465,7 +492,7 @@ def test_listener_ignora_eventos_que_no_son_de_fase():
         async def _fake_pr(pid): llamados.append(pid)
         agent_live.publicar_roster = _fake_pr
         agent_live._pid_de_terminal = lambda tid: 7
-        asyncio.run(agent_live._on_evento_broadcast({'type': 'live_update', 'snapshot': {}}))
+        asyncio.run(agent_live._on_evento_broadcast({'type': 'live_update'}))
         asyncio.run(agent_live._on_evento_broadcast({'type': 'dev_server_detectado'}))
         assert llamados == []
     finally:

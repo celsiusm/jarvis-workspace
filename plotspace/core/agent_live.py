@@ -19,13 +19,12 @@ que tiene `.jarvis/LIVE.md` para mirar quién toca qué; los conflictos
 solo se registran (actividad + WS → toast/pestaña Live, para el humano).
 El único que entrega mensajes a terminales es el mailbox agente-a-agente.
 
-Eventos WS por el broadcaster del proyecto (todos llevan snapshot completo
-— el estado es chico, no vale la pena delta):
-  - live_update       {snapshot}
-  - permiso_pedido    {permiso, snapshot}
-  - permiso_resuelto  {permiso, snapshot}
-  - conflicto_archivo {archivo, dueno_nombre, intruso_nombre, terminal_id, snapshot}
-
+WebSocket events of the project. They only say that something changed: the page
+reads the state from GET /api/agentes.
+  - live_update
+  - permiso_pedido    {permiso}
+  - permiso_resuelto  {permiso}
+  - conflicto_archivo {archivo, dueno_nombre, intruso_nombre, terminal_id}
 """
 
 import asyncio
@@ -461,7 +460,7 @@ def snapshot(project_id: int, rows: list, ahora: float = None) -> dict:
 
 
 async def publicar_roster(project_id: int):
-    """Push INMEDIATO de un snapshot del proyecto (terminal creada/eliminada),
+    """Aviso INMEDIATO de un cambio en el proyecto (terminal creada/eliminada),
     sin esperar el poll de 2s: un agente recién lanzado aparece en Live al
     instante. Barato (el roster sale de la DB, no captura panes) y fire-and-forget
     (nunca propaga — si algo falla, el poller lo cubre en ≤2s). Sincroniza el
@@ -510,7 +509,7 @@ def _pid_de_terminal(tid: int):
 
 async def _on_evento_broadcast(data: dict):
     """Listener del broadcaster: reacciona a los cambios de fase de agent_watch
-    empujando un snapshot fresco del proyecto AL INSTANTE (sin esperar el poll).
+    avisando del cambio AL INSTANTE (sin esperar el poll).
     Filtra por tipo → NO reacciona a nuestros propios live_update (evita loop)."""
     if data.get('type') not in _TIPOS_FASE:
         return
@@ -527,7 +526,7 @@ async def _on_evento_broadcast(data: dict):
 
 async def _publicar(pid: int, ruta: str, rows_pid: list, tipo: str = 'live_update',
                     extra: dict = None):
-    """Regenera LIVE.md (si cambió) + broadcast WS con snapshot completo.
+    """Regenera LIVE.md (si cambió) + aviso por el WS.
 
     El snapshot va a un THREAD porque desde que incluye liveness forkea `tmux
     list-panes`, y esto corre en el event loop cada vez que un agente edita algo.
@@ -543,7 +542,7 @@ async def _publicar(pid: int, ruta: str, rows_pid: list, tipo: str = 'live_updat
             escribir_live_md(ruta, md)
         except Exception as e:
             print(f'[agent-live] No pude escribir LIVE.md: {e}')
-    await broadcaster.broadcast(pid, {'type': tipo, 'snapshot': snap, **(extra or {})})
+    await broadcaster.broadcast(pid, {'type': tipo, **(extra or {})})
 
 
 async def _registrar_conflicto(pid: int, path: str, dueno: dict, row: dict, ahora: float):

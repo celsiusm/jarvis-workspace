@@ -1,10 +1,5 @@
 # plotspace/routers/live.py
-# JARVIS — Agents Live (API).
-# Snapshot del estado vivo: qué agente toca qué archivo, dueños y permisos.
-# El cliente pide esto UNA vez al abrir la pestaña Live; después se mantiene
-# por WS (live_update / permiso_* / conflicto_archivo llevan snapshot).
-#
-# Acá vive además la API del ENJAMBRE, que consume el hook del CLI:
+# The swarm's API, for the CLI hooks and `jv` (the state lives in core/agent_live):
 #   POST /api/swarm/op    (PostToolUse) — provenance real de cada edición
 #   POST /api/swarm/check (PreToolUse)  — guarda ANTES de escribir
 # Doctrina de las dos: NUNCA tirar error y NUNCA frenar de más. Un 500 acá
