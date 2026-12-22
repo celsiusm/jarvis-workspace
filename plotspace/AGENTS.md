@@ -17,6 +17,7 @@ FastAPI + SQLite. `main.py` builds the app and starts the background pollers; `r
 | Automations | `routers/rutinas.py`, `core/rutinas*.py`, `vigilancias.py` (mail, pages), `correo.py`, `cron.py` |
 | Accounts and usage | `routers/cuentas.py`, `core/cli_accounts.py`, `cli_login.py`, `cuenta_watch.py`, `uso_suscripcion.py` |
 | Project memory | `routers/memory.py`, `core/memoria_*.py`, `protocolo_proyecto.py` + `protocolos/jarvis.md` (the block Jarvis writes in each project) |
+| Files | `routers/projects_files.py`, `core/texto_archivo.py` (bytes ↔ text: encoding and line endings kept), `escritura.py` (atomic writes), `subidas.py` (what is dropped on a terminal or chat, `data/subidas`, 7 days) |
 | App itself | `routers/system.py` (update, version), `core/estaticos.py` (compressed, versioned files), `auth.py`, `events.py`, `idioma_ui.py`, `mantenimiento.py`, `fe_watch.py` |
 
 ## Rules for any backend code
@@ -24,7 +25,8 @@ FastAPI + SQLite. `main.py` builds the app and starts the background pollers; `r
 - `orchestrator.py` ↔ `terminals.py` import each other: import inside the function.
 - WebSocket events go through `core/events.py` `broadcaster` (per project, or global); grep `broadcaster.broadcast(` for the list. A module can listen to all of them with `broadcaster.escuchar(cb)`.
 - Text the person will read is written with `idioma_ui.L(es, en)`.
-- Anything from the browser is hostile: resolve paths inside the project, validate names, never build a shell string from it. `auth.py` checks Origin and Host (anti-rebinding); other machines need the token; `POST /hooks/{token}` is exempt on purpose, its URL is the credential.
+- Anything from the browser is hostile: resolve paths inside the project, validate names, never build a shell string from it. `auth.py` lets in only this machine's own browser (loopback, asking for `localhost`, no proxy headers); anything else brings the token (`necesita_token`), and what changes something needs our Origin; `POST /hooks/{token}` is exempt on purpose, its URL is the credential.
+- A file of the person (theirs, a CLI's settings) is written with `escritura.escribir_atomico`, and never when it couldn't be read.
 - `CREATE TABLE` / new columns in `init_db`; never drop a column (people update in place).
 
 ## Terminals

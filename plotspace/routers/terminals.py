@@ -1433,13 +1433,6 @@ async def subir_media_terminal(terminal_id: int, archivo: UploadFile = File(...)
     return {'path': destino}
 
 
-# (Los endpoints /transcript y /claude-launch + sus helpers —_terminal_ctx,
-#  _pane_cwd, _backfill_session_uuid— y el módulo core/transcript.py se REMOVIERON:
-#  alimentaban el overlay de selección de claude en fullscreen, que se eliminó por
-#  pedido del usuario (2026-07-03, "sin magia, terminal nativa"). La columna
-#  terminals.session_uuid queda inerte (SQLite no dropea columnas fácil).)
-
-
 # ── Títulos vivos: resumen corto de qué hace cada agente ─────────────────────
 # Claude Code (y toda CLI que publique OSC 0/2) escribe en el título del pane
 # un resumen corto de su tarea actual ("✳ Fix layout bug when…"). La card lo
