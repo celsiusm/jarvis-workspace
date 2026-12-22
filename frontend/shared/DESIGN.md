@@ -1,5 +1,7 @@
 # Jarvis design system
 
+Who uses it: one person (or a small team) in long sessions with several AIs at once, who looks away and comes back wanting a quick answer: who needs me, what ended, what changed. They may know nothing about git or code.
+
 A workbench: regions that touch, separated by one line. The terminals are the subject; everything around them stays quiet. Values live in `tokens.css`, controls in `controls.css`, tooltips in `tip.js`, floats in `ui.js`, appearance in `themes.js`.
 
 ## Rules

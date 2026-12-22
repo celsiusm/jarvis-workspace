@@ -4,7 +4,7 @@ A reader takes one decoded JSON row and returns operations:
   {'op': 'poner', 'item': {...}}      insert or replace the item with that id
   {'op': 'quitar', 'ids': [...]}      the person rewound: those items left the conversation
   {'op': 'estado', 'estado': {...}}   partial session state (modelo, esfuerzo, modo, contexto, tareas, turno)
-Items: persona, texto, pensamiento, paso, plan, pregunta, comando, aviso, compactado (shapes in AGENTS.md).
+Items: persona, texto, pensamiento, paso, plan, pregunta, comando, aviso, compactado (shapes: frontend/sections/composer/AGENTS.md).
 The formats are not documented by their CLIs: a row nobody knows is skipped, never an error.
 """
 import json
