@@ -79,7 +79,7 @@
   }
 
   // ── Width ──────────────────────────────────────────────────────────
-  const ANCHO_LISTA = 248, ANCHO_PLEGADA = 44, ANCHO_ANGOSTO = 720, CENTRO_MINIMO = 700, ANCHO_PANEL = 400;
+  const ANCHO_LISTA = 248, ANCHO_PLEGADA = 44, ANCHO_ANGOSTO = 800, CENTRO_MINIMO = 700, ANCHO_PANEL = 400;
   /** Does it have to fold by itself? In a window that is too narrow, or when the panel is
    *  open and the terminals would get less than they need. `amplio`: a file or a page is
    *  open in the panel, which then takes half of the room. All in CSS px. */

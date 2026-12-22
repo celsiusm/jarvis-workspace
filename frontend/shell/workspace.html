@@ -41,7 +41,7 @@
   <!-- Before the first paint: the list is born folded if it was (sidebar/plegado.js), and a
        light terminal is light before any card reads its colors. -->
   <script>try {
-    if (localStorage.getItem('jarvis.strip.hidden') === '1' || innerWidth < 720) document.body.classList.add('jw-rail');
+    if (localStorage.getItem('jarvis.strip.hidden') === '1' || innerWidth < 800) document.body.classList.add('jw-rail');
     if (localStorage.getItem('jarvis.terminal.clara') === '1') document.documentElement.setAttribute('data-terminal', 'clara');
   } catch (e) {}</script>
   <script src="/static/shared/themes.js"></script>

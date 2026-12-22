@@ -19,7 +19,7 @@
     const plegada = debe ? !_abiertaIgual : _elegida();
     if (plegada === document.body.classList.contains('jw-rail')) return;
     document.body.classList.toggle('jw-rail', plegada);
-    document.getElementById('jw-plegar')?.setAttribute('aria-pressed', String(!plegada));
+    document.getElementById('jw-plegar')?.setAttribute('aria-expanded', String(!plegada));
     global.TerminalLayout?.relayoutAll?.();      // in one step: animating the width would reflow every terminal
   }
   function alternar() {

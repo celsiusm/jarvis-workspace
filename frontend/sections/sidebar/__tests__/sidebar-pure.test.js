@@ -59,7 +59,8 @@ assert.strictEqual(S.subir([1, 2], 9, trabajan(9), {}), null);
 // ── Folding by itself ──
 const debe = (ancho, o) => S.debePlegarse(Object.assign({ ancho }, o));
 assert.strictEqual(debe(1440), false);
-assert.strictEqual(debe(700), true, 'a narrow window');
+assert.strictEqual(debe(720), true, 'a narrow window');
+assert.strictEqual(debe(900), false);
 assert.strictEqual(debe(1440, { panel: true }), false);
 assert.strictEqual(debe(1100, { panel: true }), true);
 assert.strictEqual(debe(1100), false);
