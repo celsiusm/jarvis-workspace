@@ -79,7 +79,7 @@
       raiz.dataset.quien = v.quien;
       const est = v.estado || {};
       const apps = est.apps || (est.modo === 'navegador' ? ['navegador', 'archivos'] : []);
-      const ha = apps.map((k) => `<button class="btn btn--ghost btn--sm" type="button" data-l="app" data-v="${k}" aria-pressed="${est.al_frente === k ? 'true' : 'false'}" data-tip="${esc(t(APPS[k][0]))}">${ic(APPS[k][1], 14)}<span>${esc(t(APPS[k][0]))}</span></button>`).join('');
+      const ha = apps.map((k) => `<button class="btn btn--ghost btn--sm" type="button" data-l="app" data-v="${k}" aria-pressed="${(est.al_frente || (est.modo === 'navegador' ? 'navegador' : '')) === k ? 'true' : 'false'}" data-tip="${esc(t(APPS[k][0]))}">${ic(APPS[k][1], 14)}<span>${esc(t(APPS[k][0]))}</span></button>`).join('');
       const ea = $('.agc-apps');
       if (ea.dataset.h !== ha) { ea.dataset.h = ha; ea.innerHTML = ha; }
       const hc = !v.conImagen ? '' : v.quien === 'persona'

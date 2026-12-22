@@ -191,7 +191,7 @@
     const e = r && r.ultima_ejecucion;
     if (!e || !e.estado) return null;
     const P = global.JarvisAgentesPure || (typeof require === 'function' ? require('./agentes-pure.js') : null);
-    const cuando = P.relativo(e.fin || e.inicio, ahora, t);
+    const r0 = P.relativo(e.fin || e.inicio, ahora), cuando = r0 === 'ahora' ? t('recién') : P.relativo(e.fin || e.inicio, ahora, t);
     const T = { ok: 'Salió bien {x}', error: 'Falló {x}', corriendo: 'Corriendo ahora', en_cola: 'En cola', parada: 'La paraste {x}', omitida: 'No corrió {x}', saltada: 'Se saltó {x}: Jarvis estaba apagado' };
     return { texto: t(T[e.estado] || 'Corrió {x}').replace('{x}', () => cuando), nivel: e.estado === 'error' ? 'err' : '',
       mensaje: e.mensaje_id || (e.estado === 'ok' || e.estado === 'error' ? e.entrada_id : null) || null };

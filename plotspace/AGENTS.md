@@ -22,8 +22,16 @@ plotspace/
 │   ├── agentes_motores.py # the engines: claude / opencode argv+env+inline config, model list, LectorOpenCode (pure)
 │   ├── proveedores.py # AI companies the person connects (keys 0600, OpenCode sessions, local, compatible) → env/config per turn
 │   ├── agentes_opencode_plugin.js # OpenCode plugin: tool.execute.before → Jarvis approval cards (ONE export)
-│   ├── agentes_flujo.py / agentes_herramientas.py / agentes_pc.py / agentes_mcp.py
-│   │                # stream-json → chat (pure) · MCP tools · its browser + desktop · stdio MCP bridge (stdlib, run by path)
+│   ├── agentes_flujo.py / agentes_herramientas.py / agentes_mcp.py
+│   │                # stream-json → chat (pure) · MCP tools · stdio MCP bridge (stdlib, run by path)
+│   ├── agentes_escritorio.py  # an agent's computer: Xvfb + openbox + its Chromium/xterm, capture (-fbdir + numpy
+│   │                # dirty rect → JPEG), escritorio_* tools; run dir /dev/shm/jarvis-<uid>-<data hash>-<id>
+│   ├── agentes_pc.py          # its browser (inside that desktop, or headless without Xvfb): navegador_*, tabs on disk
+│   ├── agentes_x11.py / agentes_vista.py # pure-Python X11 client (XTEST, clipboard) · viewers, backpressure, who has control
+│   ├── agentes_paginas.py / agentes_red.py # inicio.jarvis + archivos.jarvis (answered in memory) · the filtering proxy
+│   │                # (an isolated agent reaches the internet, never this machine's loopback)
+│   ├── agentes_aislado.py     # what it can touch (computadora | proyectos | maquina): Claude sandbox settings, bwrap, env
+│   ├── agentes_pr.py          # pull_requests tool: read-only, through the person's `gh`
 │   ├── cron.py      # PURE 5-field cron: parse, next fire in an IANA zone (DST: gap skipped, fold runs once), words ES/EN
 │   ├── rutinas.py   # agent Routines: horario/una_vez/webhook/correo/pagina; poller (15 s) ENQUEUES runs in the agent's
 │   │                # FIFO (rol='rutina'), skips missed runs, coalesces, last 20 runs; Motor.observador closes runs
@@ -32,11 +40,9 @@ plotspace/
 │   │                # EXAMINE + BODY.PEEK only (never marks read), pure FETCH/mail parsing + filters
 │   ├── vigilancias.py # zero-token watcher engine: mail per connection (60 s) + page watches (public-only SSRF, hash diff);
 │   │                # avisar (notice, no model) · agente (debounced wake) · si_importa (cheap filter first)
-│   ├── agentes_computadora.py # «Esta computadora»: parts switches (data/agentes-computadora.json) that filter
-│   │                # catalogo(), diagnose (what's missing + apt command), «Acción necesaria» cards,
-│   │                # per-turn receipts (data/agentes/<id>/recibos), screen panic stop, broadcaster listener
-│   ├── agentes_escritorio.py  # «Escritorio propio»: Xvfb :<100+id> (+openbox) per agent, escritorio_* tools,
-│   │                # live frames (?fuente=escritorio) + take-control input via xdotool; 15 min idle stop
+│   ├── agentes_computadora.py # what this machine can give (+ install command) and the two switches
+│   │                # (data/agentes-computadora.json) that filter catalogo(), «Acción necesaria» cards,
+│   │                # per-turn receipts (data/agentes/<id>/recibos), broadcaster listener
 │   ├── agentes_delegar.py     # «Delegar a una terminal»: terminal_tarea/terminal_estado/proyectos_ver — spawns
 │   │                # through orchestrator._spawn_terminales + _lanzar_agente_con_tarea, waits the sentinel
 │   ├── orq_cli.py   # claude -p headless transport (prompt via stdin, stream-json parser)
@@ -63,7 +69,7 @@ plotspace/
 │   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
 │   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
 │   ├── rutinas.py        # /api/bots/{id}/rutinas, /api/rutinas/*, /api/correo/*, POST /hooks/{token}
-│   ├── agentes_computadora.py # /api/computadora (parts, diagnose, panic stop) + POST /api/bots/{id}/escritorio-propio,
+│   ├── agentes_computadora.py # /api/computadora (what there is, switches) + /api/bots/{id}
 │   │                     # /navegador/dialogo|pestana, /recibos, /delegaciones (never a bare /api/bots/<word>: it
 │   │                     # collides with /api/bots/{aid} — host-level things live under /api/computadora)
 │   ├── terminals.py      # /api/terminals/* + tmux + task closure (_procesar_keyword_evento, called by the sentinel)
@@ -82,9 +88,12 @@ plotspace/
 - **Paths:** always `os.path.join`. The `ANTHROPIC_API_KEY` is excluded from the PTY environment.
 - **Agents' computer:** a new group of agent tools belongs to a PART of `agentes_computadora.PARTES`
   (`catalogo()` filters it AND `llamar()` re-checks at call time). Acting tools wait while the person
-  holds control (`esperar_control`), never refuse; acting browser/desktop/screen tools go through
-  `agentes_computadora.con_recibo` (receipts). Xvfb/xdotool/import/notify-send/powershell are blocking:
-  `subprocess.run` inside `asyncio.to_thread`, Popen only for long-lived processes (Xvfb, openbox, apps).
+  holds control (`Control.esperar`), never refuse; they go through `agentes_computadora.con_recibo`
+  (receipts). Everything X11 is blocking: `asyncio.to_thread`; Popen only for Xvfb, openbox and the apps.
+  Whatever starts a process of an agent must die with it: run dir marker + `limpiar_restos()` at boot,
+  `turno.json` for a turn's CLI (`cortar_turnos_huerfanos()`).
+- **What an agent can touch** is enforced by the system (bubblewrap), not by the prompt. When it can't be
+  (`agentes_aislado.disponible()` is False, or OpenCode), every command asks: never offer «Siempre» there.
 
 ## Terminals: attach, capture, liveness (rules)
 - **Seed of an attach** (`terminals._sesion_control` + `core/control_mode`): a control-mode capture is a

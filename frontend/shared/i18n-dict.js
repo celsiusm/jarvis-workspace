@@ -1334,7 +1334,6 @@
     "Instrucciones guardadas.": "Instructions saved.",
     "Se borra la conversación y el agente empieza una sesión nueva. Su memoria queda.": "The conversation is deleted and the agent starts a new session. Its memory stays.",
     "¿Borrar el chat?": "Clear the chat?",
-    "Se borran el agente, su chat, su memoria y su navegador. Su carpeta de trabajo queda.": "The agent, its chat, its memory and its browser are deleted. Its working folder stays.",
     "¿Eliminar a {x}?": "Delete {x}?",
     "Quiere ejecutar {x}": "Wants to run {x}",
     "Quiere cambiar {x}": "Wants to change {x}",

@@ -498,6 +498,7 @@ button.agd-fila:hover, .agd-rut:hover { background: var(--ob-hover); }
 .agr-dias .btn[aria-pressed="true"], .agr-dias .btn[aria-pressed="true"]:hover:not(:disabled) { border-color: var(--ob-accent); background: var(--ob-accent-08); color: var(--ob-fg-0); }
 .agr-check { display: flex; align-items: center; gap: var(--sp-2); color: var(--ob-fg-1); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
 .agr-nota { margin: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-2); }
+.agr-nota.mono { overflow-wrap: anywhere; color: var(--ob-fg-3); }
 .agr-vacio-c { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .agr-vacio-c p { margin: 0; color: var(--ob-fg-2); }
 .agr-err { margin: calc(var(--sp-3) * -1) 0 0; }

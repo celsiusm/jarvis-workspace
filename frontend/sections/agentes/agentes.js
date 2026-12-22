@@ -1308,7 +1308,7 @@
         }
         break;
       case 'eliminar':
-        if (await global.confirmar(t('Se borran el agente, su chat, su memoria y su navegador. Su carpeta de trabajo queda.'), { titulo: fill(t('¿Eliminar a {x}?'), { x: det.nombre }), confirmText: t('Eliminar'), peligro: true })) {
+        if (await global.confirmar(t('Se borran el agente, su chat, lo que recuerda y su computadora. Su carpeta queda en tu disco.'), { titulo: fill(t('¿Eliminar a {x}?'), { x: det.nombre }), confirmText: t('Eliminar'), peligro: true })) {
           try { await _api(`/api/bots/${det.id}`, { method: 'DELETE' }); } catch (err) { _toast(err.message, 'error'); break; }
           S.sel = null;
           await refrescarLista();
