@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   JARVIS — Design tokens (redesign 2026-12, "Codex-family" neutral UI)
+   JARVIS — Design tokens ("control desk", 2026-12)
    ONLY source of truth for colors, type, spacing, radii, elevation and
    motion. Loaded BEFORE any other CSS. Usage guide: shared/DESIGN.md.
 
@@ -9,32 +9,30 @@
      html[data-contrast="high"]           — optional higher text/line contrast
    The defaults below (no attribute) are Dark · Blue · Standard.
 
-   Rules (see DESIGN.md): two neutral surfaces + one hairline; color only
-   means something (status, focus, selection, links); no gradients, glows,
-   gloss or blur on chrome; only floats (menus, popovers, dialogs, toasts,
-   tooltips) carry a shadow.
+   The idea: terminals are SCREENS on a DESK. The screens are the deepest
+   surface; the desk around them is slate and gets lighter as things come
+   closer to you (frame → panel → raised → hover). You always know what is
+   a terminal, what is a panel and what is floating.
 ═══════════════════════════════════════════════════════════════ */
 
 /* ── Fonts (vendored, SIL OFL 1.1 — frontend/vendor/fonts/*) ──────────────
-   Inter Variable with the optical-size axis for UI; JetBrains Mono Variable
-   (full upstream file: box-drawing + symbols for the terminal). No CDN. */
+   Hanken Grotesk Variable for the UI; JetBrains Mono Variable (full upstream
+   file: box-drawing + symbols) for terminals and code. No CDN. */
 @font-face {
-  font-family: "Inter";
+  font-family: "Hanken Grotesk";
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2-variations"),
-       url("/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2") format("woff2");
+  src: url("/static/vendor/fonts/hanken-grotesk/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
                  U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: "Inter";
+  font-family: "Hanken Grotesk";
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
-  src: url("/static/vendor/fonts/inter/inter-latin-ext-opsz-normal.woff2") format("woff2-variations"),
-       url("/static/vendor/fonts/inter/inter-latin-ext-opsz-normal.woff2") format("woff2");
+  src: url("/static/vendor/fonts/hanken-grotesk/hanken-grotesk-latin-ext-wght-normal.woff2") format("woff2");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
                  U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -56,37 +54,39 @@
   --jw-vh: 100vh;
   --jw-vw: 100vw;
 
-  /* ═══ SURFACES (dark) — neutral greys, faint cool cast (hue 286) ═══ */
-  --ob-bg-void:     #0b0b0d;  /* backdrop behind everything */
-  --ob-bg-0:        #0f0f11;  /* FRAME: sidebar, top bar, gutters */
-  --ob-bg-1:        #141416;  /* SURFACE: dock, editor, chat, settings */
-  --ob-bg-terminal: #141416;  /* terminal canvas + pane body (dark in BOTH modes) */
-  --ob-bg-2:        #1a1a1d;  /* RAISED: menus, popovers, dialog, composer, inputs */
-  --ob-bg-3:        #222226;  /* solid hover on raised surfaces (menu items) */
-  --ob-bg-4:        #2a2a2f;  /* solid selected / pressed */
-  --ob-hover:       rgb(255 255 255 / 0.05);  /* translucent hover overlay (rows, ghost buttons) */
-  --ob-active:      rgb(255 255 255 / 0.08);  /* translucent selected overlay (selected row, active tab) */
+  /* ═══ SURFACES (dark) — slate (oklch hue 250), one visible step each ═══ */
+  --ob-bg-void:     #08090b;  /* backdrop behind everything */
+  --ob-bg-terminal: #0d0f12;  /* SCREEN: terminal canvas (dark in BOTH modes) */
+  --ob-bg-0:        #1a1e22;  /* DESK: sidebar, top bar, gutters */
+  --ob-bg-1:        #22262b;  /* PANEL: dock, editor, chat, settings, terminal header */
+  --ob-bg-2:        #2a2f35;  /* RAISED: menus, popovers, dialogs, composer, inputs */
+  --ob-bg-3:        #353b42;  /* solid hover on raised surfaces (menu items) */
+  --ob-bg-4:        #414850;  /* solid selected / pressed */
+  --ob-hover:       rgb(222 234 246 / 0.055); /* translucent hover overlay (rows, ghost buttons) */
+  --ob-active:      rgb(222 234 246 / 0.105); /* translucent selected overlay (selected row, active tab) */
 
   /* ── Lines ── */
-  --ob-line-1:      #1f1f23;  /* dividers inside surfaces, card border */
-  --ob-line-2:      #2a2a2f;  /* control borders */
-  --ob-line-3:      #3a3a41;  /* hover border, focused card */
+  --ob-line-1:      #2f343a;  /* dividers inside surfaces, card border */
+  --ob-line-2:      #434a52;  /* control borders */
+  --ob-line-3:      #626972;  /* hover border, focused card */
 
   /* ── Text (contrast vs --ob-bg-1) ── */
-  --ob-fg-0:        #ededf0;  /* titles, active        15.6:1 */
-  --ob-fg-1:        #d1d1d6;  /* body                  12:1   */
-  --ob-fg-2:        #a1a1aa;  /* secondary             7.2:1  */
-  --ob-fg-3:        #8a8a93;  /* muted — FLOOR for text 5.4:1 */
-  --ob-fg-4:        #5d5d65;  /* placeholder / disabled ONLY */
+  --ob-fg-0:        #f4f5f7;  /* titles, active        15:1  */
+  --ob-fg-1:        #d8dbdf;  /* body                  11.6:1 */
+  --ob-fg-2:        #b3b8be;  /* secondary             8:1   */
+  --ob-fg-3:        #a3aab1;  /* muted — FLOOR for text 6.5:1, 4.6 on a selected row */
+  --ob-fg-4:        #747b83;  /* placeholder / disabled ONLY */
 
-  /* ═══ ACCENT — functional signal, never decoration ═══
-     Only for: switch on, checkbox/radio, progress, range thumb, text-input
-     focus border, selection, links (--ob-accent-fg), unseen dot, drop target.
-     NEVER for primary buttons (those are ink), panel tints, idle borders,
-     glows, nav icons or active nav rows (those use --ob-active). */
-  --ob-accent:      #336fe6;  /* blue (default) — fill */
-  --ob-accent-fg:   #8ab4ff;  /* accent as TEXT (links) */
+  /* ═══ ACCENT — "this is the thing to press / this is on" ═══
+     Primary buttons (ONE per view), switch on, checkbox, progress, focus
+     border, selection, links (--ob-accent-fg), unseen dot, drop target.
+     NEVER for panel tints, idle borders, glows, nav icons or active nav
+     rows (those use --ob-active). White text on the fill is ≥ 4.5:1. */
+  --ob-accent:      #2f6de0;  /* blue (default) — fill */
+  --ob-accent-fg:   #8fbaff;  /* accent as TEXT (links) */
   --ob-on-accent:   #ffffff;  /* text/icon ON an accent fill */
+  --ob-accent-hover: color-mix(in oklch, var(--ob-accent) 88%, white);
+  --ob-accent-press: color-mix(in oklch, var(--ob-accent) 90%, black);
   --ob-accent-08:   color-mix(in oklch, var(--ob-accent) 8%,  transparent);
   --ob-accent-14:   color-mix(in oklch, var(--ob-accent) 14%, transparent);
   --ob-accent-24:   color-mix(in oklch, var(--ob-accent) 24%, transparent);
@@ -107,27 +107,26 @@
   /* ═══ TERMINAL PALETTE (read by sections/terminals/terminal.js) ═══
      Fixed: it does NOT follow the accent (ANSI colors keep their meaning)
      and is the same in light mode (the terminal stays graphite). */
-  --ob-term-fg:        #d6d6db;
-  --ob-term-cursor:    #ededf0;
+  --ob-term-fg:        #d8dbdf;
+  --ob-term-cursor:    #f4f5f7;
   --ob-term-sel:       color-mix(in oklch, var(--ob-accent) 32%, transparent);
-  --ob-term-black:     #26262b;  --ob-term-black-b:   #7c7c87;
+  --ob-term-black:     #24282d;  --ob-term-black-b:   #7f868e;
   --ob-term-red:       #f0645a;  --ob-term-red-b:     #ff7b72;
   --ob-term-green:     #3ecf8e;  --ob-term-green-b:   #56d9a0;
   --ob-term-yellow:    #e5b454;  --ob-term-yellow-b:  #f2c66d;
   --ob-term-blue:      #5c9cff;  --ob-term-blue-b:    #79b0ff;
   --ob-term-magenta:   #c38bf5;  --ob-term-magenta-b: #d4a5ff;
   --ob-term-cyan:      #4fc4d9;  --ob-term-cyan-b:    #6fd6e8;
-  --ob-term-white:     #c8c8ce;  --ob-term-white-b:   #ededf0;
+  --ob-term-white:     #c8ccd1;  --ob-term-white-b:   #f4f5f7;
 
   /* ═══ TOOLTIP (inverted chip, identical in both modes) ═══ */
-  --tip-bg:         #1c1c1f;
-  --tip-fg:         #ededf0;
+  --tip-bg:         #0d0f12;
+  --tip-fg:         #f4f5f7;
   --tip-kbd-bg:     rgb(255 255 255 / 0.1);
-  --tip-kbd-fg:     #a1a1aa;
+  --tip-kbd-fg:     #b3b8be;
 
-  /* ═══ AGENT IDENTITY (sections/agentes avatars) — 12 colors, chroma −20%
-     vs. the 2026-11 set. Identity, same in light and dark (like CLI logos). ═══ */
-  --ag-violeta:     oklch(62% 0.16 293);
+  /* ═══ AGENT IDENTITY (sections/agentes avatars) — 10 colors, no violet and
+     no pink (owner rule). Avatar content only, same in light and dark. ═══ */
   --ag-azul:        oklch(62% 0.152 258);
   --ag-turquesa:    oklch(70% 0.104 183);
   --ag-verde:       oklch(70% 0.136 152);
@@ -135,43 +134,43 @@
   --ag-ambar:       oklch(78% 0.128 72);
   --ag-naranja:     oklch(68% 0.16 45);
   --ag-rojo:        oklch(62% 0.176 25);
-  --ag-rosa:        oklch(65% 0.176 355);
   --ag-marron:      oklch(56% 0.072 55);
   --ag-grafito:     oklch(38% 0.004 260);
   --ag-gris:        oklch(68% 0.004 260);
 
   /* ═══ TYPOGRAPHY ═══ */
-  --font-ui:   "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-ui:   "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
 
-  /* Scale: size / line-height. Weights 400 · 500 · 600 only (no 700). */
-  --text-2xs: 10px;  --leading-2xs: 14px;   /* avoid — dense badges only */
-  --text-xs:  11px;  --leading-xs:  16px;   /* kbd, timestamps, meta */
-  --text-sm:  12px;  --leading-sm:  16px;   /* secondary rows, tooltips, section headers */
-  --text-base:13px;  --leading-base:20px;   /* DEFAULT UI: rows, buttons, inputs, menus, tabs */
-  --text-md:  14px;  --leading-md:  22px;   /* chat messages, dialog body */
-  --text-lg:  16px;  --leading-lg:  24px;   /* dialog / panel titles (600, -0.005em) */
-  --text-xl:  20px;  --leading-xl:  28px;   /* page titles (600, -0.01em) */
-  --text-2xl: 24px;  --leading-2xl: 32px;   /* onboarding title (600, -0.015em) */
-  --text-3xl: 32px;  --leading-3xl: 40px;   /* welcome only (600, -0.02em) */
+  /* Scale: size / line-height. Weights 400 · 500 · 600 only (no 700).
+     Nothing below 11 px, body text at 14. */
+  --text-2xs: 11px;  --leading-2xs: 14px;   /* dense badges only */
+  --text-xs:  12px;  --leading-xs:  16px;   /* kbd, timestamps, meta */
+  --text-sm:  13px;  --leading-sm:  18px;   /* secondary rows, tooltips, section headers */
+  --text-base:14px;  --leading-base:20px;   /* DEFAULT UI: rows, buttons, inputs, menus, tabs */
+  --text-md:  15px;  --leading-md:  23px;   /* chat messages, dialog body */
+  --text-lg:  17px;  --leading-lg:  24px;   /* dialog / panel titles (600, -0.005em) */
+  --text-xl:  22px;  --leading-xl:  28px;   /* page titles (600, -0.01em) */
+  --text-2xl: 26px;  --leading-2xl: 34px;   /* onboarding title (600, -0.015em) */
+  --text-3xl: 34px;  --leading-3xl: 42px;   /* welcome only (600, -0.02em) */
 
   /* ═══ SPACING (4px grid) ═══ */
   --sp-0_5: 2px; --sp-1: 4px; --sp-1_5: 6px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
 
-  /* ═══ CONTROL HEIGHTS ═══ */
-  --h-xs: 20px;   /* inline chips, tags */
-  --h-sm: 24px;   /* pane-header buttons, dense toolbars */
-  --h-md: 28px;   /* DEFAULT: sidebar rows, toolbar buttons, tabs, menu items */
-  --h-lg: 32px;   /* form inputs, dialog buttons */
-  --h-xl: 36px;   /* composer */
+  /* ═══ CONTROL HEIGHTS ═══ (nothing clickable under 24 px) */
+  --h-xs: 22px;   /* inline tags (not clickable) */
+  --h-sm: 26px;   /* pane-header buttons, dense toolbars */
+  --h-md: 32px;   /* DEFAULT: sidebar rows, buttons, tabs, menu items */
+  --h-lg: 36px;   /* form inputs, dialog buttons */
+  --h-xl: 40px;   /* composer */
 
   /* ═══ RADII ═══ */
-  --radius-xs:   4px;   /* kbd, badges, tags, checkbox, menu item highlight, inline code */
-  --radius-sm:   6px;   /* buttons, inputs, rows, tabs, tooltip, segmented items */
-  --radius:      8px;   /* terminal cards, menus, popovers, toasts, code blocks */
-  --radius-lg:  10px;   /* settings groups, composer, approval cards */
-  --radius-xl:  12px;   /* dialogs, command palette, user chat bubble */
+  --radius-xs:   5px;   /* kbd, badges, tags, checkbox, menu item highlight, inline code */
+  --radius-sm:   7px;   /* buttons, inputs, rows, tabs, tooltip, segmented items */
+  --radius:      10px;  /* terminal cards, menus, popovers, toasts, code blocks */
+  --radius-lg:   12px;  /* settings groups, composer, approval cards */
+  --radius-xl:   16px;  /* dialogs, command palette, user chat bubble */
   --radius-pill: 999px; /* ONLY switch tracks, avatars, status dots, count badges */
 
   /* ═══ ELEVATION — fixed chrome has NO shadow; only floats ═══ */
@@ -203,26 +202,28 @@
 :root[data-mode="light"] {
   color-scheme: light;
   --ob-bg-void:     #ffffff;  /* inputs */
-  --ob-bg-0:        #f4f4f5;  /* frame */
-  --ob-bg-1:        #fcfcfd;  /* surface */
-  --ob-bg-terminal: #18181b;  /* graphite */
+  --ob-bg-terminal: #15181c;  /* graphite screen */
+  --ob-bg-0:        #e9ecef;  /* desk */
+  --ob-bg-1:        #f8f9fa;  /* panel */
   --ob-bg-2:        #ffffff;  /* raised (+ shadow when floating) */
-  --ob-bg-3:        #efeff1;
-  --ob-bg-4:        #e6e6e9;
-  --ob-hover:       rgb(0 0 0 / 0.04);
-  --ob-active:      rgb(0 0 0 / 0.06);
-  --ob-line-1:      #ececef;
-  --ob-line-2:      #e0e0e4;
-  --ob-line-3:      #c9c9cf;
-  --ob-fg-0:        #18181b;  /* 17:1 */
-  --ob-fg-1:        #2e2e33;
-  --ob-fg-2:        #55555d;  /* 6.7:1 on bg-0 */
-  --ob-fg-3:        #6b6b74;  /* 4.8:1 on bg-0 */
-  --ob-fg-4:        #a1a1a9;
+  --ob-bg-3:        #eceff1;
+  --ob-bg-4:        #dfe3e7;
+  --ob-hover:       rgb(18 30 44 / 0.05);
+  --ob-active:      rgb(18 30 44 / 0.095);
+  --ob-line-1:      #dadee2;
+  --ob-line-2:      #c3c8ce;
+  --ob-line-3:      #959ca4;
+  --ob-fg-0:        #12171b;  /* 15:1 on the desk */
+  --ob-fg-1:        #292e35;
+  --ob-fg-2:        #464e56;  /* 7:1 on the desk */
+  --ob-fg-3:        #585f67;  /* 5.3:1 on the desk — FLOOR */
+  --ob-fg-4:        #7f868e;
 
-  --ob-accent:      #2563eb;
-  --ob-accent-fg:   #1d4ed8;
+  --ob-accent:      #215fd3;
+  --ob-accent-fg:   #1a50b5;
   --ob-on-accent:   #ffffff;
+  --ob-accent-hover: color-mix(in oklch, var(--ob-accent) 90%, black);
+  --ob-accent-press: color-mix(in oklch, var(--ob-accent) 80%, black);
 
   --ob-run:         #15803d;
   --ob-work:        #b45309;
@@ -242,50 +243,38 @@
 
 /* ═══ HIGH CONTRAST (raises secondary text and control lines) ═══ */
 :root[data-contrast="high"] {
-  --ob-fg-2: #b9b9c1; --ob-fg-3: #a1a1aa; --ob-line-2: #36363c; --ob-line-3: #4a4a52;
+  --ob-fg-1: #eceef0; --ob-fg-2: #ccd0d5; --ob-fg-3: #b6bcc3; --ob-line-1: #434a52; --ob-line-2: #626972; --ob-line-3: #8b929b;
 }
 :root[data-mode="light"][data-contrast="high"] {
-  --ob-fg-2: #3f3f46; --ob-fg-3: #55555d; --ob-line-2: #cfcfd5; --ob-line-3: #a8a8b0;
+  --ob-fg-1: #191e23; --ob-fg-2: #30363d; --ob-fg-3: #434a52; --ob-line-1: #c3c8ce; --ob-line-2: #959ca4; --ob-line-3: #69717a;
 }
 
 /* ═══ ACCENT SWATCHES — override only --ob-accent / -fg / --ob-on-accent.
    Blue is the default above; derived -dim/-08/-14/-24/-40 follow. The set
    is deliberately cool + neutral: NO violet / pink / magenta accent
    (owner decision 2026-12 — that look was retired with the 24 themes). ═══ */
-:root[data-accent="sky"]    { --ob-accent: #1f93d6; --ob-accent-fg: #7cc8f5; --ob-on-accent: #0f0f11; }
-:root[data-accent="teal"]   { --ob-accent: #149484; --ob-accent-fg: #5fd4c4; --ob-on-accent: #0f0f11; }
-:root[data-accent="green"]  { --ob-accent: #1f8f5a; --ob-accent-fg: #5fd49a; --ob-on-accent: #0f0f11; }
-:root[data-accent="orange"] { --ob-accent: #d4561f; --ob-accent-fg: #ffa070; --ob-on-accent: #0f0f11; }
-:root[data-accent="mono"]   { --ob-accent: #ededf0; --ob-accent-fg: #ededf0; --ob-on-accent: #0f0f11; }
+:root[data-accent="sky"]    { --ob-accent: #0a79b8; --ob-accent-fg: #7cc8f5; }
+:root[data-accent="teal"]   { --ob-accent: #0d7e72; --ob-accent-fg: #63d6c7; }
+:root[data-accent="green"]  { --ob-accent: #177f4c; --ob-accent-fg: #66d69e; }
+:root[data-accent="orange"] { --ob-accent: #c24a15; --ob-accent-fg: #ffa67a; }
+:root[data-accent="mono"]   { --ob-accent: #e6e9ec; --ob-accent-fg: #f4f5f7; --ob-on-accent: #1a1e22; }
 :root[data-mode="light"][data-accent="sky"]    { --ob-accent: #0369a1; --ob-accent-fg: #075985; --ob-on-accent: #ffffff; }
 :root[data-mode="light"][data-accent="teal"]   { --ob-accent: #0f766e; --ob-accent-fg: #115e59; --ob-on-accent: #ffffff; }
 :root[data-mode="light"][data-accent="green"]  { --ob-accent: #15803d; --ob-accent-fg: #166534; --ob-on-accent: #ffffff; }
 :root[data-mode="light"][data-accent="orange"] { --ob-accent: #c2410c; --ob-accent-fg: #9a3412; --ob-on-accent: #ffffff; }
-:root[data-mode="light"][data-accent="mono"]   { --ob-accent: #18181b; --ob-accent-fg: #18181b; --ob-on-accent: #ffffff; }
+:root[data-mode="light"][data-accent="mono"]   { --ob-accent: #292e35; --ob-accent-fg: #12171b; --ob-on-accent: #ffffff; }
 
 /* ═══ APPEARANCE PICKER (Settings → Apariencia): fixed colors that PREVIEW
    each mode tile and each accent swatch, whatever mode is active. ═══ */
 :root {
-  --preview-dark-0: #0f0f11;  --preview-dark-1: #1a1a1d;  --preview-dark-line: #2a2a2f;  --preview-dark-fg: #3a3a41;
-  --preview-light-0: #f4f4f5; --preview-light-1: #ffffff; --preview-light-line: #e0e0e4; --preview-light-fg: #d4d4d8;
-  --swatch-blue: #336fe6; --swatch-sky: #1f93d6; --swatch-teal: #149484;
-  --swatch-green: #1f8f5a; --swatch-orange: #d4561f; --swatch-mono: #ededf0;
+  --preview-dark-0: #1a1e22;  --preview-dark-1: #0d0f12;  --preview-dark-line: #3c4248;  --preview-dark-fg: #5a6068;
+  --preview-light-0: #e9ecef; --preview-light-1: #ffffff; --preview-light-line: #c3c8ce; --preview-light-fg: #b3b8be;
+  --swatch-blue: #2f6de0; --swatch-sky: #0a79b8; --swatch-teal: #0d7e72;
+  --swatch-green: #177f4c; --swatch-orange: #c24a15; --swatch-mono: #e6e9ec;
 }
 :root[data-mode="light"] {
-  --swatch-blue: #2563eb; --swatch-sky: #0369a1; --swatch-teal: #0f766e;
-  --swatch-green: #15803d; --swatch-orange: #c2410c; --swatch-mono: #18181b;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   DEPRECATED — the last shim tokens, read only by shared/abrir-rapido.css
-   (--lg-blur: none also cancels the blur fallback there). Use --shadow-pop,
-   --ease-out and --leading-* in new code.
-═══════════════════════════════════════════════════════════════ */
-:root {
-  --lg-blur: none;
-  --shadow-2: var(--shadow-pop);
-  --ease-snap: var(--ease-out);
-  --lh-snug: 1.4;
+  --swatch-blue: #215fd3; --swatch-sky: #0369a1; --swatch-teal: #0f766e;
+  --swatch-green: #15803d; --swatch-orange: #c2410c; --swatch-mono: #292e35;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -296,7 +285,6 @@ body {
   color: var(--ob-fg-1);
   font-family: var(--font-ui);
   font-size: var(--text-base);
-  font-optical-sizing: auto;
   font-synthesis-weight: none;
 }
 
@@ -329,6 +317,9 @@ body {
 * { scrollbar-width: thin; scrollbar-color: var(--ob-line-2) transparent; }
 
 ::selection { background: var(--ob-accent-24); color: var(--ob-fg-0); }
+
+/* Numbers line up in every counter, timer and table. */
+:where(.badge, .row__meta, time, table) { font-variant-numeric: tabular-nums; }
 
 /* CLI logos that ship white-on-dark (opencode, grok, cursor…): inverted for
    dark surfaces (base.css), shown in their own color on light surfaces. */
@@ -364,7 +355,7 @@ body {
 :root[data-mode="light"][data-terminal="clara"] {
   --ob-bg-terminal:    #ffffff;
   --ob-term-fg:        #1f2328;
-  --ob-term-cursor:    #18181b;
+  --ob-term-cursor:    #12171b;
   --ob-term-sel:       color-mix(in oklch, var(--ob-accent) 20%, transparent);
   --ob-term-black:     #24292f;  --ob-term-black-b:   #57606a;
   --ob-term-red:       #cf222e;  --ob-term-red-b:     #a40e26;
@@ -380,16 +371,16 @@ body {
    The editor slide's highlighter colors, per mode (were literals in
    editor-slide.css). Muted hues: the code reads, the chrome stays neutral. */
 :root {
-  --ob-syn-kw:  oklch(78% 0.12 300);
-  --ob-syn-fn:  oklch(80% 0.10 235);
+  --ob-syn-kw:  oklch(76% 0.115 255);
+  --ob-syn-fn:  oklch(83% 0.09 200);
   --ob-syn-str: oklch(80% 0.11 150);
   --ob-syn-num: oklch(82% 0.12 65);
-  --ob-syn-dec: oklch(80% 0.10 340);
+  --ob-syn-dec: oklch(78% 0.11 40);
 }
 :root[data-mode="light"] {
-  --ob-syn-kw:  oklch(46% 0.17 300);
-  --ob-syn-fn:  oklch(44% 0.14 245);
+  --ob-syn-kw:  oklch(47% 0.17 258);
+  --ob-syn-fn:  oklch(46% 0.09 205);
   --ob-syn-str: oklch(46% 0.13 150);
   --ob-syn-num: oklch(52% 0.15 50);
-  --ob-syn-dec: oklch(48% 0.14 340);
+  --ob-syn-dec: oklch(50% 0.14 35);
 }

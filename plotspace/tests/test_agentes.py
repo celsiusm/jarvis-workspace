@@ -12,6 +12,7 @@ import os
 import stat
 import sys
 import textwrap
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -32,6 +33,11 @@ FAKE = textwrap.dedent('''\
         f.write(json.dumps({{'argv': sys.argv[1:], 'prompt': prompt, 'cwd': os.getcwd()}}) + '\\n')
     def out(d):
         print(json.dumps(d), flush=True)
+    if 'ses-vieja' in sys.argv:         # what the real CLI prints when the conversation is gone
+        print('No conversation found with session ID: ses-vieja')
+        out({{'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'session_id': 'ses-vieja',
+             'errors': ['No conversation found with session ID: ses-vieja']}})
+        sys.exit(1)
     out({{'type': 'system', 'subtype': 'init', 'session_id': 'ses-fake'}})
     if 'lento' in prompt:
         time.sleep(3)
@@ -86,8 +92,12 @@ def test_crear_valida_y_pone_defaults(entorno):
     a = A.crear({'nombre': 'Writer', 'instrucciones': 'Escribí notas'})
     assert a['color'] in A.COLORES and a['forma'] in A.FORMAS
     assert a['carpeta'] == os.path.join(A.CARPETA_BASE, 'writer') == a['directorio']
-    assert a['permisos']['comandos'] == 'preguntar' and a['permisos']['web'] == 'permitir'
-    assert a['modelo'] == 'sonnet' and a['cli'] == 'claude' and a['computadora'] is False
+    # Nace encerrado en su carpeta, y ahí adentro no pregunta; en la web, sí.
+    assert a['toca'] == 'computadora' and a['permisos']['comandos'] == 'permitir' and a['permisos']['navegador'] == 'preguntar'
+    assert a['modelo'] == 'sonnet' and a['cli'] == 'claude'
+    otra = A.crear({'nombre': 'Writer', 'color': 'violeta', 'forma': 'rombo'})
+    assert otra['carpeta'] == a['carpeta'] + '-2'                   # dos agentes no comparten carpeta
+    assert otra['color'] == 'azul' and otra['forma'] == 'rombo'      # el violeta de antes es azul
     b = A.crear({'nombre': 'Ops'})
     assert (b['color'], b['forma']) != (a['color'], a['forma'])     # se reparten
     with pytest.raises(ValueError):
@@ -98,10 +108,9 @@ def test_crear_valida_y_pone_defaults(entorno):
 
 def test_actualizar_y_borrar(entorno):
     a = A.crear({'nombre': 'Ops'})
-    b = A.actualizar(a['id'], {'permisos': {'comandos': 'permitir', 'raro': 1}, 'color': 'nope',
-                              'computadora': True})
+    b = A.actualizar(a['id'], {'permisos': {'comandos': 'permitir', 'raro': 1}, 'color': 'nope'})
     assert b['permisos']['comandos'] == 'permitir' and 'raro' not in b['permisos']
-    assert b['color'] == A.COLORES[0] and b['computadora'] is True
+    assert b['color'] == A.COLORES[0]
     A.guardar_mensaje(a['id'], 'yo', 'hola')
     assert A.borrar(a['id']) and A.obtener(a['id']) is None
     assert A.mensajes(a['id']) == []
@@ -117,15 +126,11 @@ def test_listar_cuenta_no_leidos(entorno):
     assert A.listar()[0]['no_leidos'] == 0
 
 
-def test_argv_y_sistema(monkeypatch):
-    from plotspace.core import agentes_computadora as C
-    monkeypatch.setattr(C, '_cache', {**C._DEFECTO, 'pantalla': True})      # la persona prendió «Tu pantalla»
-    ag = {'id': 3, 'nombre': 'Writer', 'modelo': 'opus', 'sesion': 'abc', 'computadora': False,
+def test_argv_y_sistema():
+    ag = {'id': 3, 'nombre': 'Writer', 'modelo': 'opus', 'sesion': 'abc',
           'instrucciones': 'Sé breve', 'memoria': [{'id': 'x1', 'texto': 'usa pnpm'}]}
     sis = A.sistema_de(ag, '/tmp/w', ['Ops'])
     assert 'Writer' in sis and '/tmp/w' in sis and 'Sé breve' in sis and '[x1] usa pnpm' in sis and 'Ops' in sis
-    assert 'pantalla_' not in sis
-    assert 'pantalla_' in A.sistema_de({**ag, 'computadora': True}, '/tmp/w')
     mcp = json.loads(A.mcp_config(3, 'tok', 'http://127.0.0.1:3000', python='py'))
     srv = mcp['mcpServers']['jarvis']
     assert srv['command'] == 'py' and srv['args'][0].endswith('agentes_mcp.py')
@@ -135,6 +140,9 @@ def test_argv_y_sistema(monkeypatch):
     assert argv[argv.index('--permission-prompt-tool') + 1] == 'mcp__jarvis__permiso'
     assert argv[argv.index('--model') + 1] == 'opus'
     assert '--resume' not in A.argv_claude({**ag, 'sesion': ''}, sis, 'MCP')
+    assert '--settings' not in argv                                 # «Toda mi máquina»: como siempre
+    encerrado = A.argv_claude({**ag, 'toca': 'computadora', 'carpeta_propia': '/tmp/w', 'directorio': '/tmp/w'}, sis, 'MCP')
+    assert '--strict-mcp-config' in encerrado and json.loads(encerrado[encerrado.index('--settings') + 1])['sandbox']['enabled']
     env = A.env_agente({'ANTHROPIC_API_KEY': 'x', 'PATH': '/bin', 'CLAUDECODE': '1'})
     assert 'ANTHROPIC_API_KEY' not in env and 'CLAUDECODE' not in env and env['PATH'] == '/bin'
 
@@ -196,6 +204,59 @@ def test_segundo_turno_retoma_la_sesion(entorno):
     asyncio.run(correr())
     ll = _llamadas(entorno['log'])
     assert len(ll) == 2 and ll[1]['argv'][ll[1]['argv'].index('--resume') + 1] == 'ses-fake'
+
+
+def test_la_carpeta_se_llama_como_el_agente():
+    assert [A.slug(x) for x in ('Vigía', 'Señor Ñandú 2', '日本', '')] == ['vigia', 'senor-nandu-2', 'agente', 'agente']
+
+
+def test_lo_suyo_no_pregunta_y_lo_tuyo_si(entorno):
+    a = A.crear({'nombre': 'Ana'})
+    assert a['permisos']['comandos'] == 'permitir'
+    b = A.actualizar(a['id'], {'toca': 'maquina'})
+    assert (b['permisos']['comandos'], b['permisos']['archivos'], b['permisos']['web']) == ('preguntar', 'preguntar', 'permitir')
+    # Elegirlo a mano manda; y achicar lo que toca no cambia nada.
+    b = A.actualizar(a['id'], {'permisos': {**b['permisos'], 'comandos': 'permitir'}})
+    assert A.actualizar(a['id'], {'toca': 'computadora'})['permisos']['comandos'] == 'permitir'
+    assert A.crear({'nombre': 'Beto', 'toca': 'maquina'})['permisos']['comandos'] == 'preguntar'
+
+
+def test_una_conversacion_perdida_sigue_en_otra(entorno):
+    a = A.crear({'nombre': 'Memoriosa'})
+    A.guardar_mensaje(a['id'], 'yo', 'el proveedor es Kenia AA')
+    A.guardar_mensaje(a['id'], 'agente', 'Anotado.')
+    A._set(a['id'], sesion='ses-vieja')
+
+    async def correr():
+        await A.motor.enviar(a['id'], 'hola')
+        assert await _esperar(lambda: len(A.mensajes(a['id'])) == 4)
+    asyncio.run(correr())
+    ll = _llamadas(entorno['log'])
+    assert len(ll) == 2 and '--resume' in ll[0]['argv'] and '--resume' not in ll[1]['argv']
+    assert 'Kenia AA' in ll[1]['prompt'] and ll[1]['prompt'].rstrip().endswith('hola')
+    assert A.mensajes(a['id'])[-1]['estado'] == 'ok' and A.obtener(a['id'])['sesion'] == 'ses-fake'
+
+
+def test_un_turno_huerfano_se_corta_al_arrancar_y_se_cuenta(entorno, monkeypatch):
+    import psutil
+    import subprocess
+    a, b = A.crear({'nombre': 'Ana'}), A.crear({'nombre': 'Beto'})
+    p = subprocess.Popen(['sleep', '60'])
+    A._anotar_turno(a['id'], p.pid)
+    ficha = A._ficha_turno(b['id'])         # a recycled pid: it is somebody else's process now
+    A._anotar_turno(b['id'], os.getpid())
+    d = json.load(open(ficha))
+    json.dump({**d, 'nacio': d['nacio'] - 500}, open(ficha, 'w'))
+    json.dump({'pid': p.pid, 'nacio': psutil.Process(p.pid).create_time()}, open(A._ficha_turno(a['id']), 'w'))
+    assert A.cortar_turnos_huerfanos() == 0 and psutil.pid_exists(p.pid)       # a turn of THIS Jarvis
+    monkeypatch.setattr(A, '_ARRANQUE', time.time() + 1)
+    A._anotar_turno(b['id'], os.getpid())
+    json.dump({**d, 'nacio': d['nacio'] - 500}, open(ficha, 'w'))
+    assert A.cortar_turnos_huerfanos() == 1 and not psutil.pid_exists(p.pid)
+    assert not os.path.exists(ficha) and not os.path.exists(A._ficha_turno(a['id']))
+    m = A.mensajes(a['id'])[-1]
+    assert m['rol'] == 'aviso' and m['estado'] == 'error'
+    assert A.cortar_turnos_huerfanos() == 0
 
 
 def test_cola_quitar_y_parar(entorno):
@@ -418,7 +479,7 @@ def test_soporta_lee_la_ayuda_del_cli(tmp_path):
 def test_permiso_permitir_preguntar_y_siempre(entorno):
     async def correr():
         m = A.motor
-        a = A.crear({'nombre': 'Ops', 'permisos': {'archivos': 'permitir'}})
+        a = A.crear({'nombre': 'Ops', 'toca': 'maquina', 'permisos': {'archivos': 'permitir'}})
         aid = a['id']
         r = await m.permiso(aid, {'tool_name': 'Write', 'input': {'file_path': 'x'}})
         assert r == {'behavior': 'allow', 'updatedInput': {'file_path': 'x'}}
@@ -444,16 +505,13 @@ def test_permiso_permitir_preguntar_y_siempre(entorno):
         assert r == {'behavior': 'deny', 'message': 'no toques eso'}
         assert m._turnos[aid]['denegados'] == ['navegador_click']    # su paso dirá «Denegado»
         m._turnos.pop(aid)
-
-        r = await m.permiso(aid, {'tool_name': 'mcp__jarvis__pantalla_click', 'input': {'x': 1, 'y': 1}})
-        assert r['behavior'] == 'deny'                      # sin «computadora» encendida
     asyncio.run(correr())
 
 
 def test_permiso_para_la_tarea(entorno):
     async def correr():
         m = A.motor
-        aid = A.crear({'nombre': 'Ops'})['id']
+        aid = A.crear({'nombre': 'Ops', 'toca': 'maquina'})['id']
         m._tarea_ok[aid] = set()
         t = asyncio.create_task(m.permiso(aid, {'tool_name': 'Edit', 'input': {}}))
         await _esperar(lambda: m.pendientes(aid))
@@ -466,15 +524,10 @@ def test_permiso_para_la_tarea(entorno):
 
 # ─── Herramientas ─────────────────────────────────────────────────────────────
 
-def test_catalogo_y_memoria(entorno, monkeypatch):
-    from plotspace.core import agentes_computadora as C
-    monkeypatch.setattr(C, '_cache', {**C._DEFECTO, 'pantalla': True})
+def test_catalogo_y_memoria(entorno):
     a = A.crear({'nombre': 'Ops'})
     nombres = {t['name'] for t in H.catalogo(a)}
     assert {'permiso', 'navegador_ver', 'navegador_click', 'recordar', 'pedir_a_agente'} <= nombres
-    assert not any(n.startswith('pantalla_') for n in nombres)
-    monkeypatch.setattr(H, 'backend_pantalla', lambda: 'x11')
-    assert any(t['name'] == 'pantalla_ver' for t in H.catalogo({**a, 'computadora': True}))
 
     async def correr():
         r = await H.llamar(A.motor, a, 'recordar', {'texto': 'el deploy es con make'})
@@ -482,8 +535,6 @@ def test_catalogo_y_memoria(entorno, monkeypatch):
         mid = A.memoria(a['id'])[0]['id']
         r = await H.llamar(A.motor, a, 'olvidar', {'id': mid})
         assert r['content'][0]['text'] == 'Olvidado.' and A.memoria(a['id']) == []
-        r = await H.llamar(A.motor, a, 'pantalla_ver', {})
-        assert r['isError'] and 'computadora' in r['content'][0]['text']
         r = await H.llamar(A.motor, a, 'inventada', {})
         assert r['isError']
     asyncio.run(correr())
@@ -511,24 +562,6 @@ def test_pc_puras():
     assert PC.sitio_de('https://www.github.com/x') == 'github.com' and PC.sitio_de('nada') == ''
     assert PC.tecla_playwright('ctrl+a') == 'Control+a' and PC.tecla_playwright('enter') == 'Enter'
     assert PC.tecla_playwright('f5') == 'F5'
-    assert PC.texto_sendkeys('a+b{c}\n') == 'a{+}b{{}c{}}{ENTER}'
-    assert PC.teclas_sendkeys('ctrl+shift+t') == '^+t' and PC.teclas_sendkeys('alt+f4') == '%{F4}'
-    assert PC.teclas_sendkeys('enter') == '{ENTER}' and PC.teclas_sendkeys('ctrl+plus') == '^{+}'
-    with pytest.raises(ValueError):
-        PC.teclas_sendkeys('ctrl+cualquiera')
-    assert PC.teclas_xdotool('ctrl+enter') == 'ctrl+Return' and PC.teclas_xdotool('f2') == 'F2'
-    # El lado LARGO queda en ≤1568 px (como OpenBot), también en pantallas verticales.
-    assert PC.escalar(3136, 1764) == (0.5, 1568, 882) and PC.escalar(800, 600) == (1.0, 800, 600)
-    assert PC.escalar(1440, 3136) == (0.5, 720, 1568)
-    assert PC.a_real(640, 360, {'k': 0.5, 'x0': -1920, 'y0': 0}) == (-640, 720)
-    s = PC.script_click(10, 20, 'derecho', doble=True)
-    assert 'SetCursorPos(10,20)' in s and s.count('mouse_event(8,') == 2
-    assert 'mouse_event(0x0800,0,0,-360,0)' in PC.script_scroll(5, 5, 3)
-    import base64
-    sk = PC.script_sendkeys('{ENTER}hola')
-    b64 = sk.split("FromBase64String('")[1].split("'")[0]
-    assert base64.b64decode(b64).decode() == '{ENTER}hola'
-    assert 'CopyFromScreen' in PC.script_captura() and '1568/[Math]::Max(' in PC.script_captura()
 
 
 def test_huerfanos_por_perfil(tmp_path):
@@ -539,15 +572,6 @@ def test_huerfanos_por_perfil(tmp_path):
              (13, ['chrome', '--type=renderer', f'--user-data-dir={perfil}'])]
     assert PC.procesos_con_perfil(perfil, procs) == [10, 13]
     assert PC.matar_huerfanos(str(tmp_path / 'nadie')) == 0
-
-
-def test_backend_pantalla(monkeypatch):
-    monkeypatch.setenv('JARVIS_AGENTES_PANTALLA', 'off')
-    assert PC.backend_pantalla() is None
-    monkeypatch.delenv('JARVIS_AGENTES_PANTALLA')
-    monkeypatch.setattr(PC, 'es_wsl', lambda: False)
-    monkeypatch.delenv('DISPLAY', raising=False)
-    assert PC.backend_pantalla() is None
 
 
 # ─── API ──────────────────────────────────────────────────────────────────────
@@ -580,7 +604,7 @@ def test_api_crud_y_mcp(entorno):
     assert mem[0]['texto'] == 'usa pnpm'
     assert c.delete(f'/api/bots/{aid}/memoria/{mem[0]["id"]}').json()['memoria'] == []
     op = c.get('/api/bots/opciones').json()
-    assert len(op['colores']) == 12 and op['modelos'][0]['id'] == 'opus'
+    assert 'violeta' not in op['colores'] and 'rosa' not in op['colores'] and len(op['formas']) == 6 and op['modelos'][0]['id'] == 'opus'
     # El puente MCP exige el token del agente
     assert c.get(f'/api/bots/{aid}/mcp/herramientas').status_code == 403
     tok = A.motor.token(aid)

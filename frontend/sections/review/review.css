@@ -1,174 +1,88 @@
 /* ═══════════════════════════════════════════════════════════════
-   SECTION — Review (dock tab): changes grouped by agent + diff + commit.
-   Prefix rv- · primitives from shared/controls.css (.btn, .btn-icon,
-   .input, .check, .empty-state) · tokens only. The dock changes width →
-   container queries (stacked list/diff below 560 px).
+   SECTION — «Cambios» (dock tab): files grouped by the agent that wrote
+   them, the diff right under each one, comments on lines. Prefix rv- ·
+   primitives from shared/controls.css · tokens only. The dock changes
+   width → container queries (one line-number column when narrow).
 ═══════════════════════════════════════════════════════════════ */
 
-.rv-modal {
-  display: flex; flex-direction: column;
-  width: 100%; height: 100%;
-  background: var(--ob-bg-1);
-  overflow: hidden;
-  container-type: inline-size;
-}
-/* `hidden` wins over the classes' display */
-.rv-body[hidden], .rv-emptystate[hidden], .rv-diffhost[hidden], .rv-textdiff[hidden] { display: none; }
+.rv { display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--ob-bg-1); overflow: hidden; container-type: inline-size; }
+.rv [hidden] { display: none; }
 
-/* ── Header ── */
-.rv-top {
-  display: flex; align-items: center; gap: 8px;
-  min-height: 40px; padding: 6px 8px 0 12px;
-  flex: none;
-}
-.rv-titulo { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); flex: none; }
-.rv-sum {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
-  font-variant-numeric: tabular-nums;
-}
-.rv-sum .mas, .rv-stat .mas { color: var(--ob-run); }
-.rv-sum .menos, .rv-stat .menos { color: var(--ob-err); }
-.rv-spacer { flex: 1 1 auto; }
-.rv-top .btn-icon[aria-busy="true"] > svg { animation: ob-spin .8s steps(8) infinite; }
-.rv-branch {
-  display: flex; align-items: center; gap: 6px; min-width: 0;
-  padding: 0 12px 8px;
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
-  flex: none;
-}
-.rv-branch:empty { display: none; }
-.rv-branch > svg { width: 14px; height: 14px; flex: none; }
-.rv-branch-n { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-2); flex: none; }
-.rv-ultimo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rv-ultimo::before { content: '·'; margin-right: 6px; }
+/* Header */
+.rv-h { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4); }
+.rv-h1 { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--h-md); }
+.rv-h1 > .btn { margin-left: auto; }
+.rv-n { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); font-variant-numeric: tabular-nums; }
+.rv-n .mas, .rv-n .menos { font-weight: 500; font-size: var(--text-sm); }
+.rv .mas { color: var(--ob-run); } .rv .menos { color: var(--ob-err); }
+.rv-h2 { display: flex; align-items: center; gap: var(--sp-1_5); min-width: 0; color: var(--ob-fg-3); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
+.rv-h2 > svg { flex: none; }
+.rv-rama { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ob-fg-2); font-family: var(--font-mono); font-size: var(--text-xs); }
+.rv-ult { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-ult:not(:empty)::before { content: "·"; margin-right: var(--sp-1_5); }
 
-/* ── Body (master-detail) ── */
-.rv-body { flex: 1 1 auto; display: flex; min-height: 0; box-shadow: inset 0 1px 0 var(--ob-line-1); }
-.rv-side {
-  width: 320px; flex: none;
-  display: flex; flex-direction: column; min-height: 0;
-  box-shadow: inset -1px 0 0 var(--ob-line-1);
-}
-.rv-find { margin: 8px 8px 4px; }
-.rv-lista { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 4px 8px; }
+.rv-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; box-shadow: inset 0 1px 0 var(--ob-line-1); }
+.rv-prs { border-bottom: 1px solid var(--ob-line-1); }
+.rv-l { padding: var(--sp-1) 0 var(--sp-6); }
+.rv-nada { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-3) var(--sp-4); color: var(--ob-fg-2); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
 
-/* Group (agent) */
-.rv-grupo + .rv-grupo { margin-top: 4px; }
-.rv-ghead {
-  position: sticky; top: 0; z-index: 1;
-  display: flex; align-items: center; gap: 8px;
-  min-height: 32px; padding: 4px 8px;
-  background: var(--ob-bg-1);
-}
-.rv-gname {
-  flex: 1 1 auto; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-2);
-}
-.rv-gcount { flex: none; font: 400 var(--text-xs)/1 var(--font-ui); color: var(--ob-fg-3); font-variant-numeric: tabular-nums; }
-.rv-grupo.gen .rv-gname { color: var(--ob-fg-3); }
-.rv-gtoggle { margin: -2px -4px -2px 0; }
+/* Group = who wrote it */
+.rv-g { padding: var(--sp-1) 0; }
+.rv-g + .rv-g { border-top: 1px solid var(--ob-line-1); }
+.rv-gh { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-3); min-height: 36px; }
+.rv-gt { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 var(--sp-1); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ob-fg-3); font: 400 var(--text-sm)/1 var(--font-ui); text-align: left; cursor: default; }
+.rv-gt b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; line-height: var(--leading-sm); color: var(--ob-fg-0); }
+.rv-g--aparte .rv-gt b { font-weight: 500; color: var(--ob-fg-2); }
+.rv-dg { opacity: 0; color: var(--ob-fg-2); }
+.rv-g:hover > .rv-gh .rv-dg, .rv-dg:focus-visible { opacity: 1; }
 
 /* File row */
-.rv-fila {
-  display: flex; align-items: center; gap: 8px;
-  height: var(--h-md); padding: 0 4px 0 8px;
-  border-radius: var(--radius-sm);
-  cursor: default; outline: none;
-  transition: background-color var(--dur-1) var(--ease-out);
-}
+.rv-fila { display: flex; align-items: center; gap: var(--sp-1_5); min-height: 32px; margin: 0 var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--radius-sm); cursor: default; outline: none; position: relative; }
 .rv-fila:hover { background: var(--ob-hover); }
-.rv-fila.activo { background: var(--ob-active); }
-.rv-fila.activo .rv-path { color: var(--ob-fg-0); }
+.abierto > .rv-fila { position: sticky; top: 0; z-index: 2; margin: 0; padding: 0 var(--sp-3) 0 var(--sp-4); border-radius: 0; background: var(--ob-bg-2); box-shadow: inset 0 -1px 0 var(--ob-line-1), inset 0 1px 0 var(--ob-line-1); }
 :root[data-kbd] .rv-fila:focus-visible { box-shadow: var(--focus-ring); }
-.rv-estado { width: 12px; flex: none; text-align: center; font: 600 var(--text-xs)/1 var(--font-mono); }
-.rv-estado.M { color: var(--ob-work); }
-.rv-estado.A, .rv-estado.U, .rv-estado.\? { color: var(--ob-run); }
-.rv-estado.D { color: var(--ob-err); }
-.rv-estado.R { color: var(--ob-info); }
-.rv-path {
-  flex: 1 1 auto; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  direction: rtl; text-align: left;
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1);
-}
-/* Another agent also wrote here: the agent commit takes only this agent's hunks. */
-.rv-tambien {
-  flex: 0 1 auto; min-width: 0; max-width: 40%;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 400 var(--text-xs)/1 var(--font-ui); color: var(--ob-fg-3);
-}
-.rv-stat {
-  flex: none; min-width: 44px; text-align: right;
-  font: 400 var(--text-xs)/1 var(--font-mono); font-variant-numeric: tabular-nums;
-}
-.rv-stat-nuevo { color: var(--ob-fg-3); font-family: var(--font-ui); }
-.rv-open { opacity: 0; }
-.rv-fila:hover .rv-open, .rv-fila:focus-within .rv-open, .rv-fila.activo .rv-open { opacity: 1; }
+.rv-chev { flex: none; color: var(--ob-fg-3); }
+.abierto > .rv-fila > .rv-chev { transform: rotate(90deg); }
+.rv-nom { display: flex; align-items: baseline; gap: var(--sp-1_5); flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.rv-nom > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-0); }
+.rv-nom > small { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 var(--text-xs)/1 var(--font-mono); color: var(--ob-fg-3); }
+.rv-tam { font-variant-numeric: tabular-nums; }
+.rv-num { flex: none; display: inline-flex; gap: var(--sp-1_5); justify-content: flex-end; min-width: 34px; font: 400 var(--text-xs)/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--ob-fg-3); }
+.rv-acc { display: none; align-items: center; flex: none; }
+.rv-fila:hover > .rv-acc, .rv-fila:focus-within > .rv-acc { display: inline-flex; }
 
-/* Commit bar (always visible under the list) */
-.rv-commit {
-  display: flex; align-items: center; gap: 4px;
-  padding: 8px; flex: none;
-  box-shadow: inset 0 1px 0 var(--ob-line-1);
-}
-.rv-msg { flex: 1 1 auto; }
-.rv-revertbtn:hover:not(:disabled) { color: var(--ob-err); background: var(--ob-err-08); }
-
-/* ── Diff ── */
-.rv-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.rv-filebar {
-  flex: none;
-  min-height: 32px; padding: 6px 12px;
-  box-shadow: inset 0 -1px 0 var(--ob-line-1);
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-2);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.rv-fpath { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; vertical-align: bottom; }
-.rv-diffhost { flex: 1 1 auto; min-height: 0; }
-/* Inline mode: Monaco leaves the "original" editor as a strip on the left and
-   shifts "modified" right → hide the whole original WRAPPER and pin the
-   modified one to the left. */
-.rv-diffhost .editor.original,
-.rv-diffhost .original-in-monaco-diff-editor { display: none !important; }
-.rv-diffhost .editor.modified,
-.rv-diffhost .modified-in-monaco-diff-editor { left: 0 !important; width: 100% !important; }
-.rv-textdiff {
-  flex: 1 1 auto; min-height: 0; overflow: auto;
-  padding: 8px 0 24px;
-  font: 400 var(--text-sm)/20px var(--font-mono);
+/* Diff */
+.rv-diff { padding-bottom: var(--sp-2); border-bottom: 1px solid var(--ob-line-1); font: 400 var(--text-xs)/19px var(--font-mono); }
+.rv-tramo { padding: 3px var(--sp-3) 3px var(--sp-4); background: var(--ob-hover); color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-li { display: flex; align-items: stretch; color: var(--ob-fg-1); }
+.rv-li > code { flex: 1 1 auto; min-width: 0; padding-right: var(--sp-3); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.rv-sg { flex: none; width: 16px; text-align: center; user-select: none; }
+.rv-ln { display: flex; flex: none; padding: 0; border: 0; background: none; color: var(--ob-fg-3); font: inherit; font-variant-numeric: tabular-nums; text-align: right; cursor: default; user-select: none; }
+.rv-ln > i { box-sizing: border-box; min-width: 38px; padding-right: 6px; font-style: normal; }
+.rv-diff--nuevo .rv-ln > i:first-child { display: none; }
+.rv-ln:hover { background: var(--ob-accent); color: var(--ob-on-accent); }
+.rv-li.add { background: var(--ob-run-08); color: var(--ob-fg-0); }
+.rv-li.del { background: var(--ob-err-08); color: var(--ob-fg-0); }
+.rv-li.add > .rv-sg { color: var(--ob-run); font-weight: 600; }
+.rv-li.del > .rv-sg { color: var(--ob-err); font-weight: 600; }
+.rv-mas { margin: var(--sp-2) var(--sp-4) 0; }
+/* Narrow dock: ONE number — the new one, or the old one of a removed line. */
+@container (max-width: 480px) {
+  .rv-li:not(.del) .rv-ln > i:first-child, .rv-li.del .rv-ln > i:last-child { display: none; }
 }
 
-/* Text diff (fallback) */
-.rv-linea { padding: 0 12px; white-space: pre-wrap; word-break: break-all; color: var(--ob-fg-1); }
-.rv-linea.add  { background: var(--ob-run-08); color: color-mix(in oklch, var(--ob-run) 70%, var(--ob-fg-1)); }
-.rv-linea.del  { background: var(--ob-err-08); color: color-mix(in oklch, var(--ob-err) 70%, var(--ob-fg-1)); }
-.rv-linea.hunk { padding-top: 2px; padding-bottom: 2px; background: var(--ob-hover); color: var(--ob-fg-3); }
-.rv-linea.meta { color: var(--ob-fg-3); }
-.rv-file-sec { margin-top: 0; }
-/* One file at a time: the path is already in .rv-filebar */
-.rv-textdiff .rv-file-head { display: none; }
-.rv-file-head {
-  position: sticky; top: 0;
-  padding: 6px 12px;
-  background: var(--ob-bg-1);
-  box-shadow: inset 0 1px 0 var(--ob-line-1), inset 0 -1px 0 var(--ob-line-1);
-  font: 500 var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--ob-fg-0);
-}
+.rv-file:last-child > .rv-diff { border-bottom: 0; }
+.rv-li:hover > .rv-ln:not(:hover) { color: var(--ob-accent-fg); }
+.rv-pista { margin: 0; padding: var(--sp-1_5) var(--sp-4); color: var(--ob-fg-3); font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); }
 
-.rv-vacio {
-  display: flex; align-items: center; gap: 8px;
-  margin: 0; padding: 12px 8px;
-  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3);
-}
-.rv-main > .rv-diffhost > .rv-vacio, .rv-textdiff > .rv-vacio { padding: 16px 12px; }
-.rv-err { align-items: flex-start; overflow-wrap: anywhere; }
-.rv-err .dot { margin-top: 7px; }
-.rv-emptystate { flex: 1 1 auto; justify-content: center; }
-
-/* Narrow dock: stack (list on top, diff below). */
-@container (max-width: 560px) {
-  .rv-body { flex-direction: column; }
-  .rv-side { width: auto; max-height: 50%; box-shadow: inset 0 -1px 0 var(--ob-line-1); }
-}
+/* Comments */
+.rv-nota, .rv-ed { max-width: 720px; margin: var(--sp-1_5) var(--sp-3) var(--sp-1_5) var(--sp-4); border: 1px solid var(--ob-line-2); border-radius: var(--radius); background: var(--ob-bg-2); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
+.rv-nota { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1_5) var(--sp-1_5) var(--sp-1_5) var(--sp-3); }
+.rv-nota p { flex: 1 1 auto; margin: 0; padding: var(--sp-1) 0; color: var(--ob-fg-0); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-ed { padding: var(--sp-2); }
+.rv-ed .textarea { min-height: 56px; }
+.rv-ed > div { display: flex; justify-content: flex-end; gap: var(--sp-1); margin-top: var(--sp-2); }
+.rv-envio { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-height: 48px; padding: 0 var(--sp-3) 0 var(--sp-4); border-top: 1px solid var(--ob-line-1); background: var(--ob-bg-2); color: var(--ob-fg-1); font: 500 var(--text-sm)/1 var(--font-ui); }
+.rv-envio > span { flex: 1 1 auto; white-space: nowrap; }
+.rv-envio [data-mandar] { min-width: 0; flex: 0 1 auto; overflow: hidden; }
+.rv-envio [data-mandar] > span { overflow: hidden; text-overflow: ellipsis; }

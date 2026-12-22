@@ -136,6 +136,20 @@ def test_put_bumpea_actualizado_en_disco():
 
 # ─── Categorías: parser + INDEX agrupado ─────────────────────────────────────
 
+def test_resumen_del_frontmatter_y_sigue_al_texto():
+    from plotspace.routers.memory import _parsear, _renovar_resumen
+    nota = '---\ntitulo: Puertos\nresumen: {r}\n---\n\n{c}\n'
+    assert _parsear('a', nota.format(r='El 3000 no', c='otra cosa'))['resumen'] == 'El 3000 no'
+    assert _parsear('a', '---\ntitulo: Puertos\n---\n\n# T\n\nprimera línea\n')['resumen'] == 'primera línea'
+    viejo = nota.format(r='uno', c='uno')
+    # el resumen era la primera línea: sigue a la primera línea nueva…
+    assert 'resumen: dos\n' in _renovar_resumen(viejo, nota.format(r='uno', c='dos'))
+    # …uno escrito a mano no se toca, y una nota sin frontmatter tampoco
+    a_mano = nota.format(r='a mano', c='dos')
+    assert _renovar_resumen(nota.format(r='a mano', c='uno'), a_mano) == a_mano
+    assert _renovar_resumen('uno', 'dos') == 'dos'
+
+
 def test_parser_lee_categoria_explicita():
     p = mem._parsear('x', '---\ntitulo: T\ncategoria: backend\n---\ncuerpo')
     assert p['categoria'] == 'backend'

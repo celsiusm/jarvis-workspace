@@ -25,6 +25,14 @@ def get_db():
     return conn
 
 
+def sin_servicios(alias: str = '') -> str:
+    """SQL condition that leaves out the terminals running a SERVICE (a dev
+    server in the background, core/servicios.py): they aren't agents, so the
+    watchers and rosters of agents skip them."""
+    t = f'{alias}.' if alias else ''
+    return f"NOT (COALESCE({t}segundo_plano, 0) = 1 AND COALESCE({t}comando, '') <> '')"
+
+
 def init_db():
     """Crea las tablas si no existen"""
     conn = get_db()
@@ -77,6 +85,16 @@ def init_db():
     # objetivo corto (la orden del chat recortada) y `orquestacion_ts` (ISO).
     # Los leen el contexto del orquestador y GET /api/agentes.
     for col in ('origen', 'tarea', 'orquestacion', 'orquestacion_ts'):
+        if col not in cols_t:
+            cursor.execute(f"ALTER TABLE terminals ADD COLUMN {col} TEXT")
+    # Migration: SERVICES (core/servicios.py). `segundo_plano`=1 → the terminal
+    # runs in the background (not in the grid, not one of its 12 slots);
+    # `comando` + `carpeta` (relative to the project) → the command Jarvis runs
+    # in it and can restart. Rows with activa=0 are the per-project history of
+    # commands «Otro comando…» offers again.
+    if 'segundo_plano' not in cols_t:
+        cursor.execute("ALTER TABLE terminals ADD COLUMN segundo_plano INTEGER NOT NULL DEFAULT 0")
+    for col in ('comando', 'carpeta'):
         if col not in cols_t:
             cursor.execute(f"ALTER TABLE terminals ADD COLUMN {col} TEXT")
 
@@ -239,10 +257,14 @@ def init_db():
     ''')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_agente_mensajes_ag ON agente_mensajes(agente_id, id)')
     # El equipo que orquesta (ids de otros agentes): llegó después de la tabla.
-    try:
-        cursor.execute("ALTER TABLE agentes ADD COLUMN equipo TEXT NOT NULL DEFAULT '[]'")
-    except sqlite3.OperationalError:
-        pass   # ya existe
+    # «Qué puede tocar» (core/agentes_aislado.py) y los proyectos que le dieron: los
+    # agentes que ya existían siguen con «maquina» (lo que tenían).
+    for col in ("equipo TEXT NOT NULL DEFAULT '[]'", "toca TEXT NOT NULL DEFAULT 'maquina'",
+                "proyectos TEXT NOT NULL DEFAULT '[]'"):
+        try:
+            cursor.execute(f'ALTER TABLE agentes ADD COLUMN {col}')
+        except sqlite3.OperationalError:
+            pass   # ya existe
 
     # Rutinas de los Agentes (core/rutinas.py, como las routines de OpenBot):
     # algo que el agente hace solo cuando toca — un horario (cron + zona IANA),
@@ -506,35 +528,3 @@ def conteo_uso_memorias(resultado: str = None, n: int = 2000,
     return conteo
 
 
-def metricas_memoria_uso(dias: int = 7) -> dict:
-    """El Altímetro de la memoria: ¿el recall rinde? Sobre los últimos `dias`:
-    cuántas memorias se INYECTARON a prompts, cuántas se LEYERON de verdad
-    (según el cierre de los agentes) y cuántas aparecieron en pasos done.
-    tasa_lectura = de las inyectadas, qué fracción alguien leyó."""
-    from datetime import timedelta
-    corte = (datetime.now() - timedelta(days=dias)).isoformat()
-    conn = get_db()
-    try:
-        filas = conn.execute(
-            'SELECT slug, resultado FROM memoria_uso WHERE timestamp >= ?',
-            (corte,)).fetchall()
-    finally:
-        conn.close()
-    iny, leidas, en_done = set(), set(), 0
-    n_iny = n_leidas = 0
-    for f in filas:
-        if f['resultado'] == 'inyectada':
-            iny.add(f['slug'])
-            n_iny += 1
-        else:
-            leidas.add(f['slug'])
-            n_leidas += 1
-            if f['resultado'] == 'done':
-                en_done += 1
-    return {
-        'dias': dias,
-        'inyecciones': n_iny,
-        'lecturas': n_leidas,
-        'lecturas_en_done': en_done,
-        'tasa_lectura': (round(len(iny & leidas) / len(iny), 2) if iny else None),
-    }

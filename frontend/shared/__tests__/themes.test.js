@@ -36,7 +36,7 @@ for (const k of ['modo', 'acento', 'contraste']) {
   const lista = { modo: T.MODOS, acento: T.ACENTOS, contraste: T.CONTRASTES }[k];
   assert.deepStrictEqual(Object.keys(T.NOMBRES[k]), lista, `nombres de ${k}`);
 }
-assert.deepStrictEqual(T.META_COLOR, { dark: '#0f0f11', light: '#f4f4f5' });
+assert.deepStrictEqual(T.META_COLOR, { dark: '#1a1e22', light: '#e9ecef' });
 
 // ── normalizar: any input → complete and valid ──
 assert.deepStrictEqual(T.normalizar(null), { modo: 'system', acento: 'blue', contraste: 'std' });

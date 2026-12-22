@@ -274,7 +274,9 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
         atype = action.get("type", "none")
 
         if atype == "spawn_terminal":
-            count_actual = len(terminals_activas) + len(created_terminals)
+            # (las que corren en segundo plano no ocupan un lugar del mosaico)
+            count_actual = (sum(1 for t in terminals_activas if not t.get('segundo_plano'))
+                            + len(created_terminals))
             tarea = action.get("tarea")
             nuevas = await _spawn_terminales(
                 project_id   = req.project_id,
@@ -690,12 +692,8 @@ def _guard_cli():
     if not shutil.which(orq_cli.BIN):     # el MISMO binario que después se ejecuta
         raise HTTPException(status_code=409, detail={
             "error": "no_cli",
-            "message": L("El orquestador corre con tu suscripción de Claude vía "
-                         "el CLI `claude`, pero no lo encuentro en el PATH. "
-                         "Instalalo y logueá tu cuenta.",
-                         "The orchestrator runs on your Claude subscription through "
-                         "the `claude` CLI, but I can't find it in PATH. "
-                         "Install it and log in."),
+            "message": L("Jarvis piensa con Claude Code, que no está instalado en esta computadora.",
+                         "Jarvis thinks with Claude Code, which isn't installed on this computer."),
         })
 
 
@@ -724,27 +722,19 @@ def _mensaje_error_orq(e) -> str:
     diag = orq_cli.diagnosticar(crudo)
     codigo = getattr(e, 'codigo', None) or diag['codigo']
     if codigo == 'login':
-        return L("Jarvis no tiene una sesión de Claude activa. Iniciá sesión en Ajustes → Cuentas "
-                 "(o corré `claude` en una terminal y usá /login).",
-                 "Jarvis has no active Claude session. Sign in under Settings → Accounts "
-                 "(or run `claude` in a terminal and use /login).")
+        return L("Jarvis usa tu cuenta de Claude y no hay ninguna conectada.",
+                 "Jarvis uses your Claude account and none is connected.")
     if codigo == 'limite':
         r = diag.get('reset')
-        return L("La cuenta de Claude activa llegó a su límite de uso"
-                 + (f" (se libera {r})" if r else "")
-                 + ". Cambiá a otra cuenta en Ajustes → Cuentas o esperá a que se libere.",
-                 "The active Claude account hit its usage limit"
-                 + (f" (resets {r})" if r else "")
-                 + ". Switch to another account under Settings → Accounts or wait for the reset.")
+        return L("Tu cuenta de Claude llegó a su límite de uso" + (f" (se libera {r})." if r else "."),
+                 "Your Claude account hit its usage limit" + (f" (resets {r})." if r else "."))
     if codigo == 'sobrecarga':
-        return L("Los servidores de Claude están saturados ahora mismo. Probá de nuevo en un rato.",
-                 "Claude's servers are overloaded right now. Try again in a bit.")
+        return L("Los servidores de Claude están saturados. Probá de nuevo en un rato.",
+                 "Claude's servers are overloaded. Try again in a bit.")
     if codigo == 'no_instalado':
-        return L("Falta el CLI `claude`, que es con lo que Jarvis piensa. Instalalo desde el selector "
-                 "de terminales (Ctrl+\\) o con `npm i -g @anthropic-ai/claude-code`.",
-                 "The `claude` CLI is missing — it's what Jarvis thinks with. Install it from the "
-                 "terminal picker (Ctrl+\\) or with `npm i -g @anthropic-ai/claude-code`.")
-    return L("Orquestador (suscripción): ", "Orchestrator (subscription): ") + crudo
+        return L("Jarvis piensa con Claude Code, que no está instalado en esta computadora.",
+                 "Jarvis thinks with Claude Code, which isn't installed on this computer.")
+    return L("Jarvis no pudo contestar: ", "Jarvis couldn't answer: ") + crudo
 
 
 async def _consultar_cli(mensajes: list, project: dict):
@@ -856,125 +846,6 @@ async def chat_orquestador_stream(req: ChatRequest):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
-
-# ELIMINADO (2026-09-12): _es_embebible + GET /preview/probe. El Browser ahora
-# es server-side (core/remote_browser.py) y ya no decide nada por XFO/CSP.
-
-@router.get("/preview/{project_id}/servers")
-async def listar_servers_preview(project_id: int):
-    """Lo activo del proyecto para el menú de la barra: SOLO los localhost vivos
-    (cada dev server de agente detectado, con su puerto y qué terminal lo
-    levantó). NO lista terminales/shells de agentes
-    — el menú es exclusivamente de localhost detectados en los previews; las
-    terminales que están trabajando NO cuentan acá (pedido del usuario
-    2026-06-20)."""
-    from urllib.parse import urlparse
-    from plotspace.core.dev_detect import servers_detectados
-
-    servers = []
-    for s in servers_detectados(project_id):
-        servers.append({'url': s['url'], 'port': urlparse(s['url']).port,
-                        'terminal_id': s.get('terminal_id'),
-                        'terminal_nombre': s.get('terminal_nombre'),
-                        'tipo': s.get('tipo') or 'server'})
-
-    return {'servers': servers}
-
-
-@router.get("/preview/{project_id}/terminal/{terminal_id}/localhost")
-async def localhost_de_terminal(project_id: int, terminal_id: int):
-    """El localhost más reciente que levantó ESA terminal (server o demo) —
-    lo usa el salto del Web Preview al maximizar/seleccionar la card del
-    agente. Mira el snapshot vivo y, si no está (reinicio del server = estado
-    en memoria perdido, o la URL scrolleó fuera de la ventana del poller),
-    escanea el scrollback completo del pane con chequeo de liveness.
-    {'url': None} si la terminal no tiene ningún localhost vivo."""
-    from plotspace.core.dev_detect import buscar_url_de_terminal
-    s = await buscar_url_de_terminal(project_id, terminal_id)
-    return s or {'url': None}
-
-
-def _puerto_de_url(url: str) -> Optional[int]:
-    """Puerto de la url; malformado (p.ej. :99999) → 400 en vez de un 500."""
-    from urllib.parse import urlparse
-    try:
-        return urlparse(url).port
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"URL con puerto inválido: {url}")
-
-
-def _puertos_del_proyecto(project_id: int) -> set:
-    """Puertos que el ✕ puede matar para ESTE proyecto: los dev servers
-    detectados (no los demos, que no tienen proceso)."""
-    from urllib.parse import urlparse
-    from plotspace.core.dev_detect import servers_detectados
-    urls = [s['url'] for s in servers_detectados(project_id) if s.get('tipo') != 'demo']
-    puertos = set()
-    for u in urls:
-        try:
-            p = urlparse(u).port
-        except ValueError:
-            continue
-        if p:
-            puertos.add(p)
-    return puertos
-
-
-class StopPreviewBody(BaseModel):
-    url: Optional[str] = None
-
-
-@router.post("/preview/{project_id}/stop")
-async def detener_preview(project_id: int, body: Optional[StopPreviewBody] = None):
-    """Cierra un server de localhost de ese puerto (mata el proceso) y lo saca
-    del pill/menú. Con `url` en el body cierra ESE server puntual (el ✕ de cada
-    fila del menú de localhost); sin body cierra el más reciente (el ✕ del pill).
-    Un dev server detectado se mata por el puerto. NUNCA toca el 3000 (Jarvis) —
-    guard en matar_puerto.
-    Un DEMO del propio Jarvis (:3000/static/<dir>/…) no tiene proceso: acá solo
-    se OCULTA del menú (descartar) sin tocar absolutamente nada del workspace."""
-    from plotspace.core.dev_detect import descartar, es_demo_jarvis, url_detectada
-    from plotspace.core.puertos import matar_puerto
-
-    pedida = body.url if (body and body.url) else None
-    matado = None
-
-    objetivo = pedida or url_detectada(project_id)
-    if objetivo and es_demo_jarvis(objetivo):
-        descartar(project_id, objetivo)
-        return {'ok': True, 'mensaje': f'Demo oculto ({objetivo})'}
-
-    if pedida:
-        port = _puerto_de_url(pedida)
-        if port:
-            # Anti "mata-lo-que-sea": el body es input del cliente — solo se
-            # mata un puerto que ES de este proyecto (dev server detectado).
-            # Cualquier otro puerto no se toca.
-            if port not in _puertos_del_proyecto(project_id):
-                return {'ok': False,
-                        'mensaje': f'El puerto {port} no es un server de este proyecto — no se cerró'}
-            r = matar_puerto(port)
-            if r.get('ok'):
-                matado = r
-        descartar(project_id, pedida)
-        url = pedida
-    else:
-        # El ✕ del pill: el más reciente.
-        url = url_detectada(project_id)
-        if url:
-            port = _puerto_de_url(url)
-            if port:
-                r = matar_puerto(port)
-                if r.get('ok'):
-                    matado = r
-        descartar(project_id, url)
-
-    if matado:
-        return {'ok': True, 'mensaje': f'Server cerrado ({url})', 'pids': matado['pids']}
-    if url:
-        return {'ok': True, 'mensaje': f'Preview cerrado ({url})'}
-    return {'ok': True, 'mensaje': 'No había preview activo'}
 
 
 # ─── Entrega de tareas a los agentes ─────────────────────────────────────────
@@ -1362,6 +1233,23 @@ async def _pantalla_que_bloquea(terminal_id: int, crudo: bool):
     return pant
 
 
+def _cayo_al_shell(terminal_id: int) -> bool:
+    """The CLI of an AI terminal exited and its pane is a bare shell: whatever is
+    pasted there RUNS as commands (a task quoting a CI log, line by line). Fresh
+    read; no data = not fallen (liveness' doctrine)."""
+    from plotspace.core import liveness
+    try:
+        conn = get_db()
+        try:
+            fila = conn.execute('SELECT tipo_ia FROM terminals WHERE id = ?', (terminal_id,)).fetchone()
+        finally:
+            conn.close()
+        cmd = (liveness.panes_ahora(forzar=True) or {}).get(terminal_id, '')
+        return bool(fila) and liveness.resolver(None, fila['tipo_ia'], cmd, True) == 'caido'
+    except Exception:
+        return False
+
+
 async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False,
                         registrar: bool = True) -> bool:
     """Envía un texto al agente via tmux (paste). Devuelve True SOLO si el
@@ -1378,7 +1266,8 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False,
 
     Si el CLI no está en su prompt de entrada (selector de tema, trust, un
     menú) no se pega NADA y devuelve False; el porqué queda en
-    `_motivos_no_entrega[terminal_id]`."""
+    `_motivos_no_entrega[terminal_id]`. Lo mismo si el CLI se cerró y quedó un
+    shell: ahí el texto pegado se ejecutaría."""
     pant = await _pantalla_que_bloquea(terminal_id, crudo)
     if pant:
         from plotspace.core.bandeja import motivo_bloqueo
@@ -1389,6 +1278,11 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False,
         _motivos_no_entrega[terminal_id] = motivo_bloqueo(pant, nombre)
         print(f'[send_to_agent] jarvis_{terminal_id}: no está en su prompt '
               f'({pant.get("tipo")}: {pant.get("pregunta", "")[:60]}) — no pego nada')
+        return False
+    if await asyncio.to_thread(_cayo_al_shell, terminal_id):
+        _motivos_no_entrega[terminal_id] = L('su CLI se cerró y quedó una consola: abrilo de nuevo',
+                                             'its CLI exited and left a shell: open it again')
+        print(f'[send_to_agent] jarvis_{terminal_id}: el CLI no está corriendo — no pego nada')
         return False
     session = f'jarvis_{terminal_id}'
     print(f'[send_to_agent] → {session}: {mensaje[:100]}')

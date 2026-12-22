@@ -8,6 +8,7 @@
 // continuaciones envueltas) y cada link sale con su rango real, aunque cruce filas.
 //
 // Sólo extensiones de código conocidas, para no confundir dominios (`x.com:3000`).
+// `linkAlPreview` decide qué URL se abre en el Navegador del panel.
 // El wiring con xterm (registerLinkProvider) está en terminal.js.
 (function (global) {
   'use strict';
@@ -52,7 +53,20 @@
   /** ¿El link toca la fila `y` (1-based)? xterm pide los links fila por fila. */
   const tocaFila = (link, y) => link.range.start.y <= y && y <= link.range.end.y;
 
-  const api = { linksArchivo, tocaFila, RE_ARCHIVO_LINEA };
+  const LOCALES = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'];
+  /** A link clicked in a terminal: only local servers open here (and never Jarvis
+   *  itself); anything else goes to the person's own browser → null. */
+  function linkAlPreview(uri, jarvisOrigin) {
+    let u, j = null;
+    try { u = new URL(String(uri)); } catch { return null; }
+    if (!/^https?:$/.test(u.protocol) || !LOCALES.includes(u.hostname.toLowerCase())) return null;
+    u.hostname = 'localhost';
+    const puerto = (x) => x.port || (x.protocol === 'https:' ? '443' : '80');
+    try { j = new URL(jarvisOrigin); } catch { /* unknown origin */ }
+    return j && puerto(j) === puerto(u) ? null : u.toString();
+  }
+
+  const api = { linksArchivo, tocaFila, linkAlPreview, RE_ARCHIVO_LINEA };
   global.TerminalLinks = Object.assign(global.TerminalLinks || {}, api);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

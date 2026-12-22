@@ -4,7 +4,6 @@
 // FRACCIONES (0-1), en orden de lectura, con cells.length === N.
 //   snapPresets(n) → [{ key, label, cells:[{x,y,w,h}] }]
 //   applyPreset(cells, orderedIds, draggedId, zoneIndex) → { id:{x,y,w,h} }
-//   hitZone(cells, fx, fy) → índice de la celda bajo (fx,fy)
 // Corre con: node frontend/sections/terminals/__tests__/terminal-snap.test.js
 const assert = require('assert');
 const L = require('../terminal-layout.js');
@@ -194,18 +193,5 @@ console.log('OK presetMatchesFree');
   assert.deepStrictEqual(sin2.map(p => p.key), ['rows'], 'en cols con N=2 → solo queda rows');
 }
 console.log('OK sinPresetActual');
-
-// ── hitZone: punto dentro de una celda devuelve su índice ───────────────────
-{
-  const cells = L.snapPresets(4).find(p => p.key === 'grid').cells;   // 2×2
-  assert.strictEqual(L.hitZone(cells, 0.25, 0.25), 0, 'arriba-izq → 0');
-  assert.strictEqual(L.hitZone(cells, 0.75, 0.25), 1, 'arriba-der → 1');
-  assert.strictEqual(L.hitZone(cells, 0.25, 0.75), 2, 'abajo-izq → 2');
-  assert.strictEqual(L.hitZone(cells, 0.75, 0.75), 3, 'abajo-der → 3');
-  // fuera del cuadrado → la más cercana por centro (no -1)
-  assert.strictEqual(L.hitZone(cells, -0.5, -0.5), 0, 'fuera arriba-izq → celda 0 (cercana)');
-  assert.strictEqual(L.hitZone(cells, 1.5, 1.5), 3, 'fuera abajo-der → celda 3 (cercana)');
-}
-console.log('OK hitZone');
 
 console.log('OK terminal-snap (todos)');

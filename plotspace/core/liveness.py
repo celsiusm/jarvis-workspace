@@ -157,6 +157,8 @@ def estados_ahora(terminales, fases) -> dict:
     es que se hayan muerto todos los agentes a la vez sino que tmux se reinició
     o todavía no levantó — y ahí no hay que enterrar a nadie."""
     panes = panes_ahora()
+    if panes is not None and any(isinstance(t, dict) and t.get('id') not in panes for t in terminales or ()):
+        panes = panes_ahora(forzar=True)     # born after the snapshot, not dead (the engine's own cache bounds the forks)
     return estados(terminales, fases, panes,
                    permitir_sin_sesion=bool(panes) and _reconcile_terminado())
 

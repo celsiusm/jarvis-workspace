@@ -37,4 +37,11 @@ assert.strictEqual(P.rutaLocalDe('/'), '/');
 for (const no of ['', null, 'https://github.com/a/b', 'git@github.com:a/b.git', 'mi-app', 'C:\\x', 'file://%E0%A4%A'])
   assert.strictEqual(P.rutaLocalDe(no, '/home/u'), null, String(no));
 
+// The folder of a project named by a person
+assert.strictEqual(P.carpetaDe('Mi café online'), 'mi-cafe-online');
+assert.strictEqual(P.carpetaDe('  ../../etc/passwd '), 'etc-passwd');   // never a path
+assert.strictEqual(P.carpetaDe('.oculta'), 'oculta');
+assert.strictEqual(P.carpetaDe('¿¡!?'), '');
+assert.strictEqual(P.carpetaDe('app_v2.0'), 'app_v2.0');
+
 console.log('proyecto-nuevo: ok');

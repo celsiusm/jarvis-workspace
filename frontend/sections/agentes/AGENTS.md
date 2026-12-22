@@ -1,71 +1,46 @@
-# sections/agentes/ — persistent Agents (Grok Bot look)
+# sections/agentes/ — persistent Agents, each with its own computer
 
 The Agents view (`window.JarvisAgentes`) has NO frame of its own: the shell
-(`shell/workspace.js`, `window.JarvisShell`) owns the sidebar row list, the URL
-(`?agente=<id>`), the breadcrumb and the dock frame, and gives the section two
-hosts. The section paints ONLY inside them (plus floating menus, popovers and
-dialogs): never `#jw-strip`, `#jw-bar`, terminal cards or the dock frame.
-Backend: `plotspace/routers/agentes.py` (`/api/bots`), `routers/rutinas.py`
-(`/api/rutinas`, `/api/correo`), `routers/agentes_computadora.py`
-(`/api/computadora`, receipts, delegations) and `plotspace/core/agentes*.py`.
+(`shell/workspace.js`, `window.JarvisShell`) owns the sidebar rows, the URL
+(`?agente=<id>`), the breadcrumb and the dock frame, and gives the section two hosts
+(`#jw-agente-main`, `#jw-agente-dock`). The section paints ONLY inside them, plus floats.
+Backend: `routers/agentes.py` (`/api/bots`, WS `/ws/bots/{id}/pantalla`), `routers/rutinas.py`,
+`routers/agentes_computadora.py`, `core/agentes*.py`.
 
-- **API for the shell:** `montar(hostMain, hostDock)` (once; falls back to
-  `#jw-agente-main`/`#jw-agente-dock` on the first `abrir()`), `abrir(id)`,
-  `cerrar()`, `estaAbierto()`, `actual()` (last opened id), `nuevo()` (the «Nuevo
-  agente» dialog), `evento(d)` + `TIPOS_WS` (workspace.js forwards those WS types),
-  `agentes()` (cached list, decorated with `necesita` / `aviso` / `proxima_rutina`
-  so `P.animo()` sees «Acción necesaria», watcher notices and upcoming routines).
-  It fires `window` event `jw-agentes` `{tipo, agente_id}` when a row's state may
-  have changed (list, read, needs, notice). To open another agent it calls
-  `JarvisShell.abrirAgente(id)` (or `abrir(id)` without a shell); the details
-  toggle uses `JarvisShell.dock(open?)`; settings update `JarvisShell.breadcrumb()`.
-- **Files:**
-  - `agentes-avatar.js` — **pure UMD**: the avatar SVG (`svg(agente, {size, animo, quieto})`),
-    12 soft shapes + antenna × 12 identity colors. Like Grok Bot the avatar IS the
-    state but stays still: it only moves while working (`animo 'trabajando'`),
-    a «!» badge when it needs you (`esperando`), a dot when a watcher brought
-    something (`aviso`).
-  - `agentes-pure.js` — **pure UMD**: mood (`animo`, `necesita`), row preview/chip,
-    transcript items (`items()`: bubbles, time separators, folded steps, requests,
-    `rol 'rutina'` markers, `aviso` cards by `meta.tipo` — `TARJETAS`), routine
-    hint (`pistaRutina`), relative time, approval card content (+ `terceros`,
-    `vence()`), mail/page/action-needed/delegation card content, safe markdown.
-  - `agentes-rutinas-pure.js` — **pure UMD**: the «Cuándo corre» editor
-    (`cronDe`/`presetDe`), form ⇄ POST body (`formDe`/`cuerpo`), hits in one line,
-    run duration, «Silenciar 1 h» storage.
-  - `agentes.js` — the chat (main host) and the details (dock host), the settings
-    page, the model chooser, «Nuevo agente», WS events.
-  - `agentes-rutinas.js` (`window.JarvisAgentesRutinas`) — «Rutinas»/«Vigilancias»
-    groups, the routine sheet with live preview (`POST /api/rutinas/vista-previa`),
-    history/hits, the mail-connection wizard and list, «Próximas», the
-    «Creó una rutina» card.
-  - `agentes-compu.js` (`window.JarvisAgentesCompu`) — the «Computadora» group,
-    the live view (a large dialog: tabs, take/hand back control, source switch
-    navegador ⇄ escritorio ⇄ tu pantalla), receipts and delegations.
-  - `agentes.css` — everything above with design-system tokens only
-    (`shared/DESIGN.md`); the only own values are radii (`--agv-r-*`). Your bubbles
-    and the send button use the agent color mixed 70/30 with `--ob-bg-terminal`.
-  - `__tests__/agentes.test.js`, `__tests__/agentes-rutinas.test.js` — Node tests.
-- **Chat order & queue:** `P.items(mensajes, ahora, t, { ocultar: colaIds })` orders by `meta.tras`
-  (where a queued entry STARTED) and hides what is still queued — the queue strip shows it. Stop hands
-  unsent text back to the composer (`agente_cola.devolver`). Only the last 80 messages come with the
-  agent; scrolling near the top pages back with `?antes=` keeping the view (`_masViejos`).
-- **Waiting on you:** approvals, «Acción necesaria» and an acting tool waiting for the control you took
-  (`espera_control`, from `agente_estado.control`: live row «Espera que le devuelvas…» + «Devolver el
-  control»). Approvals go through `P.nuevaAprobacion` / `P.finAprobacion` on `agente_aprobacion[_fin]`
-  (the list AND the `pendientes` count, on the open chat and its row) and repaint the header avatar
-  (`_pintarAvatarTope`), the send button and the dock — never patch `aprobaciones` alone. Cards of category
-  `automatizacion` (routines / asking another agent in a turn a mail, page or webhook triggered) have
-  their own titles in `P.tarjeta`. A schedule runs at most every `R.MIN_MINUTOS` (5): `cuerpo()` and the
-  server preview say why. The model list (`_cargarModelos`) lasts 10 min, is refetched on `jw-modelos` (⚙ → Modelos
-  connected/removed a company) and polls while OpenCode is still listing (`error: 'cargando'`).
-- **Rules:** a pending approval card is never repainted (it would eat the click);
-  user/agent text always under `data-i18n-skip` and through `P.esc`/`P.md`; new
-  texts go to `shared/i18n-dict.js`; step titles are born on the server and
-  translated with `t()`. Ctrl+Enter = allow the oldest card once; «/» focuses the
-  composer; Esc leaves the settings page. Watcher hits play `JarvisSonido.probar
-  ('VIGILANCIA')` (tone in `shared/sonido-fin.js`) when sound is on.
-- **Verification:** the two Node suites + `python -m pytest plotspace/tests/test_agentes*.py
-  plotspace/tests/test_rutinas*.py -q`. Browser QA on a sandbox server with
-  `JARVIS_AGENTES_CLAUDE=<fake claude>`: until the shell mounts the hosts, inject
-  `#jw-agente-main` + `#jw-agente-dock` and call `JarvisAgentes.montar(...)` then `abrir(id)`.
+- **API for the shell:** `montar(hostMain, hostDock)`, `abrir(id)`, `cerrar()`, `estaAbierto()`,
+  `actual()`, `nuevo()` (the dialog), `evento(d)` + `TIPOS_WS`, `agentes()` (cached list, decorated
+  with `necesita`/`aviso`/`proxima_rutina`). Fires `jw-agentes` `{tipo, agente_id}` when a row changes.
+- **Main host:** header (who · «Chat | Computadora» · model) + a grid with the transcript, the live
+  screen and the composer. `.agv[data-vista="chat|pc"]` (localStorage `jarvis.ag.vista`) picks the
+  layout; from 1100 px of CONTAINER width the chat stays next to the screen. Never a dialog.
+- **Dock host:** who it is, Automatizaciones, Computadora, what it remembers — plain sections and rows.
+- **Files**
+  - `agentes-avatar.js` — pure: 6 soft shapes × 10 colors offered (`FORMAS`/`COLORES`, same lists as
+    `core/agentes.py`; older shapes still draw, violet/pink map to blue/red). Moves only while working.
+  - `agentes-pure.js` — pure: mood, row preview, transcript items, `fraseDePasos` (what it did as one
+    sentence), `etiquetaVivo` (what it is doing), `fraseCompu` (the screen's status line), `tarjeta`
+    (approval card), `puntoEnPantalla` / `queHaceLaTecla` (mouse and keyboard), markdown.
+  - `agentes-plantillas.js` — pure: the examples of «¿De qué se ocupa?». Each fills instructions,
+    what it can touch, permissions and its schedule. A `[gap]` is what the person still writes.
+  - `agentes-compu.js` (`JarvisAgentesCompu`) — the live screen, taking control, receipts, delegations.
+  - `agentes-rutinas.js` + `-pure.js` (`JarvisAgentesRutinas`) — «Automatizaciones»: one list and one
+    dialog for the four triggers (code and API still say `rutina`), history, mail connection.
+  - `agentes.js` — everything else: chat, dock, settings page, «Nuevo agente», WS events.
+- **The live screen protocol:** JSON for state (`control`, `estado`, `nav`, `necesita`, `dialogo`,
+  `portapapeles`, `bajada`, `err`) and binary frames = 16-byte little-endian header
+  (`'J1', x, y, w, h, W, H, 0`) + JPEG of ONLY what changed. The client acknowledges each with
+  `{"t":"ok"}` (2 in flight at most: a slow client gets fewer, merged frames) and paints them in order
+  (decoding is async). Closed socket or hidden tab = the server captures nothing. Don't add polling.
+- **Keyboard:** a hidden textarea receives it, so dead keys, ñ, AltGr and IMEs arrive as finished text;
+  the rest go as keys. Paste comes from the `paste` event, copy comes back as `portapapeles`.
+- **Chat order & queue:** `P.items(mensajes, ahora, t, { ocultar: colaIds })` orders by `meta.tras` (where
+  a queued entry STARTED) and hides what is still queued. Stop hands unsent text back to the composer
+  (`agente_cola.devolver`). Only the last 80 messages come with the agent (`?antes=` pages back).
+- **Waiting on you:** approvals, «Acción necesaria» and a tool waiting for the control you took
+  (`espera_control`). Approvals go through `P.nuevaAprobacion` / `P.finAprobacion`, never by patching
+  `aprobaciones`; a pending card is never repainted (it would eat the click). `sin_aislar` says why
+  it asks although the person chose «No pregunta» — then «Siempre» is not offered.
+- **Rules:** user/agent text under `data-i18n-skip` and through `P.esc`/`P.md`; step titles are born on
+  the server in Spanish and go through `t()`. Ctrl+Enter = allow once; «/» = composer; Esc = leave settings.
+- **Verify:** the Node suites here + `pytest plotspace/tests/test_agentes*.py test_rutinas*.py`. In a
+  browser use a sandbox server; `JARVIS_AGENTES_CLAUDE=<fake claude>` spends no quota.

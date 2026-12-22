@@ -8,8 +8,8 @@
 # Los agentes escriben ARCHIVOS directamente (no esta API); el INDEX se
 # regenera acá en cada lectura, así nunca queda stale.
 #
-# Cómo lo usa el USUARIO: la UI del workspace (sections/memory) consume esta
-# API para listar, ver, crear, editar y visualizar el grafo.
+# Cómo lo usa el USUARIO: ⚙ → Memoria del proyecto (sections/memory) lista las
+# notas, las muestra y deja escribirlas, corregirlas y borrarlas.
 
 import asyncio
 import os
@@ -82,6 +82,11 @@ def _sin_comillas(v: str) -> str:
     return v
 
 
+def _primera_linea(cuerpo: str) -> str:
+    """La primera línea que dice algo: el resumen de una nota que no trae uno."""
+    return next((l.strip() for l in cuerpo.splitlines() if l.strip() and not l.startswith('#')), '')
+
+
 def _parsear(slug: str, src: str, project_path: str = None) -> dict:
     """Extrae frontmatter laxo + resumen + wikilinks de una memoria. La
     categoría se valida contra las del PROYECTO (memoria_categorias)."""
@@ -89,6 +94,7 @@ def _parsear(slug: str, src: str, project_path: str = None) -> dict:
             'actualizado': '', 'estado': 'vigente'}
     categoria_raw = ''
     cuerpo = src
+    resumen = ''
     m = _FRONT_RE.match(src)
     if m:
         cuerpo = src[m.end():]
@@ -105,6 +111,8 @@ def _parsear(slug: str, src: str, project_path: str = None) -> dict:
                 meta['creado'] = v
             elif k == 'autor':
                 meta['autor'] = v
+            elif k == 'resumen':
+                resumen = _sin_comillas(v)
             elif k == 'actualizado' and v:
                 meta['actualizado'] = v
             elif k == 'estado' and v:
@@ -117,7 +125,7 @@ def _parsear(slug: str, src: str, project_path: str = None) -> dict:
     meta['categoria'] = (categoria_raw if explicita
                          else mcat.clasificar(meta['tags'], slug, project_path))
     meta['categoria_explicita'] = explicita
-    resumen = next((l.strip() for l in cuerpo.splitlines() if l.strip() and not l.startswith('#')), '')
+    resumen = resumen or _primera_linea(cuerpo)
     links = []
     for destino in _WIKILINK_RE.findall(src):
         links.append(_slugify(destino))
@@ -247,7 +255,6 @@ class MemoriaCreate(BaseModel):
     titulo: str
     contenido: str = ''
     tags: list[str] = []
-    categoria: str = ''      # the one picked in the composer; '' = inferred from the tags
 
 
 class MemoriaUpdate(BaseModel):
@@ -259,7 +266,7 @@ def _listar_tolerante(path: str) -> list:
     solo lectura, sin permisos, ruta que ya no existe, montaje caído…). Sembrar/inyectar/
     regenerar el INDEX son «de paso» (self-healing): si fallan se avisa por log y se sigue —
     antes un OSError ahí daba 500 y la UI mostraba «No pude leer la memoria» con la memoria
-    perfectamente legible (Lista y Grafo, que comparten este endpoint, quedaban vacías)."""
+    perfectamente legible."""
     try:
         asegurar_memoria_proyecto(path)
     except Exception as e:
@@ -278,7 +285,7 @@ def _listar_tolerante(path: str) -> list:
 
 @router.get("/projects/{project_id}/memory")
 async def listar_memorias(project_id: int):
-    """Lista + grafo. Regenera INDEX.md de paso (self-healing)."""
+    """Las notas y qué nota enlaza a cuál. Regenera INDEX.md de paso (self-healing)."""
     path = _ruta_proyecto(project_id)
     memorias = await asyncio.to_thread(_listar_tolerante, path)
     slugs = {m['slug'] for m in memorias}
@@ -287,13 +294,12 @@ async def listar_memorias(project_id: int):
         for destino in m['links']:
             if destino in slugs and destino != m['slug']:
                 edges.append({'from': m['slug'], 'to': destino})
-    cats = [{'id': c['id'], 'nombre': c['nombre']} for c in mcat.categorias(path)]
-    return {'memorias': memorias, 'edges': edges, 'categorias': cats}
+    return {'memorias': memorias, 'edges': edges}
 
 
 def _slugs_usados() -> set:
-    """Slugs con uso registrado — eximen de la cuarentena: lo que se lee,
-    vive (cualquier resultado: leer es leer, aunque el paso haya fallado).
+    """Slugs con uso registrado — eximen del auto-archivo del janitor: lo que se
+    lee, vive (cualquier resultado: leer es leer, aunque el paso haya fallado).
     Fuente primaria la tabla memoria_uso; se suma el audit trail legacy."""
     usados = set()
     try:
@@ -310,26 +316,6 @@ def _slugs_usados() -> set:
     except Exception:
         pass
     return usados
-
-
-@router.get("/projects/{project_id}/memory/salud")
-async def salud_memoria(project_id: int):
-    """Lint determinista de la memoria: wikilinks rotos, citas a archivos
-    borrados, huérfanas, obsoletas, contrato de admisión, choques
-    lápida-vs-vigente y cuarentena. Declarado ANTES de /{slug} para que
-    'salud' no lo capture la ruta genérica (gotcha de orden en FastAPI)."""
-    from plotspace.core.memoria_lint import lint_memorias
-    path = _ruta_proyecto(project_id)
-    usados = await asyncio.to_thread(_slugs_usados)
-    salud = await asyncio.to_thread(lint_memorias, path, None, usados)
-    # Altímetro: inyectadas vs leídas vs en pasos done (últimos 7 días) —
-    # el número que dice si el recall rinde de verdad.
-    try:
-        from plotspace.core.database import metricas_memoria_uso
-        salud['altimetro'] = await asyncio.to_thread(metricas_memoria_uso)
-    except Exception:
-        salud['altimetro'] = {}
-    return salud
 
 
 @router.get("/projects/{project_id}/memory/{slug}")
@@ -360,9 +346,7 @@ async def crear_memoria(project_id: int, datos: MemoriaCreate):
     tags = ', '.join(lista_tags)
     # Contrato de admisión (scripts/guard_memoria.py): categoria + resumen +
     # actualizado + estado — sin eso el pre-commit bloquea la memoria.
-    elegida = (datos.categoria or '').strip().lower()
-    categoria = (elegida if mcat.es_valida(elegida, path)
-                 else mcat.clasificar(lista_tags, slug, path))
+    categoria = mcat.clasificar(lista_tags, slug, path)
     # Sin tags el guard también la rechaza (`tags:` vacío): la categoría
     # inferida sirve de tag mínimo.
     if not lista_tags and categoria:
@@ -389,6 +373,21 @@ async def crear_memoria(project_id: int, datos: MemoriaCreate):
         f.write(src)
     _regenerar_index(path)
     return {'slug': slug, 'similares': parecidas}
+
+
+def _renovar_resumen(viejo: str, nuevo: str) -> str:
+    """The `resumen:` that was just the note's first line follows the new first line;
+    one somebody wrote by hand is left alone."""
+    mv, mn = _FRONT_RE.match(viejo), _FRONT_RE.match(nuevo)
+    if not mv or not mn:
+        return nuevo
+    antes = _una_linea(_primera_linea(viejo[mv.end():]))
+    ahora = _una_linea(_primera_linea(nuevo[mn.end():]))
+    front = mn.group(1)
+    if not ahora or f'resumen: {antes}' not in front.splitlines():
+        return nuevo
+    front = '\n'.join(f'resumen: {ahora}' if l == f'resumen: {antes}' else l for l in front.splitlines())
+    return nuevo[:mn.start(1)] + front + nuevo[mn.end(1):]
 
 
 def _bumpear_actualizado(contenido: str, hoy: str) -> str:
@@ -418,7 +417,9 @@ async def actualizar_memoria(project_id: int, slug: str, datos: MemoriaUpdate):
     archivo = os.path.join(_mem_dir(path), _slug_seguro(slug) + '.md')
     if not os.path.exists(archivo):
         raise HTTPException(status_code=404, detail="Memoria no encontrada")
-    contenido = _bumpear_actualizado(datos.contenido, datetime.now().strftime('%Y-%m-%d'))
+    with open(archivo, encoding='utf-8') as f:
+        contenido = _renovar_resumen(f.read(), datos.contenido)
+    contenido = _bumpear_actualizado(contenido, datetime.now().strftime('%Y-%m-%d'))
     with open(archivo, 'w', encoding='utf-8') as f:
         f.write(contenido)
     _regenerar_index(path)

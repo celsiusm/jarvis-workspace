@@ -192,6 +192,7 @@ def armar_agente(row: dict, info: dict, titulo: Optional[str], term: Optional[di
                      for f in (info.get('archivos') or [])[:_TOPE_ARCHIVOS] if f.get('path')],
         'ultimo_evento': ultimo,
         'dev_servers': list(info.get('dev_servers') or []),
+        'segundo_plano': bool(row.get('segundo_plano')),     # not in the grid nor in the sidebar's list
     }
 
 
@@ -221,13 +222,14 @@ def _titulos() -> dict:
         return {}
 
 
-# ═══ Barra lateral global: Agentes · Bandeja · Actividad (TODOS los proyectos) ═══
+# ═══ Barra lateral global: las terminales y la Bandeja de TODOS los proyectos ═══
 #   GET  /api/agentes                    cada terminal activa de cada proyecto, con
 #                                        su atención pendiente (core/atencion.py) y,
 #                                        si espera, la pregunta en pantalla
 #                                        (core/bandeja.py) — sin abrir su workspace.
 #   POST /api/agentes/{id}/responder     contesta esa pregunta tipeando en el pane.
-#   GET  /api/actividad                  la línea de tiempo (core/actividad.py).
+#   GET  /api/actividad                  lo que terminó (core/actividad.py): la
+#                                        historia de la Bandeja, debajo de «Para vos».
 
 _LINEAS_PREGUNTA = 40           # cola del pane que se le pasa al extractor
 PAUSA_ENTRE_TECLAS_S = 0.15     # entre el texto y su Enter: que la CLI no tome
@@ -246,7 +248,7 @@ def _terminales_todas() -> list:
     finally:
         conn.close()
     campos = ('id', 'project_id', 'nombre', 'tipo_ia', 'fecha_creacion', 'origen', 'tarea',
-              'orquestacion', 'orquestacion_ts', 'proyecto_nombre')
+              'orquestacion', 'orquestacion_ts', 'segundo_plano', 'proyecto_nombre')
     out = []
     for f in filas:
         keys = set(f.keys())
@@ -399,7 +401,7 @@ async def responder_agente(terminal_id: int, body: dict = Body(default=None)):
 
 
 @router.get("/actividad")
-async def actividad_global(n: int = 100, refrescar: bool = False):
-    """Línea de tiempo del enjambre en todos los proyectos (la más nueva primero)."""
-    items = await asyncio.to_thread(_actividad.linea_de_tiempo, n, refrescar)
+async def actividad_global(n: int = 100):
+    """What the agents finished in every project, newest first (core/actividad.py)."""
+    items = await asyncio.to_thread(_actividad.linea_de_tiempo, n)
     return {'items': items}

@@ -130,3 +130,18 @@ def test_estados_ahora_no_entierra_a_nadie_si_tmux_no_reporto_sesiones(monkeypat
     monkeypatch.setattr(liveness, 'panes_ahora', lambda *a, **k: {})
     terminales = [{'id': 1, 'tipo_ia': 'claude'}, {'id': 2, 'tipo_ia': 'claude'}]
     assert liveness.estados_ahora(terminales, {}) == {1: 'idle', 2: 'idle'}
+
+
+def test_una_terminal_nacida_despues_del_snapshot_no_esta_muerta(monkeypatch):
+    """El snapshot se reusa unos segundos: la que se acaba de abrir no está en él."""
+    vivos = {'jarvis_1': 'node'}
+    monkeypatch.setattr(liveness, 'backend', lambda: type('B', (), {'comandos_vivos': lambda self: dict(vivos)})())
+    monkeypatch.setattr(liveness, '_reconcile_terminado', lambda: True)
+    liveness.reset()
+    try:
+        assert liveness.estados_ahora([{'id': 1, 'tipo_ia': 'claude'}], {}) == {1: 'idle'}
+        vivos['jarvis_2'] = 'bash'
+        filas = [{'id': 1, 'tipo_ia': 'claude'}, {'id': 2, 'tipo_ia': 'manual'}, {'id': 3, 'tipo_ia': 'claude'}]
+        assert liveness.estados_ahora(filas, {}) == {1: 'idle', 2: 'idle', 3: 'sin_sesion'}
+    finally:
+        liveness.reset()

@@ -296,6 +296,7 @@ def info_git(ruta: str) -> dict:
 
 
 def guia_proyecto(ruta: str) -> str:
+    from plotspace.core.protocolo_proyecto import importa_agents
     for nombre in ('CLAUDE.md', 'AGENTS.md'):
         p = os.path.join(ruta or '', nombre)
         try:
@@ -303,6 +304,8 @@ def guia_proyecto(ruta: str) -> str:
                 texto = f.read(200_000)
         except OSError:
             continue
+        if nombre == 'CLAUDE.md' and importa_agents(texto):
+            continue   # it only points there: the guide is in AGENTS.md
         g = guia_desde_markdown(texto)
         if g:
             return (f'({nombre} — si necesitás una sección, Grep o Read con offset: '

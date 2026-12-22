@@ -27,8 +27,9 @@ onnx-asr[cpu,hub]>=0.11
 # faster-whisper (CTranslate2) roughly doubled the install. Whoever wants it:
 #   pip install faster-whisper
 numpy>=1.24.0
-edge-tts>=6.0.0
 # Browser remoto del Web Preview (Fase 2). Es dep de runtime: sin esto,
 # remote_browser.py crashea al importar Playwright en una máquina limpia.
 # Tras instalar: `playwright install chromium`.
 playwright>=1.50.0
+# The agents' computer: turns what changed on its screen into JPEG (agentes_escritorio.py).
+pillow>=10.0

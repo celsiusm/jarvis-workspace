@@ -660,7 +660,7 @@ async def probar_rutina(r: dict) -> dict:
         cid = (r.get('config') or {}).get('conexion_id')
         con = CO.obtener_conexion(cid)
         if not con:
-            raise LookupError(L('Esa rutina no tiene un correo conectado.', 'That routine has no connected mailbox.'))
+            raise LookupError(L('Esa automatización no tiene un correo conectado.', 'That automation has no connected mailbox.'))
         try:
             items = await asyncio.to_thread(CO.ultimos, con, 3)
         except CO.ErrorCorreo as e:

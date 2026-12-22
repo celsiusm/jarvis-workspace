@@ -42,4 +42,12 @@ assert.strictEqual(d({ foco: 'terminal', focoTermId: 7, desdeUltimaTeclaMs: 0 })
 // ── Gracia razonable: filtra el tipeo en curso sin volverse pegajosa ──
 assert.ok(GRACIA_TIPEO_MS >= 500 && GRACIA_TIPEO_MS <= 1500, 'gracia fuera de rango razonable');
 
+// ── Only a mouse that moves points ──
+// A card that ends up under a still cursor (new terminal, dialog closed) fires
+// pointerover with the same coordinates: it must not take the keyboard.
+const { seMovio } = require('../foco-hover.js');
+assert.strictEqual(seMovio({ x: 500, y: 240 }, { x: 500, y: 240 }), false);
+assert.strictEqual(seMovio({ x: 500, y: 240 }, { x: 501, y: 240 }), true);
+assert.strictEqual(seMovio(null, { x: 0, y: 0 }), true);   // first event of the page
+
 console.log('✓ foco-hover: el teclado sigue al mouse (con guardas) OK');

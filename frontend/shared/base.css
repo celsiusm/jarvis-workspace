@@ -37,63 +37,11 @@ body {
   transition: opacity 180ms ease;
 }
 
-/* Keybind button: normal (shows the key) and .capturando (listening). */
-.settings-keybind {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  background: var(--ob-bg-1);
-  border: 1px solid var(--ob-line-2);
-  border-radius: var(--radius);
-  color: var(--ob-fg-1);
-  font: 500 12.5px var(--font-ui);
-  cursor: pointer;
-  min-width: 180px;
-  justify-content: space-between;
-  transition: border-color 140ms ease, background 140ms ease;
-  white-space: nowrap;
-}
-.settings-keybind:hover {
-  border-color: var(--ob-accent-24);
-  background: var(--ob-bg-2);
-}
-.settings-keybind.capturando {
-  border-color: var(--ob-accent);
-  background: var(--ob-accent-08);
-}
-.settings-kbd {
-  display: inline-flex;
-  align-items: center;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ob-fg-0);
-  background: var(--ob-bg-3);
-  border: 1px solid var(--ob-line-3);
-  border-radius: 5px;
-  padding: 2px 8px;
-  letter-spacing: 0.02em;
-  box-shadow: inset 0 -1px 0 var(--ob-line-2);
-}
-
-.settings-keybind-listening {
-  font: 500 12px var(--font-ui);
-  color: var(--ob-accent);
-  letter-spacing: -0.005em;
-}
-.settings-keybind-hint {
-  font: 500 10px 'JetBrains Mono', monospace;
-  color: var(--ob-fg-3);
-  letter-spacing: 0.04em;
-  margin-left: auto;
-}
-
 /* ── CLI logos (window.cliLogo) ── */
 .cli-logo        { display: inline-block; flex: none; border-radius: 4px; }
 .cli-logo-inv    { filter: invert(1) brightness(0.85); }
 .cli-logo-shell  { display: inline-flex; align-items: center; justify-content: center;
-                   font: 800 0.8em var(--font-mono); color: var(--ob-fg-3); }
+                   font: 800 0.9em var(--font-mono); color: var(--ob-fg-3); }
 
 /* ── No pointer events on iframes while a divider is dragged ── */
 body.jw-resizing iframe,

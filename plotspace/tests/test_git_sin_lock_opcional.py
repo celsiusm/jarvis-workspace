@@ -33,7 +33,7 @@ def _assert_flag(cap):
 def _con_captura(monkeypatch, modulo):
     cap = _Captura()
     monkeypatch.setattr(modulo, 'subprocess', types.SimpleNamespace(
-        run=cap, TimeoutExpired=subprocess.TimeoutExpired, PIPE=subprocess.PIPE,
+        run=cap, TimeoutExpired=subprocess.TimeoutExpired, PIPE=subprocess.PIPE, DEVNULL=subprocess.DEVNULL,
         CompletedProcess=subprocess.CompletedProcess))
     return cap
 
@@ -46,8 +46,9 @@ def test_system_git(monkeypatch):
 
 
 def test_review_git(monkeypatch):
+    from plotspace.core import git_repo
     from plotspace.routers import review
-    cap = _con_captura(monkeypatch, review)
+    cap = _con_captura(monkeypatch, git_repo)
     review._git('/tmp', 'status', '--porcelain')
     _assert_flag(cap)
 

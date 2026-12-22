@@ -5,49 +5,37 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Jarvis Workspace</title>
   <link rel="icon" href="/favicon.ico" sizes="48x48">
-  <link rel="icon" href="/static/shared/favicon.svg?v=1" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/static/shared/apple-touch-icon.png?v=1">
+  <link rel="icon" href="/static/shared/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/shared/apple-touch-icon.png">
   <!-- PWA: instalá Jarvis como app (Chrome ⋮ → Instalar). En modo standalone no
        hay chrome del navegador ni el botón ✕ nativo de salir de pantalla completa. -->
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#0f0f11">
+  <meta name="theme-color" content="#1a1e22">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="JARVIS">
   <!-- Fonts vendored (frontend/vendor/fonts, SIL OFL): no CDN. Preload the two
        files every screen needs so text and the terminal cells measure right. -->
-  <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/hanken-grotesk/hanken-grotesk-latin-wght-normal.woff2" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/jetbrains-mono/jetbrains-mono-wght.woff2" crossorigin>
-  <link rel="stylesheet" href="/static/shared/tokens.css?v=35">
-  <link rel="stylesheet" href="/static/shared/base.css?v=167">
+  <link rel="stylesheet" href="/static/shared/tokens.css">
+  <link rel="stylesheet" href="/static/shared/base.css">
   <!-- Primitives (.btn, .btn-icon, .input, .seg, .switch, tabs, .row, badge, menu,
        popover, tooltip, toast, dialog): after base.css, before every section. -->
-  <link rel="stylesheet" href="/static/shared/controls.css?v=6">
+  <link rel="stylesheet" href="/static/shared/controls.css">
   <!-- Shell frame (bar, empty states, voice HUD, palette) + terminal cards. -->
-  <link rel="stylesheet" href="/static/shell/shell.css?v=3">
-  <link rel="stylesheet" href="/static/sections/terminals/terminals.css?v=5">
-  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=38">
-  <link rel="stylesheet" href="/static/shared/abrir-rapido.css?v=1">
-  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=22">
-  <link rel="stylesheet" href="/static/sections/files/files.css?v=4">
-  <link rel="stylesheet" href="/static/sections/memory/memory.css?v=24">
-  <link rel="stylesheet" href="/static/sections/review/review.css?v=16">
-  <link rel="stylesheet" href="/static/sections/browser/browser.css?v=10">
-  <link rel="stylesheet" href="/static/sections/panel/panel.css?v=69">
-  <link rel="stylesheet" href="/static/sections/settings/settings.css?v=51">
-  <link rel="stylesheet" href="/static/sections/settings/extensions.css?v=4">
-  <link rel="stylesheet" href="/static/sections/settings/groq-setup.css?v=3">
-  <link rel="stylesheet" href="/static/sections/settings/modelos.css?v=2">
-  <link rel="stylesheet" href="/static/sections/settings/computadora.css?v=2">
-  <link rel="stylesheet" href="/static/sections/terminals/quick-picker.css?v=22">
-  <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css?v=4">
-  <link rel="stylesheet" href="/static/sections/agentes/agentes.css?v=7">
-  <link rel="stylesheet" href="/static/sections/proyecto-nuevo/proyecto-nuevo.css?v=2">
-  <link rel="stylesheet" href="/static/sections/preview/dev-servers.css?v=12">
+  <link rel="stylesheet" href="/static/shell/shell.css">
+  <link rel="stylesheet" href="/static/sections/terminals/terminals.css">
+  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css">
+  <link rel="stylesheet" href="/static/sections/publicar/publicar.css">
+  <link rel="stylesheet" href="/static/sections/panel/panel.css">
+  <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css">
+  <link rel="stylesheet" href="/static/sections/agentes/agentes-avatar.css">
+  <link rel="stylesheet" href="/static/sections/servicios/servicios.css">
   <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
        del CDN): las terminales no dependen de internet para renderizar. -->
-  <link rel="stylesheet" href="/static/vendor/xterm/xterm.css?v=530">
+  <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
 </head>
 <body>
   <!-- Pre-paint state (runs synchronously as <body> opens): the sidebar is born
@@ -57,19 +45,73 @@
     if (localStorage.getItem('jarvis.strip.hidden') === '1') document.body.classList.add('jw-rail');
     if (localStorage.getItem('jarvis.terminal.clara') === '1') document.documentElement.setAttribute('data-terminal', 'clara');
   } catch (e) {}</script>
-  <script src="/static/shared/themes.js?v=10"></script>
+  <script src="/static/shared/themes.js"></script>
   <!-- Escala de la app (⚙→Apariencia): zoom global de la interfaz. Va acá
        arriba, junto al tema, para que la app nazca ya escalada (sin salto). -->
-  <script src="/static/shared/escala.js?v=5"></script>
+  <script src="/static/shared/escala.js"></script>
   <script>window.JarvisThemes?.init?.(); window.JarvisEscala?.init?.();</script>
+  <!-- Parts that load the first time they're used (shared/cargar.js). -->
+  <script type="application/json" id="jw-carga">{
+    "ingles": ["/static/shared/i18n-dict.js"],
+    "voz": ["/static/shell/voz.css", "/static/shell/voz-pure.js", "/static/shell/voz.js"],
+    "review": ["@publicar", "/static/sections/review/review.css", "/static/sections/review/review-pure.js", "/static/sections/review/review.js"],
+    "publicar": ["/static/sections/publicar/publicar-dialogo.css", "/static/sections/publicar/publicar-pr.js",
+      "/static/sections/publicar/publicar-dialogo.js"],
+    "archivos": ["/static/sections/editor-slide/editor-slide.css", "/static/sections/files/files.css", "/static/sections/files/files.js",
+      "/static/sections/editor-slide/editor-slide.js"],
+    "navegador": ["/static/sections/browser/browser.css", "/static/sections/browser/browser.js"],
+    "nueva": ["/static/sections/terminals/quick-picker.css", "/static/sections/terminals/quick-picker.js", "/static/sections/terminals/arranque.js"],
+    "proyecto": ["/static/sections/proyecto-nuevo/proyecto-nuevo.css", "/static/sections/proyecto-nuevo/proyecto-nuevo.js"],
+    "paleta": ["/static/sections/settings/secciones.js", "/static/shell/paleta.js"],
+    "ajustes": ["/static/sections/memory/memory.css", "/static/sections/settings/settings.css", "/static/sections/settings/modelos.css",
+      "/static/sections/settings/computadora.css", "/static/sections/settings/secciones.js", "/static/sections/settings/uso-cuentas.js",
+      "/static/sections/settings/cuentas.js", "/static/sections/settings/modelos.js", "/static/sections/settings/computadora.js",
+      "/static/sections/memory/memory-meta.js", "/static/sections/memory/memory.js", "/static/sections/settings/settings.js",
+      "/static/sections/settings/groq-setup.js"],
+    "agentes": ["/static/sections/agentes/agentes.css", "/static/sections/agentes/agentes-rutinas-pure.js", "/static/sections/agentes/agentes-rutinas.js",
+      "/static/sections/agentes/agentes-plantillas.js", "/static/sections/agentes/agentes-compu.js", "/static/sections/agentes/agentes.js"],
+    "novedades": ["/static/sections/panel/updater.js"]
+  }</script>
+  <script src="/static/shared/cargar.js"></script>
+  <script>
+    /* Stand-ins: whoever uses these doesn't know they load on demand. Every method
+       called from outside its group has to be here (shared/__tests__/cargar.test.js). */
+    (function (puente) {
+      const nada = () => {}, no = () => false;
+      puente('JarvisReview', 'review', { carga: ['mostrarEnPane', 'verArchivo'], recuerda: ['init', 'onProjectChanged'] });
+      puente('JarvisPublicarDialogo', 'publicar', { carga: ['abrir', 'version', 'trabaTraer'] });
+      puente('JarvisPublicarPr', 'publicar', { carga: ['popover'] });
+      puente('JarvisArchivos', 'archivos', { carga: ['mostrarEnPane'], recuerda: ['onProjectChanged'],
+        fijo: { mostrar: () => JarvisDock.open('files'), refrescar: nada } });
+      puente('JarvisSlideEditor', 'archivos', { carga: ['abrirArchivo'], recuerda: ['onProjectChanged'],
+        fijo: { confirmarDescarteSiSucio: () => true, cerrarArchivo: nada } });
+      puente('WebPreview', 'navegador', { carga: ['init', 'abrirLink'], recuerda: ['onProjectChanged'],
+        fijo: { getUrl: () => null, refrescarSiExiste: no, activarSiExiste: no } });
+      puente('QuickPicker', 'nueva', { carga: ['abrir', 'avisoTarea', 'nombreInicial'], recuerda: ['init'], teclas: ['abrir'] });
+      puente('JarvisArranque', 'nueva', { carga: ['pintar'] });
+      puente('JarvisProyectoNuevo', 'proyecto', { carga: ['abrir'] });
+      puente('JarvisPaleta', 'paleta', { carga: ['abrir'], teclas: ['abrir'], fijo: { abierta: no, cerrar: nada } });
+      puente('JarvisSettings', 'ajustes', { carga: ['open'], recuerda: ['init', 'onProjectChanged'],
+        fijo: { close: nada, refrescar: nada, onCuentaAgregada: nada } });
+      puente('JarvisMemory', 'ajustes', { recuerda: ['init', 'onProjectChanged'] });
+      puente('JarvisGroqSetup', 'ajustes', { carga: ['abrir'] });
+      puente('JarvisAgentes', 'agentes', { carga: ['abrir', 'cerrar', 'nuevo'], recuerda: ['init', 'montar'],
+        fijo: { agentes: () => [], evento: nada, TIPOS_WS: new Set() } });
+      puente('JarvisUpdater', 'novedades', { carga: ['chequear', 'mostrarVersion', 'buscarYAvisar', 'recargarCuandoListo'], fijo: { avisarPosibleCaida: nada } });
+    })(JarvisCargar.puente);
+  </script>
+  <!-- Language before any text: in English the dictionary comes now, so the page
+       is translated as it is parsed (no flash of Spanish). In Spanish it isn't
+       downloaded at all; switching language loads it. -->
+  <script src="/static/shared/i18n.js"></script>
+  <script>if (window.JarvisI18n?.lang() === 'en') document.write('<script src="/static/shared/i18n-dict.js"><\/script>');</script>
 
-  <!-- ── Sidebar (redesign 2026-12, sections/sidebar/): brand · Bandeja ·
-       Revisar cambios · Actividad · Proyectos (the current one with its live
-       terminals) · Agentes · update row · account. The project list is painted
-       by workspace.js (renderSidebar); the rest by sidebar.js. ── -->
+  <!-- ── Sidebar (sections/sidebar/): «Nueva terminal» · Buscar · Bandeja ·
+       Proyectos (the current one with its live terminals) · Agentes · update row ·
+       account + settings. The project list is painted by workspace.js
+       (renderSidebar); the rest by sidebar.js. ── -->
   <aside class="jw-strip" id="jw-strip" role="navigation" aria-label="Barra lateral">
     <div class="sb-head">
-      <button class="sb-brand" id="sb-brand" type="button" aria-haspopup="menu" aria-label="Menú de Jarvis" data-tip="Menú de Jarvis">
       <span class="sb2-logo" aria-hidden="true">
       <svg viewBox="0 0 64 64" fill="none">
       <defs><linearGradient id="jw-brand-cinta" x1="0" y1="1" x2="1" y2="0">
@@ -86,30 +128,20 @@
       </g>
       </svg>
       </span>
-        <span class="sb-word">Jarvis</span>
-        <svg class="sb-brand-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
-      <span class="sb-head-acts">
-        <button class="btn-icon btn-icon--sm" id="sb-buscar" type="button" aria-label="Buscar" data-tip="Buscar" data-tip-kbd="Ctrl K">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        </button>
-        <button class="btn-icon btn-icon--sm" id="sb-nuevo" type="button" aria-label="Nueva terminal" data-tip="Nueva terminal" data-tip-kbd="Ctrl \">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/><path d="M18.4 3.6a2 2 0 1 1 2.9 2.9L13 14.8l-3.6.9.9-3.6z"/></svg>
-        </button>
-      </span>
+      <span class="sb-word">Jarvis</span>
     </div>
+    <button class="btn sb-nueva" id="sb-nuevo" type="button" aria-label="Nueva terminal" data-tip="Nueva terminal" data-tip-kbd="Ctrl \" data-tip-side="right">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="sb-lbl">Nueva terminal</span>
+    </button>
     <nav class="sb-nav" id="sb2-nav" aria-label="Navegación">
+      <button class="sb-it" type="button" data-nav="buscar" aria-label="Buscar" data-tip="Buscar" data-tip-kbd="Ctrl K" data-tip-side="right">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span class="sb-lbl">Buscar</span><span class="kbd" data-i18n-skip>Ctrl K</span>
+      </button>
       <button class="sb-it" type="button" data-nav="bandeja" aria-label="Bandeja" data-tip="Bandeja" data-tip-side="right">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>
         <span class="sb-lbl">Bandeja</span><span class="badge badge--attn" id="sb2-n-bandeja" hidden></span>
-      </button>
-      <button class="sb-it" type="button" data-nav="review" aria-label="Revisar cambios" data-tip="Revisar cambios" data-tip-side="right">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><path d="M13 6h3a2 2 0 0 1 2 2v7.5M6 8.5V21"/></svg>
-        <span class="sb-lbl">Revisar cambios</span><span class="badge" id="sb2-n-review" hidden></span>
-      </button>
-      <button class="sb-it" type="button" data-nav="actividad" aria-label="Actividad" data-tip="Actividad" data-tip-side="right">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 8L9 4l-3 8H2"/></svg>
-        <span class="sb-lbl">Actividad</span>
       </button>
     </nav>
     <div class="sb-scroll" id="sb2-scroll">
@@ -153,7 +185,8 @@
   <!-- ── Main column: top bar + content row ──────────────────────── -->
   <div class="jw-main">
 
-    <!-- Top bar (40 px): rail toggle · breadcrumb · layout · dock -->
+    <!-- Top bar (44 px): rail toggle · project / branch · services · changes + publish · layout · dock.
+         #jw-servicios and #jw-publicar are mount points: their sections paint them. -->
     <div class="jw-bar" id="jw-bar">
       <button class="btn-icon btn-icon--sm" id="jw-strip-hide" type="button" aria-label="Barra lateral" data-tip="Barra lateral" data-tip-kbd="Ctrl B">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
@@ -172,13 +205,25 @@
       </nav>
       <span class="jw-ws-dot" id="jw-ws-dot" hidden></span>
       <div class="jw-bar-right" id="jw-bar-right">
-        <button class="btn-icon btn-icon--sm" id="jw-layout-btn" type="button" aria-label="Disposición" data-tip="Disposición de terminales" aria-haspopup="menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+        <div class="jw-bar-host" id="jw-servicios"></div>
+        <div class="jw-bar-host" id="jw-publicar"></div>
+        <div class="jw-bar-tools">
+        <div class="seg jw-vista" id="jw-vista" role="radiogroup" aria-label="Cómo ver las terminales" hidden>
+          <button type="button" role="radio" data-vista="mosaico" aria-checked="true" aria-label="Mosaico" data-tip="Mosaico: todas a la vista" data-tip-kbd="Ctrl Shift F">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="7.5" height="16" rx="1.5"/><rect x="14" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="14" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>
+          </button>
+          <button type="button" role="radio" data-vista="foco" aria-checked="false" aria-label="Foco" data-tip="Foco: una a la vez, en grande" data-tip-kbd="Ctrl Shift F">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="1.5"/><path d="M3.5 9h17M8.5 4v5"/></svg>
+          </button>
+        </div>
+        <button class="btn-icon btn-icon--sm" id="jw-layout-btn" type="button" aria-label="Disposición" data-tip="Disposición de las terminales" aria-haspopup="menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--ob-bg-0)"/><circle cx="15" cy="12" r="2" fill="var(--ob-bg-0)"/><circle cx="8" cy="18" r="2" fill="var(--ob-bg-0)"/></svg>
         </button>
         <button class="btn-icon btn-icon--sm" id="jw-dock-toggle" type="button" aria-label="Panel" data-tip="Panel" data-tip-kbd="Ctrl P">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
           <span class="dot dot--accent" id="jw-dock-badge" hidden></span>
         </button>
+        </div>
       </div>
     </div>
 
@@ -196,28 +241,33 @@
       <!-- Terminals (terminal-layout.js) + empty states -->
       <main class="panel-terminales">
         <div class="panel-terminales-content">
-          <div class="terminals-empty" id="terminals-empty">
-            <div class="es">
-              <img class="es-mark" src="/static/shared/icons/jarvis-mark.png?v=1" alt="" aria-hidden="true">
-              <h2 class="es-title">Este proyecto no tiene terminales todavía</h2>
-              <p class="es-desc">Abrí una terminal con el agente que quieras. También podés pedírselo a Jarvis.</p>
-              <div class="es-actions">
-                <button class="btn btn--primary" id="terminals-empty-cta" type="button">Nueva terminal <span class="kbd" id="tea-kbd-term" data-i18n-skip>Ctrl \</span></button>
-                <button class="btn btn--ghost" id="tea-card-jarvis" type="button">Hablar con Jarvis <span class="kbd" data-i18n-skip>Ctrl J</span></button>
-                <button class="btn btn--ghost" id="tea-card-editor" type="button">Abrir editor <span class="kbd" data-i18n-skip>Ctrl E</span></button>
+          <!-- A project without terminals (sections/terminals/arranque.js) -->
+          <div class="terminals-empty oculto" id="terminals-empty">
+            <form class="es arr" id="arr-form" onsubmit="return false">
+              <img class="es-mark" src="/static/shared/icons/jarvis-mark.png" alt="" aria-hidden="true">
+              <h2 class="es-title es-title--xl">¿Qué querés hacer?</h2>
+              <div class="arr-caja">
+                <textarea id="arr-tarea" rows="2" maxlength="20000" spellcheck="false" autocomplete="off" aria-label="¿Qué querés hacer?" placeholder="Contalo con tus palabras"></textarea>
+                <div class="arr-pie">
+                  <button class="btn btn--ghost btn--sm arr-ia" id="arr-ia" type="button" aria-haspopup="menu" aria-label="Quién lo hace" data-tip="Quién lo hace"></button>
+                  <button class="btn btn--primary btn--sm" id="arr-empezar" type="submit">Empezar</button>
+                </div>
               </div>
-              <p class="es-hint"><span>Mantené</span> <span class="kbd" id="tea-ptt-key" data-i18n-skip>Alt</span> <span>para dictar</span></p>
-            </div>
+              <p class="arr-links">
+                <button class="arr-link" id="arr-vacia" type="button">Abrir una terminal vacía</button>
+                <span aria-hidden="true">·</span>
+                <button class="arr-link" id="arr-correr" type="button">Ejecutar el proyecto</button>
+              </p>
+            </form>
           </div>
           <!-- Welcome without a workspace (bootstrap ?launcher=nuevo with no project) -->
           <div class="jw-welcome oculto" id="jw-welcome">
             <div class="es">
-              <img class="es-mark" src="/static/shared/icons/jarvis-mark.png?v=1" alt="" aria-hidden="true">
+              <img class="es-mark" src="/static/shared/icons/jarvis-mark.png" alt="" aria-hidden="true">
               <h2 class="es-title es-title--xl">Abrí tu primer proyecto</h2>
-              <p class="es-desc">Jarvis orquesta agentes de IA en paralelo sobre tu código. Elegí la carpeta del proyecto o pegá un link de GitHub.</p>
+              <p class="es-desc">Un proyecto es una carpeta de tu computadora. Adentro trabajan los agentes que quieras, todos a la vez: Claude Code, Codex, OpenCode y más.</p>
               <div class="es-actions">
-                <button class="btn btn--primary btn--lg" id="jw-welcome-cta" type="button">Elegir carpeta <span class="kbd" data-i18n-skip>Ctrl T</span></button>
-                <button class="btn btn--lg" id="jw-welcome-git" type="button">Pegar link de GitHub</button>
+                <button class="btn btn--primary btn--lg" id="jw-welcome-cta" type="button">Elegir proyecto</button>
               </div>
             </div>
           </div>
@@ -238,17 +288,17 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
             <span class="jw-tab-lbl">Navegador</span><span class="jw-badge" hidden></span>
           </button>
-          <button class="jw-tab" data-tab="jarvis" type="button" role="tab" aria-selected="false" aria-label="Jarvis" data-tip="Jarvis" data-tip-kbd="Ctrl J">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>
-            <span class="jw-tab-lbl">Jarvis</span><span class="jw-badge" hidden></span>
-          </button>
-          <button class="jw-tab" data-tab="review" type="button" role="tab" aria-selected="false" aria-label="Revisión" data-tip="Revisión">
+          <button class="jw-tab" data-tab="review" type="button" role="tab" aria-selected="false" aria-label="Cambios" data-tip="Cambios">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><path d="M13 6h3a2 2 0 0 1 2 2v7.5M6 8.5V21"/></svg>
-            <span class="jw-tab-lbl">Revisión</span><span class="jw-badge" hidden></span>
+            <span class="jw-tab-lbl">Cambios</span><span class="jw-badge" hidden></span>
           </button>
           <button class="jw-tab" data-tab="files" type="button" role="tab" aria-selected="false" aria-label="Archivos" data-tip="Archivos" data-tip-kbd="Ctrl E">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
             <span class="jw-tab-lbl">Archivos</span><span class="jw-badge" hidden></span>
+          </button>
+          <button class="jw-tab" data-tab="jarvis" type="button" role="tab" aria-selected="false" aria-label="Jarvis" data-tip="Jarvis" data-tip-kbd="Ctrl J">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>
+            <span class="jw-tab-lbl">Jarvis</span><span class="jw-badge" hidden></span>
           </button>
           <span class="jw-dock-actions">
             <button class="btn-icon btn-icon--sm" id="jw-dock-max" type="button" hidden aria-label="Maximizar panel" data-tip="Maximizar panel">
@@ -301,102 +351,74 @@
         var btn = document.querySelector('.jw-tab[data-tab="' + tab + '"]');
         var pane = document.querySelector('.jw-pane[data-pane="' + tab + '"]');
         if (!dock || !btn || btn.hidden || !pane) return;
-        var w;
-        if (tab === 'files') {
-          w = parseInt(L.getItem('jarvis.dock.fwidth.' + pid), 10);
-          w = isNaN(w) ? 260 : Math.max(180, w);
-        } else {
-          w = parseInt(L.getItem('jarvis.dock.width.' + pid), 10);
-          if (isNaN(w)) w = parseInt(L.getItem('jarvis.dock.width'), 10);
-          w = isNaN(w) ? 360 : Math.max(300, w);
-        }
+        var w = parseInt(L.getItem('jarvis.dock.width.' + pid), 10);
+        if (isNaN(w)) w = parseInt(L.getItem('jarvis.dock.width'), 10);
+        w = isNaN(w) ? Math.min(420, Math.max(360, Math.round(document.getElementById('jw-content').clientWidth * 0.36))) : Math.max(300, w);
         dock.hidden = false;
         dock.style.width = w + 'px';
-        if (tab === 'files' && w < 240) dock.classList.add('compacto');
         var sp = document.getElementById('jw-dock-splitter'); if (sp) sp.hidden = false;
         btn.classList.add('activa'); btn.setAttribute('aria-selected', 'true');
         document.querySelectorAll('.jw-pane').forEach(function (p) { p.hidden = p.dataset.pane !== tab; });
       } catch (e) { /* localStorage blocked: panel.js resolves it */ }
     })();
   </script>
-  <script src="/static/vendor/xterm/xterm.js?v=530"></script>
-  <script src="/static/vendor/xterm/xterm-addon-fit.js?v=080"></script>
-  <!-- Renderers acelerados por GPU: con 9 agentes en vivo el renderer DOM
-       default de xterm se ahoga (redibuja nodos por frame × 9 TUIs) -->
-  <script src="/static/vendor/xterm/xterm-addon-webgl.js?v=0160"></script>
-  <script src="/static/vendor/xterm/xterm-addon-canvas.js?v=050"></script>
-  <script src="/static/vendor/xterm/xterm-addon-web-links.js?v=1"></script>
+  <script src="/static/vendor/xterm/xterm.js"></script>
+  <script src="/static/vendor/xterm/xterm-addon-fit.js"></script>
+  <!-- Canvas renderer: con 9 agentes en vivo el renderer DOM default de xterm
+       se ahoga (redibuja nodos por frame × 9 TUIs). WebGL is a diagnostic
+       opt-in (?webgl=1, see terminal.js): only then it is downloaded. -->
+  <script>if (new URLSearchParams(location.search).has('webgl')) document.write('<script src="/static/vendor/xterm/xterm-addon-webgl.js"><\/script>');</script>
+  <script src="/static/vendor/xterm/xterm-addon-canvas.js"></script>
+  <script src="/static/vendor/xterm/xterm-addon-web-links.js"></script>
   <!-- unicode11@0.6.0: los emoji miden 2 columnas como en bash/tmux/glibc — sin
        esto, las tablas U6 default desalinean el cursor en los redibujos de
        readline (el historial "se tragaba" el prompt, bug 2026-07-17) -->
-  <script src="/static/vendor/xterm/xterm-addon-unicode11.js?v=1"></script>
-  <!-- Tooltip engine BEFORE ui.js and i18n.js: its title→data-tip observer must run first. -->
-  <script src="/static/shared/tip.js?v=2"></script>
-  <script src="/static/shared/ui.js?v=20"></script>
-  <script src="/static/shared/cli-instalar.js?v=3"></script>
-  <script src="/static/shared/ruta-corta.js?v=1"></script>
-  <script src="/static/shared/audio-meter.js?v=2"></script>
-  <script src="/static/shared/ws-status.js?v=2"></script>
-  <script src="/static/shared/i18n.js?v=8"></script>
-  <script src="/static/shared/i18n-dict.js?v=122"></script>
-  <script src="/static/shared/notify.js?v=4"></script>
-  <script src="/static/shared/atencion.js?v=1"></script>
-  <script src="/static/shared/sonido-fin.js?v=2"></script>
-  <script src="/static/shared/stt-jerga.js?v=7"></script>
-  <script src="/static/sections/orchestrator/orchestrator.js?v=41"></script>
-  <script src="/static/sections/terminals/terminal-input-block.js?v=2"></script>
-  <script src="/static/sections/terminals/terminal-flow.js?v=19"></script>
-  <script src="/static/sections/terminals/attach-queue.js?v=1"></script>
-  <script src="/static/sections/terminals/terminal-fit.js?v=3"></script>
-  <script src="/static/sections/terminals/terminal-render.js?v=4"></script>
-  <script src="/static/sections/terminals/terminal-nudge.js?v=2"></script>
-  <script src="/static/sections/terminals/terminal-eco-local.js?v=5"></script>
-  <script src="/static/sections/terminals/terminal-ctxmenu.js?v=1"></script>
-  <script src="/static/sections/terminals/terminal-paste.js?v=2"></script>
-  <script src="/static/sections/terminals/terminal-drop.js?v=1"></script>
-  <script src="/static/sections/terminals/terminal-links.js?v=1"></script>
-  <script src="/static/sections/terminals/terminal-consultas.js?v=1"></script>
-  <script src="/static/sections/terminals/terminal.js?v=178"></script>
-  <script src="/static/sections/terminals/terminal-layout.js?v=64"></script>
-  <script src="/static/sections/terminals/terminal-aura.js?v=2"></script>
-  <script src="/static/sections/terminals/agent-semaphore.js?v=2"></script>
-  <script src="/static/sections/panel/strip.js?v=2"></script>
-  <script src="/static/sections/panel/panel.js?v=22"></script>
-  <script src="/static/sections/panel/launcher-state.js?v=13"></script>
-  <script src="/static/sections/panel/updater.js?v=44"></script>
-  <script src="/static/sections/terminals/quick-picker.js?v=22"></script>
-  <script src="/static/sections/sidebar/sidebar-pure.js?v=5"></script>
-  <script src="/static/sections/sidebar/sidebar.js?v=7"></script>
-  <script src="/static/sections/agentes/agentes-avatar.js?v=2"></script>
-  <script src="/static/sections/agentes/agentes-pure.js?v=8"></script>
-  <script src="/static/sections/agentes/agentes-rutinas-pure.js?v=2"></script>
-  <script src="/static/sections/agentes/agentes-rutinas.js?v=3"></script>
-  <script src="/static/sections/agentes/agentes-compu.js?v=2"></script>
-  <script src="/static/sections/agentes/agentes.js?v=10"></script>
-  <script src="/static/sections/proyecto-nuevo/proyecto-nuevo.js?v=4"></script>
-  <script src="/static/sections/browser/browser.js?v=14"></script>
-  <script src="/static/sections/preview/dev-servers.js?v=11"></script>
-  <script src="/static/sections/settings/extensions.js?v=7"></script>
-  <script src="/static/sections/settings/uso-cuentas.js?v=4"></script>
-  <script src="/static/sections/settings/modelos.js?v=5"></script>
-  <script src="/static/sections/settings/computadora.js?v=2"></script>
-  <script src="/static/sections/settings/settings.js?v=72"></script>
-  <script src="/static/sections/settings/groq-setup.js?v=5"></script>
-  <script src="/static/shell/ptt-fijado.js?v=4"></script>
-  <script src="/static/shell/ptt-captura.js?v=2"></script>
-  <script src="/static/shell/voice-field.js?v=3"></script>
-  <script src="/static/shell/voice-target.js?v=1"></script>
-  <script src="/static/shell/foco-hover.js?v=1"></script>
+  <script src="/static/vendor/xterm/xterm-addon-unicode11.js"></script>
+  <!-- Tooltip engine BEFORE ui.js. -->
+  <script src="/static/shared/tip.js"></script>
+  <script src="/static/shared/ui.js"></script>
+  <script src="/static/shared/cli-instalar.js"></script>
+  <script src="/static/shared/nombre-terminal.js"></script>
+  <script src="/static/shared/markdown.js"></script>
+  <script src="/static/shared/ruta-corta.js"></script>
+  <script src="/static/shared/ws-status.js"></script>
+  <script src="/static/shared/notify.js"></script>
+  <script src="/static/shared/atencion.js"></script>
+  <script src="/static/shared/sonido-fin.js"></script>
+  <script src="/static/sections/orchestrator/orchestrator-pure.js"></script>
+  <script src="/static/sections/orchestrator/orchestrator.js"></script>
+  <script src="/static/sections/terminals/terminal-input-block.js"></script>
+  <script src="/static/sections/terminals/terminal-flow.js"></script>
+  <script src="/static/sections/terminals/attach-queue.js"></script>
+  <script src="/static/sections/terminals/terminal-fit.js"></script>
+  <script src="/static/sections/terminals/terminal-render.js"></script>
+  <script src="/static/sections/terminals/terminal-nudge.js"></script>
+  <script src="/static/sections/terminals/terminal-eco-local.js"></script>
+  <script src="/static/sections/terminals/terminal-paste.js"></script>
+  <script src="/static/sections/terminals/terminal-drop.js"></script>
+  <script src="/static/sections/terminals/terminal-links.js"></script>
+  <script src="/static/sections/terminals/terminal-consultas.js"></script>
+  <script src="/static/sections/terminals/terminal.js"></script>
+  <script src="/static/sections/terminals/terminal-layout.js"></script>
+  <script src="/static/sections/terminals/terminal-aura.js"></script>
+  <script src="/static/sections/terminals/terminal-tarjeta.js"></script>
+  <script src="/static/sections/terminals/terminal-vista.js"></script>
+  <script src="/static/sections/panel/strip.js"></script>
+  <script src="/static/sections/panel/panel.js"></script>
+  <script src="/static/sections/panel/launcher-state.js"></script>
+  <script src="/static/sections/sidebar/sidebar-pure.js"></script>
+  <script src="/static/sections/sidebar/sidebar.js"></script>
+  <script src="/static/sections/agentes/agentes-avatar.js"></script>
+  <script src="/static/sections/agentes/agentes-pure.js"></script>
+  <script src="/static/sections/servicios/servicios-pure.js"></script>
+  <script src="/static/sections/servicios/servicios.js"></script>
+  <script src="/static/shell/controles.js"></script>
+  <script src="/static/shell/foco-hover.js"></script>
   <!-- JarvisShell (code ⇄ agents) and the command palette: before workspace.js, which reads them at load. -->
-  <script src="/static/shell/modo.js?v=1"></script>
-  <script src="/static/shell/paleta.js?v=2"></script>
-  <script src="/static/shell/workspace.js?v=362"></script>
-  <script src="/static/shared/abrir-rapido.js?v=1"></script>
-  <script src="/static/sections/files/files.js?v=2"></script>
-  <script src="/static/sections/editor-slide/editor-slide.js?v=19"></script>
-  <script src="/static/sections/memory/memory-meta.js?v=12"></script>
-  <script src="/static/sections/memory/memory.js?v=29"></script>
-  <script src="/static/sections/review/review-grupos.js?v=3"></script>
-  <script src="/static/sections/review/review.js?v=26"></script>
+  <script src="/static/shell/modo.js"></script>
+  <script src="/static/shell/workspace.js"></script>
+  <script src="/static/shared/abrir-rapido.js"></script>
+  <script src="/static/sections/publicar/publicar-pure.js"></script>
+  <script src="/static/sections/publicar/publicar.js"></script>
 </body>
 </html>

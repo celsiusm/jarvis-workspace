@@ -25,7 +25,7 @@
   };
 
   // <meta name="theme-color"> per effective mode (= --ob-bg-0).
-  const META_COLOR = { dark: '#0f0f11', light: '#f4f4f5' };
+  const META_COLOR = { dark: '#1a1e22', light: '#e9ecef' };
 
   // Migration of the old 24 themes (localStorage 'jarvis.theme'):
   // papel/alba were the light ones; every other theme was dark. The accent
@@ -158,6 +158,17 @@
       return { ..._actual };
     }
 
+    // «Terminales claras» (off by default: terminals stay graphite in light mode).
+    // terminal.js re-reads its colors on theme-changed.
+    const K_CLARA = 'jarvis.terminal.clara';
+    function terminalClara() { return document.documentElement.getAttribute('data-terminal') === 'clara'; }
+    function ponerTerminalClara(on) {
+      if (on) document.documentElement.setAttribute('data-terminal', 'clara');
+      else document.documentElement.removeAttribute('data-terminal');
+      _ls.set(K_CLARA, on ? '1' : '0');
+      _avisar();
+    }
+
     function init() {
       const { apariencia, migrado } = arrancar(_ls.get(KEY), _ls.get('jarvis.theme'));
       _actual = apariencia;
@@ -179,7 +190,7 @@
       }
     }
 
-    Object.assign(global.JarvisThemes, { actual, aplicar, modoEfectivo, init });
+    Object.assign(global.JarvisThemes, { actual, aplicar, modoEfectivo, terminalClara, ponerTerminalClara, init });
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;

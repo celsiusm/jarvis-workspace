@@ -1,11 +1,14 @@
 """ONE short-TTL cache of `git status` per repo.
 
-Three pollers asked git the same question with no cache: the «Archivos» tree
-(`/files/git-status`, every 4 s while visible), the sidebar's «Revisar cambios»
-badge (`/review/conteo`, every 10 s) and Review (`/review` and
-`/review/by-agent`, every 12 s while open). On a big repo each run costs
-hundreds of ms. Now ONE `git status --porcelain -z` per repo serves them all
-for `TTL_S` seconds.
+Several pollers ask git the same question: the «Archivos» tree
+(`/files/git-status`, every 4 s while visible) and the top bar + «Cambios»
+(`/publicar/estado`, every 10 s).
+On a big repo each run costs hundreds of ms. ONE `git status --porcelain -z`
+per repo serves them all for `TTL_S` seconds.
+
+`cambios()` is the same answer as a list of FILES (a new folder is one row for
+git): the number in the bar, the list in «Cambios» and what the Publicar dialog
+offers all come from it, so they always agree.
 
 Freshness:
   · the entry is keyed by a cheap fingerprint of `.git/index`, `.git/HEAD` and
@@ -23,10 +26,13 @@ unquoted, so a path with spaces is usable as is.
 subprocess.run (sync) on purpose — the project's rule for git; callers run it
 in a thread/executor.
 """
+import hashlib
 import os
 import subprocess
 import threading
 import time
+
+from plotspace.core import politica_commit
 
 TTL_S = 2.0
 GIT_TIMEOUT = 10
@@ -39,7 +45,8 @@ _locks: dict = {}          # realpath → Lock (one git run per repo at a time)
 _SOLO_LECTURA = frozenset({
     'status', 'diff', 'log', 'show', 'rev-parse', 'rev-list', 'ls-files', 'ls-tree',
     'symbolic-ref', 'blame', 'cat-file', 'merge-base', 'for-each-ref', 'config',
-    'branch', 'describe', 'name-rev', 'shortlog', 'grep', 'check-ignore',
+    'branch', 'describe', 'name-rev', 'shortlog', 'grep', 'check-ignore', 'check-ref-format',
+    'hash-object', 'diff-tree', 'write-tree', 'commit-tree', 'merge-file', 'remote', 'var',
 })
 
 
@@ -152,7 +159,7 @@ def invalidar(cwd: str = None) -> None:
         _cache.pop(_clave(cwd), None)
 
 
-def _subcomando(args) -> str:
+def subcomando(args) -> str:
     """The git subcommand in `args`, skipping global options (`-c k=v`, `-C dir`)."""
     it = iter(args or ())
     for a in it:
@@ -168,9 +175,92 @@ def _subcomando(args) -> str:
 def invalidar_si_escribe(cwd: str, args) -> None:
     """After running `git <args>` in `cwd`: drop the cache unless it was a
     read-only subcommand (status, diff, log…)."""
-    if _subcomando(args) not in _SOLO_LECTURA:
+    if subcomando(args) not in _SOLO_LECTURA:
         invalidar(cwd)
 
 
 def _hay_cache(cwd: str) -> bool:
     return _clave(cwd) in _cache
+
+
+# ─── The changed files, one by one ───────────────────────────────────────────
+
+MAX_POR_CARPETA = 200      # a new folder with more files than this stays one row
+_cambios: dict = {}        # realpath → (raw status, monotonic, list)
+
+
+def _nuevos_de(cwd: str, carpetas: list) -> dict:
+    """{folder: [its untracked files]} with ONE git run (respects .gitignore)."""
+    out = {c: [] for c in carpetas}
+    if not carpetas:
+        return out
+    env = dict(os.environ, GIT_LITERAL_PATHSPECS='1')
+    try:
+        r = subprocess.run(
+            ['git', '--no-optional-locks', '-c', 'core.quotepath=false', 'ls-files',
+             '--others', '--exclude-standard', '-z', '--', *carpetas],
+            cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return out
+    for path in r.stdout.decode('utf-8', 'replace').split('\0'):
+        for c in carpetas:
+            if path.startswith(c):
+                out[c].append(path)
+                break
+    return out
+
+
+def cambios(cwd: str):
+    """(rc, [{path, estado, nuevo, clase, origen?, n?}]) — working tree vs HEAD.
+
+    `estado`: M modified · A new · D deleted · R renamed · U conflict.
+    `nuevo` = untracked. `clase` = politica_commit's (real/artefacto/scratch).
+    A new folder becomes its files, except tool output (`dist/`, `node_modules/`)
+    and huge folders: those stay one row with `n` = files inside. A folder that
+    is another git repo is left out: it can't be published from here."""
+    rc, raw = status_z(cwd)
+    if rc != 0:
+        return rc, []
+    k = _clave(cwd)
+    hit = _cambios.get(k)
+    if hit and hit[0] == raw and time.monotonic() - hit[1] < TTL_S:
+        return 0, hit[2]
+    filas = []
+    for xy, path, origen in entradas(raw):
+        if xy == '??':
+            filas.append({'path': path, 'estado': 'A', 'nuevo': True})
+        elif xy == 'AD':
+            continue                                  # added, then deleted: nothing left
+        elif 'U' in xy or xy in ('AA', 'DD'):
+            filas.append({'path': path, 'estado': 'U', 'nuevo': False})
+        elif 'D' in xy and not os.path.lexists(os.path.join(cwd, path)):
+            filas.append({'path': path, 'estado': 'D', 'nuevo': False})
+        elif 'R' in xy and origen:
+            filas.append({'path': path, 'estado': 'R', 'nuevo': False, 'origen': origen})
+        else:
+            filas.append({'path': path, 'estado': 'A' if 'A' in xy else 'M', 'nuevo': False})
+    for f in filas:
+        f['clase'] = politica_commit.clasificar(f['path'])
+    carpetas = [f['path'] for f in filas if f['path'].endswith('/') and f['clase'] == politica_commit.REAL]
+    dentro = _nuevos_de(cwd, carpetas)
+    out = []
+    for f in filas:
+        if f['path'] not in dentro:
+            out.append(f)
+            continue
+        suyos = [p for p in dentro[f['path']] if not p.endswith('/')]
+        if len(suyos) > MAX_POR_CARPETA:
+            out.append(dict(f, n=len(suyos)))
+        else:
+            out.extend({'path': p, 'estado': 'A', 'nuevo': True, 'clase': politica_commit.clasificar(p)}
+                       for p in suyos)
+    _cambios[k] = (raw, time.monotonic(), out)
+    return 0, out
+
+
+def huella(cwd: str, filas: list) -> str:
+    """Changes when any changed file changes again (mtime + size, no reads)."""
+    h = hashlib.sha1()
+    for f in filas:
+        h.update(f"{f['estado']}{f['path']}{_stat(os.path.join(cwd, f['path']))}\n".encode('utf-8', 'replace'))
+    return h.hexdigest()[:16]

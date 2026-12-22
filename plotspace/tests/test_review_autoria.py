@@ -121,9 +121,9 @@ def proyecto(tmp_path):
 
 
 def _grupos(pid):
-    r = review.review_por_agente(pid)
-    return ({g['nombre']: sorted(f['path'] for f in g['archivos']) for g in r['agentes']},
-            sorted(f['path'] for f in r['sin_atribuir']))
+    grupos = review.ver_cambios(pid)['grupos']
+    return ({g['nombre']: sorted(f['path'] for f in g['archivos']) for g in grupos if g.get('terminal_id')},
+            sorted(f['path'] for g in grupos if g['id'] == 'otros' for f in g['archivos']))
 
 
 def test_review_agrupa_por_agente_tras_reiniciar(proyecto):

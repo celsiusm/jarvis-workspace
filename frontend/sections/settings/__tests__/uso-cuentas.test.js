@@ -55,12 +55,6 @@ assert.strictEqual(U.usoDeCuenta(mapa, { id: 9, tipo: 'qwen' }).estado, 'no_sopo
 assert.strictEqual(U.usoDeCuenta(mapa, { id: 10, tipo: 'grok' }).estado, 'sin_datos', 'grok está en TIPOS_USO');
 assert.ok(U.soportaUso('codex') && U.soportaUso('cursor') && !U.soportaUso('pi'));
 
-// ── nombrePlan ──
-assert.strictEqual(U.nombrePlan('max'), 'Max');
-assert.strictEqual(U.nombrePlan('team_premium'), 'Team premium');
-assert.strictEqual(U.nombrePlan(null), '');
-assert.strictEqual(U.nombrePlan('  '), '');
-
 // ── medidoEn / actualizadoHace: el «Actualizado hace N s» de la barra ──
 const t0 = Date.parse('2026-09-29T09:59:10Z');
 assert.strictEqual(U.medidoEn({
@@ -99,13 +93,13 @@ assert.ok(!comp.includes('role="meter"'), 'en la fila las barras son decorativas
 
 // Estados sin datos: texto corto y honesto, sin barras.
 const vencido = U.htmlVentanas({ estado: 'token_vencido', ventanas: [] }, { compacto: true });
-assert.ok(vencido.includes('Sesión vencida') && !vencido.includes('cu-bar'));
-assert.ok(U.htmlVentanas({ estado: 'token_vencido' }).includes('se renueva sola'), 'el detalle explica más');
+assert.ok(vencido.includes('Uso sin actualizar') && !vencido.includes('cu-bar'));
+assert.ok(U.htmlVentanas({ estado: 'token_vencido' }).includes('Se actualiza sola'), 'el detalle explica más');
 assert.ok(U.htmlVentanas({ estado: 'no_soportado' }, { compacto: true }).includes('Este CLI no informa su uso'));
 assert.ok(U.htmlVentanas({ estado: 'sin_datos' }, { compacto: true }).includes('Sin datos de uso'));
 assert.ok(U.htmlVentanas({ estado: 'ok', ventanas: [] }, { compacto: true }).includes('Sin datos de uso'));
 assert.ok(U.htmlVentanas({ estado: 'error' }, { compacto: true }).includes('No se pudo consultar el uso'));
-assert.ok(U.htmlVentanas({ estado: 'sin_credencial' }, { compacto: true }).includes('Sin credencial guardada'));
+assert.ok(U.htmlVentanas({ estado: 'sin_credencial' }, { compacto: true }).includes('Falta iniciar sesión'));
 assert.ok(U.htmlVentanas({ estado: 'raro_nuevo' }, { compacto: true }).includes('Sin datos de uso'), 'estado desconocido no rompe');
 assert.ok(U.htmlVentanas(null, { compacto: true }).includes('cargando'));
 

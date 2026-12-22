@@ -1,9 +1,14 @@
-/* «Nueva terminal» (Ctrl+\): a palette-style list (spec §8.10). It reuses the
-   command palette's scrim/box/input/footer (.pal-* in shell/shell.css) and
-   only adds its 40 px rows. Solid surface: live xterm underneath, no blur. */
+/* «Nueva terminal» (Ctrl+\): the task field over the list of CLIs. It reuses the
+   command palette's scrim/box/footer (.pal-* in shell/shell.css) and only adds its
+   field and its 40 px rows. Solid surface: live xterm underneath, no blur. */
 .qp-scrim[hidden] { display: none; }
-.qp { width: min(520px, calc(var(--jw-vw, 100vw) - 32px)); }
-.qp-donde { flex: none; max-width: 40%; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+.qp { width: min(560px, calc(var(--jw-vw, 100vw) - 32px)); }
+.qp-tarea { flex: none; display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--ob-line-1); }
+.qp-tarea textarea { flex: 1; min-width: 0; box-sizing: border-box; padding: 0; border: 0; outline: 0; resize: none; background: transparent;
+  color: var(--ob-fg-0); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
+.qp-tarea textarea::placeholder { color: var(--ob-fg-4); }
+.qp-donde { flex: none; max-width: 40%; font: 400 var(--text-sm)/var(--leading-md) var(--font-ui); color: var(--ob-fg-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qp-row {
   display: flex; align-items: center; gap: var(--sp-3);

@@ -1,33 +1,35 @@
-# JARVIS — Review Room.
-# La decisión de ship con los ojos en el diff: qué archivos cambiaron en el
-# proyecto (working tree vs HEAD), el diff completo coloreable, y el botón
-# "Aprobar y commitear". Complementa al Reviewer del swarm: el agente revisa
-# calidad; acá el HUMANO ve y decide el ship.
+"""«Cambios» — what changed in the project's working tree, by who wrote it.
 
+The dock tab and the Publicar dialog read `listar()`: the changed files (one row
+each) grouped by the agent that wrote them, with their +N −M. The diff of a file
+is asked for when it is opened. Discarding is always undoable (a snapshot is
+taken first). Committing and everything that goes to GitHub lives in
+routers/publicar.py.
+"""
+import asyncio
 import os
 import re
-import subprocess
+
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from plotspace.core import git_estado, politica_commit
-from plotspace.core.idioma_ui import L
+from plotspace.core import git_estado
+from plotspace.core import git_repo
+from plotspace.core import publicar as P
 from plotspace.core.database import get_db
+from plotspace.core.idioma_ui import L
 
 router = APIRouter(prefix="/api", tags=["review"])
-# Todos los endpoints son `def` PLANOS (no async): llaman a git síncrono y
-# FastAPI los corre en el threadpool — así un diff lento no congela el event loop.
+# The endpoints that run git are plain `def` (not async): FastAPI runs them in
+# the threadpool, so a slow diff never freezes the event loop.
 
-MAX_DIFF_BYTES = 400_000       # cap defensivo: el diff GLOBAL se trunca para la UI
-MAX_DIFF_FILE_BYTES = 80_000   # cap por archivo en la vista por-agente
-MAX_UNTRACKED = 40             # tope de untracked a diffear (no reventar con node_modules)
+MAX_DIFF_BYTES = 400_000       # one file's diff is cut here for the UI
+MAX_LEER_BYTES = 2_000_000     # a new file bigger than this isn't counted line by line
 
 
 def _ruta_proyecto(project_id: int) -> str:
     conn = get_db()
     try:
-        cursor = conn.cursor()
-        cursor.execute('SELECT ruta FROM projects WHERE id = ?', (project_id,))
-        row = cursor.fetchone()
+        row = conn.execute('SELECT ruta FROM projects WHERE id = ?', (project_id,)).fetchone()
     finally:
         conn.close()
     if not row:
@@ -35,69 +37,25 @@ def _ruta_proyecto(project_id: int) -> str:
     return row['ruta']
 
 
-GIT_TIMEOUT = 15          # un `git diff` enorme o un repo trabado no debe colgar el handler
-GIT_COMMIT_TIMEOUT = 120  # el commit corre hooks (guard de propiedad, scanner de secretos)
+def _git_full(cwd: str, *args: str, timeout: int = git_repo.TIMEOUT) -> tuple:
+    return git_repo.git(cwd, *args, timeout=timeout)
 
 
-def _git_full(cwd: str, *args: str, timeout: int = GIT_TIMEOUT) -> tuple[int, str, str]:
-    """git síncrono (regla del proyecto: subprocess.run para git de control).
-    Devuelve (rc, stdout, stderr) SEPARADOS: los warnings de git van a stderr y
-    no deben mezclarse con la salida que se parsea (porcelain/numstat/...)."""
-    try:
-        # --no-optional-locks: el `status` de Review no toma index.lock (el commit de un agente fallaría).
-        r = subprocess.run(['git', '--no-optional-locks', *args], cwd=cwd, capture_output=True, text=True,
-                           timeout=timeout)
-        return r.returncode, (r.stdout or ''), (r.stderr or '')
-    except subprocess.TimeoutExpired:
-        return -1, '', 'git timeout'
-    except Exception as e:
-        return -1, '', str(e)
-    finally:
-        # commit / restore / clean / add / apply: the shared status cache
-        # (core/git_estado) must not serve the pre-write answer after this.
-        git_estado.invalidar_si_escribe(cwd, args)
-
-
-def _git(cwd: str, *args: str) -> tuple[int, str]:
-    """(rc, stdout) — SOLO stdout, que es lo que se parsea. Para mensajes de
-    error con stderr usar _git_full."""
-    rc, out, _ = _git_full(cwd, *args)
+def _git(cwd: str, *args: str) -> tuple:
+    """(rc, stdout) — ONLY stdout, which is what gets parsed."""
+    rc, out, _ = git_repo.git(cwd, *args)
     return rc, out
 
 
-def _error_git(out: str, err: str, defecto: str) -> str:
-    return (err.strip() + '\n' + out.strip()).strip() or defecto
-
-
-_SIN_IDENTIDAD = re.compile(r'Author identity unknown|Please tell me who you are|'
-                            r'unable to auto-detect email address', re.I)
-
-
-def _error_commit(out: str, err: str) -> str:
-    """El error de un `git commit` para la persona. Sin identidad de git (máquina
-    nueva) git escupe un párrafo en inglés; se dice en una frase qué configurar.
-    Cualquier otro motivo (hook, secreto detectado…) pasa tal cual."""
-    texto = _error_git(out, err, 'git commit falló')
-    if _SIN_IDENTIDAD.search(texto):
-        from plotspace.core.idioma_ui import L
-        return L('Git todavía no sabe quién sos. Configurá tu nombre y email en una terminal: '
-                 'git config --global user.name "Tu nombre" && '
-                 'git config --global user.email "vos@ejemplo.com" — y volvé a commitear.',
-                 "Git doesn't know who you are yet. Set your name and email in a terminal: "
-                 'git config --global user.name "Your name" && '
-                 'git config --global user.email "you@example.com" — then commit again.')
-    return texto
+def _repo_o_400(cwd: str) -> None:
+    if not git_repo.es_repo(cwd):
+        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
 
 # ─── Atribución archivo→agente (lógica PURA, testeable sin git/DB) ────────────
 
-def _norm_path(p: str) -> str:
-    """Clave de comparación de paths entre git y agent_live: una CLI imprime
-    './a.py' y git da 'a.py' — sin normalizar serían dos archivos distintos."""
-    p = (p or '').strip()
-    if p.startswith('./'):
-        p = p[2:]
-    return p
+# A CLI prints './a.py' and git says 'a.py': one key for both.
+_norm_path = P.norm
 
 
 def duenos_desde_snapshot(snap: dict) -> list:
@@ -178,27 +136,6 @@ def sumar_autoria(vivos: list, autores: dict, activas: dict = None) -> list:
     return out
 
 
-def expandir_carpetas_untracked(entradas: list, propios: set, listar) -> list:
-    """PURA (listar inyectado). `git status --porcelain` reports a new folder as
-    ONE row («web/»). A folder holding a file some agent owns is replaced by its
-    files (`listar(carpeta)` → paths), so each one lands in its owner's group;
-    any other folder stays one row. Order is kept."""
-    out = []
-    for e in entradas:
-        if e.endswith('/') and any(p.startswith(e) for p in propios):
-            out.extend(listar(e) or [e])
-        else:
-            out.append(e)
-    return out
-
-
-def _listar_untracked(cwd: str, carpeta: str) -> list:
-    """Untracked files under `carpeta` (respects .gitignore)."""
-    _, salida = _git(cwd, '-c', 'core.quotepath=false', 'ls-files', '--others',
-                     '--exclude-standard', '--', carpeta)
-    return [l.strip() for l in salida.splitlines() if l.strip()]
-
-
 def duenos_con_libro(vivos: list, libro: list, activas: dict) -> list:
     """PURA. Live owners (agent_live) + the FIRST writer of every other file in
     the provenance ledger, as long as that terminal is still active.
@@ -244,15 +181,6 @@ def _duenos_para(project_id: int) -> list:
     return sumar_autoria(out, autores, activas)
 
 
-def _cap_diff(diff: str) -> str:
-    """Trunca el diff de UN archivo para no inflar el payload de la UI."""
-    b = diff.encode()
-    if len(b) <= MAX_DIFF_FILE_BYTES:
-        return diff
-    return b[:MAX_DIFF_FILE_BYTES].decode(errors='ignore') + \
-        '\n\n… (diff truncado para la UI — revisalo completo en una terminal)'
-
-
 def _path_relativo_seguro(base: str, rel: str):
     """Anti-traversal: devuelve el path relativo LIMPIO si cae dentro del
     proyecto (léxico + symlinks), o None. Reusa el patrón de projects_files._safe_join."""
@@ -270,288 +198,187 @@ def _path_relativo_seguro(base: str, rel: str):
     return os.path.relpath(full, base_norm)
 
 
-@router.get("/projects/{project_id}/review/by-agent")
-def review_por_agente(project_id: int):
-    """Mismo diff que GET /review pero SEGMENTADO por agente: atribuye cada
-    archivo cambiado a su dueño (snapshot de agent_live) y agrupa. Los archivos
-    sin dueño vigente caen en 'sin_atribuir'."""
-    cwd = _ruta_proyecto(project_id)
 
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
-
-    archivos_cambiados = []
-
-    # Tracked: working tree vs HEAD (staged + unstaged), igual semántica que GET /review.
-    # core.quotepath=false: paths unicode sin escapar a octal.
-    rc_diff, name_status = _git(cwd, '-c', 'core.quotepath=false',
-                                'diff', 'HEAD', '--name-status')
-    for linea in name_status.splitlines():
-        partes = linea.split('\t')
-        if len(partes) < 2 or not partes[0]:
-            continue
-        status = partes[0][0]      # R100/C75 → 'R'/'C'; M/A/D/T quedan igual
-        path = partes[-1].strip()  # en rename, el último campo es el destino
-        if not path:
-            continue
-        _, diff = _git(cwd, 'diff', 'HEAD', '--no-color', '--', path)
-        archivos_cambiados.append({'path': path, 'status': status,
-                                   'diff': _cap_diff(diff)})
-
-    # Untracked: archivos nuevos completos (status '??', como en git status --porcelain).
-    # Shared ~2 s cache with the sidebar badge and «Archivos» (core/git_estado).
-    rc_status, porcelain = git_estado.porcelain_v1(cwd)
-    untracked = [l[3:].strip() for l in porcelain.splitlines()
-                 if l.startswith('??') and len(l) > 3]
-    # La autoría de lo que ya no está cambiado (commiteado o revertido) se va:
-    # así el libro se poda solo. SOLO con git respondiendo bien — con un git
-    # caído la lista vendría vacía y se borraría la autoría de todo el proyecto.
-    if rc_diff == 0 and rc_status == 0:
-        try:
-            from plotspace.core import autoria
-            cambiados = {_norm_path(l[3:].split(' -> ')[-1].strip().strip('"'))
-                         for l in porcelain.splitlines() if len(l) > 3}
-            autoria.podar_proyecto(project_id, cambiados)
-        except Exception:
-            pass
-    # A NEW folder is one porcelain row («web/»): when an agent wrote inside it,
-    # list its files one by one so each one reaches its owner's group.
-    duenos = _duenos_para(project_id)
-    untracked = expandir_carpetas_untracked(
-        untracked, {_norm_path(p) for d in duenos for p in d.get('archivos', [])},
-        lambda carpeta: _listar_untracked(cwd, carpeta))
-    for path in untracked[:MAX_UNTRACKED]:
-        _, diff = _git(cwd, 'diff', '--no-color', '--no-index', '/dev/null', path)
-        archivos_cambiados.append({'path': path, 'status': '??',
-                                   'diff': _cap_diff(diff)})
-
-    # Artefacto (salida de herramientas: .workspace/, dist/, logs) vs. trabajo
-    # real: el panel los separa para que no se commiteen por reflejo.
-    for f in archivos_cambiados:
-        f['clase'] = politica_commit.clasificar(f['path'])
-    res = atribuir_cambios(archivos_cambiados, duenos)
-    # Archivos donde OTRO agente también escribió: la UI lo marca y el commit
-    # por agente los sube por hunk (solo lo del dueño del grupo).
-    try:
-        frags = _fragmentos_por_archivo(project_id, [f['path'] for f in archivos_cambiados])
-        nombres = {d['terminal_id']: d['nombre'] for d in duenos}
-        def _otros(path, dueno):
-            tids = [t for t in frags.get(_norm_path(path), {}) if t != dueno]
-            return [nombres.get(t) or _nombre_agente(project_id, t) or f'terminal {t}' for t in tids]
-        for g in res['agentes']:
-            for f in g['archivos']:
-                f['tambien'] = _otros(f['path'], g['terminal_id'])
-        for f in res['sin_atribuir']:
-            f['tambien'] = _otros(f['path'], None)
-    except Exception:
-        pass
-    return res
-
-
-# ─── Commit (por agente: solo SUS hunks, bajo el lock de commit_propio) ────────
-
-_SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'scripts')
-
-
-def _scripts():
-    """hunks_propios / commit_propio viven en scripts/ (stdlib pura, los usan los
-    agentes con `jv commit`): la MISMA lógica de stage por hunk y el MISMO lock."""
-    import sys
-    if _SCRIPTS not in sys.path:
-        sys.path.insert(0, _SCRIPTS)
-    import commit_propio
-    import hunks_propios
-    return commit_propio, hunks_propios
-
-
-def _fragmentos_por_archivo(pid, rels) -> dict:
-    """{path: {tid: [texto escrito/reemplazado, ...]}} desde la provenance."""
-    from plotspace.core import provenance
-    quiero = {_norm_path(r) for r in rels}
-    out: dict = {}
-    for e in provenance.ediciones(pid=pid):
-        p = _norm_path(e['path'])
-        if p not in quiero:
-            continue
-        frs = out.setdefault(p, {}).setdefault(e['tid'], [])
-        for t in (e['despues'], e['antes']):
-            if t and t not in frs:
-                frs.append(t)
-    return out
-
+# ─── The list ─────────────────────────────────────────────────────────────────
 
 def _nombre_agente(pid, tid) -> str:
     from plotspace.core import provenance
     for e in reversed(provenance.ediciones(pid=pid, tid=tid)):
         if e.get('nombre'):
             return e['nombre']
+    return _terminales({tid}).get(tid, {}).get('nombre') or ''
+
+
+def _terminales(tids) -> dict:
+    """{terminal id: {nombre, tipo_ia}}."""
+    tids = [int(t) for t in tids if t is not None]
+    if not tids:
+        return {}
     try:
         conn = get_db()
         try:
-            row = conn.execute('SELECT nombre FROM terminals WHERE id = ?', (tid,)).fetchone()
+            filas = conn.execute(f"SELECT id, nombre, tipo_ia FROM terminals WHERE id IN ({','.join('?' * len(tids))})", tids).fetchall()
         finally:
             conn.close()
-        if row and row['nombre']:
-            return row['nombre']
+        return {f['id']: {'nombre': f['nombre'], 'tipo_ia': f['tipo_ia']} for f in filas}
+    except Exception:
+        return {}
+
+
+def _lineas_de(cwd: str, rel: str):
+    """Lines of a new file (int), None for a binary/huge one or a folder."""
+    full = os.path.join(cwd, rel)
+    try:
+        if os.path.islink(full) or not os.path.isfile(full) or os.path.getsize(full) > MAX_LEER_BYTES:
+            return None
+        with open(full, 'rb') as f:
+            datos = f.read()
+    except OSError:
+        return None
+    if b'\0' in datos[:8000]:
+        return None
+    return datos.count(b'\n') + (1 if datos and not datos.endswith(b'\n') else 0)
+
+
+def _numstat(cwd: str) -> dict:
+    """{path: (added, removed)} of the tracked changes; (None, None) = binary. A
+    rename (`-z`: «+ − ∅ old new») counts under its new path."""
+    _, txt = _git(cwd, 'diff', 'HEAD', '-M', '--numstat', '-z')
+    regs, out, i = txt.split('\0'), {}, 0
+    while i < len(regs):
+        p = regs[i].split('\t', 2)
+        i += 1
+        if len(p) != 3:
+            continue
+        path = p[2]
+        if not path:
+            path, i = (regs[i + 1] if i + 1 < len(regs) else ''), i + 2
+        out[path] = (int(p[0]) if p[0].isdigit() else None, int(p[1]) if p[1].isdigit() else None)
+    return out
+
+
+def listar(project_id: int, cwd: str) -> dict:
+    """{git, grupos, n, mas, menos}. Groups, in order: one per agent with changes
+    ({terminal_id, nombre, tipo_ia}), 'otros' (nobody known wrote them), one per
+    open PR of ours whose content they already are ({pr, rama}), and 'gen' (tool
+    output). n/mas/menos count what is still to publish."""
+    from plotspace.core import autoria, publicar_flujo
+    rc, filas = git_estado.cambios(cwd) if os.path.exists(os.path.join(cwd, '.git')) else (1, [])
+    if rc != 0:
+        return {'git': False, 'grupos': [], 'n': 0, 'mas': 0, 'menos': 0}
+    # Authorship of what is no longer changed goes away — only with git answering
+    # well: with a broken one the list would be empty and wipe the whole book.
+    _, porcelain = git_estado.porcelain_v1(cwd)
+    try:
+        autoria.podar_proyecto(project_id, {P.norm(l[3:].split(' -> ')[-1]) for l in porcelain.splitlines() if len(l) > 3})
     except Exception:
         pass
-    return ''
+    duenos = _duenos_para(project_id)
+    stats = _numstat(cwd) if any(not f['nuevo'] for f in filas) else {}
+    archivos = []
+    for f in filas:
+        a = {k: f[k] for k in ('path', 'estado', 'clase', 'origen', 'n') if f.get(k) is not None}
+        mas, menos = stats.get(f['path'], (None, None))
+        if f['nuevo']:
+            mas, menos = (None, None) if f['path'].endswith('/') else (_lineas_de(cwd, f['path']), 0)
+        a.update(mas=mas, menos=menos if mas is not None else None, tambien=[])
+        if P.nombre_secreto(f['path']):
+            a['secreto'] = True
+        archivos.append(a)
 
-
-def _dir_git(cwd) -> str:
-    """Carpeta .git COMÚN del repo (en un worktree `.git` es un archivo): ahí vive
-    el lock compartido con `commit_propio`, que en un repo normal es <raíz>/.git."""
-    rc, out = _git(cwd, 'rev-parse', '--git-common-dir')
-    d = out.strip() if rc == 0 else ''
-    return os.path.normpath(os.path.join(cwd, d)) if d else os.path.join(cwd, '.git')
-
-
-def _stage_hunks(cwd, archivo, mios, ajenos, hp):
-    """Aplica al índice SOLO los hunks de `archivo` atribuibles a `mios`.
-    (ok, motivo_si_no)."""
-    rc, diff = _git(cwd, 'diff', '-U0', '--no-color', '--', archivo)
-    if rc != 0 or not diff.strip():
-        return False, L('sin cambios', 'no changes')
-    parche = hp.filtrar_parche(diff, mios, ajenos)
-    if not parche:
-        return False, L('no hay cambios atribuibles a este agente (o están pegados a los de otro)',
-                     "none of these changes are this agent's (or they touch another agent's lines)")
-    import tempfile
-    fd, tmp = tempfile.mkstemp(suffix='.patch', dir=_dir_git(cwd))
+    prs = publicar_flujo.registro(project_id)
+    dentro = publicar_flujo.en_prs(cwd, filas, prs, git_estado.huella(cwd, filas))
+    gen = [a for a in archivos if a['clase'] == 'artefacto']
+    vivos = [a for a in archivos if a['clase'] != 'artefacto' and a['path'] not in dentro]
+    res = atribuir_cambios(vivos, duenos)
+    # Files where ANOTHER agent also wrote: the row says so.
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(parche)
-        rc, out, err = _git_full(cwd, 'apply', '--cached', '--unidiff-zero', tmp)
-        return (True, '') if rc == 0 else (False, _error_git(out, err, 'git apply falló'))
-    finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        frags = P.fragmentos(project_id, [a['path'] for a in vivos])
+        nombres = {d['terminal_id']: d['nombre'] for d in duenos}
+        grupos_de = [(g['terminal_id'], g['archivos']) for g in res['agentes']] + [(None, res['sin_atribuir'])]
+        for dueno, suyos in grupos_de:
+            for a in suyos:
+                a['tambien'] = [{'terminal_id': t, 'nombre': nombres.get(t) or _nombre_agente(project_id, t) or f'terminal {t}'}
+                                for t in frags.get(P.norm(a['path']), {}) if t != dueno]
+    except Exception:
+        pass
+    tipos = _terminales([g['terminal_id'] for g in res['agentes']])
+    grupos = [{'id': f"ag{g['terminal_id']}", 'terminal_id': g['terminal_id'],
+               'nombre': g['nombre'], 'tipo_ia': tipos.get(g['terminal_id'], {}).get('tipo_ia') or '',
+               'archivos': g['archivos']} for g in res['agentes']]
+    if res['sin_atribuir']:
+        grupos.append({'id': 'otros', 'archivos': res['sin_atribuir']})
+    for p in prs:
+        suyos = [a for a in archivos if dentro.get(a['path']) == p['rama']]
+        if suyos:
+            grupos.append({'id': 'pr:' + p['rama'], 'rama': p['rama'], 'pr': p.get('numero'), 'archivos': suyos})
+    if gen:
+        grupos.append({'id': 'gen', 'archivos': gen})
+    return {'git': True, 'grupos': grupos, 'n': len(vivos), 'mas': sum(a['mas'] or 0 for a in vivos),
+            'menos': sum(a['menos'] or 0 for a in vivos)}
 
 
-@router.post("/projects/{project_id}/review/commit")
-def commit_por_agente(project_id: int, body: dict = Body(default=None)):
-    """Commitea SOLO los archivos indicados. Nunca `git add -A`. Los hooks corren
-    (sin --no-verify): el candado de propiedad/secretos sigue activo.
+def autores_de(project_id: int, rels: list) -> list:
+    """[(terminal id, name)] of the agents that wrote any of those files."""
+    quiero = {P.norm(r) for r in rels}
+    return [(d['terminal_id'], d['nombre']) for d in _duenos_para(project_id)
+            if any(P.norm(p) in quiero for p in d['archivos'])]
 
-    Con `agente` (terminal_id: el grupo de Review de donde salió la selección),
-    un archivo donde OTRO agente también tiene cambios sin commitear se stagea
-    por HUNK con la provenance (lo que escribió cada uno) — antes viajaba entero
-    con el trabajo a medio hacer del otro adentro — y el commit lleva el trailer
-    `Jarvis-Agent:`. Todo bajo el lock de `commit_propio` (.git/jarvis-commit.lock)
-    para no cruzarse con el `jv commit` de un agente."""
-    body = body or {}
-    archivos = body.get('archivos') or []
-    mensaje = str(body.get('mensaje') or '').strip()
-    agente = body.get('agente')
-    try:
-        agente = int(agente) if agente not in (None, '') else None
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="agente inválido")
 
+@router.get("/projects/{project_id}/review")
+def ver_cambios(project_id: int):
     cwd = _ruta_proyecto(project_id)
-
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
-    if not isinstance(archivos, list) or not archivos:
-        raise HTTPException(status_code=400, detail="Faltan archivos para commitear")
-    if not mensaje:
-        raise HTTPException(status_code=400, detail=L("Falta el mensaje de commit", "The commit message is missing"))
-
-    # Anti-traversal: cada path debe caer dentro del proyecto.
-    rels = []
-    for raw in archivos:
-        rel = _path_relativo_seguro(cwd, str(raw))
-        if rel is None:
-            raise HTTPException(status_code=400,
-                                detail=f"Ruta fuera del proyecto: {raw}")
-        rels.append(rel)
-
-    cp, hp = _scripts()
-    trailer = cp.trailer_atribucion(_nombre_agente(project_id, agente), agente) if agente is not None else None
-    frags = _fragmentos_por_archivo(project_id, rels) if agente is not None else {}
-    nuevos = _untracked(cwd)
-    por_hunk = [r for r in rels
-                if r not in nuevos and any(t != agente for t in frags.get(_norm_path(r), {}))]
-    por_archivo = [r for r in rels if r not in por_hunk]
-
-    lock_path = os.path.join(_dir_git(cwd), 'jarvis-commit.lock')
-    with open(lock_path, 'w') as lock:
-        try:
-            cp._tomar_lock(lock)
-        except RuntimeError as e:
-            return {"ok": False, "error": str(e)}
-        try:
-            if not por_hunk:
-                # Camino de siempre: archivos enteros y commit acotado a esos paths
-                # (`commit -- paths` no arrastra lo que otro dejó staged).
-                _, previos = _git(cwd, 'diff', '--cached', '--name-only', '-z', '--', *rels)
-                ya_staged = {f for f in previos.split('\0') if f}
-                rc, out, err = _git_full(cwd, 'add', '--', *rels)
-                if rc != 0:
-                    return {"ok": False, "error": _error_git(out, err, "git add falló")}
-                args = ['commit', '-m', mensaje] + (['-m', trailer] if trailer else []) + ['--', *rels]
-                rc, out, err = _git_full(cwd, *args, timeout=GIT_COMMIT_TIMEOUT)
-                if rc != 0:
-                    # Commit rechazado (hook, identidad de git sin configurar…): lo
-                    # que stageamos acá vuelve a como estaba — staged a medias, el
-                    # próximo `git commit` de cualquier agente se lo llevaba.
-                    mios = [r for r in rels if r not in ya_staged]
-                    if mios:
-                        _git(cwd, 'reset', '-q', '--', *mios)
-                    return {"ok": False, "error": _error_commit(out, err)}
-                _, hash_ = _git(cwd, 'rev-parse', '--short', 'HEAD')
-                return {"ok": True, "commit": hash_.strip(), "por_hunk": [], "omitidos": []}
-
-            # Por hunk se commitea el ÍNDICE: lo que otro dejó staged viajaría →
-            # se saca primero (queda en su árbol, como hace commit_propio).
-            _, ya = _git(cwd, 'diff', '--cached', '--name-only', '-z')
-            ajeno_staged = [f for f in ya.split('\0') if f and f not in por_archivo]
-            if ajeno_staged:
-                _git(cwd, 'reset', '-q', '--', *ajeno_staged)
-            staged, omitidos = [], []
-            for f in por_archivo:
-                rc, out, err = _git_full(cwd, 'add', '--', f)
-                if rc == 0:
-                    staged.append(f)
-                else:
-                    omitidos.append({'path': f, 'motivo': _error_git(out, err, 'git add falló')})
-            subidos_por_hunk = []
-            for f in por_hunk:
-                del_archivo = frags.get(_norm_path(f), {})
-                mios = del_archivo.get(agente, [])
-                ajenos = [t for tid, ts in del_archivo.items() if tid != agente for t in ts]
-                ok, motivo = _stage_hunks(cwd, f, mios, ajenos, hp)
-                if ok:
-                    staged.append(f)
-                    subidos_por_hunk.append(f)
-                else:
-                    omitidos.append({'path': f, 'motivo': motivo})
-            if not staged:
-                return {"ok": False, "omitidos": omitidos,
-                        "error": L("Nada de este agente para commitear: ", "Nothing of this agent's to commit: ")
-                                 + '; '.join(f"{o['path']} ({o['motivo']})" for o in omitidos)}
-            args = ['commit', '-m', mensaje] + (['-m', trailer] if trailer else [])
-            rc, out, err = _git_full(cwd, *args, timeout=GIT_COMMIT_TIMEOUT)
-            if rc != 0:
-                _git(cwd, 'reset', '-q', '--', *staged)    # no dejar el índice a medias
-                return {"ok": False, "error": _error_commit(out, err)}
-            _, hash_ = _git(cwd, 'rev-parse', '--short', 'HEAD')
-            return {"ok": True, "commit": hash_.strip(), "por_hunk": subidos_por_hunk,
-                    "omitidos": omitidos}
-        finally:
-            try:
-                import fcntl
-                fcntl.flock(lock, fcntl.LOCK_UN)
-            except Exception:
-                pass
+    d = listar(project_id, cwd)
+    if d['git']:
+        from plotspace.core import publicar_flujo
+        r = publicar_flujo.refs(cwd)
+        d.update(rama=r['rama'], base=r['base'], ultimo=r['ultimo'])
+    return d
 
 
-GH_TIMEOUT = 60   # `gh pr create` habla con la API de GitHub
+@router.get("/projects/{project_id}/review/diff")
+def ver_diff(project_id: int, path: str = Query(...)):
+    """The unified diff of ONE file (working tree vs HEAD). It returns content, so
+    the files API's guard for secrets applies here too: `protegido`."""
+    cwd = _ruta_proyecto(project_id)
+    rel = _path_relativo_seguro(cwd, path)
+    if rel is None:
+        raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
+    from plotspace.routers.projects_files import _es_servible
+    if not _es_servible(os.path.join(cwd, rel)) or P.nombre_secreto(rel):
+        return {'path': rel, 'diff': '', 'protegido': True}
+    _repo_o_400(cwd)
+    base = ('diff', '--no-color', '--no-ext-diff')
+    fila = next((f for f in git_estado.cambios(cwd)[1] if f['path'] == rel), {})
+    if _git(cwd, 'cat-file', '-e', f'HEAD:{rel}')[0] == 0 or fila.get('origen'):
+        _, diff = _git(cwd, *base, '-M', 'HEAD', '--', *[p for p in (fila.get('origen'), rel) if p])
+    else:
+        _, diff = _git(cwd, *base, '--no-index', '--', '/dev/null', rel)
+    truncado = len(diff) > MAX_DIFF_BYTES
+    if truncado:
+        diff = diff[:MAX_DIFF_BYTES].rsplit('\n', 1)[0]
+    binario = bool(re.search(r'^Binary files .* differ$', diff, re.M)) and '\n@@' not in diff
+    return {'path': rel, 'diff': '' if binario else git_repo.limpio(diff), 'binario': binario, 'truncado': truncado}
 
+
+@router.post("/projects/{project_id}/review/comentar")
+async def comentar(project_id: int, body: dict = Body(default=None)):
+    """Line comments → ONE message to an agent. body: {terminal_id, comentarios:
+    [{path, linea, lado: nuevo|viejo, texto, comentario}]}. Never typed into a CLI
+    that isn't at its prompt: then ok=false with the reason."""
+    from plotspace.core import pedir_agente
+    b = body or {}
+    cwd = await asyncio.to_thread(_ruta_proyecto, project_id)
+    try:
+        items = pedir_agente.comentarios_validos(b.get('comentarios'), lambda p: git_repo.ruta_segura(cwd, p))
+        tid = int(b.get('terminal_id'))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail=L("Faltan los comentarios o el destinatario", "The comments or the recipient are missing"))
+    ok, nombre, motivo = await pedir_agente.enviar(project_id, tid, pedir_agente.prompt_comentarios(items))
+    return {'ok': ok, 'terminal': nombre, 'motivo': motivo, 'n': len(items)}
+
+
+# ─── Discard (with undo) ─────────────────────────────────────────────────────
 
 def _rels_seguros(cwd: str, archivos) -> list:
     """Valida la lista de paths del body: no vacía y todos DENTRO del proyecto.
@@ -575,12 +402,35 @@ def _untracked(cwd: str) -> set:
     «web», without the '/') and every untracked file inside them («web/index.html»)
     — Review lists either one, and a file inside a new folder is not in HEAD
     (restoring it failed with «pathspec did not match»)."""
-    _, porcelain = _git(cwd, '-c', 'core.quotepath=false', 'status', '--porcelain')
-    filas = {l[3:].strip().rstrip('/') for l in porcelain.splitlines()
-             if l.startswith('??') and len(l) > 3}
+    git_estado.invalidar(cwd)
+    _, raw = git_estado.status_z(cwd)
+    filas = {p.rstrip('/') for xy, p, _ in git_estado.entradas(raw) if xy == '??'}
     if any(os.path.isdir(os.path.join(cwd, f)) for f in filas):
-        filas |= set(_listar_untracked(cwd, '.'))
+        _, todos = _git(cwd, 'ls-files', '--others', '--exclude-standard', '-z')
+        filas |= {p for p in todos.split('\0') if p}
     return filas
+
+
+@router.post("/projects/{project_id}/review/ignorar")
+def ignorar(project_id: int, body: dict = Body(default=None)):
+    """«No publicarlo nunca»: a NEW file (a .env, a key) goes to .gitignore."""
+    cwd = _ruta_proyecto(project_id)
+    rel = git_repo.ruta_segura(cwd, str((body or {}).get('path') or ''))
+    if rel is None or rel.rstrip('/') not in _untracked(cwd):
+        raise HTTPException(status_code=400, detail=L("Solo se puede con un archivo nuevo", "Only a new file can be ignored"))
+    ruta = os.path.join(cwd, '.gitignore')
+    if os.path.islink(ruta):
+        raise HTTPException(status_code=400, detail=".gitignore")
+    try:
+        with open(ruta, encoding='utf-8', newline='') as f:
+            texto = f.read()
+    except FileNotFoundError:
+        texto = ''
+    patron = '/' + re.sub(r'([\\*?\[\]#! ])', r'\\\1', rel)
+    with open(ruta, 'w', encoding='utf-8', newline='') as f:
+        f.write(texto + ('' if not texto or texto.endswith('\n') else '\n') + patron + '\n')
+    git_estado.invalidar(cwd)
+    return {"ok": True}
 
 
 @router.post("/projects/{project_id}/review/revert")
@@ -597,9 +447,7 @@ def revertir_archivos(project_id: int, body: dict = Body(default=None)):
     body = body or {}
     cwd = _ruta_proyecto(project_id)
 
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
+    _repo_o_400(cwd)
     rels = _rels_seguros(cwd, body.get('archivos'))
 
     from plotspace.core import wip_snapshots
@@ -618,11 +466,11 @@ def revertir_archivos(project_id: int, body: dict = Body(default=None)):
         rc, out, err = _git_full(cwd, 'restore', '--source=HEAD', '--staged',
                                  '--worktree', '--', *restaurar)
         if rc != 0:
-            return {"ok": False, "error": _error_git(out, err, "git restore falló")}
+            return {"ok": False, "error": git_repo.error_git(out, err, "git restore falló")}
     if limpiar:
         rc, out, err = _git_full(cwd, 'clean', '-f', '-d', '-q', '--', *limpiar)
         if rc != 0:
-            return {"ok": False, "error": _error_git(out, err, "git clean falló")}
+            return {"ok": False, "error": git_repo.error_git(out, err, "git clean falló")}
 
     return {"ok": True, "revertidos": restaurar, "borrados": limpiar, "respaldo": respaldo}
 
@@ -654,181 +502,8 @@ def deshacer_descarte(project_id: int, body: dict = Body(default=None)):
     if restaurar:
         rc, out, err = _git_full(cwd, 'restore', f'--source={respaldo}', '--worktree', '--', *restaurar)
         if rc != 0:
-            return {"ok": False, "error": _error_git(out, err, "git restore falló")}
+            return {"ok": False, "error": git_repo.error_git(out, err, "git restore falló")}
     return {"ok": True, "restaurados": restaurar}
-
-
-def _rama_base(cwd: str) -> str:
-    """Rama default del remoto (origin/HEAD); si no está seteado, main/master
-    según exista. '' si no hay nada que lo indique."""
-    rc, out = _git(cwd, 'symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD')
-    if rc == 0 and out.strip():
-        return out.strip().split('/', 1)[-1]
-    for cand in ('main', 'master'):
-        for ref in (f'refs/remotes/origin/{cand}', f'refs/heads/{cand}'):
-            rc, _ = _git(cwd, 'rev-parse', '--verify', '--quiet', ref)
-            if rc == 0:
-                return cand
-    return ''
-
-
-_URL_RE = re.compile(r'https://\S+/pull/\d+')
-
-
-def _gh(cwd: str, *args: str) -> tuple[int, str, str]:
-    """`gh` síncrono, igual contrato que _git_full. Sin gh instalado → rc -1."""
-    try:
-        r = subprocess.run(['gh', *args], cwd=cwd, capture_output=True, text=True,
-                           timeout=GH_TIMEOUT)
-        return r.returncode, (r.stdout or ''), (r.stderr or '')
-    except FileNotFoundError:
-        return -1, '', 'gh no está instalado (https://cli.github.com)'
-    except subprocess.TimeoutExpired:
-        return -1, '', 'gh timeout'
-    except Exception as e:
-        return -1, '', str(e)
-
-
-@router.post("/projects/{project_id}/review/pr")
-def abrir_pr(project_id: int, body: dict = Body(default=None)):
-    """Sube la rama ACTUAL a origin y abre un PR contra la rama base con `gh`.
-    Nunca cambia de rama ni toca el working tree (el árbol es compartido): solo
-    entra lo ya commiteado. En la rama base se rechaza — un PR de master a
-    master no existe; primero hay que trabajar en una rama."""
-    body = body or {}
-    titulo = str(body.get('titulo') or '').strip()
-    cuerpo = str(body.get('cuerpo') or '').strip()
-    cwd = _ruta_proyecto(project_id)
-
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
-    _, rama = _git(cwd, 'branch', '--show-current')
-    rama = rama.strip()
-    if not rama:
-        raise HTTPException(status_code=400, detail=L("HEAD desacoplado: no hay rama para el PR", "Detached HEAD: there's no branch for the PR"))
-    base = str(body.get('base') or '').strip() or _rama_base(cwd)
-    if not base:
-        raise HTTPException(status_code=400, detail=L("No se pudo determinar la rama base", "Couldn't tell the base branch"))
-    if rama == base:
-        raise HTTPException(status_code=400,
-                            detail=L(f"Estás en la rama base ({base}): creá una rama para abrir un PR",
-                                     f"You're on the base branch ({base}): create a branch to open a PR"))
-    rc, _ = _git(cwd, 'remote', 'get-url', 'origin')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail=L("El proyecto no tiene remoto 'origin'", "The project has no 'origin' remote"))
-
-    # El pre-push corre (sin --no-verify): el scanner de secretos sigue activo.
-    rc, out, err = _git_full(cwd, 'push', '-u', 'origin', rama, timeout=GIT_COMMIT_TIMEOUT)
-    if rc != 0:
-        return {"ok": False, "error": _error_git(out, err, "git push falló")}
-
-    args = ['pr', 'create', '--base', base, '--head', rama]
-    if titulo:
-        args += ['--title', titulo, '--body', cuerpo]
-    else:
-        args += ['--fill']
-    rc, out, err = _gh(cwd, *args)
-    url = _URL_RE.search(out) or _URL_RE.search(err)
-    if rc != 0:
-        # Ya había un PR para esta rama: gh lo dice con la URL — es un éxito.
-        if url and 'already exists' in err:
-            return {"ok": True, "url": url.group(0), "existente": True, "rama": rama, "base": base}
-        return {"ok": False, "error": _error_git(out, err, "gh pr create falló")}
-    return {"ok": True, "url": url.group(0) if url else out.strip(),
-            "existente": False, "rama": rama, "base": base}
-
-
-@router.get("/projects/{project_id}/review")
-def estado_review(project_id: int):
-    """Archivos cambiados + diff unificado del working tree contra HEAD
-    (incluye untracked vía intent-to-add virtual con --no-index fallback)."""
-    cwd = _ruta_proyecto(project_id)
-
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
-
-    # Lista de archivos con su estado (shared ~2 s cache, core/git_estado)
-    _, porcelain = git_estado.porcelain_v1(cwd)
-    archivos = []
-    untracked = []
-    for linea in porcelain.splitlines():
-        if len(linea) < 4:
-            continue
-        estado, path = linea[:2], linea[3:].strip()
-        if estado == '??':
-            untracked.append(path)
-            archivos.append({'path': path, 'estado': 'A', 'untracked': True})
-        else:
-            letra = (estado.strip() or 'M')[0]
-            archivos.append({'path': path, 'estado': letra, 'untracked': False})
-
-    # Diff de tracked (working tree vs HEAD)
-    _, diff = _git(cwd, 'diff', 'HEAD', '--no-color')
-
-    # Untracked: mostrarlos como archivos nuevos completos
-    for path in untracked[:40]:  # cap: no reventar con node_modules sueltos
-        rc2, d2 = _git(cwd, 'diff', '--no-color', '--no-index', '/dev/null', path)
-        if d2.strip():
-            diff += '\n' + d2
-
-    truncado = False
-    if len(diff.encode()) > MAX_DIFF_BYTES:
-        diff = diff.encode()[:MAX_DIFF_BYTES].decode(errors='ignore')
-        diff += '\n\n… (diff truncado para la UI — revisalo completo en una terminal)'
-        truncado = True
-
-    # Stats por archivo (numstat: añadidas/borradas)
-    stats = {}
-    _, numstat = _git(cwd, 'diff', 'HEAD', '--numstat')
-    for linea in numstat.splitlines():
-        partes = linea.split('\t')
-        if len(partes) == 3:
-            mas, menos, path = partes
-            stats[path] = {'mas': mas, 'menos': menos}
-    # Untracked: numstat contra /dev/null — un archivo nuevo son N líneas
-    # agregadas (antes quedaba '·' y el panel mostraba «+· −·»). Las carpetas
-    # untracked ('dir/') no tienen conteo: se quedan sin números.
-    for path in untracked[:40]:
-        if path.endswith('/') or path in stats:
-            continue
-        _, ns = _git(cwd, 'diff', '--no-index', '--numstat', '/dev/null', path)
-        partes = (ns.splitlines() or [''])[0].split('\t')
-        if len(partes) == 3:
-            stats[path] = {'mas': partes[0], 'menos': partes[1]}
-    for a in archivos:
-        s = stats.get(a['path'], {})
-        a['mas']   = s.get('mas', '·')
-        a['menos'] = s.get('menos', '·')
-        a['clase'] = politica_commit.clasificar(a['path'])
-
-    # Branch + último commit para contexto
-    _, branch = _git(cwd, 'branch', '--show-current')
-    _, ultimo = _git(cwd, 'log', '--oneline', '-1')
-
-    return {
-        'branch':   branch.strip(),
-        'base':     _rama_base(cwd),
-        'ultimo':   ultimo.strip(),
-        'archivos': archivos,
-        'diff':     diff,
-        'truncado': truncado,
-        'limpio':   not archivos,
-    }
-
-
-@router.get("/projects/{project_id}/review/conteo")
-def conteo_review(project_id: int):
-    """Cuántos archivos cambiaron, para el badge «Revisar cambios» de la barra
-    lateral. Barato: UN `git status --porcelain` (sin diff, sin numstat) — and
-    the SAME cached run «Archivos» and Review read (core/git_estado, ~2 s);
-    cuenta igual que la lista de GET /review. → {git: bool, n: int}"""
-    cwd = _ruta_proyecto(project_id)
-    rc, porcelain = git_estado.porcelain_v1(cwd)
-    if rc != 0:
-        return {'git': False, 'n': 0}
-    return {'git': True, 'n': sum(1 for linea in porcelain.splitlines() if len(linea) >= 4)}
 
 
 # ─── Editor: gutter de cambios + blame por línea ─────────────────────────────
@@ -887,54 +562,3 @@ def git_diff_archivo(project_id: int, path: str = Query(...)):
     _, diff = _git(cwd, '-c', 'core.quotepath=false',
                    'diff', '--unified=0', '--no-color', 'HEAD', '--', rel)
     return {'git': True, 'hunks': _parse_diff_hunks(diff)}
-
-
-@router.get("/projects/{project_id}/review/file")
-def review_file(project_id: int, path: str = Query(...)):
-    """Par original (HEAD) vs modificado (working tree) de UN archivo, para el
-    diff de Monaco del Review. `binary` → la UI cae al diff de texto."""
-    cwd = _ruta_proyecto(project_id)
-    rel = _path_relativo_seguro(cwd, path)
-    if rel is None:
-        raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
-    # El mismo guard de secretos que el API de archivos: este endpoint DEVUELVE
-    # el contenido, así que con el repo de Jarvis como proyecto servía
-    # data/acceso-token, data/proveedores.json o plotspace/.env por la puerta de
-    # al lado del /files/read que los bloquea.
-    from plotspace.routers.projects_files import _es_servible
-    if not _es_servible(os.path.join(cwd, rel)):
-        raise HTTPException(status_code=403, detail="Archivo protegido")
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
-
-    rc, original = _git(cwd, 'show', f'HEAD:{rel}')
-    if rc != 0:
-        original = ''
-    original = original.replace('\r\n', '\n')
-
-    modified = ''
-    binary = False
-    full = os.path.join(cwd, rel)
-    if os.path.isfile(full):
-        try:
-            with open(full, 'r', encoding='utf-8') as f:
-                modified = f.read()
-            modified = modified.replace('\r\n', '\n')
-        except (UnicodeDecodeError, OSError):
-            binary = True
-
-    try:
-        from plotspace.routers.projects_files import _detectar_lenguaje
-        language = _detectar_lenguaje(rel)
-    except Exception:
-        language = 'plaintext'
-    return {'original': original, 'modified': modified,
-            'binary': binary, 'language': language}
-
-
-# NOTA: el endpoint POST /review/aprobar (git add -A + commit) se quitó: hacía
-# justo lo que el CLAUDE.md prohíbe ("NUNCA git add -A") y el hook pre-commit
-# bloquea, así que estaba roto por diseño en el árbol compartido sobre main. La
-# Review Room queda como VISOR de diff (GET de arriba); el commit lo hace cada
-# agente con sus archivos explícitos.

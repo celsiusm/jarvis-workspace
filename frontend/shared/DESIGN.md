@@ -1,31 +1,34 @@
-# Jarvis design system (2026-12)
+# Jarvis design system — «control desk»
 
-A neutral, "Codex-family" UI: two surfaces and a hairline, color only where it means
-something, type doing the hierarchy. Files: `shared/tokens.css` (tokens + fonts),
-`shared/controls.css` (primitives), `shared/tip.js` (tooltips), `shared/ui.js`
-(toast, dialog, menu, popover), `shared/themes.js` (Mode × Accent × Contrast).
-The research and the full spec behind this are in the redesign brief (`ade-diseno.md`);
-this page is what you need to build a screen.
+Terminals are **screens on a desk**. The screens are the deepest surface; the desk around
+them (sidebar, bar, gutters) is slate; panels (dock, editor, chat, settings) lie on the desk
+one step lighter; things you open (menus, dialogs) are lighter still. At a glance you know
+what is a terminal, what is a panel and what is floating. Color only means something. Files:
+`shared/tokens.css` (tokens + fonts), `shared/controls.css` (primitives), `shared/tip.js`
+(tooltips), `shared/ui.js` (toast, dialog, menu, popover), `shared/themes.js` (Mode × Accent
+× Contrast).
 
 ## Rules (do / don't)
 
-- **Do** build from the primitives below. A section that needs a button, input, tab,
-  row, menu or tooltip uses these classes, then deletes its own family (`sx-btn`,
-  `ag-btn`, `t-btn`, `.sb-context-menu`, `.jw-railtip`…) as it gets restyled.
+- **Do** build from the primitives below; never a local button/input/menu family.
 - **Do** use tokens only: `var(--ob-*)`, `--text-*`, `--sp-*`, `--h-*`, `--radius-*`,
-  `--shadow-*`, `--dur-*`. No hex/rgb/oklch outside `tokens.css`.
-- **Don't** use gradients, glows, gloss, inner bevels, `backdrop-filter`, `radial-gradient`
-  or decorative `@keyframes` in chrome. Depth = a 1 px line + a small lightness step.
-  Only floats (menu, popover, tooltip, toast, dialog) get a shadow.
-- **Primary buttons are ink** (`--ob-fg-0` fill: white on dark, black on light), one per
-  view. **The accent** marks only: switch on, checkbox/radio, progress, range thumb,
-  text-input focus border, selection, links, the "unseen" dot, drop targets. Never
-  panels, idle borders, nav rows, icons or primary buttons.
+  `--shadow-*`, `--dur-*`. No hex/rgb/oklch outside `tokens.css`, no px font sizes.
+- **Everything on the desk is a panel**: 1 px `--ob-line-1`, `--radius`, `--terminal-gap`
+  between neighbors (terminal cards, dock, editor, agent view). The desk itself has no lines.
+- **Don't** use gradients, glows, gloss, inner bevels, `backdrop-filter` or decorative
+  `@keyframes` in chrome. Only floats (menu, popover, tooltip, toast, dialog) get a shadow.
+- **One primary button per view** (`.btn--primary`, accent fill): the thing to press. Two
+  blue buttons on one screen = one of them isn't primary.
+- **The accent** otherwise marks only: switch on, checkbox/radio, progress, range thumb,
+  text-input focus border, the focused terminal, selection, links, the "unseen" dot, drop
+  targets. Never panels, idle borders, nav rows or icons.
+- **Fewer boxes.** A section title + rows beats a card inside a card. If a control can be
+  removed because one good default covers it, remove it.
 - **Status colors** mean state only: `--ob-run` done/success · `--ob-work` *needs you* ·
   `--ob-err` error · `--ob-info` info. "Working" is not a color: it is `.spinner`.
 - **No violet/pink/magenta look.** The accent swatches are blue (default), sky, teal,
   green, orange and mono. Agent identity colors (`--ag-*`) are avatar content only.
-- **Type**: Inter (UI) and JetBrains Mono (code, paths, terminal), both vendored. Weights
+- **Type**: Hanken Grotesk (UI) and JetBrains Mono (code, paths, terminal), both vendored. Weights
   400/500/600 only. Sentence case; **no uppercase mono labels, no letter-spaced caps, no
   serif**. Normal text never below `--ob-fg-3`; `--ob-fg-4` = placeholder/disabled only.
 - **Focus**: never a ring for mouse users. Text inputs show focus with an accent border.
@@ -35,23 +38,23 @@ this page is what you need to build a screen.
   animation is the spinner. Never animate width/height (xterm rule).
 - **Icon-only buttons need a tooltip** (`data-tip`, plus `data-tip-kbd` for the shortcut).
 - `cursor: default` on controls (the app is a tool); `pointer` only on `.link`.
-- Rows ≥ 28 px, text ≥ 11 px, numbers `font-variant-numeric: tabular-nums`.
+- Rows 32 px, nothing clickable under 24 px, text ≥ 12 px (11 only inside a badge), numbers `font-variant-numeric: tabular-nums`.
 
 ## Tokens
 
 | Group | Tokens |
 |---|---|
-| Surfaces | `--ob-bg-void` backdrop/inputs(light) · `--ob-bg-0` **frame** (sidebar, bar, gutters) · `--ob-bg-1` **surface** (dock, editor, chat, settings) · `--ob-bg-2` **raised** (menus, popovers, dialog, inputs, composer) · `--ob-bg-3` hover on raised · `--ob-bg-4` pressed · `--ob-bg-terminal` (graphite in both modes) |
+| Surfaces | `--ob-bg-terminal` **screen** (graphite in both modes) · `--ob-bg-0` **desk** (sidebar, bar, gutters) · `--ob-bg-1` **panel** (dock, editor, chat, settings, terminal header) · `--ob-bg-2` **raised** (menus, popovers, dialogs, groups, inputs, composer) · `--ob-bg-3` hover on raised · `--ob-bg-4` pressed · `--ob-bg-void` inputs (light) |
 | Overlays | `--ob-hover` (row/ghost hover) · `--ob-active` (selected row, active tab) · `--ob-overlay` (dialog scrim) |
-| Lines | `--ob-line-1` dividers, card border · `--ob-line-2` control borders · `--ob-line-3` hover border, focused card |
+| Lines | `--ob-line-1` dividers, card border · `--ob-line-2` control borders · `--ob-line-3` hover border |
 | Text | `--ob-fg-0` titles · `--ob-fg-1` body · `--ob-fg-2` secondary · `--ob-fg-3` meta (floor) · `--ob-fg-4` placeholder |
-| Accent | `--ob-accent` fill · `--ob-accent-fg` as text (links) · `--ob-on-accent` text on fill · `--ob-accent-08/14/24/40` tints |
+| Accent | `--ob-accent` fill (+ `-hover`, `-press`) · `--ob-accent-fg` as text (links) · `--ob-on-accent` text on fill · `--ob-accent-08/14/24/40` tints |
 | Status | `--ob-run` `--ob-work` `--ob-err` `--ob-info` + `-08` tints (badge backgrounds) · `--ob-err-solid`/`--ob-on-err` (destructive primary) |
 | Terminal | `--ob-term-fg/-cursor/-sel` + the 16 ANSI `--ob-term-<color>[-b]` (fixed; read by `terminal.js`) |
-| Type | `--font-ui` `--font-mono` · `--text-2xs..3xl` (10 11 12 **13** 14 16 20 24 32) with `--leading-*` (14 16 16 **20** 22 24 28 32 40) |
+| Type | `--font-ui` `--font-mono` · `--text-2xs..3xl` (11 12 13 **14** 15 17 22 26 34) with `--leading-*` (14 16 18 **20** 23 24 28 34 42) |
 | Space | `--sp-0_5` 2 · `--sp-1` 4 · `--sp-1_5` 6 · `--sp-2` 8 · `--sp-3` 12 · `--sp-4` 16 · `--sp-5` 20 · `--sp-6` 24 · `--sp-8` 32 · `--sp-10` 40 |
-| Heights | `--h-xs` 20 · `--h-sm` 24 · **`--h-md` 28** (default) · `--h-lg` 32 · `--h-xl` 36 |
-| Radii | `--radius-xs` 4 (kbd, badge, tag) · `--radius-sm` 6 (buttons, inputs, rows, tabs) · `--radius` 8 (cards, menus, toasts) · `--radius-lg` 10 (groups, composer) · `--radius-xl` 12 (dialogs) · `--radius-pill` (switch, avatar, dot, count badge only) |
+| Heights | `--h-xs` 22 · `--h-sm` 26 · **`--h-md` 32** (default) · `--h-lg` 36 · `--h-xl` 40 |
+| Radii | `--radius-xs` 5 (kbd, badge, tag) · `--radius-sm` 7 (buttons, inputs, rows, tabs) · `--radius` 10 (cards, panels, menus, toasts) · `--radius-lg` 12 (groups, composer) · `--radius-xl` 16 (dialogs) · `--radius-pill` (switch, avatar, dot, count badge only) |
 | Elevation | `--shadow-pop` (menus, popovers, toasts) · `--shadow-dialog` · fixed chrome: none |
 | Motion | `--dur-1` 100 · `--dur-2` 150 · `--dur-3` 200 · `--ease-out` · `--ease-in-out` |
 | Z | `--z-modal` 1000 · `--z-popover` 1050 · `--z-toast` 1100 · `--z-tooltip` 1300 |
@@ -59,12 +62,6 @@ this page is what you need to build a screen.
 Light/dark, accent and contrast are attributes on `<html>` (`data-mode`, `data-accent`,
 `data-contrast`) written by `themes.js` — style per mode with
 `:root[data-mode="light"] .x { … }`, never with the old `data-theme` names.
-
-**Deprecated shim** (one release, bottom of `tokens.css`): `--lg-*`, `--ob-glass*`,
-`--ob-accent-glow`, `--ob-bevel-accent`, `--ob-aurora-*`, `--ob-magenta`, `--font-display`,
-`--ls-caps/--ls-wide`, `--radius-btn`, `--shadow-1/2/3`, `--ease-snap`, `--dur-glow` resolve
-to flat values so unported sections still render. Don't use them; remove them from your
-section when you restyle it.
 
 ## Type scale
 
@@ -76,12 +73,12 @@ section when you restyle it.
 | Chat messages, dialog body | `var(--text-md)/var(--leading-md)` |
 | Dialog / panel title | `600 var(--text-lg)/var(--leading-lg)`, `letter-spacing: -0.005em` |
 | Page title | `600 var(--text-xl)/var(--leading-xl)`, `-0.01em` |
-| Paths, branches, hashes | `var(--font-mono)` 12/18 |
+| Paths, branches, hashes | `var(--font-mono)` `--text-xs` |
 
 ## Primitives (`shared/controls.css`)
 
 ```html
-<!-- Buttons: default = secondary. Sizes: --sm 24 · default 28 · --lg 32 -->
+<!-- Buttons: default = secondary. Sizes: --sm 26 · default 32 · --lg 36 -->
 <button class="btn btn--primary">Commit</button>
 <button class="btn">Cancelar</button>
 <button class="btn btn--ghost btn--sm">Deshacer</button>
@@ -113,7 +110,7 @@ section when you restyle it.
   <button class="tab" role="tab">Jarvis<span class="dot dot--accent"></span></button></div>
 <div class="tabs tabs--page" role="tablist">…</div>
 
-<!-- Rows: 28 default, --lg 32, --2l 44; selection via aria-selected/aria-current -->
+<!-- Rows: 32 default, --lg 36, --2l 48; selection via aria-selected/aria-current -->
 <button class="row" aria-selected="true">${icon('folder')}<span class="row__title">demo-app</span><span class="row__meta">main</span></button>
 <div class="row row--2l"><span class="row__text"><span class="row__title">Título</span><span class="row__meta">meta</span></span>
   <span class="row__actions"><button class="btn-icon btn-icon--sm" data-tip="Más">…</button></span></div>

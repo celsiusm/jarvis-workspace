@@ -5,11 +5,12 @@
 //   · secciones(): «Te necesitan» primero, después el resto
 //   · previa() / chipFila(): la 2.ª línea y lo de la derecha de cada fila
 //   · items(): mensajes → burbujas, separadores de hora, pasos plegados, avisos
-//   · resumenPasos() / etiquetaVivo(): «3 pasos en 23 s», «Escribiendo», …
+//   · resumenPasos() / etiquetaVivo(): «Buscó en Google · abrió 3 páginas», «Escribiendo», …
+//   · fraseCompu(), puntoEnPantalla(), queHaceLaTecla(): la computadora en vivo
 //   · tarjeta(): título, «por qué» y código de una aprobación
 //   · md(): el texto del agente a HTML seguro (bloques de código, `código`, **negrita**)
 //   · marcas y tarjetas del chat (rutinas, correos, páginas, «Acción necesaria»,
-//     delegaciones), el texto «cuándo · próxima en 3 h» y lo que vence
+//     delegaciones), el texto «cuándo · en 3 h» y lo que vence
 (function (global) {
   'use strict';
 
@@ -103,12 +104,11 @@
     const e = ap.entrada || {};
     if (ap.categoria === 'comandos') return t('Quiere ejecutar {x}').replace('{x}', recorte(e.command || ap.detalle, 60));
     if (ap.categoria === 'archivos') return t('Quiere cambiar {x}').replace('{x}', recorte(base(e.file_path || ap.detalle), 60));
-    if (ap.categoria === 'navegador') return ap.sitio ? t('Quiere usar el navegador en {x}').replace('{x}', ap.sitio) : t('Quiere usar el navegador');
-    if (ap.categoria === 'escritorio') return t('Quiere usar tu computadora');
+    if (ap.categoria === 'navegador') return ap.sitio ? fill(t('Quiere tocar algo en {x}'), { x: ap.sitio }) : t('Quiere usar su navegador');
     if (ap.categoria === 'automatizacion') {
       if (ap.herramienta === 'pedir_a_agente') return t('Quiere pedirle algo a {x}').replace('{x}', recorte(e.agente || '', 40));
-      return t({ rutina_crear: 'Quiere crear una rutina', rutina_editar: 'Quiere cambiar una rutina',
-        rutina_borrar: 'Quiere borrar una rutina', rutina_pausar: 'Quiere reanudar una rutina' }[ap.herramienta] || 'Te pide permiso');
+      return t({ rutina_crear: 'Quiere crear una automatización', rutina_editar: 'Quiere cambiar una automatización',
+        rutina_borrar: 'Quiere borrar una automatización', rutina_pausar: 'Quiere reanudar una automatización' }[ap.herramienta] || 'Te pide permiso');
     }
     return t('Te pide permiso');
   }
@@ -121,11 +121,10 @@
     return m ? m[1] : '';
   }
 
-  // Una acción suya espera que le devuelvas el control que tomaste (navegador | escritorio).
+  // Una acción suya espera que le devuelvas el control de su computadora.
   function esperaControl(fuente, t) {
     t = t || ident;
-    if (!fuente) return '';
-    return fuente === 'escritorio' ? t('Espera que le devuelvas su escritorio') : t('Espera que le devuelvas el navegador');
+    return fuente ? t('Espera que le devuelvas el control') : '';
   }
 
   function previa(a, t) {
@@ -138,7 +137,7 @@
     if (!u) return t('Sin mensajes todavía');
     if (u.rol === 'rutina') {
       const x = rutinaDeTexto(u.texto);
-      return x ? fill(t('Corrió «{x}»'), { x }) : t('Corrió una rutina');
+      return x ? fill(t('Corrió «{x}»'), { x }) : t('Corrió una automatización');
     }
     if (u.rol === 'yo') return t('Vos: {x}').replace('{x}', recorte(u.texto, 80));
     if (u.estado === 'error') return t('Se cortó: {x}').replace('{x}', recorte(u.texto, 70));
@@ -178,6 +177,50 @@
     return `${h} h ${m % 60} min`;
   }
 
+  function host(url) {
+    try { return new URL(url).host.replace(/^www\./, ''); } catch (_) { return String(url || ''); }
+  }
+  const _buscador = (url) => /^https?:\/\/(www\.)?(google\.[a-z.]+\/search|duckduckgo\.com\/\?|(www\.)?bing\.com\/search)/i.test(String(url || ''));
+
+  // Lo que hizo, en una línea que se lee: «Buscó en Google · abrió 3 páginas · ejecutó un
+  // comando». Los pasos iguales se cuentan; lo que sólo miró no se nombra si hizo algo.
+  function fraseDePasos(pasos, t) {
+    t = t || ident;
+    const n = {};
+    const sitios = new Set();
+    const suma = (k) => { n[k] = (n[k] || 0) + 1; };
+    for (const p of pasos || []) {
+      const h = p.herramienta || '';
+      if (h === 'navegador_abrir') { if (_buscador(p.detalle)) suma('busco'); else { suma('abrio'); sitios.add(host(p.detalle)); } }
+      else if (/^navegador_(click|escribir|tecla|dialogo)$/.test(h)) suma('toco');
+      else if (/^navegador_/.test(h)) suma('miro');
+      else if (h === 'escritorio_abrir_app') suma('programa');
+      else if (h === 'escritorio_ver') suma('miro');
+      else if (/^escritorio_/.test(h)) suma('pantalla');
+      else suma({ comando: 'comando', leer: 'leyo', buscar: 'leyo', crear: 'cambio', editar: 'cambio', web: 'web', terminal: 'terminal',
+        agente: 'agente', memoria: 'memoria', rutina: 'rutina', correo: 'correo', pr: 'pr' }[p.tipo] || 'otro');
+    }
+    const uno = sitios.size === 1 ? [...sitios][0] : '';
+    const T = {
+      busco: ['buscó en Google', 'buscó {n} veces en Google'], abrio: [uno ? 'abrió {x}' : 'abrió una página', uno ? 'recorrió {x}' : 'abrió {n} páginas'],
+      toco: ['tocó algo en la página', 'usó la página'], programa: ['abrió un programa', 'abrió {n} programas'], pantalla: ['usó su pantalla', 'usó su pantalla'],
+      comando: ['ejecutó un comando', 'ejecutó {n} comandos'], cambio: ['cambió un archivo', 'cambió {n} archivos'],
+      web: ['buscó en la web', 'buscó en la web'], terminal: ['le pasó una tarea a una terminal', 'usó las terminales'],
+      agente: ['le pidió ayuda a otro agente', 'les pidió ayuda a otros agentes'], correo: ['leyó el correo', 'leyó el correo'],
+      rutina: ['cambió sus automatizaciones', 'cambió sus automatizaciones'], pr: ['miró los pull requests', 'miró los pull requests'],
+      memoria: ['guardó un recuerdo', 'guardó {n} recuerdos'], leyo: ['leyó un archivo', 'leyó {n} archivos'],
+      miro: ['miró su computadora', 'miró su computadora'], otro: ['usó una herramienta', 'usó {n} herramientas'],
+    };
+    let ks = Object.keys(T).filter((k) => n[k]);
+    const hizo = ks.filter((k) => !['leyo', 'miro', 'otro'].includes(k));
+    if (hizo.length) ks = hizo.concat(ks.filter((k) => k === 'leyo'));
+    if (!ks.length) return '';
+    const partes = ks.slice(0, 3).map((k) => fill(t(T[k][n[k] === 1 ? 0 : 1]), { n: n[k], x: uno }));
+    if (ks.length > 3) partes.push(t('y más'));
+    const txt = partes.join(' · ');
+    return txt.charAt(0).toUpperCase() + txt.slice(1);
+  }
+
   function resumenPasos(pasos, t) {
     t = t || ident;
     const lista = (pasos || []).filter((p) => p && p.tipo !== 'plan');
@@ -186,13 +229,78 @@
     const ini = Math.min(...lista.map((p) => p.inicio || 0));
     const fin = Math.max(...lista.map((p) => p.fin || p.inicio || 0));
     const fallos = lista.filter((p) => p.estado === 'error').length;
-    const mem = lista.filter((p) => p.tipo === 'memoria').length;
-    let txt = (n === 1 ? t('1 paso en {d}') : t('{n} pasos en {d}').replace('{n}', n)).replace('{d}', dur(fin - ini));
-    if (mem) txt += ' · ' + (mem === 1 ? t('Memoria: 1 guardada') : t('Memoria: {n} guardadas').replace('{n}', mem));
-    return { n, texto: txt, fallos, fallosTxt: fallos ? (fallos === 1 ? t('1 falló') : t('{n} fallaron').replace('{n}', fallos)) : '' };
+    return { n, texto: fraseDePasos(lista, t), dura: dur(fin - ini), fallos,
+      fallosTxt: fallos ? (fallos === 1 ? t('algo falló') : fill(t('{n} cosas fallaron'), { n: fallos })) : '' };
+  }
+
+  // ── Su computadora ───────────────────────────────────────────────
+  // Qué está pasando ahí, en palabras: {texto, icono: 'spin'|'work'|'run'|'off'}.
+  function fraseCompu(a, v, t) {
+    t = t || ident;
+    const x = (a && a.nombre) || '';
+    const s = v || {};
+    if (s.quien === 'persona') {
+      return s.esperando ? { icono: 'work', texto: fill(t('{x} espera que le devuelvas el control'), { x }) }
+        : { icono: 'work', texto: t('En pausa: tenés el control') };
+    }
+    const turno = a && a.turno;
+    if (!turno && (!a || a.estado_vivo !== 'trabajando')) return { icono: 'off', texto: fill(t('{x} no la está usando'), { x }) };
+    if (a.estado_vivo === 'esperando') return { icono: 'work', texto: fill(t('{x} te está esperando'), { x }) };
+    const ps = ((turno && turno.pasos) || []).filter((p) => p.tipo !== 'plan');
+    const p = ps[ps.length - 1];
+    const h = (p && p.herramienta) || '';
+    const url = h === 'navegador_abrir' ? p.detalle : (s.nav && s.nav.url) || '';
+    const sitio = /^https?:\/\/(inicio|archivos)\.jarvis/.test(url) || !url ? '' : host(url);
+    let que = '';
+    if (/^navegador_/.test(h)) {
+      if (_buscador(url)) que = t('{x} está buscando en Google');
+      else if (h === 'navegador_abrir') que = sitio ? t('{x} está abriendo {s}') : '';
+      else if (h === 'navegador_escribir') que = sitio ? t('{x} está escribiendo en {s}') : t('{x} está escribiendo');
+      else que = sitio ? t('{x} está mirando {s}') : '';
+    } else if (h === 'escritorio_abrir_app') que = t('{x} está abriendo un programa');
+    else if (/^escritorio_/.test(h)) que = t('{x} está usando su pantalla');
+    return { icono: 'spin', texto: fill(que || t('{x} está trabajando'), { x, s: sitio }) };
+  }
+
+  // Dónde cae el puntero en la pantalla del agente: proporción pura, así vale con
+  // cualquier tamaño, zoom del navegador o escala de la app.
+  function puntoEnPantalla(e, r, ancho, alto) {
+    const lim = (v, m) => Math.max(0, Math.min(m - 1, Math.round(v)));
+    return { x: lim(((e.clientX - r.left) / (r.width || 1)) * ancho, ancho), y: lim(((e.clientY - r.top) / (r.height || 1)) * alto, alto) };
+  }
+
+  // Una tecla con el control tomado: 'texto' (la compone el navegador: ñ, tildes con tecla
+  // muerta, AltGr, emoji), 'pegar' (llega por «paste»), 'copiar', 'tecla' o 'nada'.
+  const _SOLAS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'OS', 'Unidentified']);
+  function queHaceLaTecla(e) {
+    const k = String(e.key || '');
+    if (_SOLAS.has(k)) return 'nada';
+    if (e.isComposing || k === 'Dead' || k === 'Process' || k === 'Compose') return 'texto';
+    const altgr = typeof e.getModifierState === 'function' && e.getModifierState('AltGraph');
+    const mando = (e.ctrlKey || e.metaKey) && !altgr;
+    if (mando && !e.altKey && k.toLowerCase() === 'v') return 'pegar';
+    if (e.shiftKey && k === 'Insert') return 'pegar';
+    if (mando && !e.altKey && (k.toLowerCase() === 'c' || k.toLowerCase() === 'x')) return 'copiar';
+    if ([...k].length === 1 && !mando && (!e.altKey || altgr)) return 'texto';
+    return 'tecla';
   }
 
   const FRASES = ['Pensándolo', 'Mirando el panorama', 'Ordenando las ideas', 'Los engranajes giran', 'Juntando piezas'];
+
+  // El paso que corre, en presente: «Abriendo tienda.example.com».
+  function haciendo(p, t) {
+    const h = p.herramienta || '', x = p.detalle || '';
+    if (h === 'navegador_abrir') return _buscador(x) ? t('Buscando en Google') : fill(t('Abriendo {x}'), { x: recorte(host(x), 48) });
+    if (h === 'navegador_escribir') return t('Escribiendo en la página');
+    if (/^navegador_(click|tecla|dialogo)$/.test(h)) return t('Usando la página');
+    if (/^navegador_/.test(h)) return t('Mirando la página');
+    if (h === 'escritorio_abrir_app') return t('Abriendo un programa');
+    if (/^escritorio_/.test(h)) return t('Usando su pantalla');
+    if (p.tipo === 'crear' || p.tipo === 'editar') return fill(t('Escribiendo {x}'), { x: recorte(x.split('/').pop() || t('un archivo'), 48) });
+    return t({ comando: 'Ejecutando un comando', leer: 'Leyendo archivos', buscar: 'Buscando en los archivos', web: 'Buscando en la web',
+      terminal: 'Trabajando con una terminal', agente: 'Pidiéndole ayuda a otro agente', memoria: 'Guardando un recuerdo',
+      rutina: 'Cambiando sus automatizaciones', correo: 'Leyendo el correo', pr: 'Mirando los pull requests' }[p.tipo] || 'Trabajando');
+  }
 
   // La etiqueta de la fila en vivo (con brillo) mientras trabaja.
   function etiquetaVivo(turno, ahora, esperando, t) {
@@ -201,8 +309,7 @@
     if (!turno) return t('Trabajando');
     const corriendo = (turno.pasos || []).filter((p) => p.estado === 'corriendo');
     if (corriendo.length) {
-      const p = corriendo[corriendo.length - 1];
-      return t(p.titulo) + (p.detalle && p.tipo !== 'comando' ? ` · ${recorte(p.detalle, 48)}` : '');
+      return haciendo(corriendo[corriendo.length - 1], t);
     }
     if (turno.vivo) return t('Escribiendo');
     const seg = ((ahora || Date.now()) / 1000) - (turno.inicio || 0);
@@ -228,7 +335,7 @@
   }
 
   // Los avisos del server que se pintan como tarjeta o marca propia (meta.tipo).
-  const TARJETAS = new Set(['correo', 'pagina', 'accion_necesaria', 'aprobacion_expirada', 'delegacion', 'pantalla_parada']);
+  const TARJETAS = new Set(['correo', 'pagina', 'accion_necesaria', 'aprobacion_expirada', 'delegacion']);
 
   // El orden del chat: lo que esperó en la cola va donde EMPEZÓ (`meta.tras` = el
   // último mensaje que había al arrancar su turno, core/agentes.marcar_envio), y lo
@@ -246,7 +353,7 @@
   }
 
   // Mensajes → elementos del chat, en orden. Un mensaje del agente con pasos
-  // se pinta como «N pasos en X» (plegado) y después su burbuja. Un separador
+  // se pinta como una línea con lo que hizo (plegada) y después su burbuja. Un separador
   // de hora cada vez que pasa más de una hora entre mensajes.
   // `opts.ocultar` = ids que siguen en la cola (no se pintan).
   function items(mensajes, ahora, t, opts) {
@@ -301,55 +408,56 @@
   }
 
   // ── Tarjeta de permiso ───────────────────────────────────────────
+  // En una frase, qué va a hacer si le decís que sí: {titulo, codigo, diff, …}. `codigo`
+  // sólo cuando es lo exacto que va a correr (un comando, un archivo).
   function tarjeta(ap, t) {
     t = t || ident;
     const e = ap.entrada || {};
+    const h = String(ap.herramienta || '');
+    const donde = ap.sitio || t('la página');
+    const que = ap.elemento || '';
     let titulo, codigo = '', diff = null;
     switch (ap.categoria) {
       case 'comandos':
-        if (ap.tipo === 'terminal' || /terminal_tarea$/.test(String(ap.herramienta || ''))) {
-          titulo = t('Pasarle una tarea a una terminal'); codigo = e.tarea || ap.detalle || '';
-        } else if (/escritorio_abrir_app$/.test(String(ap.herramienta || ''))) {
-          titulo = t('Abrir un programa en su escritorio'); codigo = e.comando || ap.detalle || '';
-        } else { titulo = t('Ejecutar un comando'); codigo = e.command || ap.detalle || ''; }
+        if (h === 'terminal_tarea') { titulo = e.proyecto ? fill(t('Pasarle esta tarea a una terminal de {x}'), { x: e.proyecto }) : t('Pasarle esta tarea a una terminal'); codigo = e.tarea || ap.detalle || ''; }
+        else if (h === 'escritorio_abrir_app') { titulo = t('Abrir un programa en su computadora'); codigo = e.comando || ap.detalle || ''; }
+        else if (/^escritorio_/.test(h)) { titulo = t('Escribir en la terminal de su computadora'); codigo = e.texto || e.tecla || ap.detalle || ''; }
+        else { titulo = t('Ejecutar este comando'); codigo = e.command || ap.detalle || ''; }
         break;
-      case 'archivos':
-        titulo = ap.herramienta === 'Write' ? t('Escribir un archivo') : t('Cambiar un archivo');
-        codigo = e.file_path || e.notebook_path || ap.detalle || '';
+      case 'archivos': {
+        const f = e.file_path || e.notebook_path || ap.detalle || '';
+        titulo = fill(t(h === 'Write' ? 'Escribir el archivo {x}' : 'Cambiar el archivo {x}'), { x: base(f) });
+        codigo = rutaCorta(f);
         if (e.old_string != null || e.new_string != null) diff = { antes: String(e.old_string || ''), despues: String(e.new_string || '') };
         else if (e.content != null) diff = { antes: '', despues: String(e.content) };
         break;
+      }
       case 'navegador':
-        titulo = ap.sitio ? t('Usar el navegador en {x}').replace('{x}', ap.sitio) : t('Usar el navegador');
-        codigo = ap.herramienta === 'navegador_escribir' ? `${t('Escribir')} «${recorte(e.texto, 120)}»${e.ref ? ` → [${e.ref}]` : ''}`
-          : ap.herramienta === 'navegador_tecla' ? `${t('Tecla')} ${e.tecla || ''}`
-            : `${t('Clic')} ${e.ref ? `[${e.ref}]` : `(${e.x}, ${e.y})`}`;
+        if (/_escribir$/.test(h)) titulo = fill(t(que ? 'Escribir «{x}» en {q}, en {s}' : 'Escribir «{x}» en {s}'), { x: recorte(e.texto, 120), q: que, s: donde });
+        else if (/_tecla$/.test(h)) titulo = fill(t('Apretar {x} en {s}'), { x: e.tecla || '', s: donde });
+        else if (/_dialogo$/.test(h)) titulo = fill(t(e.accion === 'aceptar' ? 'Aceptar lo que pregunta {s}' : 'Cancelar lo que pregunta {s}'), { s: donde });
+        else titulo = fill(t(que ? 'Tocar {q} en {s}' : 'Hacer clic en {s}'), { q: que, s: donde });
         break;
-      case 'escritorio':
-        titulo = t('Usar tu computadora');
-        codigo = `${t(ap.titulo || 'Usar la computadora')}${ap.detalle ? ' · ' + ap.detalle : ''}`;
-        break;
-      case 'escritorio_propio':
-        titulo = t('Usar su escritorio virtual');
-        codigo = `${t(ap.titulo || 'Usó su escritorio virtual')}${ap.detalle ? ' · ' + ap.detalle : ''}`;
-        break;
-      case 'web': titulo = t('Usar la web'); codigo = ap.detalle || ''; break;
+      case 'web': titulo = t('Buscar en la web'); codigo = ap.detalle || ''; break;
       case 'automatizacion': {
-        // Crear/cambiar/borrar rutinas o pedirle algo a otro agente: en los turnos que
-        // disparó un correo, una página o un webhook pregunta (core/agentes_flujo).
-        const h = ap.herramienta;
-        if (h === 'pedir_a_agente') { titulo = t('Pedirle algo a otro agente'); codigo = `«${e.agente || '?'}»: ${recorte(e.mensaje, 300)}`; break; }
-        titulo = t({ rutina_crear: 'Crear una rutina', rutina_editar: 'Cambiar una rutina', rutina_borrar: 'Borrar una rutina', rutina_pausar: 'Reanudar una rutina' }[h] || 'Usar una herramienta');
+        // Crear/cambiar/borrar automatizaciones o pedirle algo a otro agente: en los turnos
+        // que disparó un correo, una página o una URL pregunta (core/agentes_flujo).
+        if (h === 'pedir_a_agente') { titulo = fill(t('Pedirle algo a {x}'), { x: e.agente || '?' }); codigo = recorte(e.mensaje, 300); break; }
+        titulo = t({ rutina_crear: 'Crear una automatización', rutina_editar: 'Cambiar una automatización', rutina_borrar: 'Borrar una automatización', rutina_pausar: 'Reanudar una automatización' }[h] || 'Usar una herramienta');
         const cuando = e.cuando == null ? '' : (typeof e.cuando === 'string' ? e.cuando : JSON.stringify(e.cuando));
         codigo = [e.nombre ? `«${e.nombre}»` : (e.id || ''), recorte(cuando, 160), recorte(e.que_hacer, 200)].filter(Boolean).join(' · ');
         break;
       }
-      default: titulo = t('Usar una herramienta'); codigo = ap.herramienta || '';
+      default: titulo = t('Usar una herramienta'); codigo = h;
     }
-    const enCarpeta = ap.categoria === 'comandos' || ap.categoria === 'archivos';
-    return { titulo, motivo: ap.motivo || '', codigo, diff, lugar: enCarpeta ? (ap.directorio || '') : '',
-             sitio: ap.categoria === 'navegador' ? (ap.sitio || '') : '',
-             soloTarea: ap.categoria === 'escritorio', terceros: !!ap.terceros, expira: ap.expira || null };
+    // Por qué pregunta igual, cuando no es lo que la persona eligió.
+    const nota = ap.terceros ? t('Lo pidió un correo, una página o una URL: confirmá vos.')
+      : { maquina: t('Esta máquina no puede aislar sus comandos: por eso pregunta cada vez.'),
+        terminal: t('Una terminal trabaja con todo tu acceso: por eso pregunta siempre.'),
+        opencode: t('OpenCode no puede aislar sus comandos: por eso pregunta.') }[ap.sin_aislar] || '';
+    return { titulo, motivo: ap.motivo || '', codigo, diff, nota, terminal: ap.categoria === 'comandos' && h !== 'terminal_tarea',
+      sitio: ap.categoria === 'navegador' ? (ap.sitio || '') : '',
+      siempre: !ap.terceros && !ap.sin_aislar, tarea: !['maquina', 'terminal'].includes(ap.sin_aislar), expira: ap.expira || null };
   }
 
   // «Vence en 29 min» / «Expiró» para las aprobaciones de corridas sin la persona.
@@ -394,7 +502,7 @@
   const ICONO_DISPARADOR = { horario: 'reloj', una_vez: 'reloj', webhook: 'enlace', correo: 'sobre', pagina: 'globo' };
   const ICONO_FUENTE = { rutina: 'reloj', webhook: 'enlace', correo: 'sobre', pagina: 'globo' };
 
-  // La pista de una fila: «Días hábiles a las 8:00 · próxima en 3 h», o lo que falla.
+  // La pista de una fila: «Días hábiles a las 8:00 · en 3 h», o lo que falla.
   // nivel: '' normal · 'warn' (necesita algo de vos) · 'err' (falló) · 'off' (pausada).
   function pistaRutina(r, ahora, t) {
     t = t || ident;
@@ -402,14 +510,14 @@
     const cuando = r.cuando || '';
     const con = r.conexion || null;
     if (r.estado === 'sin_conexion' || (con && ['credencial', 'pausada'].includes(con.estado))) {
-      return { texto: t('Necesita conectar el correo'), nivel: 'warn' };
+      return { texto: t('Falta conectar el correo'), nivel: 'warn' };
     }
     if (r.estado === 'bloqueada') return { texto: r.detalle || t('Pausada: la página la bloquea'), nivel: 'warn' };
     if (r.estado === 'error') return { texto: fill(t('Error: {x}'), { x: r.detalle || (con && con.detalle) || '' }), nivel: 'err' };
     if (con && con.estado === 'error') return { texto: fill(t('Error: {x}'), { x: con.detalle || '' }), nivel: 'err' };
     if (!r.activa && r.silenciada_hasta) return { texto: fill(t('Silenciada hasta las {x}'), { x: horaCorta(r.silenciada_hasta) }), nivel: 'off' };
     if (!r.activa) return { texto: fill(t('Pausada · {x}'), { x: cuando }), nivel: 'off' };
-    if (r.proxima) return { texto: `${cuando} · ${fill(t('próxima {x}'), { x: relativo(r.proxima, ahora, t) })}`, nivel: '' };
+    if (r.proxima) return { texto: `${cuando} · ${relativo(r.proxima, ahora, t)}`, nivel: '' };
     return { texto: cuando, nivel: '' };
   }
 
@@ -461,10 +569,6 @@
     };
   }
 
-  function host(url) {
-    try { return new URL(url).host; } catch (_) { return String(url || ''); }
-  }
-
   // La tarjeta de una página que cambió: título y las líneas del cambio.
   function tarjetaPagina(meta, t) {
     t = t || ident;
@@ -488,7 +592,7 @@
       login: fill(t('Iniciá sesión en {x}'), { x: sitio }),
       verificacion: fill(t('{x} pide verificar que sos una persona'), { x: sitio }),
       dialogo: t('La página espera una respuesta'),
-      detenida: t('La pestaña del navegador se cayó'),
+      detenida: t('La pestaña de su navegador se cayó'),
       conectar_correo: t('Conectá tu correo'),
       correo_credencial: t('El correo rechazó la contraseña'),
       pagina_bloqueada: fill(t('«{x}» se pausó'), { x: meta.rutina || '' }),
@@ -501,7 +605,7 @@
       necesidad: nec, titulo: T[nec] || t('Acción necesaria'),
       detalle: meta.detalle || texto || '',
       acciones: meta.resuelta ? [] : (ACC[nec] || []),
-      resuelta: !!meta.resuelta, dialogo: meta.dialogo || null, fuente: meta.fuente || 'navegador',
+      resuelta: !!meta.resuelta, dialogo: meta.dialogo || null,
     };
   }
 
@@ -515,35 +619,35 @@
   // Un elemento de la cola: lo del usuario, o «Rutina «X»» (nunca el prompt).
   function textoCola(m, t) {
     t = t || ident;
-    if (m && m.rol === 'rutina') return fill(t('Rutina «{x}»'), { x: m.rutina || rutinaDeTexto(m.texto) });
+    if (m && m.rol === 'rutina') return fill(t('Automatización «{x}»'), { x: m.rutina || rutinaDeTexto(m.texto) });
     return recorte(m && m.texto, 120);
   }
 
-  // ¿Su computadora está en uso? (el ícono del monitor se enciende).
-  function computadoraEnUso(a) {
-    return !!a && !!((a.navegador && a.navegador.abierto) || (a.escritorio && a.escritorio.activo) || a.pantalla_en_uso);
-  }
-
   // ── Panel ────────────────────────────────────────────────────────
+  // «~/…» y nada más: la carpeta de la persona no se deletrea.
+  function rutaCorta(r) {
+    return String(r || '').replace(/^\/home\/[^/]+/, '~').replace(/^\/Users\/[^/]+/, '~').replace(/^\/root(?=\/|$)/, '~')
+      .replace(/^.*?\/(Jarvis\/agentes\/)/, '~/$1');
+  }
   function lugar(a) {
     if (!a) return '';
-    if (a.proyecto) return a.proyecto;
-    const d = String(a.directorio || a.carpeta || '');
-    return d.replace(/^\/home\/[^/]+/, '~').replace(/^\/Users\/[^/]+/, '~');
+    return a.proyecto || rutaCorta(a.directorio || a.carpeta);
   }
 
   function estadoPanel(a, t) {
     t = t || ident;
     const m = animo(a);
     if (m === 'esperando') return { clase: 'wait', texto: t('Te está esperando') };
-    if (m === 'trabajando') return { clase: 'work', texto: t('Trabajando en {x}').replace('{x}', lugar(a)) };
+    if (m === 'trabajando') return { clase: 'work', texto: t('Trabajando') };
     if (m === 'fallo') return { clase: 'err', texto: t('Se cortó la última vez') };
-    return { clase: 'ok', texto: t('En {x}').replace('{x}', lugar(a)) };
+    return { clase: 'ok', texto: t('Libre') };
   }
 
-  function tinta(color) {
-    const A = global.JarvisAgentesAvatar || (typeof require === 'function' ? require('./agentes-avatar.js') : null);
-    return A && A.CLAROS.has(color) ? 'oscura' : 'clara';
+  // «Qué puede tocar», en palabras.
+  function queToca(a, t) {
+    t = t || ident;
+    if (!a || a.toca === 'maquina') return t('Toda tu máquina');
+    return a.toca === 'proyectos' ? t('Su computadora y estos proyectos') : t('Solo su computadora');
   }
 
   // ── Markdown mínimo y seguro ─────────────────────────────────────
@@ -620,8 +724,9 @@
 
   const api = { esc, ms, fill, animo, necesita, nuevaAprobacion, finAprobacion, rutinaDeTexto, TARJETAS, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, ICONO_FUENTE,
     pistaRutina, proximaDe, estadoCorrida, marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola,
-    computadoraEnUso, host, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, filtrarGrupos, grupoDe, motorDeModelo, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
-    transcurrido, items, ordenar, esperaControl, separador, tarjeta, lugar, estadoPanel, tinta, md, recorte, FRASES };
+    host, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, filtrarGrupos, grupoDe, motorDeModelo, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
+    transcurrido, items, ordenar, esperaControl, separador, tarjeta, lugar, rutaCorta, estadoPanel, queToca, md, recorte, FRASES,
+    fraseDePasos, fraseCompu, puntoEnPantalla, queHaceLaTecla };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesPure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

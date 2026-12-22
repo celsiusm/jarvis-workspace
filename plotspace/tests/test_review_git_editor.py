@@ -36,7 +36,7 @@ def test_hunk_solo_agrega():
     assert _parse_diff_hunks(d) == [{'start': 1, 'end': 2, 'type': 'add'}]
 
 
-# ─── GET /projects/{id}/review/conteo (badge «Revisar cambios») ──────────────
+# ─── The count of changes (GET /projects/{id}/publicar/estado → n) ───────────
 
 import os
 import subprocess
@@ -45,7 +45,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from plotspace.core.database import get_db
-from plotspace.routers import review
+from plotspace.routers import publicar, review
 
 
 def _git_t(cwd, *args):
@@ -69,6 +69,7 @@ def _proyecto_en(ruta):
 def _cliente_review():
     app = FastAPI()
     app.include_router(review.router)
+    app.include_router(publicar.router)
     return TestClient(app)
 
 
@@ -87,16 +88,18 @@ def test_conteo_cuenta_archivos_cambiados(tmp_path, monkeypatch):
     pid = _proyecto_en(repo)
     c = _cliente_review()
 
-    assert c.get(f'/api/projects/{pid}/review/conteo').json() == {'git': True, 'n': 0}
+    def conteo(p):
+        d = c.get(f'/api/projects/{p}/publicar/estado').json()
+        return d['git'], d['n']
+    assert conteo(pid) == (True, 0)
 
     (repo / 'a.py').write_text('x = 2\n')            # modificado
     (repo / 'b.py').write_text('nuevo\n')            # untracked
     (repo / 'sub').mkdir()
-    (repo / 'sub' / 'c.py').write_text('c\n')        # carpeta untracked = 1 entrada (como Review)
-    r = c.get(f'/api/projects/{pid}/review/conteo')
-    assert r.status_code == 200 and r.json() == {'git': True, 'n': 3}
+    (repo / 'sub' / 'c.py').write_text('c\n')        # una carpeta nueva cuenta sus archivos
+    assert conteo(pid) == (True, 3)
     # Mismo número que la lista de la vista Review.
-    assert r.json()['n'] == len(c.get(f'/api/projects/{pid}/review').json()['archivos'])
+    assert c.get(f'/api/projects/{pid}/review').json()['n'] == 3
 
 
 def test_conteo_sin_git_y_proyecto_inexistente(tmp_path, monkeypatch):
@@ -104,7 +107,7 @@ def test_conteo_sin_git_y_proyecto_inexistente(tmp_path, monkeypatch):
     plano = tmp_path / 'plano'
     plano.mkdir()
     c = _cliente_review()
-    assert c.get(f'/api/projects/{_proyecto_en(plano)}/review/conteo').json() == {'git': False, 'n': 0}
-    assert c.get(f'/api/projects/{_proyecto_en(tmp_path / "no-existe")}/review/conteo').json() == \
-        {'git': False, 'n': 0}
-    assert c.get('/api/projects/99999/review/conteo').status_code == 404
+    for ruta in (plano, tmp_path / 'no-existe'):
+        d = c.get(f'/api/projects/{_proyecto_en(ruta)}/publicar/estado').json()
+        assert (d['git'], d['n']) == (False, 0), ruta
+    assert c.get('/api/projects/99999/publicar/estado').status_code == 404

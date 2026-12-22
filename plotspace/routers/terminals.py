@@ -24,8 +24,11 @@ router = APIRouter(tags=["terminals"])
 reconcile_listo = asyncio.Event()
 
 # Tope de terminales por workspace (espejado en el frontend: MAX_TERMINALES en
-# workspace.js). El mosaico auto-tile reparte el espacio hasta este número.
+# launcher-state.js). El mosaico auto-tile reparte el espacio hasta este número.
+# Las que corren en segundo plano (servicios) no ocupan lugar: no cuentan.
 MAX_TERMINALES = 12
+_SQL_EN_MOSAICO = ('SELECT COUNT(*) AS cnt FROM terminals WHERE project_id = ? AND activa = 1 '
+                   'AND COALESCE(segundo_plano, 0) = 0')
 
 
 # Lo que NUNCA debe llegar a un pane: la key de la API (los agentes usan sus
@@ -157,6 +160,16 @@ def resolver_nombre_unico(nombres_activos, deseado: str) -> str:
 # determinista por terminal, el resume más robusto. El resto (codex/opencode/agy)
 # reanuda "la más reciente". Ver _comando_lanzamiento.
 _CLIS_SESSION_ID = ('claude', 'qwen')
+
+
+MAX_NOMBRE = 48
+
+
+def nombre_limpio(nombre) -> str:
+    """El nombre que escribió la persona, en una línea y sin lo que rompe la
+    sintaxis del mailbox (`- @De -> @Para: mensaje`). PURA."""
+    t = re.sub(r'[@:\x00-\x1f]|->|→', ' ', str(nombre or ''))
+    return ' '.join(t.split())[:MAX_NOMBRE].strip()
 
 
 def _session_uuid_para(tipo_ia: str) -> Optional[str]:
@@ -550,40 +563,9 @@ def _sesion_tmux_existe(terminal_id: int) -> bool:
     return motor_terminales().existe(terminal_id)
 
 
-async def _crear_sesion_tmux(terminal_id: int, cwd: str, comando_cli: Optional[str] = None,
-                             es_reanudacion: bool = False):
-    """Crea la sesión tmux detached si no existe — FUERA del event loop.
-    El cuerpo hace ~6 subprocess.run (new-session + set-options + bindings); en
-    el loop trababa el tipeo de las otras terminales al lanzar un workspace (9
-    creaciones de golpe). to_thread lo aísla. async def: los callers la awaitean.
-
-    comando_cli: si se pasa (o se auto-computa para una terminal de IA), la sesión
-    arranca corriendo ese CLI como PROGRAMA del pane → el comando (incl. el
-    --session-id/--resume con su uuid largo) NUNCA se ve tipeado. Ver
-    _crear_sesion_tmux_sync."""
-    await asyncio.to_thread(_crear_sesion_tmux_sync, terminal_id, cwd, comando_cli, es_reanudacion)
-
-
-def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[str] = None,
-                            es_reanudacion: bool = False):
-    """Cuerpo síncrono de la creación de sesión (corre en un thread)."""
-    nombre = f'jarvis_{terminal_id}'
-    if _sesion_tmux_existe(terminal_id):
-        return
-
-    # Si el cwd no existe, intentar crearlo. NO caer al home como antes —
-    # eso hacía que Claude Code se abriera en /home/user en vez del proyecto.
-    if not os.path.isdir(cwd):
-        try:
-            os.makedirs(cwd, exist_ok=True)
-            print(f'[tmux] cwd {cwd} no existía, lo creé')
-        except Exception as e:
-            print(f'[tmux] ERROR: cwd {cwd} no existe y no se pudo crear: {e}')
-            # Última red de seguridad: home, pero log explícito
-            cwd = os.path.expanduser('~')
-            print(f'[tmux] WARNING: usando {cwd} como fallback')
-    cwd_real = cwd
-
+def entorno_sesion(terminal_id: int) -> dict:
+    """El entorno que la sesión de una terminal lleva por `-e` (también lo usan
+    los servicios en segundo plano, core/servicios.py)."""
     # Variables del ENTORNO DE SESIÓN. Son decisiones de PRODUCTO (qué CLI, qué
     # cuenta, qué modo de render) — el motor solo las recibe y las aplica como
     # sepa (en tmux, un `-e` por cada una). La base es `_env_sesion()` (colores +
@@ -618,9 +600,47 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
         home = _ca.codex_home_activo()
         if home:
             entorno['CODEX_HOME'] = home
-            print(f'[tmux] {nombre}: CODEX_HOME={home}')
+            print(f'[tmux] jarvis_{terminal_id}: CODEX_HOME={home}')
     except Exception as e:
-        print(f'[tmux] aviso: no pude setear CODEX_HOME para {nombre}: {e}')
+        print(f'[tmux] aviso: no pude setear CODEX_HOME para jarvis_{terminal_id}: {e}')
+    return entorno
+
+
+async def _crear_sesion_tmux(terminal_id: int, cwd: str, comando_cli: Optional[str] = None,
+                             es_reanudacion: bool = False):
+    """Crea la sesión tmux detached si no existe — FUERA del event loop.
+    El cuerpo hace ~6 subprocess.run (new-session + set-options + bindings); en
+    el loop trababa el tipeo de las otras terminales al lanzar un workspace (9
+    creaciones de golpe). to_thread lo aísla. async def: los callers la awaitean.
+
+    comando_cli: si se pasa (o se auto-computa para una terminal de IA), la sesión
+    arranca corriendo ese CLI como PROGRAMA del pane → el comando (incl. el
+    --session-id/--resume con su uuid largo) NUNCA se ve tipeado. Ver
+    _crear_sesion_tmux_sync."""
+    await asyncio.to_thread(_crear_sesion_tmux_sync, terminal_id, cwd, comando_cli, es_reanudacion)
+
+
+def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[str] = None,
+                            es_reanudacion: bool = False):
+    """Cuerpo síncrono de la creación de sesión (corre en un thread)."""
+    nombre = f'jarvis_{terminal_id}'
+    if _sesion_tmux_existe(terminal_id):
+        return
+
+    # Si el cwd no existe, intentar crearlo. NO caer al home como antes —
+    # eso hacía que Claude Code se abriera en /home/user en vez del proyecto.
+    if not os.path.isdir(cwd):
+        try:
+            os.makedirs(cwd, exist_ok=True)
+            print(f'[tmux] cwd {cwd} no existía, lo creé')
+        except Exception as e:
+            print(f'[tmux] ERROR: cwd {cwd} no existe y no se pudo crear: {e}')
+            # Última red de seguridad: home, pero log explícito
+            cwd = os.path.expanduser('~')
+            print(f'[tmux] WARNING: usando {cwd} como fallback')
+    cwd_real = cwd
+
+    entorno = entorno_sesion(terminal_id)
 
     # Toolchain Node de WSL: se antepone al PATH del pane ANTES de lanzar el CLI
     # (más abajo, dentro del comando). El workspace es un dir Linux → Windows NO
@@ -726,7 +746,8 @@ def _reconciliar_leer_db():
         # del último proyecto usado ANTES que los de fondo, así lo que el usuario
         # está por abrir arranca cuanto antes (los NULL de ultimo_acceso al final).
         cursor.execute('''
-            SELECT t.id, t.nombre, t.tipo_ia, p.ruta
+            SELECT t.id, t.nombre, t.tipo_ia, p.ruta,
+                   (COALESCE(t.segundo_plano, 0) = 1 AND COALESCE(t.comando, '') <> '') AS es_servicio
             FROM terminals t
             JOIN projects p ON t.project_id = p.id
             WHERE t.activa = 1
@@ -804,6 +825,13 @@ async def reconciliar_sesiones_tmux():
             project_path = row['ruta']
             session      = f'jarvis_{terminal_id}'
 
+            if session not in sesiones_vivas and row['es_servicio']:
+                # Un servicio cuyo proceso murió con la máquina no se relanza solo
+                # (puertos, contenedores): queda primero en «Ejecutar».
+                from plotspace.core import servicios
+                await asyncio.to_thread(servicios._apagar_fila, terminal_id)
+                servicios.olvidar_archivos(terminal_id)
+                continue
             if session not in sesiones_vivas:
                 print(f'[startup] Recreando sesión tmux para terminal {terminal_id} ({nombre})')
                 try:
@@ -968,6 +996,9 @@ class TerminalCreate(BaseModel):
 class TerminalBatchItem(BaseModel):
     nombre: str = "Terminal"
     tipo_ia: str = "manual"
+    # «¿Qué tiene que hacer?»: el agente la recibe apenas llega a su prompt; en
+    # una shell queda escrita en la línea, sin ejecutarse.
+    tarea: Optional[str] = None
 
 
 class TerminalBatchCreate(BaseModel):
@@ -996,6 +1027,18 @@ class TerminalResponse(BaseModel):
     # lo usa para lanzar claude de forma determinista y para pedir el transcript.
     # NULL para terminales no-claude o creadas antes de la migración.
     session_uuid: Optional[str] = None
+    tarea: Optional[str] = None
+    # Corre en segundo plano (core/servicios.py): no va en el mosaico.
+    segundo_plano: bool = False
+    comando: Optional[str] = None
+
+
+class TerminalRename(BaseModel):
+    nombre: str
+
+
+class SegundoPlano(BaseModel):
+    activo: bool
 
 
 class SessionUuidUpdate(BaseModel):
@@ -1026,15 +1069,12 @@ async def crear_terminal(project_id: int, terminal: TerminalCreate):
         if not project:
             raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
-        cursor.execute(
-            'SELECT COUNT(*) AS cnt FROM terminals WHERE project_id = ? AND activa = 1',
-            (project_id,)
-        )
+        cursor.execute(_SQL_EN_MOSAICO, (project_id,))
         if cursor.fetchone()['cnt'] >= MAX_TERMINALES:
             raise HTTPException(status_code=400, detail=f"Máximo {MAX_TERMINALES} terminales por workspace")
 
         nombre = resolver_nombre_unico(_nombres_activos(cursor, project_id),
-                                       terminal.nombre.strip() or "Terminal")
+                                       nombre_limpio(terminal.nombre) or "Terminal")
         ahora  = datetime.now().isoformat()
 
         cursor.execute(
@@ -1091,10 +1131,7 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         if not project:
             raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
-        cursor.execute(
-            'SELECT COUNT(*) AS cnt FROM terminals WHERE project_id = ? AND activa = 1',
-            (project_id,)
-        )
+        cursor.execute(_SQL_EN_MOSAICO, (project_id,))
         existentes = cursor.fetchone()['cnt']
         if existentes + len(batch.terminales) > MAX_TERMINALES:
             disponibles = max(0, MAX_TERMINALES - existentes)
@@ -1107,16 +1144,20 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         ahora = datetime.now().isoformat()
         nuevas_ids = []
         nombres = _nombres_activos(cursor, project_id)
+        tareas = {}
         for item in batch.terminales:
-            nombre = resolver_nombre_unico(nombres, item.nombre.strip() or "Terminal")
+            nombre = resolver_nombre_unico(nombres, nombre_limpio(item.nombre) or "Terminal")
             nombres.append(nombre)
+            tarea = (item.tarea or '').strip()[:MAX_TAREA]
             cursor.execute(
                 'INSERT INTO terminals (project_id, nombre, tipo_ia, activa, fecha_creacion, '
-                'session_uuid) VALUES (?, ?, ?, 1, ?, ?)',
-                (project_id, nombre, item.tipo_ia, ahora,
-                 _session_uuid_para(item.tipo_ia))
+                'session_uuid, tarea) VALUES (?, ?, ?, 1, ?, ?, ?)',
+                (project_id, nombre, item.tipo_ia, ahora, _session_uuid_para(item.tipo_ia),
+                 (tarea or None) if item.tipo_ia != 'manual' else None)
             )
             nuevas_ids.append(cursor.lastrowid)
+            if tarea:
+                tareas[cursor.lastrowid] = tarea
         conn.commit()
 
         placeholders = ','.join('?' for _ in nuevas_ids)
@@ -1142,12 +1183,19 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         else:
             print(f'[crear_terminales_batch] carpeta fuera del proyecto, ignorada: {batch.carpeta}')
 
-    # 2. Una sesión tmux por terminal
+    # 2. Una sesión tmux por terminal. Con tarea, el CLI es el programa del pane
+    #    (sin shell a la vista en el medio): lo pegado nunca puede caer en bash.
     for terminal_id in nuevas_ids:
+        f, tarea = filas[terminal_id], tareas.get(terminal_id)
+        cli = _comando_lanzamiento(f['tipo_ia'], f['session_uuid'], False) if tarea else None
         try:
-            await _crear_sesion_tmux(terminal_id, cwd_lote)
+            await _crear_sesion_tmux(terminal_id, cwd_lote, comando_cli=cli)
         except Exception as e:
             print(f'[crear_terminales_batch] Error creando sesión tmux {terminal_id}: {e}')
+            continue
+        if tarea:
+            _en_fondo(_escribir_en_shell(terminal_id, tarea) if f['tipo_ia'] == 'manual'
+                      else _entregar_tarea(project_id, terminal_id, f['nombre'], tarea))
 
     # 3. "Command Room": comando inicial en las terminales Bash del lote
     #    (las de IA lo ignoran — el agente toma el shell al conectar).
@@ -1181,6 +1229,125 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
     return [filas[tid] for tid in nuevas_ids]
 
 
+# ─── «¿Qué tiene que hacer?»: la tarea con la que nace una terminal ───────────
+
+MAX_TAREA = 20_000
+_tareas_fondo: set = set()       # refs fuertes (asyncio guarda weakrefs)
+
+
+def _en_fondo(coro) -> None:
+    t = asyncio.ensure_future(coro)
+    _tareas_fondo.add(t)
+    t.add_done_callback(_tareas_fondo.discard)
+
+
+async def _escribir_en_shell(terminal_id: int, texto: str) -> None:
+    """En una shell el texto queda ESCRITO en la línea, sin Enter: lo que la
+    persona anotó puede no ser un comando, y ejecutarlo lo decide ella."""
+    motor = motor_terminales()
+    linea = ' '.join(texto.split())
+    limite = time.monotonic() + 15
+    while time.monotonic() < limite:
+        pantalla = await asyncio.to_thread(motor.capturar, terminal_id)
+        if pantalla is None:
+            return
+        if pantalla.strip():             # apareció el prompt (ver _tipear_cli_visible)
+            break
+        await asyncio.sleep(0.25)
+    await asyncio.to_thread(motor.enviar_texto, terminal_id, linea)
+
+
+async def _cli_caido(terminal_id: int) -> bool:
+    """¿El pane ya no corre el CLI? (no instalado, crash): pegar ahí sería
+    ejecutar la tarea en un bash."""
+    motor = motor_terminales()
+    vivos = await asyncio.to_thread(motor.comandos_vivos)
+    if vivos is None:
+        return False
+    cmd = vivos.get(motor.nombre_sesion(terminal_id))
+    return cmd is None or cmd.lstrip('-') in ('bash', 'sh', 'zsh', 'fish', 'dash')
+
+
+async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea: str) -> bool:
+    """Le pega la tarea al agente apenas está en su prompt, con las MISMAS guardas
+    que usa Jarvis (nunca en un menú, un login ni un bash). Lo que la persona
+    tiene que saber viaja por WS: `terminal_tarea` {estado: esperando | entregada
+    | no_entregada, motivo, tarea}."""
+    from plotspace.core.bandeja import motivo_bloqueo
+    from plotspace.core.events import broadcaster
+    from plotspace.core.idioma_ui import L
+    from plotspace.routers import orchestrator as orq      # lazy: import circular
+
+    async def avisar(estado: str, motivo: str = ''):
+        await broadcaster.broadcast(project_id, {
+            'type': 'terminal_tarea', 'terminal_id': terminal_id, 'terminal_nombre': nombre,
+            'estado': estado, 'motivo': motivo, 'tarea': tarea if estado == 'no_entregada' else ''})
+
+    listo = await orq._esperar_agente_listo(terminal_id, timeout=30.0)
+    if not listo and not await _cli_caido(terminal_id):
+        pant = await orq._pantalla_que_bloquea(terminal_id, crudo=False)
+        if pant:
+            await avisar('esperando', motivo_bloqueo(pant, nombre))
+        listo = await orq._esperar_agente_listo(terminal_id, timeout=orq.ESPERA_PANTALLA_S if pant else 60.0)
+    if await _cli_caido(terminal_id):
+        await avisar('no_entregada', L(f'el programa de {nombre} se cerró', f"{nombre}'s program closed"))
+        return False
+    if not listo or await orq.send_to_agent(terminal_id, tarea) is False:
+        await avisar('no_entregada', orq._motivos_no_entrega.pop(terminal_id, '')
+                     or L(f'{nombre} no llegó a estar listo', f'{nombre} never got ready'))
+        return False
+    await avisar('entregada')
+    return True
+
+
+@router.patch("/api/terminals/{terminal_id}", response_model=TerminalResponse)
+async def renombrar_terminal(terminal_id: int, body: TerminalRename):
+    """Cambia el nombre de una terminal. Es también su dirección en el mailbox:
+    dos activas del proyecto no pueden compartirlo (409, sin numerar a escondidas).
+    Lo que ya tiene pendiente viaja por id, así que no se pierde nada."""
+    from plotspace.core.events import broadcaster
+    from plotspace.core.idioma_ui import L
+    nombre = nombre_limpio(body.nombre)
+    if not nombre:
+        raise HTTPException(status_code=400, detail=L('Escribí un nombre', 'Type a name'))
+
+    def _guardar():
+        conn = get_db()
+        try:
+            cur = conn.cursor()
+            fila = cur.execute('SELECT project_id FROM terminals WHERE id = ? AND activa = 1',
+                               (terminal_id,)).fetchone()
+            if not fila:
+                raise HTTPException(status_code=404, detail=L('Terminal no encontrada', 'Terminal not found'))
+            otras = {n.strip().lower() for n in _nombres_activos(cur, fila['project_id'], terminal_id)}
+            if nombre.lower() in otras:
+                raise HTTPException(status_code=409, detail=L(
+                    f'Ya hay otra terminal que se llama «{nombre}»', f'Another terminal is already called “{nombre}”'))
+            cur.execute('UPDATE terminals SET nombre = ? WHERE id = ?', (nombre, terminal_id))
+            conn.commit()
+            return dict(cur.execute('SELECT * FROM terminals WHERE id = ?', (terminal_id,)).fetchone())
+        finally:
+            conn.close()
+
+    fila = await asyncio.to_thread(_guardar)
+    await broadcaster.broadcast(fila['project_id'], {'type': 'terminal_renombrada', 'terminal_id': terminal_id,
+                                                     'nombre': nombre})
+    from plotspace.core import agent_live
+    _en_fondo(agent_live.publicar_roster(fila['project_id']))   # LIVE.md: los otros agentes la llaman por nombre
+    return fila
+
+
+@router.post("/api/terminals/{terminal_id}/segundo-plano", response_model=TerminalResponse)
+async def terminal_a_segundo_plano(terminal_id: int, body: SegundoPlano):
+    """Saca una terminal del mosaico sin tocar lo que corre adentro, o la trae de
+    vuelta (409 si el mosaico está lleno)."""
+    from plotspace.core import servicios
+    try:
+        return await servicios.pasar_a_segundo_plano(terminal_id, body.activo)
+    except servicios.ErrorServicio as e:
+        raise HTTPException(status_code=e.codigo, detail=str(e))
+
+
 @router.get("/api/projects/{project_id}/terminals", response_model=List[TerminalResponse])
 def listar_terminales(project_id: int):
     # `def` (no async): FastAPI lo corre en su threadpool → la query SQLite NO bloquea el event
@@ -1204,6 +1371,8 @@ async def teardown_terminal(terminal_id: int):
     try:
         from plotspace.core import atencion
         atencion.olvidar_terminal(terminal_id)   # su aviso ya no lleva a ningún lado
+        from plotspace.core import servicios
+        servicios.olvidar_archivos(terminal_id)
     except Exception:
         pass
     return await _matar_sesion_tmux(terminal_id)

@@ -1,18 +1,14 @@
-// JARVIS — Rutinas y Vigilancias de un agente (sección «Agentes», window.JarvisAgentesRutinas).
+// JARVIS — Las automatizaciones de un agente (sección «Agentes», window.JarvisAgentesRutinas).
 //
-// Lo que el agente hace solo: una rutina corre a una hora (cron o una vez) o cuando
-// se llama su URL; una vigilancia mira un correo o una página sin gastar tokens y
-// avisa (o despierta al agente) cuando aparece algo nuevo. Este módulo pinta:
-//   · los grupos «Rutinas» y «Vigilancias» del panel de detalles (fila = ícono,
-//     nombre, «cuándo · próxima en 3 h», interruptor y ⋯) y «Próximas»
-//   · la hoja de una rutina (nombre, «Qué hace», «Cuándo corre» en palabras con su
-//     editor y la vista previa en vivo de las próximas corridas), Probar y Eliminar
-//   · el historial (últimas 20 corridas) y los hallazgos de una vigilancia
-//   · el asistente para conectar un correo (proveedor, contraseña de aplicación que
-//     nunca vuelve a mostrarse, «Probar conexión») y la lista de correos conectados
-//   · la tarjeta «Creó la rutina» del chat
-// Contrato: contrato-rutinas-vigilancias.md (/api/bots/{id}/rutinas, /api/rutinas/*,
-// /api/correo/*). Lógica pura en agentes-rutinas-pure.js.
+// Lo que hace solo. Para la persona es UNA cosa: *cuándo* (a una hora · llega un correo ·
+// cambia una página · llaman a una URL) y *qué hace*. Atrás son las rutinas
+// (core/rutinas.py) y las vigilancias (core/vigilancias.py, que miran sin gastar tokens).
+//   · htmlSeccion(): la lista del panel (cuándo, última vez, interruptor, ⋯)
+//   · hoja(): el diálogo para crear y editar, con la frase de lo que va a pasar
+//   · el historial, los correos conectados y su asistente (la contraseña de aplicación
+//     nunca vuelve a mostrarse) y la tarjeta del chat cuando la crea el agente.
+// API: /api/bots/{id}/rutinas, /api/rutinas/*, /api/correo/*. Lógica pura en
+// agentes-rutinas-pure.js.
 (function (global) {
   'use strict';
 
@@ -76,32 +72,28 @@
     return D.proveedores;
   }
 
-  // ── Panel de detalles: «Rutinas» y «Vigilancias» ────────────────
+  // ── Panel: «Automatizaciones» ───────────────────────────────────
+  // Una sola lista: a una hora, un correo, una página o una URL. Cada fila se lee sola:
+  // cuándo corre, cómo le fue la última vez (y dónde verlo) y si está prendida.
   function _fila(r) {
     const pista = P.pistaRutina(r, Date.now(), t);
     const icono = ICONO[P.ICONO_DISPARADOR[r.disparador]] || ICONO.reloj;
-    const tip = [r.prompt ? P.recorte(r.prompt, 140) : '', r.ultima ? fill(t('Última: {x}'), { x: P.relativo(r.ultima, Date.now(), t) }) : ''].filter(Boolean).join(' · ');
+    const ult = R.ultima(r, Date.now(), t);
     return `<div class="agd-fila agd-rut${r.activa ? '' : ' off'}" data-rid="${esc(r.id)}">
-      <span class="agd-tile">${icono}</span>
-      <button class="agd-fila-t" type="button" data-a="rut-editar" data-rid="${esc(r.id)}"${tip ? ` data-tip="${esc(tip)}"` : ''} data-i18n-skip>
-        <b>${esc(r.nombre)}</b><i class="${pista.nivel}">${esc(pista.texto)}</i></button>
+      <span class="agd-ic">${icono}</span>
+      <div class="agd-ft"><button class="agd-rut-b" type="button" data-a="rut-editar" data-rid="${esc(r.id)}" data-i18n-skip><b>${esc(r.nombre)}</b><i class="${pista.nivel}">${esc(pista.texto)}</i></button>
+        ${ult ? `<span class="agd-ult${ult.nivel ? ' ' + ult.nivel : ''}" data-i18n-skip>${esc(ult.texto)}${ult.mensaje ? ` · <button class="link" type="button" data-a="rut-ver" data-mid="${esc(ult.mensaje)}">${esc(t('Ver'))}</button>` : ''}</span>` : ''}</div>
       <input type="checkbox" class="switch" role="switch" data-a="rut-sw" data-rid="${esc(r.id)}" ${r.activa ? 'checked' : ''} aria-label="${esc(t('Activa'))}">
       <button class="btn-icon btn-icon--sm" type="button" data-a="rut-menu" data-rid="${esc(r.id)}" aria-label="${esc(t('Más'))}" data-tip="${esc(t('Más'))}">${ic('dots-h', 14)}</button>
     </div>`;
   }
 
-  function htmlActividad(a) {
+  function htmlSeccion(a) {
     const d = D.por[a.id];
-    if (!d) return `<h3 class="group-title agd-gt">${esc(t('Rutinas'))}</h3><div class="group agd-g agd-cargando"><span class="spinner"></span></div>`;
-    const rut = d.rutinas.filter((r) => !P.esVigilancia(r));
-    const vig = d.rutinas.filter((r) => P.esVigilancia(r));
-    const crear = (accion, icono, texto) => `<button class="agd-fila agd-crear" type="button" data-a="${accion}"><span class="agd-tile">${icono}</span><span class="agd-fila-t"><b>${esc(texto)}</b></span>${ICONO.chev}</button>`;
-    const nCon = (D.conexiones || []).length;
-    return `<div class="agd-gt-fila"><h3 class="group-title agd-gt">${esc(t('Rutinas'))}</h3><button class="link agd-gt-link" type="button" data-a="proximas">${esc(t('Próximas'))}</button></div>
-      <div class="group agd-g">${rut.map(_fila).join('')}${crear('rut-nueva', ICONO.reloj, t('Crear una rutina'))}</div>
-      <h3 class="group-title agd-gt">${esc(t('Vigilancias'))}</h3>
-      <div class="group agd-g">${vig.map(_fila).join('')}${crear('vig-nueva', ic('eye'), t('Vigilar el correo o una página'))}
-        ${nCon ? `<button class="agd-fila agd-crear" type="button" data-a="correo-lista"><span class="agd-tile">${ICONO.sobre}</span><span class="agd-fila-t"><b>${esc(nCon === 1 ? t('1 correo conectado') : fill(t('{n} correos conectados'), { n: nCon }))}</b></span>${ICONO.chev}</button>` : ''}</div>`;
+    const cab = `<div class="agd-t"><h3>${esc(t('Automatizaciones'))}</h3><button class="btn-icon btn-icon--sm" type="button" data-a="rut-nueva" aria-label="${esc(t('Nueva automatización'))}" data-tip="${esc(t('Nueva automatización'))}">${ic('plus', 14)}</button></div>`;
+    if (!d) return `${cab}<div class="agd-cargando"><span class="spinner"></span></div>`;
+    if (d.rutinas.length) return cab + d.rutinas.map(_fila).join('');
+    return `${cab}<button class="agd-fila" type="button" data-a="rut-nueva"><span class="agd-ic">${ICONO.reloj}</span><span class="agd-ft"><b>${esc(t('Que haga algo solo'))}</b><i>${esc(t('A una hora, o cuando llega un correo o cambia una página'))}</i></span></button>`;
   }
 
   // La tarjeta del chat cuando el agente creó una rutina (estado al día desde la lista).
@@ -115,7 +107,7 @@
     const icono = ICONO[P.ICONO_DISPARADOR[(r && r.disparador) || me.disparador]] || ICONO.reloj;
     return `<div class="agv-card${borrada ? ' resuelta' : ''}" data-mid="${it.id}">
       <div class="agv-card-h"><span class="agv-tile">${icono}</span>
-        <span class="agv-card-t"><span class="agv-card-k">${esc(t('Creó una rutina'))}</span><b data-i18n-skip>${esc((r && r.nombre) || me.rutina || '')}</b>
+        <span class="agv-card-t"><span class="agv-card-k">${esc(t('Creó una automatización'))}</span><b data-i18n-skip>${esc((r && r.nombre) || me.rutina || '')}</b>
         <i data-i18n-skip>${esc(cuando)}${borrada ? ' · ' + esc(t('Se borró')) : (r && !r.activa) ? ' · ' + esc(t('Pausada')) : prox ? ' · ' + esc(fill(t('Próxima: {x}'), { x: P.relativo(prox, Date.now(), t) })) : ''}</i></span></div>
       ${r ? `<div class="agv-card-a"><button class="btn btn--sm" type="button" data-a="rut-activa" data-rid="${esc(r.id)}" data-v="${r.activa ? 0 : 1}">${esc(r.activa ? t('Pausar') : t('Reanudar'))}</button>
         <button class="btn btn--ghost btn--sm" type="button" data-a="rut-editar" data-rid="${esc(r.id)}">${esc(t('Editar'))}</button></div>` : ''}</div>`;
@@ -127,14 +119,13 @@
     const rid = b.dataset.rid;
     switch (a) {
       case 'rut-nueva': if (det) hoja(det, null, { disparador: 'horario' }); break;
-      case 'vig-nueva': if (det) hoja(det, null, { disparador: 'correo' }); break;
+      case 'rut-ver': C.verMensaje(Number(b.dataset.mid)); break;
       case 'rut-editar': { const r = _rutina(rid) || await _traer(rid); if (r && det) hoja(det, r); break; }
       case 'rut-sw': await _activa(rid, b.checked); break;
       case 'rut-activa': await _activa(rid, b.dataset.v === '1'); break;
       case 'rut-menu': _menu(b, det, rid); break;
       case 'rut-ejecutar': await ejecutar(rid); break;
       case 'silenciar': await silenciar(rid); break;
-      case 'proximas': _proximas(b); break;
       case 'correo-conectar': conectarCorreo(b.dataset.prov || 'gmail'); break;
       case 'correo-editar': conectarCorreo(null, b.dataset.cid || null); break;
       case 'correo-lista': listaCorreos(); break;
@@ -178,9 +169,9 @@
     const r = _rutina(rid);
     if (!r || !UI().menu) return;
     const items = [
-      { label: t('Ejecutar ahora'), icon: 'play', onSelect: () => ejecutar(rid) },
+      { label: t('Probar ahora'), icon: 'play', onSelect: () => ejecutar(rid) },
       { label: t('Editar'), icon: 'edit', onSelect: () => hoja(det, r) },
-      { label: P.esVigilancia(r) ? t('Hallazgos e historial') : t('Historial'), icon: 'history', onSelect: () => historial(r) },
+      { label: t('Historial'), icon: 'history', onSelect: () => historial(r) },
     ];
     if (r.disparador === 'webhook') items.push({ label: t('Nueva URL'), icon: 'refresh', onSelect: () => _nuevaUrl(r) });
     items.push('-', { label: t('Eliminar'), icon: 'trash', danger: true, onSelect: () => _eliminar(r) });
@@ -188,7 +179,7 @@
   }
 
   async function _eliminar(r) {
-    const ok = await global.confirmar(fill(t('Se borra «{x}» y su historial.'), { x: r.nombre }), { titulo: t('¿Eliminar la rutina?'), confirmText: t('Eliminar'), peligro: true });
+    const ok = await global.confirmar(fill(t('Se borra «{x}» y su historial.'), { x: r.nombre }), { titulo: t('¿Eliminar la automatización?'), confirmText: t('Eliminar'), peligro: true });
     if (!ok) return;
     try {
       await C.api(`/api/rutinas/${encodeURIComponent(r.id)}`, { method: 'DELETE' });
@@ -219,7 +210,7 @@
       try { await navigator.clipboard.writeText(url); C.toast(t('Copiada.'), 'success', 2000); } catch (_) {}
     });
     if (nueva) { try { navigator.clipboard.writeText(url); } catch (_) {} }
-    UI().dialogo({ titulo: t('La URL de la rutina'), cuerpo: n, ancho: 'md', acciones: [{ texto: t('Listo'), valor: 'ok', primaria: true }] });
+    UI().dialogo({ titulo: t('La URL que la dispara'), cuerpo: n, ancho: 'md', acciones: [{ texto: t('Listo'), valor: 'ok', primaria: true }] });
   }
 
   // ── «Silenciar 1 h» de una vigilancia ───────────────────────────
@@ -255,31 +246,9 @@
     for (const rid of Object.keys(s)) if (Number(s[rid]) > Date.now()) _programarSilencio(rid, Number(s[rid]));
   }
 
-  // ── «Próximas» (todas las rutinas que vienen, de todos los agentes) ─
-  async function _proximas(btn) {
-    if (!UI().popover) return;
-    const n = document.createElement('div');
-    n.className = 'agr-prox';
-    n.innerHTML = `<div class="ag-pop-h">${esc(t('Próximas'))}</div><div class="agr-prox-l"><span class="spinner"></span></div>`;
-    UI().popover(btn, n, { lado: 'bottom', alinear: 'end', clase: 'ag-pop' });
-    let xs = [];
-    try { xs = (await C.api('/api/rutinas/proximas?n=20')).proximas || []; } catch (_) {}
-    const l = n.querySelector('.agr-prox-l');
-    l.innerHTML = xs.length ? xs.map((p) => `<button class="row row--2l agr-prox-it" type="button" data-id="${esc(p.agente_id)}">
-        <span class="agr-prox-av">${C.avatar({ id: p.agente_id, color: p.color, forma: p.forma }, 22, 'idle', true)}</span>
-        <span class="row__text"><span class="row__title" data-i18n-skip>${esc(p.nombre)}</span><span class="row__meta" data-i18n-skip>${esc(p.agente)} · ${esc(p.cuando || '')}</span></span>
-        <span class="row__meta">${esc(P.relativo(p.proxima, Date.now(), t))}</span></button>`).join('')
-      : `<p class="agr-vacio">${esc(t('Nada programado.'))}</p>`;
-    l.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-id]');
-      if (b) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); C.irA(Number(b.dataset.id)); }
-    });
-  }
-
-  // ── La hoja de una rutina ───────────────────────────────────────
-  const DISPARADORES = [['horario', 'Horario'], ['una_vez', 'Una vez'], ['correo', 'Correo'], ['pagina', 'Página'], ['webhook', 'URL']];
-  const PRESETS = [['dia', 'Cada día'], ['habiles', 'Días hábiles'], ['semana', 'Cada semana'], ['minutos', 'Cada N minutos'], ['horas', 'Cada N horas'], ['personalizado', 'Personalizado']];
-  const ACCIONES = [['avisar', 'Solo avisarme'], ['agente', 'Que lo procese'], ['si_importa', 'Solo si es importante']];
+  // ── Una automatización: cuándo y qué hace ───────────────────────
+  const CUANDO = [['hora', 'A una hora', 'reloj'], ['correo', 'Cuando llega un correo', 'sobre'], ['pagina', 'Cuando cambia una página', 'globo'], ['webhook', 'Cuando llaman a una URL', 'enlace']];
+  const PRESETS = [['dia', 'Todos los días'], ['habiles', 'Días hábiles'], ['semana', 'Algunos días'], ['una_vez', 'Una sola vez'], ['horas', 'Cada tantas horas'], ['minutos', 'Cada tantos minutos'], ['personalizado', 'Con un cron']];
 
   function _zonas() {
     try { return Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : []; } catch (_) { return []; }
@@ -293,176 +262,154 @@
     if (f.disparador === 'correo') await conexiones();
     if (!f.conexion_id && D.conexiones && D.conexiones.length) f.conexion_id = D.conexiones[0].id;
     const editar = !!r;
-    const st = { abierto: !editar, cuando: r ? r.cuando : '', previa: null, error: '', sucio: false };
+    const st = { previa: null, error: '', sucio: false, mas: false };
     const nodo = document.createElement('div');
     nodo.className = 'agr-hoja';
+    const familia = () => (['horario', 'una_vez'].includes(f.disparador) ? 'hora' : f.disparador);
+    const vigila = () => P.esVigilancia(f);
 
-    const segDisparador = () => `<div class="seg agr-disp" role="radiogroup" aria-label="${esc(t('Qué la dispara'))}">${DISPARADORES.map(([k, n]) => `<button type="button" role="radio" data-h="disp" data-v="${k}" aria-checked="${f.disparador === k}">${esc(t(n))}</button>`).join('')}</div>`;
-    const seg = (campo, opciones) => `<div class="seg" role="radiogroup">${opciones.map(([k, n]) => `<button type="button" role="radio" data-h="seg" data-campo="${campo}" data-v="${k}" aria-checked="${f[campo] === k}">${esc(t(n))}</button>`).join('')}</div>`;
-    const check = (campo, texto) => `<label class="agr-check"><input type="checkbox" class="check" data-campo="${campo}" ${f[campo] ? 'checked' : ''}><span>${esc(t(texto))}</span></label>`;
-    const zona = () => `<label class="field agr-zona"><span class="field__label">${esc(t('Zona horaria'))}</span><input class="input" data-campo="zona" list="agr-zonas" value="${esc(f.zona)}" placeholder="UTC" spellcheck="false" data-i18n-skip></label>`;
+    const campo = (nombre, k, extra) => `<label class="field"><span class="field__label">${esc(t(nombre))}</span><input class="input${extra && extra.mono ? ' input--mono' : ''}" type="${(extra && extra.tipo) || 'text'}" data-campo="${k}" value="${esc(k.startsWith('preset.') ? f.preset[k.slice(7)] : f[k])}" ${(extra && extra.at) || ''} spellcheck="false" data-i18n-skip></label>`;
+    const check = (k, texto) => `<label class="agr-check"><input type="checkbox" class="check" data-campo="${k}" ${f[k] ? 'checked' : ''}><span>${esc(t(texto))}</span></label>`;
+    const seg = (k, ops) => `<div class="seg" role="radiogroup">${ops.map(([v, n]) => `<button type="button" role="radio" data-h="seg" data-campo="${k}" data-v="${v}" aria-checked="${f[k] === v}">${esc(t(n))}</button>`).join('')}</div>`;
 
-    const editorHtml = () => {
+    const cuandoHtml = () => {
       const p = f.preset;
-      switch (f.disparador) {
-        case 'horario': return `
-          <div class="agr-fila2"><label class="field"><span class="field__label">${esc(t('Repetir'))}</span><select class="input" data-campo="preset.modo">${PRESETS.map(([k, n]) => `<option value="${k}"${p.modo === k ? ' selected' : ''}>${esc(t(n))}</option>`).join('')}</select></label>
-            ${['dia', 'habiles', 'semana'].includes(p.modo) ? `<label class="field"><span class="field__label">${esc(t('A las'))}</span><input class="input" type="time" data-campo="preset.hora" value="${esc(p.hora)}"></label>` : ''}
-            ${['minutos', 'horas'].includes(p.modo) ? `<label class="field"><span class="field__label">${esc(p.modo === 'minutos' ? t('Cada (minutos)') : t('Cada (horas)'))}</span><input class="input" type="number" min="${p.modo === 'minutos' ? R.MIN_MINUTOS : 1}" max="${p.modo === 'minutos' ? 59 : 23}" data-campo="preset.cada" value="${esc(p.cada)}"></label>` : ''}</div>
-          ${p.modo === 'semana' ? `<div class="agr-dias" role="group" aria-label="${esc(t('Días'))}">${R.DIAS.map(([n, l]) => `<button type="button" class="agr-dia" data-h="dia" data-v="${n}" aria-pressed="${(p.dias || []).includes(n)}">${esc(t(l))}</button>`).join('')}</div>` : ''}
-          ${p.modo === 'personalizado' ? `<label class="field"><span class="field__label">${esc(t('Cron'))}</span><input class="input input--mono" data-campo="preset.cron" value="${esc(p.cron)}" placeholder="0 8 * * 1-5" spellcheck="false" data-i18n-skip><span class="field__hint">${esc(t('minuto hora día mes día-de-la-semana. «0 8 * * 1-5» es a las 8:00 los días hábiles.'))}</span></label>` : ''}
-          ${zona()}`;
-        case 'una_vez': return `
-          <div class="agr-fila2"><label class="field"><span class="field__label">${esc(t('Día'))}</span><input class="input" type="date" data-campo="fecha" value="${esc(f.fecha)}"></label>
-            <label class="field"><span class="field__label">${esc(t('Hora'))}</span><input class="input" type="time" data-campo="hora" value="${esc(f.hora)}"></label></div>${zona()}`;
-        case 'webhook': return `
-          <p class="agr-nota">${esc(t('Se crea una dirección propia: cuando algo la llama (un script, n8n, un git hook), el agente corre con lo que le mandaron. Sólo funciona donde se llega a Jarvis; GitHub necesita un túnel.'))}</p>
-          ${check('confiar', 'Puede actuar sin preguntar en esta rutina')}`;
+      const modo = f.disparador === 'una_vez' ? 'una_vez' : p.modo;
+      switch (familia()) {
+        case 'hora': return `
+          <div class="agr-fila2"><label class="field"><span class="field__label">${esc(t('Repetir'))}</span><select class="input" data-campo="modo"${editar ? ' data-editar' : ''}>${PRESETS.filter(([k]) => !editar || (k === 'una_vez') === (f.disparador === 'una_vez')).map(([k, n]) => `<option value="${k}"${modo === k ? ' selected' : ''}>${esc(t(n))}</option>`).join('')}</select></label>
+            ${['dia', 'habiles', 'semana'].includes(modo) ? campo('A las', 'preset.hora', { tipo: 'time' }) : ''}
+            ${modo === 'minutos' || modo === 'horas' ? campo(modo === 'minutos' ? 'Minutos' : 'Horas', 'preset.cada', { tipo: 'number', at: `min="${modo === 'minutos' ? R.MIN_MINUTOS : 1}" max="${modo === 'minutos' ? 59 : 23}"` }) : ''}
+            ${modo === 'una_vez' ? campo('Día', 'fecha', { tipo: 'date' }) : ''}
+            ${modo === 'personalizado' ? campo('Cron', 'preset.cron', { mono: true, at: 'placeholder="0 8 * * 1-5"' }) : ''}</div>
+          ${modo === 'una_vez' ? `<div class="agr-fila2">${campo('A las', 'hora', { tipo: 'time' })}</div>` : ''}
+          ${modo === 'semana' ? `<div class="agr-dias" role="group" aria-label="${esc(t('Días'))}">${R.DIAS.map(([n, l]) => `<button type="button" class="btn btn--sm" data-h="dia" data-v="${n}" aria-pressed="${(p.dias || []).includes(n)}">${esc(t(l))}</button>`).join('')}</div>` : ''}`;
         case 'correo': {
           const cons = D.conexiones || [];
-          const con = cons.find((c) => c.id === f.conexion_id);
-          return `
-          <div class="field"><span class="field__label">${esc(t('Qué correo'))}</span><div class="agr-con">
-            <select class="input" data-campo="conexion_id">${cons.map((c) => `<option value="${esc(c.id)}"${c.id === f.conexion_id ? ' selected' : ''} data-i18n-skip>${esc(c.nombre)} (${esc(c.direccion)})${c.estado === 'ok' ? '' : ' · ' + esc(t('revisar'))}</option>`).join('')}
-              ${cons.length ? '' : `<option value="">${esc(t('Ninguno conectado todavía'))}</option>`}</select>
-            <button class="btn" type="button" data-h="conectar">${ic('plus', 14)}${esc(t('Conectar un correo'))}</button></div></div>
-          <div class="field"><span class="field__label">${esc(t('Cuando llegue algo nuevo'))}</span>${seg('accion', ACCIONES)}</div>
-          <div class="agr-fila2"><label class="field"><span class="field__label">${esc(t('Solo de'))}</span><input class="input" data-campo="solo_de" value="${esc(f.solo_de)}" placeholder="ana@x.com, @cliente.com" spellcheck="false" data-i18n-skip></label>
-            <label class="field"><span class="field__label">${esc(t('Nunca de'))}</span><input class="input" data-campo="nunca_de" value="${esc(f.nunca_de)}" placeholder="@promos.com" spellcheck="false" data-i18n-skip></label></div>
-          <div class="agr-checks">${check('ignorar_masivos', 'Ignorar newsletters y envíos masivos')}${check('ignorar_leidos', 'Ignorar los que ya leíste')}
-            ${con && con.proveedor === 'gmail' ? check('solo_principal', 'Solo la pestaña Principal (Gmail)') : ''}${f.accion !== 'avisar' ? check('confiar', 'Puede actuar sin preguntar en esta rutina') : ''}</div>`;
+          return cons.length ? `<div class="agr-fila2"><label class="field"><span class="field__label">${esc(t('Qué correo'))}</span><select class="input" data-campo="conexion_id">${cons.map((c) => `<option value="${esc(c.id)}"${c.id === f.conexion_id ? ' selected' : ''} data-i18n-skip>${esc(c.direccion)}${c.estado === 'ok' ? '' : ' · ' + esc(t('revisar'))}</option>`).join('')}</select></label>
+              ${campo('Solo de (opcional)', 'solo_de', { at: 'placeholder="ana@x.com, @cliente.com"' })}</div>
+            <button class="link" type="button" data-h="correos">${esc(t('Mis correos conectados'))}</button>`
+            : `<div class="agr-vacio-c"><p>${esc(t('Primero conectá el correo que tiene que mirar.'))}</p><button class="btn" type="button" data-h="conectar">${ic('plus', 14)}${esc(t('Conectar un correo'))}</button></div>`;
         }
         case 'pagina': return `
-          <label class="field"><span class="field__label">${esc(t('Página'))}</span><input class="input" type="url" data-campo="url" value="${esc(f.url)}" placeholder="https://tienda.example.com/producto" spellcheck="false" data-i18n-skip></label>
-          <div class="field"><span class="field__label">${esc(t('Qué mirar'))}</span>${seg('que_mirar', [['texto', 'El texto'], ['numero', 'Un número'], ['existe', 'Si aparece algo']])}</div>
-          ${f.que_mirar === 'existe' ? `<label class="field"><span class="field__label">${esc(t('Texto que tiene que aparecer'))}</span><input class="input" data-campo="buscar" value="${esc(f.buscar)}" placeholder="${esc(t('hay stock'))}" data-i18n-skip></label>` : ''}
-          <div class="agr-fila2"><label class="field"><span class="field__label">${esc(t('Parte de la página (opcional)'))}</span><input class="input input--mono" data-campo="selector" value="${esc(f.selector)}" placeholder="#precio" spellcheck="false" data-i18n-skip></label>
-            <label class="field"><span class="field__label">${esc(t('Revisar cada (minutos)'))}</span><input class="input" type="number" min="5" max="1440" data-campo="intervalo_min" value="${esc(f.intervalo_min)}"></label></div>
-          <div class="field"><span class="field__label">${esc(t('Cuando cambie'))}</span>${seg('accion', ACCIONES)}</div>
-          ${f.accion !== 'avisar' ? check('confiar', 'Puede actuar sin preguntar en esta rutina') : ''}`;
-        default: return '';
+          ${campo('Dirección de la página', 'url', { tipo: 'url', at: 'placeholder="https://tienda.example.com/producto"' })}
+          <div class="field"><span class="field__label">${esc(t('Qué mirar'))}</span>${seg('que_mirar', [['texto', 'Cualquier cambio'], ['numero', 'Un precio o un número'], ['existe', 'Si aparece un texto']])}</div>
+          ${f.que_mirar === 'existe' ? campo('El texto', 'buscar', { at: `placeholder="${esc(t('hay stock'))}"` }) : ''}`;
+        default: return `<p class="agr-nota">${esc(t(editar ? 'Corre cuando algo llama a su dirección. Si la perdiste, pedí una nueva desde «Más».' : 'Al crearla te doy una dirección. Cuando un script, n8n o un git hook la llama, corre con lo que le mandaron.'))}</p>`;
       }
     };
+    const queHtml = () => `
+      ${vigila() ? `<select class="input" data-campo="accion" aria-label="${esc(t('Qué hace'))}">${[['avisar', 'Me avisa en el chat'], ['si_importa', 'Me avisa sólo si importa'], ['agente', 'Lo resuelve {x}']].map(([k, n]) => `<option value="${k}"${f.accion === k ? ' selected' : ''}>${esc(fill(t(n), { x: det.nombre }))}</option>`).join('')}</select>` : ''}
+      ${vigila() && f.accion === 'avisar' ? '' : `<textarea class="textarea" data-campo="prompt" rows="3" aria-label="${esc(t('Qué hace'))}" placeholder="${esc(f.accion === 'si_importa' ? t('Qué te importa: un cliente que se queja, una factura que vence…') : f.disparador === 'correo' ? t('Leé el correo y, si es de un cliente, armá una respuesta.') : t('Revisá mis pendientes y mandame un resumen corto.'))}" data-i18n-skip>${esc(f.prompt)}</textarea>`}`;
+    const masHtml = () => `
+      ${campo('Nombre', 'nombre', { at: `maxlength="80" placeholder="${esc(R.nombreSugerido(f, t))}"` })}
+      ${familia() === 'hora' ? campo('Zona horaria', 'zona', { at: 'list="agr-zonas" placeholder="UTC"' }) : ''}
+      ${f.disparador === 'correo' ? campo('Nunca de', 'nunca_de', { at: 'placeholder="@promos.com"' }) + check('ignorar_masivos', 'Ignorar newsletters y envíos masivos') + check('ignorar_leidos', 'Ignorar los que ya leíste')
+        + (((D.conexiones || []).find((c) => c.id === f.conexion_id) || {}).proveedor === 'gmail' ? check('solo_principal', 'Solo la pestaña Principal (Gmail)') : '') : ''}
+      ${f.disparador === 'pagina' ? `<div class="agr-fila2">${campo('Revisar cada (minutos)', 'intervalo_min', { tipo: 'number', at: 'min="5" max="1440"' })}${campo('Sólo esta parte (selector CSS)', 'selector', { mono: true, at: 'placeholder="#precio"' })}</div>` : ''}
+      ${f.disparador !== 'horario' && f.disparador !== 'una_vez' && !(vigila() && f.accion === 'avisar') ? check('confiar', 'Puede actuar sin preguntar, aunque el pedido venga de afuera') : ''}`;
 
     const cuandoTxt = () => {
-      if (st.previa && st.previa.valido) return (st.previa.cuando_i18n || {})[lang()] || st.cuando;
-      if (f.disparador === 'webhook') return t('Cuando se llama su URL');
-      if (f.disparador === 'correo') { const c = (D.conexiones || []).find((x) => x.id === f.conexion_id); return c ? fill(t('Correos nuevos en {x}'), { x: c.direccion }) : t('Correos nuevos'); }
-      if (f.disparador === 'pagina') return f.url ? fill(t('Cambios en {x}'), { x: P.host(f.url) }) : t('Cambios en una página');
-      return st.cuando || '';
+      if (familia() === 'hora') return (st.previa && st.previa.valido && (st.previa.cuando_i18n || {})[lang()]) || (r && r.cuando) || '';
+      if (f.disparador === 'webhook') return t('Cuando llaman a su URL');
+      if (f.disparador === 'correo') return f.solo_de.trim() ? fill(t('Cuando llega un correo de {x}'), { x: f.solo_de.trim() }) : t('Cuando llega un correo');
+      return f.url ? fill(t('Cuando cambia {x}'), { x: P.host(f.url) }) : '';
     };
-    const previaHtml = () => {
-      if (!['horario', 'una_vez'].includes(f.disparador)) return '';
+    // La frase completa: así se entiende qué va a pasar antes de guardar.
+    const fraseHtml = () => {
       const p = st.previa;
-      if (!p) return '';
-      if (!p.valido) return `<p class="agr-previa err" data-i18n-skip>${esc(p.error || t('Ese horario no es válido.'))}</p>`;
-      const xs = ((p.proximas_texto || {})[lang()] || (p.proximas_texto || {}).es || []).slice(0, f.disparador === 'una_vez' ? 1 : 3);
-      return xs.length ? `<p class="agr-previa" data-i18n-skip>${esc(t('Próximas:'))} ${xs.map(esc).join(' · ')}</p>` : '';
+      if (familia() === 'hora' && p && !p.valido) return `<span class="err">${esc(p.error || t('Ese horario no es válido.'))}</span>`;
+      const c = cuandoTxt();
+      if (!c) return '';
+      const que = vigila() && f.accion === 'avisar' ? t('te avisa en el chat') : vigila() && f.accion === 'si_importa' ? t('lo mira y te avisa sólo si importa') : f.prompt.trim() ? `«${P.recorte(f.prompt, 90)}»` : '…';
+      const xs = familia() === 'hora' && p ? ((p.proximas_texto || {})[lang()] || (p.proximas_texto || {}).es || []).slice(0, 1) : [];
+      return `<b>${esc(c)}</b> → ${esc(det.nombre)}: ${esc(que)}${xs.length ? `<br>${esc(fill(t('La próxima: {x}'), { x: xs[0] }))}` : ''}`;
     };
+    const refrescar = () => { const el = nodo.querySelector('.agr-frase'); if (el) { const h = fraseHtml(); el.innerHTML = h; el.hidden = !h; } };
 
     const pintar = () => {
-      const foco = document.activeElement && nodo.contains(document.activeElement) ? document.activeElement.dataset.campo : null;
+      const act = document.activeElement;
+      const foco = act && nodo.contains(act) ? act.dataset.campo : null;
       nodo.innerHTML = `
-        <input class="agr-nombre" data-campo="nombre" value="${esc(f.nombre)}" maxlength="80" placeholder="${esc(f.disparador === 'correo' ? t('Correo del trabajo') : f.disparador === 'pagina' ? t('Precio de la bici') : t('Resumen diario'))}" aria-label="${esc(t('Nombre'))}" data-i18n-skip ${editar ? '' : 'autofocus'}>
-        ${f.accion === 'avisar' && P.esVigilancia(f) ? '' : `<label class="field"><span class="field__label">${esc(t('Qué hace'))}</span><textarea class="textarea" data-campo="prompt" rows="3" placeholder="${esc(f.disparador === 'correo' ? t('Leé el correo y, si es de un cliente, armá una respuesta.') : t('Revisá mis pendientes y mandame un resumen corto.'))}" data-i18n-skip>${esc(f.prompt)}</textarea></label>`}
-        <div class="agr-cuando">
-          <div class="agr-cuando-h"><span class="field__label">${esc(P.esVigilancia(f) ? t('Qué vigila') : t('Cuándo corre'))}</span>${editar ? `<button class="link" type="button" data-h="editar">${esc(st.abierto ? t('Listo') : t('Editar'))}</button>` : ''}</div>
-          <p class="agr-cuando-txt" data-i18n-skip>${esc(cuandoTxt())}</p>
-          <div class="agr-ed"${st.abierto ? '' : ' hidden'}>${editar ? '' : segDisparador()}${editorHtml()}${previaHtml()}</div>
-        </div>
+        <section><h3>${esc(t('Cuándo'))}</h3>
+          ${editar ? '' : `<div class="agr-cuando4" role="radiogroup" aria-label="${esc(t('Cuándo'))}">${CUANDO.map(([k, n, i]) => `<button type="button" role="radio" data-h="cuando" data-v="${k}" aria-checked="${familia() === k}">${ICONO[i]}<span>${esc(t(n))}</span></button>`).join('')}</div>`}
+          ${cuandoHtml()}</section>
+        <section><h3>${esc(t('Qué hace'))}</h3>${queHtml()}</section>
+        <p class="agr-frase" data-i18n-skip></p>
+        <details class="agr-mas"${st.mas ? ' open' : ''}><summary>${ICONO.chev}${esc(t('Más opciones'))}</summary><div>${masHtml()}</div></details>
         <p class="field__error agr-err" role="alert"${st.error ? '' : ' hidden'}>${esc(st.error)}</p>
         <datalist id="agr-zonas">${_zonas().map((z) => `<option value="${esc(z)}">`).join('')}</datalist>`;
+      refrescar();
+      nodo.querySelector('.agr-mas').addEventListener('toggle', (e) => { st.mas = e.target.open; });
       if (foco) { const el = nodo.querySelector(`[data-campo="${CSS.escape(foco)}"]`); if (el) { el.focus(); if (el.setSelectionRange && el.type === 'text') { const n = el.value.length; el.setSelectionRange(n, n); } } }
     };
 
     let _debPrevia = null;
     const previa = () => {
       clearTimeout(_debPrevia);
-      if (!['horario', 'una_vez'].includes(f.disparador)) { st.previa = null; return; }
+      if (familia() !== 'hora') { st.previa = null; refrescar(); return; }
       _debPrevia = setTimeout(async () => {
         const body = f.disparador === 'horario' ? { cron: R.cronDe(f.preset) } : { en: `${f.fecha}T${f.hora}` };
         if (f.zona) body.zona = f.zona;
-        if (!body.cron && !body.en) { st.previa = { valido: false, error: t('Completá cuándo corre.') }; _refrescarPrevia(); return; }
-        try { st.previa = await C.api('/api/rutinas/vista-previa', { method: 'POST', body }); } catch (e) { st.previa = { valido: false, error: e.message }; }
-        _refrescarPrevia();
-      }, 250);
+        if (!body.cron && !body.en) st.previa = { valido: false, error: t('Completá cuándo corre.') };
+        else { try { st.previa = await C.api('/api/rutinas/vista-previa', { method: 'POST', body }); } catch (e) { st.previa = { valido: false, error: e.message }; } }
+        refrescar();
+      }, 200);
     };
-    const _refrescarPrevia = () => {
-      const txt = nodo.querySelector('.agr-cuando-txt');
-      if (txt) txt.textContent = cuandoTxt();
-      const viejo = nodo.querySelector('.agr-previa');
-      const html = previaHtml();
-      if (viejo) viejo.outerHTML = html || '<span hidden class="agr-previa"></span>';
-      else if (html) nodo.querySelector('.agr-ed').insertAdjacentHTML('beforeend', html);
-    };
-
-    const setCampo = (campo, v) => {
+    const poner = (k, v) => {
       st.sucio = true;
-      if (campo.startsWith('preset.')) f.preset[campo.slice(7)] = v; else f[campo] = v;
+      if (st.error) { st.error = ''; _mostrarError(); }
+      if (k === 'modo') { f.disparador = v === 'una_vez' ? 'una_vez' : 'horario'; if (v !== 'una_vez') f.preset.modo = v; }
+      else if (k.startsWith('preset.')) f.preset[k.slice(7)] = v; else f[k] = v;
     };
-
     nodo.addEventListener('input', (e) => {
-      const el = e.target;
-      const campo = el.dataset.campo;
-      if (!campo) return;
-      setCampo(campo, el.type === 'checkbox' ? el.checked : el.value);
-      if (campo === 'nombre' || campo === 'prompt' || campo === 'solo_de' || campo === 'nunca_de' || campo === 'buscar' || campo === 'selector') return;
-      if (campo === 'url') { const tx = nodo.querySelector('.agr-cuando-txt'); if (tx) tx.textContent = cuandoTxt(); return; }
-      previa();
+      const k = e.target.dataset.campo;
+      if (!k || e.target.tagName === 'SELECT') return;
+      poner(k, e.target.type === 'checkbox' ? e.target.checked : e.target.value);
+      if (['fecha', 'hora', 'zona'].includes(k) || k.startsWith('preset.')) previa(); else refrescar();
     });
     nodo.addEventListener('change', (e) => {
-      const el = e.target;
-      const campo = el.dataset.campo;
-      if (!campo) return;
-      setCampo(campo, el.type === 'checkbox' ? el.checked : el.value);
-      if (campo === 'preset.modo' || campo === 'conexion_id') { pintar(); previa(); }
+      const k = e.target.dataset.campo;
+      if (!k || e.target.tagName !== 'SELECT') return;
+      poner(k, e.target.value);
+      pintar();
+      previa();
     });
     nodo.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-h]');
       if (!b) return;
       const h = b.dataset.h;
-      if (h === 'editar') { st.abierto = !st.abierto; pintar(); if (st.abierto) previa(); return; }
-      if (h === 'disp') {
-        f.disparador = b.dataset.v;
-        f.accion = P.esVigilancia(f) ? (['avisar', 'agente', 'si_importa'].includes(f.accion) && f.accion !== 'agente' ? f.accion : 'avisar') : 'agente';
+      if (h === 'cuando') {
+        f.disparador = b.dataset.v === 'hora' ? 'horario' : b.dataset.v;
+        f.accion = vigila() ? 'avisar' : 'agente';
         if (f.disparador === 'correo') await conexiones();
         if (!f.conexion_id && D.conexiones && D.conexiones.length) f.conexion_id = D.conexiones[0].id;
-        st.previa = null; pintar(); previa(); return;
-      }
-      if (h === 'seg') { f[b.dataset.campo] = b.dataset.v; st.sucio = true; pintar(); return; }
-      if (h === 'dia') {
+        st.error = ''; st.previa = null; pintar(); previa();
+      } else if (h === 'seg') { f[b.dataset.campo] = b.dataset.v; st.sucio = true; pintar(); }
+      else if (h === 'dia') {
         const n = Number(b.dataset.v);
         const ds = new Set(f.preset.dias || []);
         if (ds.has(n)) ds.delete(n); else ds.add(n);
         f.preset.dias = [...ds];
         b.setAttribute('aria-pressed', ds.has(n) ? 'true' : 'false');
-        st.sucio = true; previa(); return;
-      }
-      if (h === 'conectar') {
-        const c = await conectarCorreo('gmail');
-        if (c) { f.conexion_id = c.id; pintar(); }
-      }
+        st.sucio = true; previa();
+      } else if (h === 'conectar') { const c = await conectarCorreo('gmail'); if (c) { f.conexion_id = c.id; pintar(); } }
+      else if (h === 'correos') listaCorreos();
     });
-
     pintar();
-    if (st.abierto) previa();
-
-    const acciones = [];
-    if (editar) acciones.push({ texto: t('Eliminar'), valor: 'eliminar', act: 'eliminar', peligro: true });
-    acciones.push({ texto: t('Probar'), valor: 'probar', act: 'probar' });
-    acciones.push({ texto: editar ? t('Guardar') : t('Crear'), valor: 'guardar', primaria: true });
+    previa();
 
     let guardando = false;
     const guardar = async (despues) => {
       if (guardando) return null;
+      if (!f.nombre.trim()) f.nombre = R.nombreSugerido(f, t);
       const c = R.cuerpo(f, { editar, t });
       if (c.error) { st.error = c.error; _mostrarError(); return null; }
       guardando = true;
       _ocupado(true);
       try {
-        let res;
-        if (editar) res = await C.api(`/api/rutinas/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: c.cuerpo });
-        else res = await C.api(`/api/bots/${det.id}/rutinas`, { method: 'POST', body: c.cuerpo });
+        const res = editar ? await C.api(`/api/rutinas/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: c.cuerpo })
+          : await C.api(`/api/bots/${det.id}/rutinas`, { method: 'POST', body: c.cuerpo });
         _actualizarLocal(res);
         st.sucio = false;
         _cerrar();
@@ -470,23 +417,20 @@
         if (!editar && res.webhook_url) _mostrarUrl(res.webhook_url, false);
         if (despues) await despues(res);
         return res;
-      } catch (e) {
-        st.error = e.message;
-        _mostrarError();
-        return null;
-      } finally { guardando = false; _ocupado(false); }
+      } catch (e) { st.error = e.message; _mostrarError(); return null; } finally { guardando = false; _ocupado(false); }
     };
     const _mostrarError = () => { const el = nodo.querySelector('.agr-err'); if (el) { el.textContent = st.error; el.hidden = !st.error; } };
     const _caja = () => nodo.closest('.dialog');
     const _ocupado = (on) => { const bt = _caja() && _caja().querySelector('.dialog__footer .btn--primary'); if (bt) bt.setAttribute('aria-busy', on ? 'true' : 'false'); };
     const _cerrar = () => { const x = _caja() && _caja().querySelector('.dialog__close'); if (x) x.click(); };
 
-    UI().dialogo({
-      titulo: editar ? (P.esVigilancia(r) ? t('Vigilancia') : t('Rutina')) : fill(t(o.disparador === 'correo' ? 'Nueva vigilancia para {x}' : 'Nueva rutina para {x}'), { x: det.nombre }),
-      cuerpo: nodo, ancho: 'md', clase: 'agr-dlg', acciones,
-      alAceptar: () => { guardar(); return undefined; },
-    });
-    // «Probar» y «Eliminar» no cierran por su cuenta: se interceptan antes que ui.dialogo.
+    const acciones = [];
+    if (editar) acciones.push({ texto: t('Eliminar'), valor: 'eliminar', act: 'eliminar', peligro: true });
+    acciones.push({ texto: t('Probar ahora'), valor: 'probar', act: 'probar' });
+    acciones.push({ texto: editar ? t('Guardar') : t('Crear'), valor: 'guardar', primaria: true });
+    UI().dialogo({ titulo: editar ? r.nombre : t('Nueva automatización'), cuerpo: nodo, ancho: 'md', clase: 'agr-dlg', acciones,
+      alAceptar: () => { guardar(); return undefined; } });
+    // «Probar ahora» y «Eliminar» no cierran por su cuenta: se interceptan antes que ui.dialogo.
     const caja = _caja();
     if (caja) {
       caja.addEventListener('click', async (e) => {
@@ -515,12 +459,12 @@
       const fecha = (iso) => { const v = Date.parse(iso); return Number.isNaN(v) ? '' : new Date(v).toLocaleString(lang() === 'en' ? 'en-US' : 'es-AR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); };
       let h = '';
       if (P.esVigilancia(r)) {
-        h += `<h3 class="group-title">${esc(t('Hallazgos'))}</h3>`;
+        h += `<h3 class="group-title">${esc(t('Lo que encontró'))}</h3>`;
         h += ha.length ? `<div class="group">${ha.map((x) => `<div class="group-row"><div class="group-row__text"><span class="group-row__label" data-i18n-skip>${esc(R.lineaHallazgo(x, t))}</span>
             <span class="group-row__desc" data-i18n-skip>${esc(fecha(x.ts))}${x.resumen && x.resumen.fragmento ? ' · ' + esc(P.recorte(x.resumen.fragmento, 120)) : ''}</span></div></div>`).join('')}</div>`
           : `<p class="agr-vacio">${esc(t('Todavía no encontró nada nuevo.'))}</p>`;
       }
-      h += `<h3 class="group-title">${esc(t('Corridas'))}</h3>`;
+      h += `<h3 class="group-title">${esc(t('Cada vez que corrió'))}</h3>`;
       h += ej.length ? `<div class="group">${ej.map((x) => {
         const s = P.estadoCorrida(x.estado, t);
         const punto = s.punto === 'spin' ? '<span class="spinner"></span>' : `<span class="dot dot--${s.punto === 'off' ? 'info agr-off' : s.punto}"></span>`;
@@ -652,7 +596,7 @@
       n.innerHTML = cs.length ? `<div class="group">${cs.map((c) => `<div class="group-row">
           <span class="dot dot--${c.estado === 'ok' ? 'run' : c.estado === 'error' ? 'err' : 'work'}"></span>
           <div class="group-row__text"><span class="group-row__label" data-i18n-skip>${esc(c.nombre)} · ${esc(c.direccion)}</span>
-            <span class="group-row__desc" data-i18n-skip>${esc(c.estado === 'ok' ? fill(t('Revisado {x}'), { x: fecha(c.ultimo_chequeo) }) : c.detalle || c.estado)}${(c.rutinas || []).length ? ' · ' + esc(fill(t('{n} vigilancias'), { n: c.rutinas.length })) : ''}</span></div>
+            <span class="group-row__desc" data-i18n-skip>${esc(c.estado === 'ok' ? fill(t('Revisado {x}'), { x: fecha(c.ultimo_chequeo) }) : c.detalle || c.estado)}${(c.rutinas || []).length ? ' · ' + esc(fill(t('{n} automatizaciones'), { n: c.rutinas.length })) : ''}</span></div>
           <div class="group-row__control"><button class="btn btn--sm" type="button" data-c="probar" data-id="${esc(c.id)}">${esc(t('Probar'))}</button>
             <button class="btn btn--sm" type="button" data-c="editar" data-id="${esc(c.id)}">${esc(t('Editar'))}</button>
             <button class="btn btn--ghost btn--sm" type="button" data-c="quitar" data-id="${esc(c.id)}">${esc(t('Quitar'))}</button></div></div>`).join('')}</div>`
@@ -673,7 +617,7 @@
         catch (err) {
           if (err.status !== 409) { C.toast(err.message, 'error'); return; }
           const rs = ((err.datos || {}).rutinas || []).map((x) => x.nombre).join(', ');
-          if (!(await global.confirmar(fill(t('La usan: {x}. Esas vigilancias se pausan.'), { x: rs }), { titulo: t('¿Quitar el correo?'), confirmText: t('Quitar'), peligro: true }))) return;
+          if (!(await global.confirmar(fill(t('La usan: {x}. Esas automatizaciones se pausan.'), { x: rs }), { titulo: t('¿Quitar el correo?'), confirmText: t('Quitar'), peligro: true }))) return;
           try { await C.api(`/api/correo/conexiones/${encodeURIComponent(id)}?forzar=1`, { method: 'DELETE' }); } catch (e2) { C.toast(e2.message, 'error'); return; }
         }
         pintar(); C.repintar();
@@ -703,7 +647,7 @@
   }
 
   global.JarvisAgentesRutinas = {
-    init, cargar, datos, conexiones, htmlActividad, htmlTarjetaCreada, accion, hoja, historial,
+    init, cargar, datos, conexiones, htmlSeccion, htmlTarjetaCreada, accion, hoja, historial,
     ejecutar, silenciar, conectarCorreo, listaCorreos, evento, revisarSilencios,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

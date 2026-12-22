@@ -197,19 +197,19 @@ function _temaXterm() {
   const css = getComputedStyle(document.documentElement);
   const tok = (n, fb) => (css.getPropertyValue(n) || '').trim() || fb;
   _xtermTheme = {
-    background:          tok('--ob-bg-terminal', '#141416'),
-    foreground:          tok('--ob-term-fg',     '#d6d6db'),
-    cursor:              tok('--ob-term-cursor', '#ededf0'),
-    cursorAccent:        tok('--ob-bg-terminal', '#141416'),
+    background:          tok('--ob-bg-terminal', '#0d0f12'),
+    foreground:          tok('--ob-term-fg',     '#d8dbdf'),
+    cursor:              tok('--ob-term-cursor', '#f4f5f7'),
+    cursorAccent:        tok('--ob-bg-terminal', '#0d0f12'),
     selectionBackground: tok('--ob-term-sel',    'rgba(51, 111, 230, 0.32)'),
-    black:   tok('--ob-term-black',   '#26262b'), brightBlack:   tok('--ob-term-black-b',   '#7c7c87'),
+    black:   tok('--ob-term-black',   '#24282d'), brightBlack:   tok('--ob-term-black-b',   '#7f868e'),
     red:     tok('--ob-term-red',     '#f0645a'), brightRed:     tok('--ob-term-red-b',     '#ff7b72'),
     green:   tok('--ob-term-green',   '#3ecf8e'), brightGreen:   tok('--ob-term-green-b',   '#56d9a0'),
     yellow:  tok('--ob-term-yellow',  '#e5b454'), brightYellow:  tok('--ob-term-yellow-b',  '#f2c66d'),
     blue:    tok('--ob-term-blue',    '#5c9cff'), brightBlue:    tok('--ob-term-blue-b',    '#79b0ff'),
     magenta: tok('--ob-term-magenta', '#c38bf5'), brightMagenta: tok('--ob-term-magenta-b', '#d4a5ff'),
     cyan:    tok('--ob-term-cyan',    '#4fc4d9'), brightCyan:    tok('--ob-term-cyan-b',    '#6fd6e8'),
-    white:   tok('--ob-term-white',   '#c8c8ce'), brightWhite:   tok('--ob-term-white-b',   '#ededf0'),
+    white:   tok('--ob-term-white',   '#c8ccd1'), brightWhite:   tok('--ob-term-white-b',   '#f4f5f7'),
   };
   return _xtermTheme;
 }
@@ -292,6 +292,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // Se resetea a 0 cuando llega el primer dato (conexión sana) para que una caída
   // posterior vuelva a tener sus 3 intentos. Ver onclose más abajo.
   let _autoIntento = intentoAuto;
+  window.TerminalAttach?.entrada?.admitir(terminalId);
 
   // Links clickeables: OSC 8 (hyperlinks explícitos de gh/eza/ls --hyperlink) por el
   // linkHandler, y URLs de texto plano (http://localhost:5xxx que escupen los agentes)
@@ -303,7 +304,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // En alt-screen el mouse va a la app (claude) → los links viven en buffer normal.
   const _abrirLink = (uri) => {
     try {
-      const local = window.WebPreview?._pure?.linkAlPreview?.(uri, location.origin);
+      const local = window.TerminalLinks?.linkAlPreview?.(uri, location.origin);
       if (local && window.JarvisDock?.open) {
         window.WebPreview.init?.(document.getElementById('jw-pane-preview'));
         window.JarvisDock.open('preview');
@@ -693,9 +694,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
         // Backspace sin soltar — Ctrl+Backspace armado también borra todo.
         e.preventDefault();
         term.clearSelection();
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'input', data: _SEQ_BORRAR_INPUT }));
-        }
+        _mandarEntrada(terminalId, ws, _SEQ_BORRAR_INPUT);
         return false;
       } else {
         const esCopy  = e.ctrlKey && !e.altKey && !e.metaKey
@@ -721,7 +720,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
         return false;
       }
       if (e.code === 'KeyV' || e.key === 'V' || e.key === 'v') {
-        _pasteDesdeClipboard(ws, term);
+        _pasteDesdeClipboard(terminalId, term);
         e.preventDefault();
         return false;
       }
@@ -784,16 +783,11 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     if (isEnterKey && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       e.stopPropagation();
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        const tipo = document.getElementById(`ia-logo-${terminalId}`)?.dataset.tipo || tipoIa;
-        // bash en modo no-readline (algún heredoc raro) podría no respetar
-        // bracketed paste, mantenemos \x16\x0a (Ctrl+V + LF) que readline
-        // entiende como quoted-insert. Para TUIs, bracketed paste universal.
-        const seq = tipo === 'manual'
-          ? '\x16\x0a'
-          : '\x1b[200~\r\x1b[201~';
-        ws.send(JSON.stringify({ type: 'input', data: seq }));
-      }
+      const tipo = document.getElementById(`ia-logo-${terminalId}`)?.dataset.tipo || tipoIa;
+      // bash en modo no-readline (algún heredoc raro) podría no respetar
+      // bracketed paste, mantenemos \x16\x0a (Ctrl+V + LF) que readline
+      // entiende como quoted-insert. Para TUIs, bracketed paste universal.
+      _mandarEntrada(terminalId, ws, tipo === 'manual' ? '\x16\x0a' : '\x1b[200~\r\x1b[201~');
       return false;
     }
 
@@ -983,11 +977,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     e.preventDefault();
     _ocultarDrop();
 
-    const enviar = txt => {
-      if (txt && ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'input', data: txt }));
-      }
-    };
+    const enviar = txt => { if (txt) _mandarEntrada(terminalId, ws, txt); };
 
     // 1) Imagen o video: subir al backend → recibir ruta absoluta → pegar la ruta
     const TD = window.TerminalDrop;
@@ -1050,7 +1040,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     //    interpretes como comandos". Sin markers, Claude Code queda en
     //    "Pasting..." esperando un final que nunca llega.
     if (plan.accion === 'texto') {
-      _enviarTextoConBracketedPaste(texto, ws, term);
+      _enviarTextoConBracketedPaste(texto, terminalId, term);
       term.scrollToBottom();
       return;
     }
@@ -1064,7 +1054,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       if (!file) throw new Error('clipboard sin archivo');
       const filename = TP.nombreImagenPegada({ nombre: file.name, mime: file.type, ts: Date.now() });
       const path = await _subirImagenTerminal(file, terminalId, filename);
-      _enviarTextoConBracketedPaste(path, ws, term);
+      _enviarTextoConBracketedPaste(path, terminalId, term);
       term.scrollToBottom();
     } catch (err) {
       // Red de seguridad: en agentes la imagen sigue en el clipboard del OS
@@ -1084,7 +1074,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   _on(container, 'contextmenu', e => {
     if (e.ctrlKey) return;
     e.preventDefault();
-    _mostrarMenuContextual(e.clientX, e.clientY, term, ws);
+    _menuContextual({ x: e.clientX, y: e.clientY }, term, terminalId);
   });
 
   // (NO hay copy-on-select — pedido del usuario 2026-06-11: seleccionar con
@@ -1145,6 +1135,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       // Estado inicial de visibilidad para el watermark adaptativo del flow
       // control (el backend arranca conservador/oculto hasta que se lo decimos).
       try { ws.send(JSON.stringify({ type: 'visible', v: document.visibilityState === 'visible' })); } catch (_) {}
+      for (const d of window.TerminalAttach?.entrada?.tomar(terminalId) || []) _mandarEntrada(terminalId, ws, d);
 
       // El CLI lo lanza el BACKEND al crear la sesión tmux, como PROGRAMA del pane
       // (sin eco — ver _crear_sesion_tmux). El front YA NO lo tipea: hacerlo (a)
@@ -1467,6 +1458,16 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // (definido abajo) ya existe cuando _abrirWS() corre. Ver [[tmux-size-clamping]].
   (function _fitYAbrir(intentos) {
     requestAnimationFrame(() => {
+      // Card oculta (Foco muestra otra): no hay nada que medir. Nace con el tamaño
+      // de la que se ve — al mostrarla no hace falta ni un resize.
+      if (_modoChico(container)) {
+        const m = window.JarvisVista?.medida?.();
+        if (m || intentos <= 0) {
+          if (m) { try { term.resize(m.cols, m.rows); } catch (_) {} }
+          _abrirEnCola();
+        } else setTimeout(() => _fitYAbrir(intentos - 1), 50);
+        return;
+      }
       let dims = null;
       try { dims = fitAddon.proposeDimensions(); } catch (_) {}
       if (dims && dims.cols >= 20 && dims.rows >= 5) {
@@ -1513,8 +1514,8 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
           if (n > 0) { try { term.write(`\x1b[${n}D\x1b[K`); } catch (_) {} }
         }
       }
-      ws.send(JSON.stringify({ type: 'input', data }));
     }
+    _mandarEntrada(terminalId, ws, data);
     term.scrollToBottom();
   });
 
@@ -1589,6 +1590,7 @@ function desconectarTerminal(terminalId) {
 // mensaje ANSI "⚠ Sesión desconectada". tmux sigue vivo: reconectar es
 // destruir la instancia xterm local y volver a crear el attach.
 function _mostrarOverlayReconexion(container, terminalId, tipoIa) {
+  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
   if (!container.isConnected) return; // la card ya no está en el DOM
   container.querySelector('.term-reconnect')?.remove();
   const ov = document.createElement('div');
@@ -1617,6 +1619,7 @@ function _mostrarOverlayReconexion(container, terminalId, tipoIa) {
 // un ping-pong de desplazamientos entre las dos vistas. "Retomar acá" reconecta
 // (y desplaza a la otra). Reusa el patrón/estilos del overlay de reconexión.
 function _mostrarOverlayDesplazado(container, terminalId, tipoIa) {
+  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
   if (!container.isConnected) return;
   container.querySelector('.term-reconnect')?.remove();
   const ov = document.createElement('div');
@@ -1644,6 +1647,7 @@ function _mostrarOverlayDesplazado(container, terminalId, tipoIa) {
 // overlay de reconexión promete "tu agente sigue trabajando", y acá sería
 // mentira: mandaba al usuario a apretar un botón que no podía funcionar nunca.
 function _mostrarOverlayTerminada(container, terminalId) {
+  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
   if (!container.isConnected) return;
   container.querySelector('.term-reconnect')?.remove();
   const ov = document.createElement('div');
@@ -1668,14 +1672,14 @@ function _mostrarOverlayTerminada(container, terminalId) {
 }
 
 /**
- * Sana TODAS las terminales vivas con el contrato de refresh (2026-07-02):
+ * Sana las terminales vivas (o solo `id`) con el contrato de refresh:
  * term.reset() (pantalla + parser + scrollback local limpios) + {'type':'refresh'}
  * → el backend re-captura el pane y manda un SEED completo (pantalla + scrollback
- * de tmux + cursor + modos). Es el "F5 sin F5" real: lo usa el botón de reset de
- * terminales (workspace.js) para que resetear ARREGLE la vista, no solo el layout.
+ * de tmux + cursor + modos). Es el "F5 sin F5" real: «Reconectar» del menú ⋯.
  */
-function sanearTerminales() {
-  for (const inst of terminales.values()) {
+function sanearTerminales(id) {
+  for (const [tid, inst] of terminales) {
+    if (id !== undefined && String(tid) !== String(id)) continue;
     const s = inst.ws;
     if (!s || s.readyState !== WebSocket.OPEN) continue;
     try { inst.term.reset(); } catch (_) {}
@@ -1888,6 +1892,8 @@ function refitTerminal(terminalId, force = false) {
   // al final mandamos UN solo resize idempotente. La fuente es FIJA — un solo fit,
   // sin doble-fit ni escalado (ver el comentario de política arriba de _modoChico).
   inst._suppressResize = true;
+  const buf = inst.term.buffer.active, vista = cont.querySelector('.xterm-viewport');
+  const alFinal = buf.viewportY >= buf.baseY || (vista && vista.scrollTop + vista.clientHeight >= vista.scrollHeight - 2);
   try {
     _fitReal(inst.term, cont, inst.fitAddon);
     inst._lastFitW = W; inst._lastFitH = H;   // contabilidad del dedupe (solo con fit OK)
@@ -1895,6 +1901,14 @@ function refitTerminal(terminalId, force = false) {
   } finally {
     inst._suppressResize = false;
   }
+  // Estaba al final → sigue al final. Cuando la card crece, el navegador recorta el
+  // scroll ANTES de este fit y xterm lo lee como «la persona subió a leer»: la vista
+  // quedaba clavada a mitad del historial (por eso se mira también el scroll del DOM).
+  if (alFinal) for (const ms of [40, 160]) setTimeout(() => {
+    if (inst._cerrando) return;
+    try { inst.term._core._bufferService.isUserScrolling = false; } catch (_) {}
+    inst.term.scrollToBottom();
+  }, ms);
 
   // UN solo resize final, IDEMPOTENTE (no re-mandar si cols/rows no cambiaron → colapsa
   // refits redundantes) e INMEDIATO. El throttle de 150ms que vivía acá se ELIMINÓ
@@ -2124,8 +2138,16 @@ async function _subirImagenTerminal(file, terminalId, filename) {
   return (await resp.json()).path;
 }
 
-function _enviarTextoConBracketedPaste(texto, ws, term) {
-  if (!texto || !ws || ws.readyState !== WebSocket.OPEN) return;
+// Lo que el usuario escribe o pega, hacia el pane. Con el socket todavía cerrado
+// (la card ya se ve, el attach no terminó, o una reconexión en curso) espera en
+// attach-queue.js y sale en orden al abrir: antes se perdía.
+function _mandarEntrada(terminalId, ws, data) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'input', data }));
+  else if (!ES_OBSERVADOR) window.TerminalAttach?.entrada?.guardar(terminalId, data);
+}
+
+function _enviarTextoConBracketedPaste(texto, terminalId, term) {
+  if (!texto) return;
   // Los marcadores solo si la app del pane los pidió (term._jvEnvolverPaste,
   // ver crearTerminal): sin eso, una contraseña pegada en sudo/ssh llegaba
   // como "^[[200~clave^[[201~". Saneo de marcadores embebidos y normalización
@@ -2134,66 +2156,41 @@ function _enviarTextoConBracketedPaste(texto, ws, term) {
   const data = window.TerminalPaste?.prepararPaste
     ? window.TerminalPaste.prepararPaste(texto, envolver)
     : '\x1b[200~' + texto.replace(/\r?\n/g, '\r').replace(/\x1b\[20[01]~/g, '') + '\x1b[201~';
-  ws.send(JSON.stringify({ type: 'input', data }));
+  _mandarEntrada(terminalId, terminales.get(terminalId)?.ws, data);
 }
 
-async function _pasteDesdeClipboard(ws, term) {
+async function _pasteDesdeClipboard(terminalId, term) {
   try {
     const texto = await navigator.clipboard.readText();
-    _enviarTextoConBracketedPaste(texto, ws, term);
+    _enviarTextoConBracketedPaste(texto, terminalId, term);
   } catch (_) {
     // El browser puede negar readText() si la pestaña no tiene foco;
     // silencioso, el usuario puede usar Ctrl+V tradicional como fallback.
   }
 }
 
-function _cerrarMenuContextual() {
-  document.querySelectorAll('.term-ctxmenu').forEach(m => {
-    if (m._desarmarCierre) m._desarmarCierre();
-    m.remove();
-  });
+// Click derecho: el menú de siempre (shared/ui.js). Al cerrarse devuelve el foco a
+// la terminal, y recién ahí corre la acción.
+function _menuContextual(punto, term, terminalId) {
+  window.ui?.menu?.(punto, [
+    { label: _termT('Copiar'), icon: 'copy', kbd: 'Ctrl C', disabled: !term.hasSelection(), onSelect: () => _copiarSeleccion(term) },
+    { label: _termT('Pegar'), icon: 'download', kbd: 'Ctrl V', onSelect: () => _pasteDesdeClipboard(terminalId, term) },
+    { label: _termT('Seleccionar todo'), icon: 'list-checks', onSelect: () => term.selectAll() },
+    '-',
+    { label: _termT('Limpiar pantalla'), icon: 'trash', onSelect: () => term.clear() },
+  ]);
 }
 
-function _mostrarMenuContextual(x, y, term, ws, copiar) {
-  _cerrarMenuContextual();
-  const tieneSeleccion = term.hasSelection();
-  const menu = document.createElement('div');
-  menu.className = 'term-ctxmenu';
-  menu.innerHTML = `
-    <button class="term-ctxmenu-item" data-action="copy" ${tieneSeleccion ? '' : 'disabled'}>Copiar</button>
-    <button class="term-ctxmenu-item" data-action="paste">Pegar</button>
-    <button class="term-ctxmenu-item" data-action="select-all">Seleccionar todo</button>
-    <button class="term-ctxmenu-item term-ctxmenu-sep" data-action="clear">Limpiar</button>
-  `;
-  document.body.appendChild(menu);
-
-  // Posicionar evitando que se salga del viewport. x/y llegan del evento (píxeles
-  // de PANTALLA) y left/top se escriben en píxeles CSS, que la Escala vuelve a
-  // multiplicar: sin traducir, a 125% el menú aparecía 25% más abajo y a la derecha
-  // del click. El viewport útil también se mide en px CSS.
-  const z = window.JarvisEscala?.zoom?.() || 1;
-  const { offsetWidth: mw, offsetHeight: mh } = menu;
-  const px = Math.min(x / z, (window.innerWidth  / z) - mw - 4);
-  const py = Math.min(y / z, (window.innerHeight / z) - mh - 4);
-  menu.style.left = `${px}px`;
-  menu.style.top  = `${py}px`;
-
-  menu.addEventListener('click', async ev => {
-    const btn = ev.target.closest('.term-ctxmenu-item');
-    if (!btn || btn.disabled) return;
-    const action = btn.dataset.action;
-    if (action === 'copy')       (copiar ? copiar() : _copiarSeleccion(term));
-    if (action === 'paste')      await _pasteDesdeClipboard(ws, term);
-    if (action === 'select-all') term.selectAll();
-    if (action === 'clear')      term.clear();
-    _cerrarMenuContextual();
-  });
-
-  // Cerrar al mousedown afuera o Escape — listeners PERSISTENTES hasta que
-  // el menú muera ({once:true} se consumía con un mousedown que no cerraba y
-  // el menú quedaba clavado; ver terminal-ctxmenu.js). Armar acá es seguro:
-  // el mousedown del click derecho que abre ya pasó (contextmenu llega después).
-  if (window.TerminalCtxmenu) {
-    menu._desarmarCierre = window.TerminalCtxmenu.armarCierre(document, menu, _cerrarMenuContextual);
-  }
+/**
+ * Pega un texto en el prompt de una terminal SIN enviarlo (lo usa «Mandar al
+ * agente» del navegador). Mismo camino que Ctrl+V. false = no está conectada.
+ */
+function pegarEnTerminal(terminalId, texto) {
+  const inst = terminales.get(Number(terminalId));
+  if (!inst || !inst.ws || inst.ws.readyState !== WebSocket.OPEN) return false;
+  _enviarTextoConBracketedPaste(texto, Number(terminalId), inst.term);
+  inst.term.scrollToBottom();
+  return true;
 }
+window.pegarEnTerminal = pegarEnTerminal;
+window.subirImagenTerminal = _subirImagenTerminal;

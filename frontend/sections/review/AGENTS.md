@@ -1,35 +1,24 @@
-# sections/review/ — Review (dock tab)
+# sections/review/ — «Cambios» (dock tab)
 
-Uncommitted changes grouped by agent, the diff of the selected file, and a commit of an
-explicit selection (never `git add -A`).
+The changed files grouped by the agent that wrote them, each diff right under its file,
+comments on lines, and discarding with undo. It does NOT commit: «Publicar» opens the
+dialog of `sections/publicar/`.
 
-- **Files:** `review.js` (DOM), `review.css`, `review-grupos.js` (pure: artifacts group,
-  `+N −M` text, the group checkbox state — Node tests in `__tests__/`).
-- **Public global:** `window.JarvisReview` = `init(pid)`, `onProjectChanged(pid)`,
-  `mostrarEnPane()` (dock `onTabShown('review')`), `verArchivo(path)`.
-- **Endpoints:** `GET /api/projects/{id}/review` + `/review/by-agent` (12 s poll while
-  visible and the commit message is empty), `/review/file?path=` (Monaco diff; text
-  fallback), `POST /review/commit` (with `agente` when the selection is one agent's →
-  hunk commit), `/review/revert` (confirm + Undo toast → `/review/deshacer`), `/review/pr`.
-- **Look (2026-12):** header «Cambios» + counts (`+`/`−` are the only color) · branch +
-  last commit line · filter `.input--sm` · groups with a native `.check` (indeterminate on
-  a partial selection) · 28 px file rows (status letter, mono path, stat, open-in-editor
-  `.btn-icon--sm` on hover) · commit bar: message, discard icon, ink «Commit (n)». The
-  «updated N s ago» text lives in the refresh button's tooltip. Rows are keyboard
-  reachable (↑ ↓, Space selects, Enter opens the diff). Below 560 px (container query)
-  list and diff stack.
-- Strings use the file's `_L(es, en)` helper (no dictionary entries needed); the
-  router's user-facing errors go through `idioma_ui.L()`.
-- **Grouping by agent** (`routers/review.py`): live owners from agent_live (the
-  anti-collision lock, 10 min TTL) **plus** the first writer of every other file from the
-  provenance ledger, active terminals only (`duenos_con_libro`) — a FINISHED agent keeps
-  its group. Both are in memory: after a server restart everything is «Sin atribuir»
-  until agents write again. A new folder is one porcelain row («web/»); when an owner
-  wrote inside it, it is listed file by file (`expandir_carpetas_untracked`) and
-  `_untracked()` knows both granularities (commit / discard of `web/index.html` work).
-  Those files are only in `/by-agent`: `_statDe` takes their status and `+N −M` from
-  there (`JarvisReviewGrupos.statDeEntrada`).
-- Paths shown right-aligned (`direction: rtl` ellipsis) get `&lrm;` on BOTH ends — a trailing `/` of an
-  untracked folder otherwise jumps to the front («/.jarvis»).
-- A commit git refuses (hook, no `user.name/email`) unstages what the Review staged; the no-identity case
-  returns one sentence with the two `git config` commands (`review._error_commit`).
+- **Files:** `review.js` (DOM), `review.css`, `review-pure.js` (unified diff → numbered lines, who
+  gets each comment — Node tests in `__tests__/`).
+- **Public global:** `window.JarvisReview` = `init(pid)`, `onProjectChanged(pid)` (it also moves
+  `JarvisPublicar`), `mostrarEnPane()`, `verArchivo(path)`.
+- **No poll of its own:** `JarvisPublicar.alCambiar` hands the state every 10 s; the list is read
+  again only when its `huella` (mtime+size of every changed file) moves. A repaint keeps the open
+  diffs, the comment being written and the focus.
+- **Endpoints** (`routers/review.py`): `GET /review` (groups `ag<tid>` · `otros` · `pr:<branch>` ·
+  `gen`; +N −M; `tambien` = other agents that wrote there; `secreto` = by its name it holds keys) ·
+  `GET /review/diff?path=` (one file; `protegido` for secrets) · `POST /review/comentar` ·
+  `/review/ignorar` (a new file → `.gitignore`) · `/review/revert` + `/review/deshacer`.
+- **Comments** live in localStorage `jarvis.cambios.notas.<pid>` until they are delivered: to the
+  author of each file by default. The server refuses (with the reason) when that CLI isn't at its
+  input prompt; nothing is lost then.
+- One line-number column under 480 px (container query), old + new above it.
+- **Who wrote what** (`routers/review.py`): live owners from agent_live (the anti-collision lock,
+  10 min TTL) plus the first writer of every other file from the provenance ledger and
+  `core/autoria`, active terminals only: a FINISHED agent keeps its group.

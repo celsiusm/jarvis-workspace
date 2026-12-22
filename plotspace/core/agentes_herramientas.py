@@ -2,16 +2,16 @@
 
   permiso             el CLI la llama ANTES de cada acción (--permission-prompt-tool):
                       decide sola o muestra la tarjeta «Permitir / Denegar» en el chat
-  navegador_*         su navegador propio (core/agentes_pc.NavegadorAgente)
-  pantalla_*          la computadora de la persona (sólo si está encendida y hay backend)
-  escritorio_*        su escritorio virtual propio (core/agentes_escritorio, Xvfb)
+  navegador_*         su navegador, con precisión (core/agentes_pc.NavegadorAgente)
+  escritorio_*        la pantalla entera de su computadora (core/agentes_escritorio)
+  pull_requests       los pull requests de sus proyectos (core/agentes_pr, sólo lectura)
   proyectos_ver · terminal_tarea · terminal_estado
                       pasarle tareas a terminales de Jarvis (core/agentes_delegar)
   recordar / olvidar  su memoria (se le inyecta en cada turno)
   pedir_a_agente      le pide algo a otro agente y espera su respuesta
 
 `catalogo(agente)` arma la lista que ve el CLI — sólo con las PARTES de «Esta
-computadora» que están prendidas (core/agentes_computadora); `llamar(motor,
+máquina» que están prendidas (core/agentes_computadora); `llamar(motor,
 agente, …)` ejecuta y devuelve un resultado MCP ({content: [...], isError}).
 """
 import json
@@ -22,8 +22,9 @@ from plotspace.core import agentes_delegar as DEL
 from plotspace.core import agentes_escritorio as ESC
 from plotspace.core import agentes_flujo as F
 from plotspace.core import rutinas_herramientas as RH      # rutina_* · correo_* (core/rutinas_herramientas.py)
-from plotspace.core import agentes_pc as PC
-from plotspace.core.agentes_pc import backend_pantalla, computadoras
+from plotspace.core import agentes_pr as PR
+from plotspace.core import agentes_vista as VI
+from plotspace.core.agentes_pc import computadoras
 
 _MOTIVO = {'type': 'string', 'description': 'Por qué lo hacés, en una línea (se muestra si hay que pedir permiso).'}
 
@@ -58,23 +59,6 @@ NAVEGADOR = [
         'motivo': _MOTIVO}, ['accion']),
 ]
 
-PANTALLA = [
-    _t('pantalla_ver', 'Captura la pantalla de la computadora de la persona (achicada). Las coordenadas de las '
-       'otras herramientas son las de ESTA captura.', {'motivo': _MOTIVO}),
-    _t('pantalla_click', 'Clic en la pantalla de la persona, en coordenadas de la última captura.',
-       {'x': {'type': 'number'}, 'y': {'type': 'number'},
-        'boton': {'type': 'string', 'enum': ['izquierdo', 'derecho', 'medio']},
-        'doble': {'type': 'boolean'}, 'motivo': _MOTIVO}, ['x', 'y']),
-    _t('pantalla_escribir', 'Escribe texto donde esté el foco en la computadora de la persona.',
-       {'texto': {'type': 'string'}, 'motivo': _MOTIVO}, ['texto']),
-    _t('pantalla_tecla', 'Aprieta una tecla o combinación en la computadora de la persona (enter, ctrl+c, alt+tab…).',
-       {'tecla': {'type': 'string'}, 'motivo': _MOTIVO}, ['tecla']),
-    _t('pantalla_scroll', 'Scrollea en un punto de la pantalla.',
-       {'x': {'type': 'number'}, 'y': {'type': 'number'},
-        'direccion': {'type': 'string', 'enum': ['abajo', 'arriba']}, 'cantidad': {'type': 'integer'},
-        'motivo': _MOTIVO}, ['x', 'y']),
-]
-
 PROPIAS = [
     _t('permiso', 'Uso interno de Jarvis (permisos).', {'tool_name': {'type': 'string'}, 'input': {'type': 'object'}}),
     _t('recordar', 'Guarda un dato que la persona te pidió recordar (lo vas a ver en cada conversación).',
@@ -86,25 +70,19 @@ PROPIAS = [
 
 
 def catalogo(agente: dict) -> list:
-    tools = list(PROPIAS) + RH.catalogo(agente)
-    if C.parte_activa('navegador'):
+    tools = list(PROPIAS) + RH.catalogo(agente) + PR.catalogo(agente)
+    if C.parte_activa('computadora'):
         tools += NAVEGADOR
-    if agente.get('computadora') and C.parte_activa('pantalla') and backend_pantalla():
-        tools += PANTALLA
-    if C.disponible('escritorio'):
-        tools += ESC.HERRAMIENTAS
+        if ESC.escritorios.disponible():
+            tools += ESC.HERRAMIENTAS
     if C.disponible('terminales'):
-        tools += DEL.HERRAMIENTAS
+        tools += DEL.catalogo(agente)
     return tools
 
 
 def _parte_de(nombre: str):
-    if nombre.startswith('navegador_'):
-        return 'navegador'
-    if nombre.startswith('pantalla_'):
-        return 'pantalla'
-    if nombre in ESC.NOMBRES:
-        return 'escritorio'
+    if nombre.startswith('navegador_') or nombre in ESC.NOMBRES:
+        return 'computadora'
     if nombre in DEL.NOMBRES:
         return 'terminales'
     return None
@@ -126,6 +104,27 @@ def _imagen(b64: str, texto: str = '') -> dict:
 
 _ACTUAN = {'navegador_click', 'navegador_escribir', 'navegador_tecla', 'navegador_abrir',
            'navegador_scroll', 'navegador_atras', 'navegador_dialogo'}
+
+
+async def _esperar_control(motor, aid: int):
+    """La persona tiene el control: la acción ESPERA a que lo devuelva. None = seguir."""
+    ctl = VI.de(aid)[1]
+    if not ctl.de_la_persona():
+        return None
+    await motor.espera_control(aid, 'computadora', True)
+    try:
+        r = await ctl.esperar()
+    finally:
+        await motor.espera_control(aid, 'computadora', False, quien=ctl.quien)
+    if r['sigue']:
+        return _texto(f'La persona tiene el control de tu computadora y no te lo devolvió en {int(VI.ESPERA_CONTROL_S)} s. '
+                      'No actúes: probá más tarde o preguntale.', True)
+    if r['cambio']:
+        nav = computadoras.navs.get(aid)
+        donde = f' Tu navegador está en {nav._url()}.' if nav and nav.abierto else ''
+        return _texto(f'La persona usó tu computadora mientras la tenía.{donde} No hice nada: mirá cómo quedó '
+                      '(navegador_ver o escritorio_ver) y seguí desde ahí.')
+    return None
 
 
 async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
@@ -151,25 +150,16 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
 
         parte = _parte_de(nombre)
         if parte and not C.parte_activa(parte):
-            return _texto('La persona apagó esa parte de la computadora (⚙ → Computadora).', True)
+            return _texto('La persona apagó eso para los agentes (⚙ → Agentes).', True)
+
+        if nombre in _ACTUAN or (nombre in ESC.NOMBRES and nombre != 'escritorio_ver'):
+            espera = await _esperar_control(motor, aid)
+            if espera:
+                return espera
 
         if nombre.startswith('navegador_'):
             nav = computadoras.nav(aid)
-            if nombre in _ACTUAN and nav.persona_tiene_control():
-                # Como OpenBot: la acción ESPERA a que la persona devuelva el control.
-                await motor.espera_control(aid, 'navegador', True)
-                try:
-                    r = await nav.esperar_control()
-                finally:
-                    await motor.espera_control(aid, 'navegador', False, quien=nav.control)
-                if r['sigue']:
-                    return _texto(f'La persona tiene el control de tu navegador y no te lo devolvió en '
-                                  f'{int(PC.ESPERA_CONTROL_S)} s. No actúes: probá más tarde o preguntale.', True)
-                if r['cambio']:
-                    return _texto(f'La persona usó tu navegador mientras lo tenía: ahora está en {r["url"]} — '
-                                  f'«{r["titulo"]}». No hice nada: mirá con navegador_ver y seguí desde ahí.')
-            if not nav.abierto:
-                await computadoras.reservar(aid)
+            await nav.asegurar()
             if nav.dialogo and nombre not in ('navegador_dialogo', 'navegador_pestanas'):
                 return _texto(nav.texto_dialogo(), True)
             if nombre == 'navegador_ver':
@@ -180,35 +170,16 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
                     return _texto(await nav.cerrar_pestana(args['cerrar']))
                 if args.get('usar') is not None:
                     return _texto(await nav.usar_pestana(args['usar']))
-                await nav.asegurar()
                 return _texto(_texto_pestanas(await nav.pestanas()))
             if nombre in _ACTUAN:
                 return _texto(await C.con_recibo(aid, nombre, args, 'navegador', nav.captura,
                                                  lambda: _accion_nav(nav, nombre, args)))
 
-        if nombre.startswith('pantalla_'):
-            if not agente.get('computadora'):
-                return _texto('Este agente no tiene permiso para usar la computadora de la persona.', True)
-            p = computadoras.pantalla
-            if p.parada(aid):
-                return _texto('La persona paró el uso de su pantalla en esta tarea. No la vuelvas a usar: '
-                              'contale qué estabas haciendo y seguí sin ella.', True)
-            if nombre == 'pantalla_ver':
-                img, w, h = await p.capturar()
-                return _imagen(img, f'Captura de {w}×{h}. Usá estas coordenadas.')
-            await p.adquirir(aid, agente.get('nombre') or '')     # mouse y teclado: un agente a la vez
-
-            async def despues():
-                img, _, _ = await p.capturar()
-                return img
-            antes = p.ultima
-            tipo = nombre.split('_', 1)[1]
-            return _texto(await C.con_recibo(aid, nombre, args, 'pantalla',
-                                             _primero_antes(antes, despues), lambda: p.accion(tipo, args)))
-
+        if nombre in PR.NOMBRES:
+            return _texto(await PR.llamar(agente, args))
         if nombre in ESC.NOMBRES:
             return await ESC.llamar(agente, nombre, args)
-        if nombre in DEL.NOMBRES:
+        if nombre in DEL.NOMBRES and DEL.catalogo(agente):
             return await DEL.llamar(agente, nombre, args)
 
         if nombre == 'recordar':
@@ -262,17 +233,3 @@ def _texto_pestanas(pestanas: list) -> str:
         nec = f' [necesita: {p["necesita"]}]' if p.get('necesita') else ''
         lineas.append(f'[{p["n"]}] {p["titulo"] or "(sin título)"} — {p["url"]}{marca}{nec}')
     return '\n'.join(lineas)
-
-
-def _primero_antes(antes, despues):
-    """Captura para el recibo de la pantalla de la persona: la PRIMERA vez
-    (antes) reusa la última que miró el agente — capturar su escritorio cuesta
-    ~1 s en WSL —; la segunda (después) captura de verdad."""
-    estado = {'n': 0}
-
-    async def cap():
-        estado['n'] += 1
-        if estado['n'] == 1:
-            return antes
-        return await despues()
-    return cap

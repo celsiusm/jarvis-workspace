@@ -1,13 +1,13 @@
 """JARVIS — Browser server-side: WebSocket `/ws/browser/{sid}`.
 
-Puente entre el panel del Browser (frontend) y una `Sesion` de Chromium
-(`core/remote_browser.py`). El cliente manda acciones (navegar, mouse, teclado,
-resize) y recibe por el mismo socket los frames del screencast y los cambios de
-URL/título. Ver el módulo del motor para el POR QUÉ y las reglas de seguridad.
+Puente entre el panel del Navegador (frontend) y una `Sesion` de Chromium
+(`core/remote_browser.py`). El cliente manda {t: nav|back|fwd|reload|resize|pausa|
+foto|mouse|wheel|key|texto} y recibe {t: frame|nav|consola|foto|err}. Ver el
+módulo del motor para el POR QUÉ y las reglas de seguridad.
 """
 import asyncio
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket
 
 from plotspace.core import auth as jarvis_auth
 from plotspace.core import remote_browser as rb
@@ -31,43 +31,38 @@ async def ws_browser(websocket: WebSocket, sid: str):
             int(ancho) if ancho and ancho.isdigit() else 1280,
             int(alto) if alto and alto.isdigit() else 800)
     except Exception as e:
-        await websocket.send_json({'t': 'err', 'msg': f'no se pudo abrir el browser: {e}'})
+        await websocket.send_json({'t': 'err', 'codigo': rb.codigo_de_error(e) or 'otro',
+                                   'msg': str(e)[:300], 'comando': getattr(e, 'comando', '')})
         await websocket.close()
         return
 
-    try:
-        await ses.iniciar_screencast()
-    except Exception as e:
-        await websocket.send_json({'t': 'err', 'msg': f'screencast: {e}'})
-
-    fin = asyncio.Event()
-
     async def leer_cliente():
+        # El navegar de una página lenta no puede dejar al mouse/teclado en cola:
+        # cada navegación corre aparte.
+        fondo = set()
         try:
             async for msg in websocket.iter_json():
-                await ses.input(msg)
-        except (WebSocketDisconnect, RuntimeError):
-            pass
+                if not isinstance(msg, dict):
+                    continue
+                if msg.get('t') in ('nav', 'reload', 'back', 'fwd', 'foto'):
+                    t = asyncio.create_task(ses.input(msg))
+                    fondo.add(t)
+                    t.add_done_callback(fondo.discard)
+                else:
+                    await ses.input(msg)
         except Exception:
             pass
         finally:
-            # Marca la desconexión aunque el cliente sólo reciba (nosotros no
-            # mandamos nada): sin esto, con una página quieta el loop se queda
-            # bloqueado en `cola.get()` y la sesión queda viva para siempre.
-            fin.set()
+            ses._push(None)      # despierta a `siguiente()`: el cliente se fue
 
     tarea = asyncio.create_task(leer_cliente())
     try:
-        while not fin.is_set():
-            try:
-                item = await asyncio.wait_for(ses.cola.get(), timeout=0.25)
-            except asyncio.TimeoutError:
-                continue
-            if fin.is_set():
+        await ses.iniciar_screencast()
+        while True:
+            item = await ses.siguiente()
+            if item is None:
                 break
             await websocket.send_json(item)
-    except (WebSocketDisconnect, RuntimeError):
-        pass
     except Exception:
         pass
     finally:

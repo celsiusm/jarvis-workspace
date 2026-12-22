@@ -83,7 +83,7 @@ def test_el_bloque_usa_las_categorias_del_proyecto(tmp_path):
     b = pp.bloque(str(tmp_path))
     assert 'one of `pagos`, `auth`' in b
     pp.asegurar(str(tmp_path))
-    assert '`pagos`' in _leer(tmp_path, 'CLAUDE.md')
+    assert '`pagos`' in _leer(tmp_path, 'AGENTS.md')
 
 
 # ─── La inyección ────────────────────────────────────────────────────────────
@@ -91,9 +91,38 @@ def test_el_bloque_usa_las_categorias_del_proyecto(tmp_path):
 def test_proyecto_nuevo_crea_claude_md_y_agents_md(tmp_path):
     cambiados = pp.asegurar(str(tmp_path))
     assert sorted(cambiados) == ['AGENTS.md', 'CLAUDE.md']
-    for nombre in pp.ARCHIVOS:
-        md = _leer(tmp_path, nombre)
-        assert md == pp.bloque() + '\n'
+    assert _leer(tmp_path, 'AGENTS.md') == pp.bloque() + '\n'
+    assert _leer(tmp_path, 'CLAUDE.md') == '@AGENTS.md\n'   # one source, read by every CLI
+    assert pp.asegurar(str(tmp_path)) == []
+
+
+def test_claude_md_que_importa_agents_md_no_repite_el_bloque(tmp_path):
+    """Claude Code expands `@AGENTS.md`: the block would be loaded twice."""
+    (tmp_path / 'AGENTS.md').write_text('# Rules\n', encoding='utf-8')
+    for importa in ('@AGENTS.md\n', '# App\n\nSee @AGENTS.md\n', '- @./AGENTS.md\n'):
+        (tmp_path / 'CLAUDE.md').write_text(importa, encoding='utf-8')
+        pp.asegurar(str(tmp_path))
+        assert _leer(tmp_path, 'CLAUDE.md') == importa
+        assert _leer(tmp_path, 'AGENTS.md').count(pp.MARKER_START) == 1
+    # a block left from before the import goes away; the rest is untouched
+    (tmp_path / 'CLAUDE.md').write_text(pp.con_bloque('@AGENTS.md\n\nMine\n'), encoding='utf-8')
+    assert pp.asegurar(str(tmp_path)) == ['CLAUDE.md']
+    assert _leer(tmp_path, 'CLAUDE.md') == '@AGENTS.md\n\nMine\n'
+
+
+def test_mencionar_agents_md_no_es_importarlo(tmp_path):
+    for texto in ('Read AGENTS.md first\n', '`@AGENTS.md` is the syntax\n', '```\n@AGENTS.md\n```\n', 'mail me@AGENTS.md\n'):
+        (tmp_path / 'CLAUDE.md').write_text(texto, encoding='utf-8')
+        pp.asegurar(str(tmp_path))
+        assert pp.MARKER_START in _leer(tmp_path, 'CLAUDE.md'), texto
+
+
+def test_claude_md_enlazado_a_agents_md_lleva_un_solo_bloque(tmp_path):
+    (tmp_path / 'AGENTS.md').write_text('# Rules\n', encoding='utf-8')
+    os.symlink('AGENTS.md', tmp_path / 'CLAUDE.md')
+    pp.asegurar(str(tmp_path))
+    assert _leer(tmp_path, 'AGENTS.md').count(pp.MARKER_START) == 1
+    assert os.path.islink(tmp_path / 'CLAUDE.md')
 
 
 def test_quita_los_seis_bloques_viejos_y_deja_uno(tmp_path):

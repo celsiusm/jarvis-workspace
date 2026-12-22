@@ -47,6 +47,18 @@ assert.strictEqual(origenAtributo('Enviar', 'Detener', 'en', D2), 'Detener', 'la
 assert.strictEqual(origenAtributo('Enviar', 'Stop', 'en', D2), 'Stop', 'cambiado ya traducido: no se pisa');
 console.log('origenAtributo ok');
 
+// ── originalHeredado: tip.js moves an already translated title to data-tip ──
+{
+  const { originalHeredado } = _pure;
+  const h = (attr, actual, g) => originalHeredado(attr, actual, g, 'en', D2, []);
+  assert.strictEqual(h('data-tip', 'Send', { title: 'Enviar' }), 'Enviar', 'its original is the title\'s');
+  assert.strictEqual(h('aria-label', 'Send', { title: 'Enviar' }), 'Enviar');
+  assert.strictEqual(h('data-tip', 'Stop', { title: 'Enviar' }), null, 'another text: not inherited');
+  assert.strictEqual(h('data-tip', 'Send', { title: 'Enviar', 'data-tip': 'Mandar' }), null, 'it already has its own');
+  assert.strictEqual(h('data-tip', 'Send', {}), null);
+  assert.strictEqual(h('placeholder', 'Send', { title: 'Enviar' }), null);
+}
+
 // ── Plantillas: claves con {marcadores} traducen textos con valores adentro ──
 {
   const { compilarPlantillas } = _pure;

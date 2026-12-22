@@ -1,18 +1,21 @@
-// JARVIS — lógica pura del sidebar (franja izquierda, rediseño 2026-12).
-// Sin DOM: la usa sections/sidebar/sidebar.js y la testea Node
-// (__tests__/sidebar-pure.test.js). Los textos salen en español y los traduce
-// el `t` que se pasa (JarvisI18n.t) — misma regla que shared/atencion.js.
+// JARVIS — pure logic of the sidebar and the Bandeja (no DOM; used by
+// sections/sidebar/sidebar.js, tested in __tests__/sidebar-pure.test.js).
+// Texts come out in Spanish and go through the `t` passed in (JarvisI18n.t),
+// the same rule as shared/atencion.js.
 //
-// Fuentes:
-//   · agentes  → GET /api/agentes (todas las terminales activas de TODOS los
-//                proyectos: estado, atencion {motivo, detalle, ts}, pregunta
-//                {pregunta, opciones:[{tecla, texto}], yn}).
-//   · actividad→ GET /api/actividad (línea de tiempo: termino / error /
-//                bloqueado / pregunta / cuenta / limite / commit).
-//   · cuentas  → GET /api/cuentas + /api/cuentas/uso (ventanas de uso).
+// Sources:
+//   · agentes   → GET /api/agentes (every live terminal of EVERY project: estado,
+//                 atencion {motivo, detalle, ts}, pregunta {pregunta,
+//                 opciones:[{tecla, texto}], yn}, segundo_plano).
+//   · actividad → GET /api/actividad (what finished: termino / error / bloqueado
+//                 / cuenta / limite, and rutina / correo / pagina of the agents).
+//   · cuentas   → GET /api/cuentas + /api/cuentas/uso (usage windows).
 (function (global) {
   'use strict';
 
+  // One rule for how a terminal is named everywhere (shared/nombre-terminal.js).
+  const NT = global.JarvisNombreTerminal
+    || (typeof require === 'function' ? require('../../shared/nombre-terminal.js') : null);
   const _id = (s) => s;
   const _tr = (t) => (typeof t === 'function' ? t : _id);
   const MIN = 60, HORA = 3600, DIA = 86400;
@@ -22,6 +25,12 @@
   function inicial(nombre) {
     const m = String(nombre || '').match(/[\p{L}\p{N}]/u);
     return m ? m[0].toUpperCase() : '?';
+  }
+
+  /** "max" → "Max", "team_premium" → "Team premium"; '' without a plan. */
+  function nombrePlan(plan) {
+    const s = String(plan ?? '').trim().replace(/[_-]+/g, ' ');
+    return s ? s[0].toUpperCase() + s.slice(1) : '';
   }
 
   // Prioridad del punto de estado: lo que te necesita gana a lo que trabaja.
@@ -59,9 +68,6 @@
   }
 
   // ── Agentes ────────────────────────────────────────────────────────
-  const _TIPOS_SHELL = new Set(['manual', 'shell', 'bash', '']);
-  function esShell(tipo) { return _TIPOS_SHELL.has(String(tipo || '').toLowerCase()); }
-
   /** Motivo de atención de un agente: 'espera'|'bloqueado'|'error'|'limite'|''. */
   function motivoDe(a) {
     if (!a) return '';
@@ -70,16 +76,14 @@
     return '';
   }
 
-  /** Anillo de estado de un agente en Recientes/Agentes. */
-  function anilloDe(a) {
+  /** State dot of a terminal row — ONE visual everywhere: 'work' (spinner) |
+   *  'wait' (amber: needs you) | 'err' (red) | '' (idle: nothing). */
+  function puntoTerminal(a) {
     const m = motivoDe(a);
-    if (m === 'espera') return 'wait';
-    if (m) return 'err';
-    if (!a) return '';
-    if (a.estado === 'caido') return 'err';
-    if (a.estado === 'trabajando' || a.estado === 'arrancando') return 'work';
-    if (a.estado === 'termino') return 'done';
-    return '';
+    if (m) return m === 'espera' ? 'wait' : 'err';
+    const e = a && a.estado;
+    if (e === 'caido') return 'err';
+    return e === 'trabajando' || e === 'arrancando' ? 'work' : '';
   }
 
   /** Marca de tiempo (segundos) del último cambio relevante del agente. */
@@ -107,7 +111,7 @@
   /** Agentes que te necesitan (todas los proyectos), más urgentes primero. */
   function bandeja(agentes, vistos, ahora) {
     return (Array.isArray(agentes) ? agentes : [])
-      .filter((a) => motivoDe(a) && !esVisto(a, vistos))
+      .filter((a) => motivoDe(a) && !a.segundo_plano && !esVisto(a, vistos))
       .sort((x, y) => (_URGENCIA[motivoDe(y)] - _URGENCIA[motivoDe(x)])
         || (finTs(y, ahora) - finTs(x, ahora)));
   }
@@ -150,60 +154,51 @@
     return '';
   }
 
-  /** Qué está haciendo el agente, en una línea (Recientes / Agentes). */
-  function lineaAgente(a, t) {
+  /** The state of a terminal in words (its row's tooltip). '' when idle. */
+  function estadoEnPalabras(a, t) {
     const tr = _tr(t);
-    if (!a) return '';
     const m = motivoDe(a);
-    if (m === 'espera') return (a.pregunta && a.pregunta.pregunta) || tr('Espera tu respuesta');
+    if (m === 'espera') {
+      const q = a.pregunta && a.pregunta.pregunta;
+      return q ? tr('Te pregunta: {m}').replace('{m}', q) : tr('Espera tu respuesta');
+    }
     if (m) return textoProblema(a, t);
-    if (a.estado === 'caido') return tr('El CLI se cerró');
-    if (a.estado === 'trabajando' || a.estado === 'arrancando') {
-      return a.titulo || (a.tarea && a.tarea.texto) || tr('Trabajando…');
-    }
-    if (a.estado === 'termino') return (a.tarea && a.tarea.texto) || a.titulo || tr('Terminó');
-    return a.titulo || (a.tarea && a.tarea.texto) || tr('Esperando una tarea');
+    if (a && a.estado === 'caido') return tr('El CLI se cerró');
+    return puntoTerminal(a) === 'work' ? tr('Trabajando…') : '';
   }
 
-  /** Recientes: agentes de IA (no shells) con algo para mostrar, el más
-   *  reciente primero. `ahora` en segundos. */
-  function recientes(agentes, n, ahora) {
-    const lista = (Array.isArray(agentes) ? agentes : []).filter((a) => !esShell(a.tipo_ia));
-    const peso = (a) => (motivoDe(a) ? 2 : (anilloDe(a) === 'work' ? 1 : 0));
-    return lista
-      .map((a) => ({ a, ts: finTs(a, ahora) }))
-      .sort((x, y) => (peso(y.a) - peso(x.a)) || (y.ts - x.ts) || (Number(y.a.id) - Number(x.a.id)))
-      .slice(0, n || 5)
-      .map((x) => x.a);
-  }
-
-  // ── Actividad ──────────────────────────────────────────────────────
-  const FILTROS = {
-    todo: null,
-    agentes: new Set(['termino', 'pregunta', 'error', 'bloqueado']),
-    commits: new Set(['commit']),
-    cuentas: new Set(['cuenta', 'limite']),
-  };
-  function filtrarActividad(items, filtro) {
-    const f = FILTROS[filtro] || null;
-    const lista = Array.isArray(items) ? items : [];
-    return f ? lista.filter((it) => f.has(it.tipo)) : lista.slice();
-  }
-
-  /** Frase de un ítem de actividad (sin el nombre: lo pinta el DOM en negrita). */
-  function fraseActividad(it, t) {
-    const tr = _tr(t);
+  // ── Bandeja: lo que terminó ────────────────────────────────────────
+  const _ACCION = { termino: 'terminó', error: 'terminó con error', bloqueado: 'se bloqueó', limite: 'se quedó sin cuota' };
+  /** One history entry as a sentence: «Tests» «terminó» · «Escribir tests del
+   *  carrito». `detalle` = what the agent said when closing, else what it was doing. */
+  function fraseHistoria(it, t) {
     const x = it || {};
-    switch (x.tipo) {
-      case 'termino': return x.texto ? tr('terminó: {m}').replace('{m}', x.texto) : tr('terminó su tarea');
-      case 'error': return x.texto ? tr('terminó con error: {m}').replace('{m}', x.texto) : tr('terminó con error');
-      case 'bloqueado': return x.texto ? tr('se bloqueó: {m}').replace('{m}', x.texto) : tr('se bloqueó');
-      case 'pregunta': return x.texto ? tr('preguntó: {m}').replace('{m}', x.texto) : tr('espera tu respuesta');
-      case 'cuenta': return x.texto ? tr('cambió de cuenta: {m}').replace('{m}', x.texto) : tr('cambió de cuenta');
-      case 'limite': return tr('se quedó sin cuota');
-      case 'commit': return x.texto || tr('hizo un commit');
-      default: return x.texto || '';
+    const quien = x.nombre || '';
+    if (_ACCION[x.tipo]) {
+      const haciendo = NT ? NT.partes({ nombre: quien || '·', titulo: x.titulo, tarea: x.tarea }).detalle : (x.titulo || x.tarea || '');
+      return { quien, accion: _tr(t)(_ACCION[x.tipo]), detalle: x.texto || haciendo, mal: x.tipo !== 'termino' };
     }
+    if (x.tipo === 'cuenta') return { quien, accion: x.texto || '', detalle: '', mal: false };
+    return { quien, accion: '', detalle: x.texto || '', mal: false };
+  }
+
+  /** What finished, by day and without repeats: [{dia, items: [{…entry, veces}]}].
+   *  The same thing several times in a day is ONE line (its last time) with a count. */
+  function historia(items, ahora, tzMin) {
+    return porDia(items, ahora, tzMin).map((d) => {
+      const vistos = new Map();
+      const out = [];
+      for (const it of d.items) {
+        const f = fraseHistoria(it);
+        const clave = [it.tipo, it.project_id, it.agente_id || '', f.quien, f.accion, f.detalle].join('\n');
+        const previo = vistos.get(clave);
+        if (previo) { previo.veces++; continue; }
+        const fila = Object.assign({}, it, { veces: 1 });
+        vistos.set(clave, fila);
+        out.push(fila);
+      }
+      return { dia: d.dia, items: out };
+    });
   }
 
   /** Agrupa por día: [{dia: 'hoy'|'ayer'|'YYYY-MM-DD', items}] (más nuevo primero).
@@ -283,20 +278,20 @@
    *  projects never share a hue). */
   function tonoProyecto(i) { return TONOS[((i | 0) % TONOS.length + TONOS.length) % TONOS.length]; }
 
-  /** Quiet status dot of a terminal row: work (spinner) | wait | err | fin | ''. */
-  function puntoTerminal(a) {
-    const anillo = anilloDe(a);
-    if (anillo === 'wait' || anillo === 'err' || anillo === 'work') return anillo;
-    if (anillo === 'done') return 'fin';
-    return '';
-  }
-
-  /** Live terminals of project `pid`, in creation order, as sidebar rows. */
+  /** Live terminals of project `pid`, in creation order, as sidebar rows. The
+   *  ones running in the background (services) are not listed: the top bar has them. */
   function terminalesDe(agentes, pid, t) {
     return (Array.isArray(agentes) ? agentes : [])
-      .filter((a) => a && String(a.project_id) === String(pid))
+      .filter((a) => a && !a.segundo_plano && String(a.project_id) === String(pid))
       .sort((x, y) => Number(x.id) - Number(y.id))
-      .map((a) => ({ id: a.id, nombre: a.nombre, tipo: a.tipo_ia, titulo: a.titulo || '', linea: lineaAgente(a, t), punto: puntoTerminal(a) }));
+      .map((a) => {
+        const p = NT.partes({ nombre: a.nombre, titulo: a.titulo, tarea: a.tarea && a.tarea.texto });
+        const punto = puntoTerminal(a);
+        const que = punto === 'work' && p.detalle ? _tr(t)('Trabajando: {x}').replace('{x}', p.detalle)
+          : (estadoEnPalabras(a, t) || p.detalle);
+        return { id: a.id, tipo: a.tipo_ia, nombre: p.principal, detalle: p.detalle, punto,
+          tip: [p.principal, que].filter(Boolean).join(' — ') };
+      });
   }
 
   /** Persistent agents (bots) that need you: an approval card or action. */
@@ -392,10 +387,10 @@
 
   const pure = {
     nivelesVivos, fusionarTrabajo,
-    inicial, estadoFila, hace, esShell, motivoDe, anilloDe, finTs, esVisto, marcaVisto,
-    bandeja, contarAtencion, respuestasRapidas, aceptaTextoLibre, textoProblema, lineaAgente, recientes,
-    FILTROS, filtrarActividad, fraseActividad, porDia,
-    ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie,
+    inicial, estadoFila, hace, motivoDe, finTs, esVisto, marcaVisto,
+    bandeja, contarAtencion, respuestasRapidas, aceptaTextoLibre, textoProblema, estadoEnPalabras,
+    fraseHistoria, historia, porDia,
+    ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie, nombrePlan,
     TONOS, tonoProyecto, puntoTerminal, terminalesDe, botEspera, bandejaBots, ladoBot, ordenarBots, claseAnillo,
   };
   global.JarvisSidebarPure = pure;

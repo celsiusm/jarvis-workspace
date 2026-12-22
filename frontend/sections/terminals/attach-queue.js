@@ -75,13 +75,51 @@
     return { pedir, listo, cancelar, estado };
   }
 
-  const api = { CONCURRENCIA, TIMEOUT_SLOT_MS, crearCola };
+  // ─── Keys typed before the socket is open ────────────────────────────────────
+  // The card is on screen (and takes the focus) a moment before its WebSocket
+  // opens, and again while an automatic reconnection waits. What is typed then
+  // waits here, in order, one entry per keystroke (joined, an agent would read
+  // "text + Enter" as a paste). Old keys expire: nobody wants a line typed a
+  // minute ago to run by itself.
+  const ENTRADA_VENCE_MS = 30000;
+  const ENTRADA_MAX = 64 * 1024;
+
+  function crearEntrada(opts) {
+    const o = opts || {};
+    const ahora = o.ahora || (() => Date.now());
+    const vence = o.venceMs || ENTRADA_VENCE_MS;
+    const max = o.max || ENTRADA_MAX;
+    const esperan = new Map();      // id → [{data, ts}]
+    const cortadas = new Set();     // ids whose card says "disconnected": typing there is not for later
+    return {
+      /** Keep `data` for when `id` opens. false = not kept (closed for good, or too much). */
+      guardar(id, data) {
+        if (!data || cortadas.has(id)) return false;
+        const l = esperan.get(id) || [];
+        if (l.reduce((n, e) => n + e.data.length, 0) + data.length > max) return false;
+        l.push({ data, ts: ahora() });
+        esperan.set(id, l);
+        return true;
+      },
+      /** What was waiting for `id`, in order; empties it. */
+      tomar(id) {
+        const l = esperan.get(id) || [];
+        esperan.delete(id);
+        return l.filter((e) => ahora() - e.ts <= vence).map((e) => e.data);
+      },
+      cortar(id) { esperan.delete(id); cortadas.add(id); },
+      admitir(id) { cortadas.delete(id); },
+    };
+  }
+
+  const api = { CONCURRENCIA, TIMEOUT_SLOT_MS, crearCola, ENTRADA_VENCE_MS, ENTRADA_MAX, crearEntrada };
   // Instancia compartida del workspace (terminal.js y el overlay del updater la usan).
   const _cola = crearCola();
   api.pedir = (id, fn) => _cola.pedir(id, fn);
   api.listo = (id) => _cola.listo(id);
   api.cancelar = (id) => _cola.cancelar(id);
   api.estado = () => _cola.estado();
+  api.entrada = crearEntrada();
 
   global.TerminalAttach = Object.assign(global.TerminalAttach || {}, api);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

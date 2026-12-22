@@ -62,6 +62,22 @@ def test_install_sh_instala_deps_de_sistema_completas():
         assert paquete in src, f'falta {paquete} en install.sh'
 
 
+def test_install_sh_y_docker_traen_la_computadora_de_los_agentes():
+    """Los mismos paquetes que pide ⚙ → Agentes (core/agentes_aislado.comando_instalar);
+    en install.sh son opcionales: si no se pueden instalar, la instalación sigue."""
+    from plotspace.core.agentes_aislado import comando_instalar
+    from plotspace.core.agentes_escritorio import PAQUETES
+    src, docker = _leer(_SH), _leer(os.path.join(_RAIZ, 'Dockerfile'))
+    todos = (*PAQUETES, 'bubblewrap', 'socat')
+    for gestor in ('apt', 'dnf', 'pacman'):
+        orden = comando_instalar(*todos, which=lambda b, g=gestor: b if b == g else None)
+        nombres = orden.split()[3:]
+        assert ' '.join(nombres) in src, gestor
+    assert all(f'        {p} \\' in docker for p in todos)
+    assert '"${cmd[@]}" || log' in src
+    assert 'pillow' in _leer(os.path.join(_RAIZ, 'plotspace', 'requirements.txt'))
+
+
 def test_install_sh_usa_requirements_completo_no_extras():
     src = _leer(_SH)
     assert 'plotspace/requirements.txt' in src
