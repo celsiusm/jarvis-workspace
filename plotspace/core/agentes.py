@@ -625,6 +625,11 @@ def _anotar_turno(aid, pid: Optional[int]) -> None:
         pass        # sin ficha el turno corre igual
 
 
+def aviso_reinicio() -> str:
+    return L('Jarvis se reinició y esta tarea quedó a la mitad. Escribile «seguí» para que la retome.',
+             'Jarvis restarted and this task was cut halfway. Write “go on” to pick it up.')
+
+
 def cortar_turnos_huerfanos(avisar: bool = True) -> int:
     """Termina los CLI anotados (sólo si son EL mismo proceso) y, con `avisar`, lo dice en
     el chat y borra la ficha. → cuántos seguían vivos."""
@@ -641,19 +646,27 @@ def cortar_turnos_huerfanos(avisar: bool = True) -> int:
             continue
         if avisar and float(d.get('nacio') or 0) > _ARRANQUE:
             continue                                # lo empezó este Jarvis
+        if not avisar and aid in motor._turnos:
+            motor._turnos[aid]['reinicio'] = True   # si alcanza a cerrarse antes, lo dice él
         try:
             p = psutil.Process(int(d['pid']))
             if abs(p.create_time() - float(d['nacio'])) < 1:
+                hijo = p.ppid() == os.getpid()
                 p.kill()
-                psutil.wait_procs([p], timeout=2)
+                if hijo and not avisar:             # el re-exec no hereda quién lo espera: quedaría zombi
+                    try:
+                        os.waitpid(p.pid, 0)
+                    except ChildProcessError:
+                        pass
+                else:
+                    psutil.wait_procs([p], timeout=2)
                 n += 1
         except (psutil.Error, KeyError, TypeError, ValueError):
             pass
         if avisar:
             _anotar_turno(aid, None)
             if obtener(aid):
-                guardar_mensaje(aid, 'aviso', L('Jarvis se reinició y esta tarea quedó a la mitad. Escribile «seguí» para que la retome.',
-                                                'Jarvis restarted and this task was cut halfway. Write “go on” to pick it up.'), estado='error')
+                guardar_mensaje(aid, 'aviso', aviso_reinicio(), estado='error')
     return n
 
 
@@ -1149,6 +1162,9 @@ class Motor:
                     p.update(estado='parado', fin=time.time())
             F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
             estado, texto = 'parado', turno['texto']
+        elif fin is None and turno.get('reinicio'):
+            F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
+            estado, texto = 'error', aviso_reinicio()
         elif fin is None:
             from plotspace.core.orq_cli import diagnosticar
             detalle = ' · '.join(crudo[-3:]) or 'el CLI terminó sin responder'
@@ -1229,7 +1245,7 @@ class Motor:
                     if forzar or time.time() - ultimo_emit >= CADA_S_VIVO:
                         ultimo_emit = time.time()
                         await self._emit({'type': 'agente_turno', 'agente_id': aid, 'turno': self.vivo(aid)})
-                if not hubo and texto_l.strip():
+                if not hubo and texto_l.strip() and not texto_l.lstrip().startswith('{'):     # un evento sin uso no es un error
                     crudo.append(texto_l.strip()[:300])
                     del crudo[:-6]
             await proc.wait()
