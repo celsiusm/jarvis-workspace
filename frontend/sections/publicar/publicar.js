@@ -32,6 +32,7 @@
   let _pid = null, _estado = null, _timer = 0, _tChecks = 0, _tGithub = 0;
   const _oyentes = new Set();
   const _visto = new Map();            // PR number → when this page first saw it
+  const _sinLeer = new Map();          // PR number → why GitHub didn't answer about it
 
   // ── API ─────────────────────────────────────────────────────────────
   async function api(ruta, cuerpo, pid) {
@@ -51,7 +52,7 @@
     const ahora = Date.now();
     for (const p of e.prs || []) {
       if (!_visto.has(p.numero)) _visto.set(p.numero, ahora);
-      p._visto = _visto.get(p.numero); p._ahora = ahora;
+      p._visto = _visto.get(p.numero); p._ahora = ahora; p._falla = _sinLeer.get(p.numero);
     }
     _pintar();
     _programarChecks();
@@ -90,11 +91,11 @@
   }
   async function verPr(numero) {
     const pid = _pid;
-    try {
-      const d = await api(`/pr/${numero}`, undefined, pid);
-      if (d.estado) _poner(d.estado, pid);
-      return d;
-    } catch (e) { return { ok: false, error: { texto: String(e.message || e) } }; }
+    let d;
+    try { d = await api(`/pr/${numero}`, undefined, pid); } catch (e) { d = { ok: false, error: { texto: String(e.message || e) } }; }
+    if (d.ok) _sinLeer.delete(numero); else _sinLeer.set(numero, d.error?.codigo === 'otro' ? T('GitHub no contestó.') : d.error?.texto || '');
+    _poner(d.estado || _estado, pid);
+    return d;
   }
 
   // ── The bar ─────────────────────────────────────────────────────────
@@ -218,7 +219,9 @@
       try { g = await api('/gh?fresco=true'); } catch (_) {}
       if (g?.conectado) {
         refrescar({ github: true, forzar: true });
-        global.toast(T('GitHub quedó conectado'), 'success', 10000, { accion: { texto: T('Seguir'), alHacer: () => abrir({ destino: _estado?.remoto ? undefined : 'subir' }) } });
+        // Its terminal did its job; the last command it runs (`gh auth setup-git`) takes a moment.
+        setTimeout(() => fetch(`/api/terminals/${d.terminal.id}`, { method: 'DELETE' }).catch(() => {}), 2500);
+        global.toast(T('GitHub quedó conectado'), 'success', 60000, { accion: { texto: T('Seguir'), alHacer: () => abrir({ destino: _estado?.remoto ? undefined : 'subir' }) } });
         return;
       }
       if (Date.now() < hasta) _espera = setTimeout(mirar, 4000);

@@ -83,7 +83,10 @@ assert.ok(/repositorio privado tienda/.test(di({ destino: 'subir', e: { remoto: 
 assert.ok(/PR 12 \(rama carrito\)/.test(di({ destino: 'pr', sumar: { rama: 'carrito', numero: 12 } })));
 assert.ok(/actualiza el PR 9/.test(di({ destino: 'pr', e: { en_base: false, rama: 'x', prs: [{ rama: 'x', numero: 9 }] } })));
 assert.ok(/en el navegador/.test(di({ destino: 'pr', ramaNueva: 'x', sinGh: true })));
-assert.strictEqual(P.firmaDe([{ archivos: [{ path: 'b' }] }, { archivos: [{ path: 'a' }] }]), 'a\nb');
+const pend = [{ archivos: [{ path: 'b' }] }, { archivos: [{ path: 'a' }] }];
+assert.ok(P.sigueElMensaje(['a'], pend), 'another file joined: the message stays');
+assert.ok(!P.sigueElMensaje(['a', 'c'], pend), 'one of its files was already saved');
+assert.ok(!P.sigueElMensaje([], pend) && P.sigueElMensaje([], []), 'a message without files is about what is already saved');
 assert.strictEqual(P.verbo({ destino: 'subir', estado: estado(), elegidos: 0 }).t, 'Subir');
 assert.deepStrictEqual(P.verbo({ destino: 'pr', estado: estado(), sumar: { numero: 12 } }), { t: 'Actualizar el PR {n}', v: { n: 12 } });
 

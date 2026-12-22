@@ -454,7 +454,7 @@
   function _fallo(d, t) {
     const er = t.error;
     d.titulo(T('No se pudo completar'));
-    const volver = async () => { if (t.tipo === 'version') { d.pasarA(version); return; } const p = await d.api('/preparar'); if (!d.cerrado) _formulario(d, p, {}); };
+    const volver = async () => { if (t.tipo === 'version') { d.pasarA(version); return; } const p = await d.api('/preparar'); if (!d.cerrado) _formulario(d, p, { destino: t.destino }); };
     const reintentar = (cuerpo) => async (b) => {
       b?.setAttribute('aria-busy', 'true');
       const r = await d.api('/trabajo/reintentar', cuerpo || {}).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));

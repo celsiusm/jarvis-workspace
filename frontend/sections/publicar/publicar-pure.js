@@ -64,9 +64,11 @@
     return `${de}: ${verbo} ${lista}`;
   }
 
-  /** Which changes a draft was about: with others, the message in it is not theirs. */
-  function firmaDe(grupos) {
-    return (grupos || []).flatMap((g) => g.archivos.map((f) => f.path)).sort().join('\n');
+  /** The message somebody wrote still says what these changes are: the files it was
+   *  about (`de`) are all pending. Others may have joined; saved ones take it with them. */
+  function sigueElMensaje(de, grupos) {
+    const hay = new Set((grupos || []).flatMap((g) => g.archivos.map((f) => f.path)));
+    return de?.length ? de.every((p) => hay.has(p)) : !hay.size;
   }
 
   /** The files that start ticked: everything still to publish, except what looks
@@ -180,7 +182,7 @@
     return pendiente ? 20000 : 0;
   }
 
-  const pure = { slugRama, ramaLibre, barra, mensajeDeArchivos, firmaDe, seleccionInicial, deUnClic, excluidos, prQueCorresponde, destinos, destinoInicial,
+  const pure = { slugRama, ramaLibre, barra, mensajeDeArchivos, sigueElMensaje, seleccionInicial, deUnClic, excluidos, prQueCorresponde, destinos, destinoInicial,
     frases, verbo, duracion, esperaChecks };
   global.JarvisPublicarPure = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;

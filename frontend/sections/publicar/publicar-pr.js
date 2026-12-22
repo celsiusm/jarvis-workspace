@@ -48,7 +48,7 @@
       ${mezclado ? '' : `<div class="pbp-checks">${otros.map(_checkHtml).join('')}${
         verBien ? bien.map(_checkHtml).join('')
           : bien.length ? `<button type="button" class="pbp-bien" data-bien>${LUZ.ok()}${esc(bien.length === 1 ? T('1 check bien') : T('{n} checks bien', { n: bien.length }))}</button>` : ''}${
-        checks.length ? '' : `<p class="pbp-nada">${esc(T('Este repositorio no corre checks en los pull requests.'))}</p>`}</div>`}
+        checks.length ? '' : `<p class="pbp-nada">${esc(pr.checks ? T('Este repositorio no corre checks en los pull requests.') : pr._falla ? T('No se pudo leer cómo está: {m}', { m: pr._falla }) : T('Mirando cómo está…'))}</p>`}</div>`}
       <footer class="pbp-f">${mezclado
         ? `<span class="pbp-ok">${LUZ.ok()}${esc(T('Mezclado en {b}', { b: pr.base }))}</span><button type="button" class="btn btn--sm btn--primary" data-traer>${esc(T('Traer lo mezclado'))}</button>`
         : `${pr.por_que ? `<span class="pbp-pq">${esc(pr.por_que)}</span>` : ''}<button type="button" class="btn btn--sm${pr.mezclable && ['ok', 'sin'].includes(pr.resumen) ? ' btn--primary' : ''}" data-mezclar ${pr.mezclable ? '' : 'disabled'}>${esc(T('Mezclar'))}</button>`}
