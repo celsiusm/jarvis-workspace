@@ -1476,7 +1476,11 @@ function renderSidebar() {
   // Cablear eventos (click, contextmenu, drag&drop)
   elSidebarNav.querySelectorAll('.sb-row').forEach(row => {
     const id = row.dataset.id;
-    row.addEventListener('click', (e) => { if (e.target.closest('.sb-chev')) return; _irAProyecto(id); });
+    row.addEventListener('click', (e) => {
+      const mas = e.target.closest('.sb-mas');
+      if (mas) { _sbAbrirContextMenu(mas, id); return; }
+      if (!e.target.closest('.sb-chev')) _irAProyecto(id);
+    });
     row.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _irAProyecto(id); }
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -1486,7 +1490,7 @@ function renderSidebar() {
     });
     row.addEventListener('contextmenu', e => {
       e.preventDefault();
-      _sbAbrirContextMenu(e.clientX, e.clientY, id);
+      _sbAbrirContextMenu({ x: e.clientX, y: e.clientY }, id);
     });
     _sbCablearDragDrop(row);
   });
@@ -1576,8 +1580,8 @@ function _sbLimpiarIndicadores() {
 }
 
 // Project row: hue tile · name · branch (or «sin cuota») · status (amber = needs
-// you, spinner = working, red = error/no quota) · chevron that folds its live
-// terminals (they are painted into the .sb-terms right after it by sidebar.js).
+// you, spinner = working, red = error/no quota) · «⋯» on hover (rename, archive,
+// remove) · chevron that folds its live terminals (they are painted into the .sb-terms right after it by sidebar.js).
 function _sbRowHTML(p, idx) {
   const esActivo  = String(p.id) === String(projectId);
   const archivado = (p.seccion === 'archived');
@@ -1593,6 +1597,7 @@ function _sbRowHTML(p, idx) {
       <span class="sb-row-name">${esc(p.nombre)}</span>
       <span class="sb-row-sub${e.subErr ? ' err' : ''}">${e.sub ? esc(e.sub) : ''}</span>
       <span class="sb-dot${e.dot ? ' ' + e.dot : ''}" aria-hidden="true"></span>
+      <button class="btn-icon btn-icon--sm sb-mas" type="button" tabindex="-1" aria-label="${esc(_sbT('Más acciones'))}" data-tip="${esc(_sbT('Más acciones'))}">${icon('dots-h', 14)}</button>
       <button class="sb-chev" type="button" tabindex="-1" aria-label="${esc(_sbT('Terminales'))}" data-tip="${esc(_sbT('Mostrar u ocultar sus terminales'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
     </div><div class="sb-terms" data-pid="${esc(p.id)}" hidden></div>`;
 }
@@ -1948,13 +1953,13 @@ function _sbAplicarAtencion() {
   });
 }
 
-// ─── Context menu (right-click sobre un proyecto) ─────────────────
+// ─── Project menu (its «⋯» button, or right-click on the row) ─────
 
-function _sbAbrirContextMenu(x, y, projId) {
+function _sbAbrirContextMenu(ancla, projId) {
   const p = _sbProyectos.find(pr => String(pr.id) === String(projId));
   if (!p || !window.ui?.menu) return;
   const run = (accion) => () => _sbEjecutarAccion(accion, projId);
-  window.ui.menu({ x, y }, [
+  window.ui.menu(ancla, [
     { label: _sbT('Abrir'), icon: 'folder', onSelect: () => _irAProyecto(projId) },
     { label: _sbT('Nueva terminal aquí'), icon: 'terminal', onSelect: async () => { await _irAProyecto(projId); _abrirQuickPicker(); } },
     '-',

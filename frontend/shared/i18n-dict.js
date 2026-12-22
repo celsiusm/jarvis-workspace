@@ -2114,3 +2114,24 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "{n} llegó al límite de uso: rotado de {de} a {a}. Sigue solo con la cuenta nueva.": "{n} hit its usage limit: rotated from {de} to {a}. It keeps going on the new account.",
   "{n} cambió de cuenta pero no pudo seguir solo: {m}. Escribile vos.": "{n} switched accounts but couldn't keep going on its own: {m}. Write to it yourself.",
 });
+
+// ── D · Simplificar (2026-12): sidebar, Bandeja, settings, memory, Jarvis chat, dock, palette ──
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  // Sidebar
+  "Más acciones": "More actions",
+  "Bandeja: 1 cosa te espera": "Inbox: 1 thing waiting for you",
+  "Bandeja: {n} cosas te esperan": "Inbox: {n} things waiting for you",
+  "Trabajando: {x}": "Working: {x}",
+  "Te pregunta: {m}": "Asks you: {m}",
+  "Cambiar o conectar cuentas": "Switch or connect accounts",
+  // Bandeja
+  "Para vos": "For you",
+  "Descartar": "Dismiss",
+  "Descartar todo": "Dismiss all",
+  "Ver y responder": "See and answer",
+  "Escribí tu respuesta…": "Type your answer…",
+  "Tu respuesta": "Your answer",
+  "Nada por ahora: acá te preguntan tus agentes y queda lo que van terminando.": "Nothing for now: your agents ask you things here, and what they finish stays here too.",
+  "terminó": "finished",
+  "{n} veces": "{n} times",
+});

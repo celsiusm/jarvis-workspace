@@ -1,21 +1,19 @@
-// JARVIS — window.JarvisSidebar: the permanent left sidebar (redesign 2026-12,
-// spec §8.1 + §9). The PROJECT rows are painted by workspace.js (renderSidebar);
-// everything else lives here:
-//   · header: the brand menu (settings, shortcuts, updates), search (palette),
-//     compose («Nueva terminal»: the terminal picker);
-//   · nav: Bandeja (terminals AND persistent agents that need you) · Revisar
-//     cambios · Actividad — Bandeja/Actividad open a popover next to the row;
-//   · the live terminals nested under each expanded project (.sb-terms);
-//   · the «Agentes» section: persistent agents from GET /api/bots (avatar,
-//     name, one-line preview, needs-you dot / spinner / unread count); a row
-//     opens the agent in the main column (JarvisShell.abrirAgente);
-//   · the footer: active account + 5 h ring (usage popover) and settings.
+// JARVIS — window.JarvisSidebar: the permanent left sidebar. The PROJECT rows are
+// painted by workspace.js (renderSidebar); everything else lives here:
+//   · «Nueva terminal» (the picker, in the current project), Buscar (the palette)
+//     and Bandeja (a popover next to its row): first «Para vos» — questions,
+//     approvals, errors and limits of terminals AND agents, answered in place —
+//     then what finished, by day;
+//   · the live terminals nested under each expanded project (.sb-terms): name
+//     first, what it is doing as the muted detail (shared/nombre-terminal.js);
+//   · «Agentes»: the persistent agents; a row opens it (JarvisShell.abrirAgente);
+//   · the footer: active account + 5 h usage (popover) and settings.
 // Data: GET /api/agentes (4 s + debounced on WS agent events) — the ONE level
 // poll of the workspace: it also feeds the shell's card titles, working state,
 // project rings and counts (event `jw-agentes-vivos`) · /api/bots (WS + 30 s) ·
-// /api/projects/{id}/review/conteo (10 s) · /api/cuentas(+/uso) (5 min, on WS
-// account events and when the account popover opens) · /api/actividad (8 s,
-// only while open). Pure logic: sidebar-pure.js (Node tests).
+// /api/cuentas(+/uso) (5 min, on WS account events and when the account popover
+// opens) · /api/actividad (when the Bandeja opens, then 10 s while it is open).
+// Pure logic: sidebar-pure.js (Node tests).
 (function (global) {
   'use strict';
   if (typeof document === 'undefined') return;
@@ -26,12 +24,10 @@
   const ico = (n, s = 16) => (global.icon ? global.icon(n, s) : '');
   const ahora = () => Date.now() / 1000;
   const LS_VISTOS = 'jarvis.bandeja.vistos';
-  const LS_FILTRO = 'jarvis.actividad.filtro';
   const LS_PLEGADAS = 'jarvis.sb.plegadas';
   const LS_EXPANDIDOS = 'jarvis.sb.expandidos';
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
   const kb = (s) => (isMac ? s.replace(/Ctrl /g, '⌘') : s);
-
 
   // ── State ─────────────────────────────────────────────────────────
   let _agentes = [];            // GET /api/agentes (live terminals of every project)
@@ -39,12 +35,10 @@
   let _botActivo = null;        // agent open in the main column
   let _estadoCuentas = null;
   let _usos = {};
-  let _actividad = [];
+  let _actividad = null;        // GET /api/actividad (null until the Bandeja opens)
   let _atencionRaw = {};
-  let _review = { git: false, n: 0 };
-  let _fly = null;              // { cual, pop, nodo }
+  let _fly = null;              // the open Bandeja: { pop, nodo }
   let _cuentaPop = null;
-  let _filtro = _leer(LS_FILTRO, 'todo');
   let _vistos = _leer(LS_VISTOS, {});
   let _plegadas = _leer(LS_PLEGADAS, {});
   let _expandidos = _leer(LS_EXPANDIDOS, {});
@@ -85,7 +79,7 @@
   }
   function _repintarBots() {
     _pintarBots(); _pintarBadges();
-    if (_fly?.cual === 'bandeja') _pintarFly();
+    if (_fly) _pintarFly();
     global.JarvisShell?.refrescarCrumb?.();
   }
   let _botP = null;
@@ -99,13 +93,6 @@
   }
   let _botDeb = 0;
   function _alCambiarBots() { clearTimeout(_botDeb); _botDeb = setTimeout(_repintarBots, 60); }
-  function refrescarReview() {
-    const pid = _pid();
-    if (!pid) return;
-    _json(`/api/projects/${encodeURIComponent(pid)}/review/conteo`)
-      .then((d) => { _review = d || { git: false, n: 0 }; _pintarBadges(); })
-      .catch(() => {});
-  }
   function refrescarCuentas(forzar) {
     return Promise.all([
       _json('/api/cuentas').catch(() => null),
@@ -117,10 +104,11 @@
       if (_cuentaPop) _pintarPop(_cuentaPop.nodo);
     });
   }
-  function _cargarActividad(forzar) {
-    return _json('/api/actividad?n=150' + (forzar ? '&refrescar=1' : ''))
-      .then((d) => { _actividad = (d && d.items) || []; if (_fly?.cual === 'actividad') _pintarFly(); })
-      .catch(() => {});
+  function _cargarHistoria() {
+    return _json('/api/actividad?n=200')
+      .then((d) => { _actividad = (d && d.items) || []; })
+      .catch(() => { _actividad = _actividad || []; })
+      .then(() => { if (_fly) _pintarFly(); });
   }
 
   // ── Nav badges ────────────────────────────────────────────────────
@@ -130,8 +118,10 @@
     el.textContent = n > 99 ? '99+' : String(n || '');
   }
   function _pintarBadges() {
-    _badge($('sb2-n-bandeja'), P.contarAtencion(_agentes, _vistos) + P.bandejaBots(_listaBots()).length);
-    _badge($('sb2-n-review'), _review && _review.git ? (_review.n | 0) : 0);
+    const n = P.contarAtencion(_agentes, _vistos) + P.bandejaBots(_listaBots()).length;
+    const fila = document.querySelector('#sb2-nav [data-nav="bandeja"]');
+    fila?.setAttribute('data-tip', n ? t(n === 1 ? 'Bandeja: 1 cosa te espera' : 'Bandeja: {n} cosas te esperan').replace('{n}', n) : t('Bandeja'));
+    _badge($('sb2-n-bandeja'), n);
   }
 
   // ── Nested terminals under the expanded projects ─────────────────
@@ -159,16 +149,11 @@
       if (!cont) return;
       cont.hidden = !abierto;
       if (!abierto) { if (cont.innerHTML) cont.innerHTML = ''; return; }
-      const html = lista.map((x) => {
-        // the open project: the card's live title wins (it updates faster than the poll)
-        const vivo = pid === actual ? document.getElementById(`name-${x.id}`)?.textContent?.trim() : '';
-        const linea = vivo && vivo !== x.nombre ? vivo : (x.titulo || x.nombre);
-        return `<button class="sb-term${pid === actual && String(x.id) === activa ? ' activa' : ''}" type="button" data-pid="${esc(pid)}" data-tid="${esc(x.id)}"
-          data-tip="${esc(x.nombre + (x.linea && x.linea !== x.nombre ? ' — ' + x.linea : ''))}" data-tip-side="right">
+      const html = lista.map((x) => `<button class="sb-term${pid === actual && String(x.id) === activa ? ' activa' : ''}" type="button" data-pid="${esc(pid)}" data-tid="${esc(x.id)}"
+          data-tip="${esc(x.tip)}" data-tip-side="right">
           <span class="sb-term-logo" aria-hidden="true">${_logo(x.tipo)}</span>
-          <span class="sb-term-t">${esc(linea)}</span>
-          <span class="sb-dot${x.punto ? ' ' + x.punto : ''}" aria-hidden="true"></span></button>`;
-      }).join('');
+          <span class="sb-term-t">${esc(x.nombre)}</span><span class="sb-term-d">${esc(x.detalle)}</span>
+          ${x.punto ? `<span class="sb-dot ${x.punto}" aria-hidden="true"></span>` : ''}</button>`).join('');
       if (cont.dataset.html !== html) { cont.innerHTML = html; cont.dataset.html = html; }
     });
   }
@@ -222,7 +207,7 @@
         : lado.tipo === 'aviso' ? `<span class="dot dot--accent" aria-label="${esc(t('Aviso nuevo'))}"></span>`
         : lado.tipo === 'trabajando' ? '<span class="spinner" aria-hidden="true"></span>'
         : lado.tipo === 'nuevo' ? `<span class="badge">${esc(lado.texto)}</span>`
-        : lado.tipo === 'hora' ? `<span class="sb-ag-h">${esc(lado.texto)}</span>` : '';
+        : lado.tipo === 'hora' ? `<span class="sb-ag-h">${esc(t(lado.texto))}</span>` : '';
       const clases = ['sb-ag', String(b.id) === String(_botActivo) ? 'activo' : '', lado.tipo === 'espera' ? 'espera' : '', lado.tipo === 'nuevo' ? 'nuevo' : ''].filter(Boolean).join(' ');
       return `<button class="${clases}" type="button" data-bot="${esc(b.id)}" data-tip="${esc(b.nombre)}" data-tip-side="right">
         <span class="sb-ag-av" aria-hidden="true">${_avatar(b, 22)}</span>
@@ -282,7 +267,7 @@
     const pct = v ? Math.round(v.usado) : null;
     b.innerHTML = `<span class="sb2-av" aria-hidden="true">${esc(P.inicial(r.nombre))}</span>
       <span class="sb2-fn"><span data-i18n-skip>${esc(r.nombre)}</span>${r.plan ? `<span class="sb2-plan" data-i18n-skip> · ${esc(_plan(r.plan))}</span>` : ''}</span>
-      ${pct != null ? _anillo(pct) : ''}`;
+      ${pct != null ? `<span class="sb2-uso">${pct}%</span>${_anillo(pct)}` : ''}`;
     const tip = pct != null ? `${P.etiquetaVentana(v, t)}: ${pct}% ${t('usado')}` : r.nombre;
     b.setAttribute('data-tip', tip);
     b.setAttribute('aria-label', tip);
@@ -307,8 +292,7 @@
     }).join('') : `<p class="sbp-nota">${esc(t('Este proyecto todavía no usa ninguna IA con cuenta.'))}</p>`;
     nodo.innerHTML = `<div class="sbp-h">${esc(t('Uso en este proyecto'))}</div>${cuerpo}
       <div class="sbp-acts">
-        <button class="row" type="button" data-pop="cuentas">${ico('key')}<span class="row__title">${esc(t('Cambiar de cuenta'))}</span></button>
-        <button class="row" type="button" data-pop="cuentas">${ico('chart')}<span class="row__title">${esc(t('Uso de todas las cuentas'))}</span></button>
+        <button class="row" type="button" data-pop="cuentas">${ico('key')}<span class="row__title">${esc(t('Cambiar o conectar cuentas'))}</span></button>
       </div>`;
   }
   function _abrirCuenta() {
@@ -330,15 +314,14 @@
     refrescarCuentas(false);
   }
 
-  // ── Bandeja / Actividad (popover beside the nav row) ─────────────
-  function abrir(cual) {
-    if (_fly && _fly.cual === cual) { cerrar(); return; }
-    cerrar();
-    const anchor = document.querySelector(`#sb2-nav [data-nav="${cual}"]`);
+  // ── Bandeja (popover beside its nav row) ─────────────────────────
+  function abrir() {
+    if (_fly) { cerrar(); return; }
+    const anchor = document.querySelector('#sb2-nav [data-nav="bandeja"]');
     if (!anchor || !global.ui?.popover) return;
     const nodo = document.createElement('div');
     nodo.className = 'sbf';
-    nodo.setAttribute('aria-label', t(cual === 'bandeja' ? 'Bandeja' : 'Actividad'));
+    nodo.setAttribute('aria-label', t('Bandeja'));
     nodo.addEventListener('click', _onFlyClick);
     nodo.addEventListener('keydown', (e) => {
       const inp = e.target.closest('.sbf-resp-in');
@@ -347,92 +330,105 @@
         _responder(inp.dataset.tid, { texto: inp.value.trim() }, inp.closest('.sbf-it'));
       }
     });
-    _fly = { cual, nodo, pop: null };
+    _fly = { nodo, pop: null, html: '' };
     _pintarFly();
     const pop = global.ui.popover(anchor, nodo, { lado: 'right', alinear: 'start', offset: 8, foco: false,
       onClose: () => { if (_fly && _fly.nodo === nodo) _fly = null; anchor.classList.remove('on'); } });
     if (!pop.el) { _fly = null; return; }
     _fly.pop = pop;
     anchor.classList.add('on');
-    if (cual === 'actividad') _cargarActividad(true);
-    else { refrescar(); refrescarBots(); }
+    refrescar(); refrescarBots(); _cargarHistoria();
   }
   function cerrar() {
     if (_fly?.pop) _fly.pop.close(false);
     _fly = null;
   }
 
-  function _cabecera(titulo, extra) {
-    return `<div class="sbf-h"><b>${esc(t(titulo))}</b><span class="sbf-hx">${extra || ''}
-      <button class="btn-icon btn-icon--sm" type="button" data-sbf="cerrar" aria-label="${esc(t('Cerrar'))}" data-tip="${esc(t('Cerrar'))}" data-tip-kbd="Esc">${ico('x', 14)}</button></span></div>`;
-  }
-  function _vacio(txt) { return `<div class="sbf-vacio">${esc(t(txt))}</div>`; }
-  function _quien(a) {
-    return `<span class="sbf-quien">${_logo(a.tipo_ia)}<b data-i18n-skip>${esc(a.nombre)}</b><span class="sbf-proy" data-i18n-skip>${esc(a.proyecto || '')}</span></span>`;
-  }
-
   function _pintarFly() {
     if (!_fly) return;
     const n = _fly.nodo;
-    const foco = document.activeElement && n.contains(document.activeElement) && document.activeElement.classList.contains('sbf-resp-in')
-      ? { tid: document.activeElement.dataset.tid, val: document.activeElement.value } : null;
-    n.innerHTML = _fly.cual === 'bandeja' ? _htmlBandeja() : _htmlActividad();
-    if (foco) {   // the poll never eats what you were typing
+    const html = _htmlBandeja();
+    if (html === _fly.html) return;      // the poll never moves what you are reading
+    const act = document.activeElement;
+    const foco = act && n.contains(act) && act.classList.contains('sbf-resp-in') ? { tid: act.dataset.tid, val: act.value } : null;
+    const y = n.querySelector('.sbf-body')?.scrollTop || 0;
+    n.innerHTML = _fly.html = html;
+    const cuerpo = n.querySelector('.sbf-body');
+    if (cuerpo) cuerpo.scrollTop = y;
+    if (foco) {                           // …nor eats what you were typing
       const inp = n.querySelector(`.sbf-resp-in[data-tid="${CSS.escape(foco.tid)}"]`);
       if (inp) { inp.value = foco.val; inp.focus(); }
     }
     _fly.pop?.reubicar?.();
   }
 
+  // «Para vos», one item: who · where · since when, what it needs, and the answer in place.
+  function _htmlAgente(b) {
+    return `<div class="sbf-it">
+        <div class="sbf-it-h"><span class="sbf-quien"><span class="sb-ag-av" aria-hidden="true">${_avatar(b, 18)}</span><b data-i18n-skip>${esc(b.nombre)}</b></span></div>
+        <p class="sbf-txt" data-i18n-skip>${esc(_previa(b))}</p>
+        <div class="sbf-acts"><button class="btn btn--sm" type="button" data-sbf="bot" data-bot="${esc(b.id)}">${esc(t('Ver y responder'))}</button></div>
+      </div>`;
+  }
+  function _htmlTerminal(a) {
+    const m = P.motivoDe(a);
+    const preg = m === 'espera' ? a.pregunta : null;
+    const texto = preg && preg.pregunta ? preg.pregunta : P.textoProblema(a, t);
+    const libre = m === 'espera' && P.aceptaTextoLibre(preg);
+    const acciones = m === 'espera'
+      ? P.respuestasRapidas(preg).map((r) => `<button class="btn btn--sm" type="button" data-sbf="tecla" data-tid="${esc(a.id)}" data-tecla="${esc(r.tecla)}" data-i18n-skip>${esc(r.texto)}</button>`).join('')
+      : (m === 'limite' ? `<button class="btn btn--sm" type="button" data-sbf="cuentas">${esc(t('Ver cuentas'))}</button>` : '');
+    return `<div class="sbf-it ${m}" data-tid="${esc(a.id)}">
+        <div class="sbf-it-h">
+          <button class="sbf-quien" type="button" data-sbf="ir" data-pid="${esc(a.project_id)}" data-tid="${esc(a.id)}" data-tip="${esc(t('Ir a la terminal'))}">
+            ${_logo(a.tipo_ia)}<b data-i18n-skip>${esc(a.nombre)}</b><span class="sbf-proy" data-i18n-skip>${esc(a.proyecto || '')}</span></button>
+          <span class="sbf-t">${esc(P.finTs(a, ahora()) ? P.hace(P.finTs(a, ahora()), ahora(), t) : '')}</span>
+          <button class="btn-icon btn-icon--sm" type="button" data-sbf="visto" data-tid="${esc(a.id)}" aria-label="${esc(t('Descartar'))}" data-tip="${esc(t('Descartar'))}">${ico('x', 14)}</button>
+        </div>
+        <p class="sbf-txt" data-i18n-skip>${esc(texto)}</p>
+        ${preg && preg.contexto ? `<pre class="sbf-ctx" data-i18n-skip>${esc(String(preg.contexto).split('\n').slice(0, 3).join('\n'))}</pre>` : ''}
+        ${acciones ? `<div class="sbf-acts">${acciones}</div>` : ''}
+        <div class="sbf-acts">
+          ${libre ? `<input class="input input--sm sbf-resp-in" data-tid="${esc(a.id)}" type="text" placeholder="${esc(t('Escribí tu respuesta…'))}" aria-label="${esc(t('Tu respuesta'))}" autocomplete="off" spellcheck="false">` : ''}
+          <button class="btn btn--sm" type="button" data-sbf="ir" data-pid="${esc(a.project_id)}" data-tid="${esc(a.id)}">${esc(t('Ir a la terminal'))}</button>
+        </div>
+      </div>`;
+  }
+
+  // What finished, one line each: «Tests terminó · Escribir tests del carrito … hace 5 min».
+  const _HISTORIA_ICO = { termino: 'check', error: 'alert', bloqueado: 'alert', limite: 'alert', cuenta: 'refresh', rutina: 'clock', correo: 'message', pagina: 'globe' };
+  function _htmlHistoria(d) {
+    const fecha = (ts) => new Date(ts * 1000);
+    const nombreDia = d.dia === 'hoy' ? t('Hoy') : d.dia === 'ayer' ? t('Ayer')
+      : new Date(d.dia + 'T12:00:00').toLocaleDateString(global.JarvisI18n?.lang?.() || [], { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<h3 class="sbf-dia">${esc(nombreDia)}</h3>` + d.items.map((it) => {
+      const f = P.fraseHistoria(it, t);
+      const cuando = d.dia === 'hoy' ? P.hace(it.ts, ahora(), t) : fecha(it.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+      const otro = it.project_id != null && String(it.project_id) !== String(_pid()) ? it.proyecto : '';
+      const frase = [`<b>${esc(f.quien)}</b>${f.accion ? ' ' + esc(f.accion) : ''}`, f.detalle && esc(f.detalle), otro && esc(otro)].filter(Boolean).join(' · ');
+      return `<button class="sbf-ev${f.mal ? ' mal' : ''}" type="button" data-sbf="evento" data-pid="${esc(it.project_id ?? '')}" data-tid="${esc(it.terminal_id ?? '')}" data-bot="${esc(it.agente_id ?? '')}"
+          ${f.detalle ? `data-tip="${esc(f.detalle)}"` : ''}>
+          ${ico(_HISTORIA_ICO[it.tipo] || 'check', 14)}
+          <span class="sbf-evt" data-i18n-skip>${frase}</span>
+          <span class="sbf-t" data-i18n-skip>${it.veces > 1 ? esc(t('{n} veces').replace('{n}', it.veces)) + ' · ' : ''}${esc(cuando)}</span>
+        </button>`;
+    }).join('');
+  }
+
   function _htmlBandeja() {
     const items = P.bandeja(_agentes, _vistos, ahora());
     const bots = P.bandejaBots(_listaBots());
-    const extra = items.length ? `<button class="btn btn--ghost btn--sm" type="button" data-sbf="visto-todo">${esc(t('Marcar todo como visto'))}</button>` : '';
-    const htmlBots = bots.map((b) => `<div class="sbf-it espera">
-        <div class="sbf-it-h"><span class="sbf-quien"><span class="sb-ag-av" aria-hidden="true">${_avatar(b, 16)}</span><b data-i18n-skip>${esc(b.nombre)}</b><span class="sbf-proy">${esc(t('Agente'))}</span></span></div>
-        <p class="sbf-txt" data-i18n-skip>${esc(_previa(b))}</p>
-        <div class="sbf-acts"><span class="sbf-sp"></span><button class="btn btn--sm" type="button" data-sbf="bot" data-bot="${esc(b.id)}">${esc(t('Abrir'))}</button></div>
-      </div>`).join('');
-    const htmlTerms = items.map((a) => {
-      const m = P.motivoDe(a);
-      const preg = m === 'espera' ? a.pregunta : null;
-      const rapidas = P.respuestasRapidas(preg);
-      const texto = preg && preg.pregunta ? preg.pregunta : P.textoProblema(a, t);
-      const acciones = m === 'espera'
-        ? `${rapidas.map((r) => `<button class="btn btn--sm" type="button" data-sbf="tecla" data-tid="${esc(a.id)}" data-tecla="${esc(r.tecla)}" data-i18n-skip>${esc(r.texto)}</button>`).join('')}
-           ${P.aceptaTextoLibre(preg) ? `<span class="sbf-resp"><input class="input input--sm sbf-resp-in" data-tid="${esc(a.id)}" type="text" placeholder="${esc(t('Responder…'))}" autocomplete="off" spellcheck="false"></span>` : ''}`
-        : (m === 'limite' ? `<button class="btn btn--sm" type="button" data-sbf="cuentas">${esc(t('Ver cuentas'))}</button>` : '');
-      return `<div class="sbf-it ${m}" data-tid="${esc(a.id)}">
-        <div class="sbf-it-h">${_quien(a)}<span class="sbf-t">${esc(P.hace(P.finTs(a, ahora()), ahora(), t))}</span></div>
-        <p class="sbf-txt" data-i18n-skip>${esc(texto)}</p>
-        ${preg && preg.contexto ? `<pre class="sbf-ctx" data-i18n-skip>${esc(String(preg.contexto).split('\n').slice(0, 3).join('\n'))}</pre>` : ''}
-        <div class="sbf-acts">${acciones}<span class="sbf-sp"></span>
-          <button class="btn-icon btn-icon--sm" type="button" data-sbf="ir" data-pid="${esc(a.project_id)}" data-tid="${esc(a.id)}" aria-label="${esc(t('Ir a la terminal'))}" data-tip="${esc(t('Ir a la terminal'))}">${ico('external-link', 14)}</button>
-          <button class="btn-icon btn-icon--sm" type="button" data-sbf="visto" data-tid="${esc(a.id)}" aria-label="${esc(t('Marcar como visto'))}" data-tip="${esc(t('Marcar como visto'))}">${ico('check', 14)}</button>
-        </div>
-      </div>`;
-    }).join('');
-    const cuerpo = (htmlBots || htmlTerms) ? htmlBots + htmlTerms : _vacio('Nada pendiente — tus agentes no te necesitan ahora.');
-    return _cabecera('Bandeja', extra) + `<div class="sbf-body">${cuerpo}</div>`;
-  }
-
-  const _NOMBRES_FILTRO = { todo: 'Todo', agentes: 'Agentes', commits: 'Commits', cuentas: 'Cuentas' };
-  function _htmlActividad() {
-    const chips = Object.keys(P.FILTROS).map((k) =>
-      `<button type="button" role="radio" data-sbf="filtro" data-filtro="${k}" aria-checked="${k === _filtro}">${esc(t(_NOMBRES_FILTRO[k]))}</button>`).join('');
-    const dias = P.porDia(P.filtrarActividad(_actividad, _filtro), ahora(), new Date().getTimezoneOffset());
-    const hora = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-    const etiquetaDia = (d) => d === 'hoy' ? t('Hoy') : d === 'ayer' ? t('Ayer')
-      : new Date(d + 'T12:00:00').toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
-    const cuerpo = dias.length ? dias.map((d) => `
-      <div class="sbf-dia">${esc(etiquetaDia(d.dia))}</div>
-      ${d.items.map((it) => `
-        <button class="sbf-ev ${esc(it.tipo)}" type="button" data-sbf="evento" data-pid="${esc(it.project_id ?? '')}" data-tid="${esc(it.terminal_id ?? '')}">
-          <span class="sbf-evh">${esc(hora(it.ts))}</span>
-          <span class="sbf-evt"><span data-i18n-skip><b>${esc(it.nombre || it.autor || '')}</b> ${esc(P.fraseActividad(it, t))}</span>
-            <small data-i18n-skip>${esc(it.proyecto || '')}</small></span>
-        </button>`).join('')}`).join('') : _vacio('Sin actividad todavía.');
-    return _cabecera('Actividad') + `<div class="sbf-chips"><div class="seg seg--block" role="radiogroup" aria-label="${esc(t('Filtrar'))}">${chips}</div></div><div class="sbf-body">${cuerpo}</div>`;
+    const dias = P.historia(_actividad || [], ahora(), new Date().getTimezoneOffset());
+    const paraVos = (items.length || bots.length) ? `<div class="sbf-sec"><h3 class="sbf-dia">${esc(t('Para vos'))}</h3>${items.length > 1
+      ? `<button class="btn btn--ghost btn--sm" type="button" data-sbf="visto-todo">${esc(t('Descartar todo'))}</button>` : ''}</div>`
+      + bots.map(_htmlAgente).join('') + items.map(_htmlTerminal).join('') : '';
+    const historia = dias.map(_htmlHistoria).join('');
+    const cuerpo = paraVos + historia || (_actividad === null
+      ? `<div class="sbf-vacio"><span class="spinner"></span></div>`
+      : `<div class="sbf-vacio">${esc(t('Nada por ahora: acá te preguntan tus agentes y queda lo que van terminando.'))}</div>`);
+    return `<div class="sbf-h"><b>${esc(t('Bandeja'))}</b>
+      <button class="btn-icon btn-icon--sm" type="button" data-sbf="cerrar" aria-label="${esc(t('Cerrar'))}" data-tip="${esc(t('Cerrar'))}" data-tip-kbd="Esc">${ico('x', 14)}</button></div>
+      <div class="sbf-body">${cuerpo}</div>`;
   }
 
   async function _responder(tid, cuerpo, fila) {
@@ -472,12 +468,12 @@
       _guardar(LS_VISTOS, _vistos);
       _pintarBadges(); _pintarFly();
     } else if (a === 'cuentas') { cerrar(); global.JarvisSettings?.open?.('cuentas'); }
-    else if (a === 'filtro') { _filtro = b.dataset.filtro; _guardar(LS_FILTRO, _filtro); _pintarFly(); }
     else if (a === 'evento') {
-      const tid = b.dataset.tid, pid = b.dataset.pid;
+      const { tid, pid, bot } = b.dataset;
       const viva = tid && _agentes.some((x) => String(x.id) === String(tid));
       cerrar();
-      if (viva) _irATerminal(pid, tid);
+      if (bot) global.JarvisShell?.abrirAgente?.(bot);
+      else if (viva) _irATerminal(pid, tid);
       else if (pid) (global.JarvisShell ? global.JarvisShell.abrirProyecto(pid) : global.JarvisIrAProyecto?.(pid));
     }
   }
@@ -485,44 +481,7 @@
   function _pintarTodo() {
     _pintarBadges();
     pintarTerminales();
-    if (_fly && _fly.cual !== 'actividad') _pintarFly();
-  }
-
-  // ── Brand menu ────────────────────────────────────────────────────
-  function _menuMarca(anchor, teclado) {
-    if (!global.ui?.menu) return;
-    const S = global.JarvisSettings;
-    global.ui.menu(anchor, [
-      { label: t('Configuración'), icon: 'settings', kbd: kb('Ctrl ,'), onSelect: () => S?.open?.() },
-      { label: t('Apariencia'), icon: 'sparkles', onSelect: () => S?.open?.('apariencia') },
-      { label: t('Atajos de teclado'), icon: 'keyboard', onSelect: () => S?.open?.('atajos') },
-      { label: t('Cuentas y uso'), icon: 'key', onSelect: () => S?.open?.('cuentas') },
-      '-',
-      { label: t('Buscar…'), icon: 'search', kbd: kb('Ctrl K'), onSelect: () => global.JarvisPaleta?.abrir?.() },
-      { label: t('Buscar actualizaciones'), icon: 'refresh', onSelect: () => _buscarActualizacion() },
-    ], { lado: 'bottom', alinear: 'start', teclado });
-  }
-  // On demand: the server fetches the upstream now (public installs), then the
-  // usual check. Something new → the news dialog opens right away.
-  async function _buscarActualizacion() {
-    const U = global.JarvisUpdater;
-    if (!U?.buscar) return;
-    let r = { hay: false, error: null };
-    try { r = await U.buscar(); } catch (_) { /* informativo */ }
-    if (r.hay) { U.abrir?.(); return; }
-    if (r.error === 'sin_red') global.toast?.(t('No se pudo buscar actualizaciones (¿sin conexión?)'), 'warning');
-    else global.toast?.(t('Jarvis está al día'), 'success');
-  }
-
-  // ── Nav ──────────────────────────────────────────────────────────
-  function _onNav(cual, el) {
-    if (cual === 'review') {
-      cerrar();
-      const D = global.JarvisDock;
-      if (D?.isOpen?.() && D.activeTab?.() === 'review') D.close(); else D?.setTab?.('review');
-      return;
-    }
-    abrir(cual, el);
+    if (_fly) _pintarFly();
   }
 
   function init() {
@@ -530,11 +489,15 @@
     _iniciado = true;
     $('sb2-nav')?.addEventListener('click', (e) => {
       const b = e.target.closest('.sb-it');
-      if (b) _onNav(b.dataset.nav, b);
+      if (b?.dataset.nav === 'bandeja') abrir();
+      else if (b?.dataset.nav === 'buscar') { cerrar(); global.JarvisPaleta?.abrir?.(); }
     });
-    $('sb-brand')?.addEventListener('click', (e) => _menuMarca(e.currentTarget, e.detail === 0));
-    $('sb-buscar')?.addEventListener('click', () => global.JarvisPaleta?.abrir?.());
-    $('sb-nuevo')?.addEventListener('click', () => global.JarvisNuevoAgente?.());
+    if (isMac) document.querySelectorAll('.jw-strip .kbd').forEach((k) => { k.textContent = kb(k.textContent); });
+    $('sb-nuevo')?.addEventListener('click', async () => {
+      // from an agent's chat: back to the project first, that is where it opens
+      if (global.JarvisShell?.modo?.() === 'agente') await global.JarvisShell.abrirProyecto();
+      global.JarvisNuevoAgente?.();
+    });
     $('sb-config')?.addEventListener('click', () => global.JarvisSettings?.open?.());
     $('sb-nuevo-bot')?.addEventListener('click', () => global.JarvisAgentes?.nuevo?.());
     $('sb2-cuenta')?.addEventListener('click', _abrirCuenta);
@@ -557,18 +520,17 @@
     global.addEventListener('jw-modo', (e) => { marcarAgente(e.detail?.modo === 'agente' ? e.detail.id : null); });
     global.addEventListener('jw-agentes', _alCambiarBots);   // the agents module changed its list
 
-    refrescar(); refrescarBots(); refrescarReview(); refrescarCuentas(false);
+    refrescar(); refrescarBots(); refrescarCuentas(false);
     setInterval(() => { if (!document.hidden) refrescar(); }, 4000);
     setInterval(() => { if (!document.hidden && !global.JarvisAgentes?.agentes?.()?.length) refrescarBots(); }, 30000);
-    setInterval(() => { if (!document.hidden) refrescarReview(); }, 10000);
     // Subscription usage scrapes vendor endpoints: every 5 min (the server
     // caches 5 min too), plus WS account events and opening the popover.
     setInterval(() => { if (!document.hidden) refrescarCuentas(false); }, 300000);
-    setInterval(() => { if (!document.hidden && _fly?.cual === 'actividad') _cargarActividad(false); }, 8000);
+    setInterval(() => { if (!document.hidden && _fly) _cargarHistoria(); }, 10000);
   }
 
   global.JarvisSidebar = {
-    init, abrir, cerrar, refrescar, refrescarBots, refrescarReview, refrescarCuentas,
+    init, abrir, cerrar, refrescar, refrescarBots, refrescarCuentas,
     vivos: () => _agentes.slice(),
     pintarTerminales, alternarExpandido, expandido, marcarAgente, enfocarAgentes,
     cuentas: _cuentas,
@@ -576,7 +538,7 @@
     bots: () => _listaBots().slice(),
     setAtencion(raw) { _atencionRaw = raw || {}; },
     atencion: () => _atencionRaw,
-    onProjectChanged() { _review = { git: false, n: 0 }; _pintarBadges(); refrescarReview(); _pintarPie(); pintarTerminales(); },
+    onProjectChanged() { _pintarPie(); pintarTerminales(); },
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
