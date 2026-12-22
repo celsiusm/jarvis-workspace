@@ -148,21 +148,6 @@ async def usar(account_id: int):
     return perfil
 
 
-@router.post("/{account_id}/recapturar")
-async def recapturar(account_id: int):
-    try:
-        perfil = ca.recapturar(account_id)
-    except ca.PerfilNoEncontrado:
-        raise HTTPException(status_code=404, detail="Cuenta no encontrada")
-    except ca.NoLogueado:
-        raise HTTPException(
-            status_code=409,
-            detail="No hay una cuenta logueada en el HOME para re-capturar.",
-        )
-    await _avisar()
-    return perfil
-
-
 @router.put("/{account_id}")
 async def renombrar(account_id: int, body: RenombrarCuenta):
     try:

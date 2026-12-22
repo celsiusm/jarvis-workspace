@@ -134,14 +134,6 @@ def parsear(expr: str) -> Cron:
                 dia_libre=partes[2].startswith('*'), dsem_libre=partes[4].startswith('*'))
 
 
-def valido(expr: str) -> bool:
-    try:
-        parsear(expr)
-        return True
-    except CronInvalido:
-        return False
-
-
 # ─── Zonas ────────────────────────────────────────────────────────────────────
 
 def zona_info(zona: str) -> ZoneInfo:
@@ -267,10 +259,6 @@ def instante_una_vez(en: str, zona: str) -> datetime:
 
 # ─── En palabras ──────────────────────────────────────────────────────────────
 
-_NOMBRES_DIA = {
-    'es': ('domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'),
-    'en': ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'),
-}
 _PLURAL_DIA = {
     'es': ('domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'),
     'en': ('Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'),

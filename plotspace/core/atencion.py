@@ -9,8 +9,8 @@ nunca a la pantalla. Este módulo escucha TODOS los eventos
   · lo anuncia GLOBAL al aparecer uno nuevo (`proyecto_atencion`) → el workspace
     que mira OTRO proyecto suena, muestra un toast con «Ir» y, si la pestaña
     está oculta, la notificación del SO;
-  · lo expone por NIVEL (`pendientes()`, servido en GET /api/projects/working):
-    la franja lo reconcilia cada 3 s, así un evento perdido se auto-repara.
+  · lo guarda por NIVEL (`pendientes()`, servido en GET /api/agentes): un evento
+    perdido se repara solo en la próxima consulta.
 
 Motivos: 'espera' (prompt a la vista) · 'bloqueado' (TASK_BLOCKED) · 'error'
 (TASK_ERROR) · 'limite' (rate-limit sin otra cuenta a la que rotar).

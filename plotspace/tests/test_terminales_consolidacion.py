@@ -130,7 +130,7 @@ def test_reconciliar_mata_zombies_activa_cero(monkeypatch):
         return _Res(0)
 
     monkeypatch.setattr(term.subprocess, 'run', fake_run)
-    monkeypatch.setattr(_tb, '_ESTILO_OBSIDIAN_APLICADO', True)  # no ruido
+    monkeypatch.setattr(_tb, '_SERVIDOR_PREPARADO', True)  # no ruido
     vivas = term._reconciliar_tmux_sync({3})
 
     kills = [c for c in corridas if 'kill-session' in c]
@@ -156,7 +156,7 @@ def test_reconciliar_subprocesos_con_timeout(monkeypatch):
         return r
 
     monkeypatch.setattr(term.subprocess, 'run', fake_run)
-    monkeypatch.setattr(_tb, '_ESTILO_OBSIDIAN_APLICADO', True)
+    monkeypatch.setattr(_tb, '_SERVIDOR_PREPARADO', True)
     term._reconciliar_tmux_sync(set())
     assert kws, 'debe correr al menos list-sessions'
     assert all(kw.get('timeout') for _, kw in kws), kws

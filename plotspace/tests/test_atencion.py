@@ -3,13 +3,11 @@
 Los avisos de un agente (espera respuesta, se bloqueó, falló, sin cuota) iban
 SOLO por el WS de su proyecto: mirando otro proyecto no llegaban nunca. Ahora
 un listener los lleva por proyecto, los anuncia GLOBAL (`proyecto_atencion`) y
-los expone por nivel en GET /api/projects/working (`atencion`).
+los guarda por nivel (los lee GET /api/agentes).
 """
 import asyncio
 from datetime import datetime
 
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from plotspace.core import atencion
 from plotspace.core.database import get_db
@@ -119,18 +117,3 @@ def test_el_aviso_llega_a_quien_mira_otro_proyecto(monkeypatch):
     assert avisos[0]['project_nombre'] == 'Tienda'
     assert avisos[0]['terminal_nombre'] == 'Backend'
     assert avisos[0]['motivo'] == 'espera'
-
-
-def test_working_expone_la_atencion_por_proyecto():
-    from plotspace.routers import projects
-    fresh_db()
-    atencion.reset()
-    pid = _proyecto()
-    tid = _terminal(pid)
-    atencion.aplicar({'type': 'limite_sin_cuenta', 'terminal_id': tid, 'tipo_ia': 'claude'},
-                     {'pid': pid, 'nombre': 'Backend', 'activa': True})
-    app = FastAPI()
-    app.include_router(projects.router)
-    data = TestClient(app).get('/api/projects/working').json()
-    fila = data['atencion'][str(pid)][0]
-    assert fila['terminal_id'] == tid and fila['motivo'] == 'limite' and fila['detalle'] == 'claude'

@@ -163,7 +163,7 @@ def test_con_el_control_de_la_persona_el_agente_espera(servidor, monkeypatch):
     async def correr():
         r = await H.llamar(A.motor, ag, 'navegador_click', {'ref': 1})
         assert r['isError'] and 'tiene el control' in r['content'][0]['text']
-        assert not nav.esperando_control
+        assert not nav.ctl.esperando
         await nav.devolver()
         assert not nav.ctl.de_la_persona()
     asyncio.run(correr())
@@ -191,7 +191,7 @@ def test_la_accion_espera_y_sigue_o_cuenta_lo_que_cambio(servidor, monkeypatch):
             nav.tomar()
             t = asyncio.create_task(H.llamar(A.motor, ag, 'navegador_escribir', {'ref': 1, 'texto': 'Leo'}))
             await asyncio.sleep(0.6)
-            assert not t.done() and nav.esperando_control     # esperando, no rechazado
+            assert not t.done() and nav.ctl.esperando     # esperando, no rechazado
             await nav.devolver()
             r = await asyncio.wait_for(t, 10)
             assert not r.get('isError') and 'Escribí 3' in r['content'][0]['text']

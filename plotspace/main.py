@@ -641,14 +641,6 @@ def cabeza_workspace(lang: str, project_id: str) -> str:
     return '\n  '.join(['', *partes]) + '\n'
 
 
-@app.get("/editor")
-async def pagina_editor(project: str = ''):
-    # El editor standalone (Monaco) se retiró: el editor es el deslizante del
-    # workspace. Un link/marcador viejo a /editor?project=N cae en ese proyecto.
-    destino = f'/workspace?id={project}' if project.isdigit() else '/workspace'
-    return RedirectResponse(destino, status_code=307)
-
-
 @app.get("/api/health")
 async def health():
     """Health check liviano. Solo confirma que el proceso responde."""

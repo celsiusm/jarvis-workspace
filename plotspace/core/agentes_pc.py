@@ -348,10 +348,6 @@ class NavegadorAgente:
         return self.ctl.quien
 
     @property
-    def esperando_control(self) -> bool:
-        return self.ctl.esperando
-
-    @property
     def espectadores(self) -> set:
         return self.vista.espectadores
 

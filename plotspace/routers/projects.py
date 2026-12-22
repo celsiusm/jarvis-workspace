@@ -116,7 +116,7 @@ def _calcular_status(seccion: str, trabajando: bool) -> str:
 
 def _proyectos_trabajando() -> set:
     """PIDs de proyectos con ≥1 terminal 'trabajando' EN NIVEL (agent_watch).
-    Fuente única y consistente con el brillo Liquid Glass de las cards."""
+    Fuente única con el estado que muestra cada terminal."""
     try:
         from plotspace.core import agent_watch
         tids = set(agent_watch.terminales_trabajando())
@@ -167,43 +167,6 @@ async def listar_proyectos():
         r['branch'] = br
         r['status'] = _calcular_status(r.get('seccion', 'active'), r['id'] in trabajando)
     return rows
-
-
-def _contar_terminales_activas() -> dict:
-    """{project_id: terminales activas} de TODOS los proyectos. Un solo GROUP BY,
-    sin git ni enriquecido — es la fuente del contador de la franja para los
-    workspaces que NO son el activo."""
-    conn = get_db()
-    try:
-        cur = conn.cursor()
-        cur.execute(
-            'SELECT project_id, COUNT(*) AS n FROM terminals WHERE activa = 1 GROUP BY project_id'
-        )
-        return {r['project_id']: r['n'] for r in cur.fetchall()}
-    finally:
-        conn.close()
-
-
-@router.get("/working")
-async def proyectos_con_trabajo():
-    """PIDs de proyectos con agentes trabajando AHORA (nivel agent_watch) + cuántas
-    terminales activas tiene CADA proyecto. BARATO (sin git ni el resto del
-    enriquecido) → el frontend lo pollea cada pocos segundos para RECONCILIAR por
-    NIVEL (self-healing): el anillo verde del orbe y el CONTADOR de la franja.
-    Sin esto, el contador de los workspaces que no son el activo se congelaba en
-    el valor del último `GET /api/projects` (nada avisa cuando otro workspace
-    abre o cierra terminales) — se veía como "Derlis-APP no muestra terminales".
-    `atencion` = agentes de cada proyecto que esperan/se bloquearon/fallaron/sin
-    cuota (core/atencion.py), por el mismo camino self-healing.
-    Definido ANTES de /{project_id} para no ser sombreado."""
-    from plotspace.core import atencion
-    return {
-        "ids": sorted(_proyectos_trabajando()),
-        "counts": {str(k): v for k, v in _contar_terminales_activas().items()},
-        # Agentes que te necesitan (espera / bloqueado / error / límite), por
-        # proyecto: la franja marca el proyecto aunque estés mirando otro.
-        "atencion": atencion.pendientes(),
-    }
 
 
 @router.patch("/{project_id}/section", response_model=ProjectResponse)

@@ -273,7 +273,6 @@ def test_api_computadora(entorno, monkeypatch):
     assert c.post(f'/api/bots/{aid}/computadora', json={'accion': 'x'}).status_code == 400
     assert c.post(f'/api/bots/{aid}/computadora', json={'accion': 'apagar'}).json() == {'ok': True}
     assert c.post(f'/api/bots/{aid}/navegador/dialogo', json={'accion': 'aceptar'}).status_code == 404
-    assert c.post(f'/api/bots/{aid}/navegador/pestana', json={'n': 0}).status_code == 409
     assert c.post(f'/api/bots/{aid}/control', json={'accion': 'tomar'}).json() == {'quien': 'persona'}
     assert c.get('/api/bots').json()['agentes'][0]['computadora'] == {'prendida': False, 'control': 'persona'}
     assert c.post(f'/api/bots/{aid}/control', json={'accion': 'devolver'}).json() == {'quien': 'agente'}

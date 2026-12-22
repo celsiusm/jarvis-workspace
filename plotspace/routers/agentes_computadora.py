@@ -4,7 +4,6 @@ computadora de cada uno le cuenta a la UI.
   /api/computadora                 GET qué puede dar esta máquina (escritorio, aislamiento) y las partes
                                    PUT {computadora, terminales}: bool
   /api/bots/{id}/navegador/dialogo POST {accion: aceptar|cancelar, texto?}: la persona responde
-  /api/bots/{id}/navegador/pestana POST {n}: la persona cambia la pestaña del agente
   /api/bots/{id}/recibos           GET: los recibos (turnos con acciones) del agente
   /api/bots/{id}/recibos/{turno}   GET (?imagenes=1 = exportable con las capturas adentro)
   /api/bots/{id}/recibos/{turno}/img/{archivo}  la captura (jpeg)
@@ -60,19 +59,6 @@ async def navegador_dialogo(aid: int, datos: dict = Body(...)):
     texto = datos.get('texto')
     r = await nav.responder_dialogo(str(datos.get('accion') or 'cancelar'), None if texto is None else str(texto))
     return {'ok': True, 'texto': r}
-
-
-@router.post('/api/bots/{aid}/navegador/pestana')
-async def navegador_pestana(aid: int, datos: dict = Body(...)):
-    _agente(aid)
-    nav = computadoras.navs.get(aid)
-    if not nav or not nav.abierto:
-        raise HTTPException(409, L('El navegador del agente está cerrado.', "The agent's browser is closed."))
-    try:
-        await nav.usar_pestana(int(datos.get('n')))
-    except (TypeError, ValueError, RuntimeError) as ex:
-        raise HTTPException(400, str(ex)[:300])
-    return {'pestanas': await nav.pestanas()}
 
 
 # ─── Recibos y delegaciones ───────────────────────────────────────────────────

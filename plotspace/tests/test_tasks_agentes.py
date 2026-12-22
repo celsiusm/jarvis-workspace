@@ -203,10 +203,3 @@ def test_endpoint_fuentes_caidas_degradan(monkeypatch):
     r = _client().get('/api/agentes')
     assert r.status_code == 200
     assert {a['estado'] for a in _del_proyecto(r.json(), pid)} == {'quieto'}
-
-
-def test_viejos_endpoints_del_kanban_y_del_monitor_no_existen():
-    c = _client()
-    assert c.get('/api/projects/1/agentes').status_code == 404
-    assert c.get('/api/projects/1/tasks').status_code == 404
-    assert c.post('/api/tasks/1/asignar', json={'terminal_id': 1}).status_code in (404, 405)

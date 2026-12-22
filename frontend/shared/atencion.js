@@ -3,7 +3,7 @@
 // El server (core/atencion.py) lleva qué agentes te necesitan en CADA proyecto:
 // 'espera' (pregunta a la vista), 'bloqueado' (TASK_BLOCKED), 'error'
 // (TASK_ERROR), 'limite' (sin cuota y sin otra cuenta a la que rotar). Llega por
-// nivel en GET /api/projects/working (`atencion`) y como aviso nuevo por el WS
+// nivel en GET /api/agentes (`atencion`) y como aviso nuevo por el WS
 // global `proyecto_atencion`. Acá: qué filas de la franja marcar y qué decir.
 (function (global) {
   'use strict';

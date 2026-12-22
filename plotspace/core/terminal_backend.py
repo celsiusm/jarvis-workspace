@@ -149,14 +149,6 @@ class TerminalBackend(ABC):
         return await asyncio.to_thread(self.capturar, terminal_id, lineas) or ''
 
     @abstractmethod
-    async def refrescar(self, terminal_id: int) -> None:
-        """Repintado completo para todos los clientes de la sesión."""
-
-    @abstractmethod
-    async def redimensionar(self, terminal_id: int, cols: int, rows: int) -> None:
-        """Reacomoda la sesión a un tamaño nuevo del browser."""
-
-    @abstractmethod
     def listar_sesiones(self) -> Set[str]:
         """Nombres de todas las sesiones vivas del motor."""
 
@@ -209,9 +201,8 @@ class TerminalBackend(ABC):
 # (ver TmuxBackend.titulos_vivos). Igual al tick de agent_watch.
 EDAD_FOTO_LECTURAS = 1.0
 
-# Guard de proceso: lo global del server tmux se aplica una vez, no una por
-# terminal (los 11 `set -g` del estilo, repetidos por terminal, eran ruido).
-_ESTILO_OBSIDIAN_APLICADO = False
+# Guard de proceso: lo global del server tmux se aplica una vez, no una por terminal.
+_SERVIDOR_PREPARADO = False
 
 
 class TmuxBackend(TerminalBackend):
@@ -545,39 +536,6 @@ class TmuxBackend(TerminalBackend):
             return ['env', *quitar, shell, '-c', espec.comando]
         return ['env', *quitar, shell, '-l']   # el shell de login que tmux abriría
 
-    # ── repintado ────────────────────────────────────────────────────────
-    async def refrescar(self, terminal_id: int) -> None:
-        await self._refrescar_clientes(self.nombre_sesion(terminal_id))
-
-    async def redimensionar(self, terminal_id: int, cols: int, rows: int) -> None:
-        # Tamaños degenerados (container colapsado en el browser) harían que
-        # tmux reformatee el output como una letra por línea.
-        if cols < 20 or rows < 5:
-            return
-        # NO se usa `resize-window -x -y`: deja la ventana en `window-size
-        # manual`, que la CLAVA y anula el `latest`. Con manual + un cliente
-        # más chico (pestaña vieja, attach huérfano) tmux rellena el sobrante
-        # con '·' — el bug del "rectángulo con puntitos". El tamaño real ya lo
-        # propaga el SIGWINCH del PTY. Ver [[tmux-size-clamping]].
-        await self._refrescar_clientes(self.nombre_sesion(terminal_id))
-
-    async def _refrescar_clientes(self, session: str) -> None:
-        """`refresh-client -t <target>` toma un CLIENTE (el tty), NO una
-        sesión: en tmux 3.6 pasarle el nombre de sesión falla con 'can't find
-        client' y se tragaba en silencio por capture_output → el auto-sanado
-        del garble nunca repintaba y había que apretar F5. Acá se enumeran los
-        clientes reales y se refresca cada uno."""
-        try:
-            r = await asyncio.to_thread(
-                subprocess.run,
-                ['tmux', 'list-clients', '-t', session, '-F', '#{client_tty}'],
-                capture_output=True, text=True, timeout=TIMEOUT_CONTROL,
-            )
-        except Exception:
-            return
-        for tty in [t.strip() for t in (r.stdout or '').splitlines() if t.strip()]:
-            await self._async('tmux', 'refresh-client', '-t', tty)
-
     # ── configuración del server ─────────────────────────────────────────
     def sanear_sesion(self, nombre: str) -> None:
         """Opciones OBLIGATORIAS por sesión. Se re-aplican también a las que
@@ -602,27 +560,14 @@ class TmuxBackend(TerminalBackend):
             )
 
     def preparar_servidor(self) -> None:
-        """Estilo global del server tmux (bordes y copy-mode al design system
-        Obsidian Glass del frontend). Guard de proceso: una vez alcanza."""
-        global _ESTILO_OBSIDIAN_APLICADO
-        if _ESTILO_OBSIDIAN_APLICADO:
+        """Global options of the tmux server, once per process. Only the status bar:
+        it would take a row from the agent. The rest of tmux's look is never drawn,
+        the browser is a control-mode client."""
+        global _SERVIDOR_PREPARADO
+        if _SERVIDOR_PREPARADO:
             return
-        _ESTILO_OBSIDIAN_APLICADO = True
-        estilos = [
-            ('status',                      'off'),
-            ('status-style',                'bg=#15151d,fg=#75768a'),
-            ('status-left-style',           'fg=#a78bfa,bold'),
-            ('window-status-style',         'fg=#75768a'),
-            ('window-status-current-style', 'fg=#a78bfa,bold'),
-            ('message-style',               'bg=#15151d,fg=#e6e6f0'),
-            ('message-command-style',       'bg=#15151d,fg=#e6e6f0'),
-            ('mode-style',                  'bg=#3b2d66,fg=#e6e6f0'),
-            ('pane-border-style',           'fg=#2a2a36'),
-            ('pane-active-border-style',    'fg=#a78bfa'),
-            ('clock-mode-colour',           '#a78bfa'),
-        ]
-        for opcion, valor in estilos:
-            subprocess.run(['tmux', 'set', '-g', opcion, valor], capture_output=True)
+        _SERVIDOR_PREPARADO = True
+        subprocess.run(['tmux', 'set', '-g', 'status', 'off'], capture_output=True)
 
     def matar_sesion_por_nombre(self, nombre: str) -> None:
         """Kill de una sesión que no cuelga de un terminal_id (zombis del

@@ -215,7 +215,7 @@ def test_snapshot_no_pisa_con_pane_vacio(tmp_path, monkeypatch):
     snap = ts.ruta_snapshot(str(tmp_path), 5)
     with open(snap, 'w') as f:
         f.write('HISTORIAL_BUENO\n')
-    monkeypatch.setattr(ts.subprocess, 'run',
+    monkeypatch.setattr('subprocess.run',
                         lambda *a, **k: type('R', (), {'stdout': '  \n \n'})())
     ts._snapshot_uno(5, str(tmp_path))
     with open(snap) as f:

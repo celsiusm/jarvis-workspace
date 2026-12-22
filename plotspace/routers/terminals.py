@@ -544,12 +544,6 @@ def _preparar_proyecto_sync(project_path: str, project_id: Optional[int] = None)
 # el camino de ATTACH (el stream de bytes del WS) — a propósito, ver CLAUDE.md.
 
 
-async def _refresh_clientes_sesion(session: str):
-    """Repinta (full redraw) todos los clientes de la sesión.
-    El porqué del enumerado de ttys vive en `TmuxBackend._refrescar_clientes`."""
-    await motor_terminales()._refrescar_clientes(session)
-
-
 def _sesion_tmux_existe(terminal_id: int) -> bool:
     """Devuelve True si la sesión de esta terminal está viva."""
     return motor_terminales().existe(terminal_id)
@@ -709,21 +703,6 @@ async def _matar_sesion_tmux(terminal_id: int) -> bool:
     """Mata la sesión del agente y VERIFICA el kill (False = sigue viva).
     El target exacto y el porqué de la verificación viven en el motor."""
     return await motor_terminales().matar(terminal_id)
-
-
-async def _tmux_refresh(terminal_id: int):
-    """Repintado completo a pedido del browser ({'type':'refresh'} por el WS).
-    Lo manda terminal.js cuando la pestaña vuelve a ser visible: si algo dejó
-    el buffer de xterm desincronizado, se repinta TODO y la terminal se
-    auto-sana sin F5. Ver [[tmux-size-clamping]] (séptima capa)."""
-    await motor_terminales().refrescar(terminal_id)
-
-
-async def _tmux_resize(terminal_id: int, cols: int, rows: int):
-    """Repinta tras un resize del browser. async def para asyncio.create_task.
-    El tamaño real lo propaga el SIGWINCH del PTY; acá solo se repinta (y por
-    qué NO se usa resize-window está en el motor). Ver [[tmux-size-clamping]]."""
-    await motor_terminales().redimensionar(terminal_id, cols, rows)
 
 
 # ─── Startup: reconciliar sesiones tmux con la DB ─────────────────────────────
@@ -1533,35 +1512,6 @@ def _titulos_vivos_tmux():
         if m:
             titulos[int(m.group(1))] = _limpiar_titulo(titulo, host)
     return titulos
-
-
-@router.get("/api/projects/{project_id}/terminal-titles")
-async def titulos_terminales(project_id: int):
-    """Títulos vivos de las terminales activas del proyecto, en batch.
-    El frontend pollea esto cada ~5s y muestra el título en la card
-    (fallback al nombre de DB cuando es None)."""
-    def _ids_activas():
-        conn = get_db()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                'SELECT id FROM terminals WHERE project_id = ? AND activa = 1',
-                (project_id,),
-            )
-            return {row['id'] for row in cursor.fetchall()}
-        finally:
-            conn.close()
-    ids = await asyncio.to_thread(_ids_activas)   # DB sync fuera del loop (handler polleado)
-    # to_thread: la captura tmux (polleada cada ~5s por el front) no debe correr
-    # en el event loop — congelaba todas las terminales/WS (auditoría perf).
-    vivos = await asyncio.to_thread(_titulos_vivos_tmux)
-    # Estado 'trabajando' EN VIVO (nivel, no edge): el brillo Liquid Glass del
-    # chrome se anima solo en las que trabajan. El WS agente_trabajando es
-    # edge-triggered y no cubre las que ya venían trabajando al cargar la página;
-    # este poll (cada ~3s) lo repara. Lazy import (patrón anti-circular).
-    from plotspace.core import agent_watch
-    trabajando = [str(tid) for tid in agent_watch.terminales_trabajando() if tid in ids]
-    return {"titles": {str(tid): vivos.get(tid) for tid in ids}, "trabajando": trabajando}
 
 
 # ─── WebSocket ─────────────────────────────────────────────────────────────────

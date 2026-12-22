@@ -56,35 +56,6 @@ def test_crear_sesion_setea_window_size_latest():
     ), f"no se seteó window-size latest en la sesión. Calls: {calls}"
 
 
-def test_tmux_resize_no_usa_resize_window():
-    """_tmux_resize NUNCA debe llamar resize-window (forzaría window-size manual
-    y reintroduciría el clamping). Solo refresh-client para repintar."""
-    # list-clients devuelve un tty fake (sino _refresh_clientes_sesion no refresca);
-    # el resto de comandos tmux devuelven vacío.
-    def _fake_run(args, **kw):
-        a = list(args)
-        if "list-clients" in a:
-            return mock.Mock(returncode=0, stdout="/dev/pts/7\n", stderr="")
-        return mock.Mock(returncode=0, stdout="", stderr="")
-    with mock.patch.object(term.subprocess, "run", side_effect=_fake_run) as m:
-        asyncio.run(term._tmux_resize(999, 200, 50))
-
-    calls = _run_calls(m)
-    assert not any("resize-window" in c for c in calls), \
-        f"_tmux_resize usó resize-window (rompe el fix). Calls: {calls}"
-    assert any("refresh-client" in c for c in calls), \
-        f"_tmux_resize debería refrescar el cliente (por tty). Calls: {calls}"
-
-
-def test_tmux_resize_ignora_tamanos_degenerados():
-    """Tamaños sub-legibles no disparan ningún comando tmux."""
-    with mock.patch.object(term.subprocess, "run") as m:
-        asyncio.run(term._tmux_resize(999, 10, 3))
-    assert m.call_count == 0
-
-
 if __name__ == "__main__":
     test_crear_sesion_setea_window_size_latest()
-    test_tmux_resize_no_usa_resize_window()
-    test_tmux_resize_ignora_tamanos_degenerados()
     print("OK")

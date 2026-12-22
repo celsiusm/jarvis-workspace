@@ -64,7 +64,7 @@ class FakeRun:
 def _limpiar_guards():
     """Los guards globales ('una vez por proceso') harían que el segundo test
     no vea los comandos del primero."""
-    tb._ESTILO_OBSIDIAN_APLICADO = False
+    tb._SERVIDOR_PREPARADO = False
 
 
 def _fake(monkeypatch, respuestas=None, default=(0, '')):
@@ -386,43 +386,6 @@ def test_listar_sesiones_vacio_si_no_hay_server(monkeypatch):
     assert TmuxBackend().listar_sesiones() == set()
 
 
-# ── repintado ────────────────────────────────────────────────────────────
-
-def test_redimensionar_ignora_tamanos_degenerados(monkeypatch):
-    # Un container colapsado en el browser manda 1x1: si eso llega a tmux,
-    # reformatea el output a una letra por línea y la terminal queda ilegible.
-    import asyncio
-    f = _fake(monkeypatch)
-    asyncio.run(TmuxBackend().redimensionar(6, 1, 1))
-    assert not f.llamadas, 'un tamaño degenerado llegó a tmux'
-
-
-def test_redimensionar_no_usa_resize_window(monkeypatch):
-    # resize-window deja la ventana en 'window-size manual', que la CLAVA y
-    # anula el 'latest' → vuelve el bug del rectángulo con puntitos. El tamaño
-    # real ya lo propaga el SIGWINCH del PTY; acá solo se repinta.
-    import asyncio
-    f = _fake(monkeypatch, default=(0, '/dev/pts/3\n'))
-    monkeypatch.setattr(tb.asyncio, 'to_thread',
-                        lambda fn, *a, **kw: _corutina(fn(*a, **kw)))
-    asyncio.run(TmuxBackend().redimensionar(6, 120, 40))
-    assert not f.hubo('resize-window'), 'volvió el resize-window que clava el tamaño'
-
-
-def test_refrescar_apunta_al_tty_no_a_la_sesion(monkeypatch):
-    # 'refresh-client -t <sesión>' falla con "can't find client" en tmux 3.6 y
-    # el error se tragaba por capture_output → el garble no se auto-sanaba y
-    # había que apretar F5. Hay que enumerar los clientes y refrescar cada tty.
-    import asyncio
-    f = _fake(monkeypatch, default=(0, '/dev/pts/3\n/dev/pts/7\n'))
-    monkeypatch.setattr(tb.asyncio, 'to_thread',
-                        lambda fn, *a, **kw: _corutina(fn(*a, **kw)))
-    asyncio.run(TmuxBackend().refrescar(6))
-    assert f.hubo('refresh-client', '/dev/pts/3')
-    assert f.hubo('refresh-client', '/dev/pts/7')
-    assert not f.hubo('refresh-client', 'jarvis_6'), 'refrescó la sesión en vez del tty'
-
-
 # ── selección del motor ──────────────────────────────────────────────────
 
 def test_el_motor_es_tmux():
@@ -443,8 +406,6 @@ def test_backend_es_inyectable():
         def enviar_texto(self, tid, texto): pass
         def enviar_tecla(self, tid, tecla): pass
         def capturar(self, tid, lineas=None, con_escapes=False): return ''
-        async def refrescar(self, tid): pass
-        async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
 
@@ -474,8 +435,6 @@ def test_capturar_async_default_envuelve_la_sincronica():
         def enviar_texto(self, tid, texto): pass
         def enviar_tecla(self, tid, tecla): pass
         def capturar(self, tid, lineas=None, con_escapes=False): return f'pantalla {lineas}'
-        async def refrescar(self, tid): pass
-        async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
 
@@ -495,8 +454,6 @@ def test_capturar_async_nunca_devuelve_none():
         def enviar_texto(self, tid, texto): pass
         def enviar_tecla(self, tid, tecla): pass
         def capturar(self, tid, lineas=None, con_escapes=False): return None
-        async def refrescar(self, tid): pass
-        async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
 

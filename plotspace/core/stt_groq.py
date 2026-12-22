@@ -14,7 +14,6 @@ import re
 import stat
 
 GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
-GROQ_KEYS_URL = "https://console.groq.com/keys"
 
 _CLAVE_RE = re.compile(r"^gsk_[A-Za-z0-9]{20,}$")
 

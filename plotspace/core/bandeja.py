@@ -410,7 +410,7 @@ def pantalla_bloqueante(texto):
                      or any(_es_pista(l) for l in lineas[-_YN_COLA:])
                      or any(_SETUP_SOLO.search(l) for l in lineas[-_YN_COLA:]))
     if marca and con_forma:
-        i_marca, linea = marca
+        _, linea = marca
         if menu:
             opciones = menu[2]
         elif sel:
