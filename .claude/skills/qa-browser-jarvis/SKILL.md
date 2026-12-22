@@ -26,11 +26,16 @@ with sync_playwright() as p:
     g.screenshot(path='out.png')
 ```
 - The user agent matters: a headless one is treated as an observer and terminals keep their old size. Device scale stays at 1: at 2 the xterm canvas comes out blank in headless.
-- Look at the picture. Dark and light (`JarvisThemes.aplicar({modo:'light'})`), 1440 and 1100 px, Spanish and English (`JarvisI18n.set('en')`), and the error path, not only the happy one. Zero red console errors at the end.
+- One browser at a time on a project: with two, the terminals of one say they are open in another window.
+- Look at the picture. Dark and light (`JarvisThemes.aplicar({modo:'light'})`), 1440 and 1100 px, Spanish and English (`JarvisI18n.setLang('en')`), and the error path, not only the happy one. Zero red console errors at the end.
 - In a headless browser a drag drops frames: check where things end up, not how smooth it looks.
 
 ## Handles
-`JarvisDock.open('preview'|'review'|'files'|'jarvis')` / `.close()` · `JarvisSettings.open('apariencia'|'avisos'|'voz'|'atajos'|'cuentas'|'agentes'|'memoria')` · `JarvisShell.abrirAgente(id)` / `.abrirProyecto(id)` · `JarvisPaleta.abrir()` · `JarvisVista.alternar()` · `JarvisServicios.abrir()` · `JarvisPublicar.abrir()` · `JarvisAbrirArchivo(path, line)` · `window.terminalesXterm`
+- Panel: `JarvisDock.open('review'|'files'|'preview'|'jarvis')` / `.close()` · a file: `JarvisAbrirArchivo(path, line)`
+- Ajustes: `JarvisSettings.open('general'|'avisos'|'atajos'|'cuentas'|'agentes')` / `.close()` · notes: `JarvisMemory.abrir()`
+- Terminals: `JarvisNuevoAgente()` («Nueva terminal») · `JarvisTarjetas.cambiarVista(id, 'chat'|'terminal')` · `JarvisVista.alternar()` («Todas | Una») · `JarvisEstados.filas()` (how each one is) · `terminalesXterm` (Map id → `{ term, … }`)
+- `JarvisShell.abrirAgente(id)` / `.abrirProyecto(id)` · `JarvisPaleta.abrir()` (Ctrl+K) · `JarvisServicios.abrir()` (Ejecutar) · `JarvisPublicar.abrir()` · `JarvisProyectoNuevo.abrir()`
+- Many load on first use and return a promise: in `evaluate` write `void X.open()` and wait for what should appear.
 
 ## All the tests
 The commands are in the root `AGENTS.md`. Split pytest in parts and run them at the same time, each with its own `TMUX_TMPDIR`.

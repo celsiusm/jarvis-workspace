@@ -13,7 +13,7 @@ double-click next time (warms WSL, starts the server, opens Chrome as an app
 window at `http://localhost:3000`).
 
 You bring your own agent CLIs (Claude Code, Codex, etc.); Jarvis detects their logins
-(Settings → **Accounts & usage**). Jarvis does not ship those products.
+(Settings → **Accounts and models**). Jarvis does not ship those products.
 
 Docker Desktop is Path B below (still uses WSL2 under the hood).
 
@@ -72,9 +72,10 @@ jarvis
 # or, without the `jarvis` command:
 # python3 -m uvicorn plotspace.main:app --host 127.0.0.1 --port 3000 --loop asyncio
 ```
-On first boot the server is ready at `http://localhost:3000`. Listening on 127.0.0.1 is
-enough: WSL2 forwards `localhost` to Windows, so the Windows browser reaches it without
-exposing Jarvis to your network.
+The server is ready at `http://localhost:3000`. Listening on 127.0.0.1 is enough: WSL2
+forwards `localhost` to Windows, so the Windows browser reaches it. (`Jarvis.bat` and the
+installer listen on every address of WSL instead; another device still needs the
+[access token](../env.md#access-from-outside).)
 
 ### 5. Open it from Windows
 
@@ -92,7 +93,7 @@ Then open `http://localhost:3000`.
 ### 6. Your CLI accounts
 
 Install the agent CLIs you want inside WSL and log in to them as usual: Jarvis detects
-the logins. Settings → **Accounts & usage** adds more accounts per CLI. No API key is
+the logins. Settings → **Accounts and models** adds more accounts per CLI. No API key is
 required: terminals use your CLI logins, and the Jarvis chat uses Claude Code's.
 
 ---
@@ -116,28 +117,19 @@ example:
 PROYECTOS_DIR=C:\Users\you\Projects
 ```
 
-Inside the container that mount appears as `/proyectos` — when you create a
-project in the UI, use container paths like `/proyectos/mi-app`.
-
 ```powershell
-docker compose up -d --build
-docker compose logs -f
+docker compose up -d
+docker compose logs     # open the link with ?token= once
 ```
 
-Open `http://localhost:3000`.
-
-**Honesty check:** the first `docker compose build` is **slow and large**
-(base image + Python deps; historically also heavy ML/browser layers in the
-Dockerfile). The compose file and image layout are maintained in-repo, but a
-full end-to-end `docker build` on a clean machine is **not claimed as verified**
-here — if a system step fails, the sensitive spots are commented in the
-`Dockerfile`.
+Inside the container your projects are under `/proyectos`. Everything else:
+[docker.md](docker.md).
 
 ---
 
 ## Picking a project folder
 
-**New project** (`Ctrl+T`) → find the folder on your PC opens the **Windows folder
+**Open project** (`Ctrl+Shift+O`) → Open a folder opens the **Windows folder
 dialog**: the server calls `powershell.exe` from WSL, and the folder you choose is
 translated back to its Linux path. The dialog starts in your **Linux home**
 (`\\wsl.localhost\<distro>\home\<you>`), which is where projects should live.
@@ -157,5 +149,5 @@ falls back to its own folder browser. `JARVIS_SELECTOR_NATIVO=off` turns this of
 
 - **Your agent CLIs** installed and logged in (Jarvis does not redistribute them).
 - **tmux** and **git** (Path A installs them via apt; Path B ships them in the image).
-- Voice dictation runs locally by default. Optional: a free Groq key (Settings → Voice,
+- Voice dictation runs locally by default. Optional: a free Groq key (Settings → Alerts and voice,
   or `GROQ_API_KEY` in `plotspace/.env`) sends it to Groq instead: faster, no local CPU.

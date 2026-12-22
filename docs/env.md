@@ -1,14 +1,14 @@
 # Environment variables
 
-Everything works without setting any of these. Put them in `plotspace/.env` or in `<data dir>/.env` (both stay out of git) and restart Jarvis. Default in parentheses.
+Everything works without setting any of these. Put them in `plotspace/.env` or in `<data dir>/.env` (both stay out of git) and restart Jarvis; what is already in the environment wins. In Docker, use the `.env` next to `docker-compose.yml`. Default in parentheses.
 
 ## Server
 | Variable | What it does |
 |---|---|
-| `JARVIS_HOST` / `JARVIS_PORT` (`127.0.0.1` / `3000`) | Where the `jarvis` command listens |
+| `JARVIS_HOST` / `JARVIS_PORT` (`127.0.0.1` / `3000`) | Where Jarvis listens. The `jarvis` command reads them before any `.env`: export them, or use `--host` / `--puerto` |
 | `JARVIS_TOKEN` (automatic) | Whoever comes from outside this computer needs the token in `data/acceso-token`: another device, a tunnel, a reverse proxy. This computer's own browser never does. A value pins it (16 characters or more); `off` frees the devices of your own network, never the internet. See [Access from outside](#access-from-outside) |
 | `JARVIS_ALLOWED_HOSTS` | Names Jarvis is also opened by, comma separated (`x.example.com`, `tower`). Needed when a proxy rewrites the `Host`; they always ask for the token, except LAN names with `JARVIS_TOKEN=off` |
-| `JARVIS_DATA_DIR` (`data/`) | Where local state lives |
+| `JARVIS_DATA_DIR` (`data/`) | Where local state lives (`jarvis --datos PATH` too). Not in `<data dir>/.env` |
 | `JARVIS_BACKUP_ESPEJO` | A second folder for the database backups |
 | `JARVIS_MAX_BODY_MB` (256) / `JARVIS_MAX_VIDEO_MB` (200) | Upload limits |
 | `JARVIS_UPSTREAM_CHECK` (on) | Look for new versions of Jarvis |
@@ -28,7 +28,9 @@ Jarvis has terminals, so anyone who gets in can run commands on this computer. A
 | `TERMINALES_ARRANQUE` (`shell`) | `shell`: a terminal opens as your login shell and the CLI is typed in it. `limpio`: the CLI is the program |
 | `JARVIS_CLAUDE_FULLSCREEN` (on) · `JARVIS_CLAUDE_FULL_REPAINT` (on) · `JARVIS_PROMPT_SUGGESTIONS` (off) | How Claude Code draws inside Jarvis |
 | `AUTO_ROTACION` (on) | Switch account when one hits its limit. The switch in Settings wins |
-| `SENTINEL` (on) · `CODEX_WATCH` (on) · `MAILBOX_ENTREGA_IDLE` (on) | Task closure file · what Codex edits · deliver messages to idle agents |
+| `JARVIS_GIT_GUARD` (on) | With 2 or more agents in a project, Claude Code can't run git commands that take or move everybody's work (`stash`, `reset --hard`, `add -A`, `checkout`, `rebase`…). `off` lets it. The hook reads it from the terminal: export it in your shell's profile |
+| `SENTINEL` (on) · `CODEX_WATCH` (on) · `MAILBOX_ENTREGA_IDLE` (on) | Closing of tasks (`jv done`) · what Codex edits · deliver messages to idle agents |
+| `RECONCILE_INICIO` / `RECONCILE_GAP` (2.5 / 2.5) | After the computer restarts: seconds before reopening the first CLI, and between one and the next |
 | `ORQUESTADOR_MODEL` (`sonnet`) · `ORQ_CLI_TIMEOUT` (240) | The Jarvis chat's model and its limit in seconds |
 | `MEMORIA_AUTOARCHIVO` (off) · `MEMORIA_CUARENTENA_DIAS` (60) | Archive project notes nobody reads |
 
@@ -50,6 +52,17 @@ Jarvis has terminals, so anyone who gets in can run commands on this computer. A
 | `WHISPER_IDLE_UNLOAD` (600) | Seconds without dictation before the model leaves memory; `0` never |
 | `WHISPER_PRELOAD` (off) · `WHISPER_MODEL` (`small`) · `WHISPER_COMPUTE` (`float32`) | Whisper details. `turbo` needs 3 GB; `int8` is slower on CPUs without VNNI |
 | `STT_WORKER` (on) | The model runs in its own process. `off` freezes the app while it loads |
+| `HF_HOME` / `HF_HUB_CACHE` (`~/.cache/huggingface`) | Where the local model is downloaded |
+
+## Docker and installers
+| Variable | What it does |
+|---|---|
+| `PROYECTOS_DIR` (`./proyectos`) · `PUID` / `PGID` (1000) | Docker: the folder with your projects, and the user the container runs as |
+| `JARVIS_DIR` (`~/jarvis-workspace`) · `JARVIS_REPO_URL` | `install.sh`: where to clone, and from where |
+| `JARVIS_WSL_DIR` (`~/jarvis-workspace`) · `JARVIS_WSL_DISTRO` (the default one) | `Jarvis.bat`: where Jarvis is inside WSL |
+
+## From the CLIs
+Jarvis looks for logins where each CLI keeps them, so it follows `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CURSOR_CONFIG_DIR`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME`. An API key of another company in the environment (`OPENROUTER_API_KEY`, `MISTRAL_API_KEY`…) shows up as connected for the Agents; `ANTHROPIC_API_KEY` never does. Jarvis sets `JARVIS_TERMINAL_ID`, `JARVIS_PORT`, `JARVIS_DATA_DIR` and `JARVIS_JV` in its terminals: don't set them there.
 
 ## Debugging
 `JARVIS_ACCESS_LOG` (uvicorn's access log) · `JARVIS_DIAG_STALL` (stack dumps when the event loop stalls, in `data/diag_stall.log`) · `QA_UA_OBSERVER` (on: a headless browser only watches).

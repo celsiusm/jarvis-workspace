@@ -3,7 +3,9 @@
 Jarvis Workspace **runs arbitrary commands** on your machine. Anyone who can
 talk to the engine can run anything as your user.
 
-- Default bind is **127.0.0.1**. `0.0.0.0` is explicit and warned.
+- The `jarvis` command binds to **127.0.0.1**; `--host 0.0.0.0` is explicit and warned. The Docker
+  image and the Windows launcher (`Jarvis.bat`, inside WSL2) listen on every address: there the
+  token below is what keeps others out.
 - Only this computer's own browser gets in freely. Another device, a tunnel or a
   reverse proxy need the **access token** (stored 0600 in `data/acceso-token`).
   `JARVIS_TOKEN=off` frees the devices of your own network — don't, on a shared one —
