@@ -24,7 +24,7 @@
     const sub = $('jw-rama');
     sub.textContent = ag ? _detalle : p?.branch || '';
     sub.classList.toggle('jw-rama--texto', !!ag);
-    if (!ag && p) document.title = `${p.nombre} — Jarvis`;
+    if (nombre) document.title = `${nombre} — Jarvis`;
   }
 
   function _menuProyecto() {

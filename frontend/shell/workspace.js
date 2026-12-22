@@ -4,6 +4,7 @@
 // terminals: estados.js · shortcuts: teclas.js.
 
 let projectId = new URLSearchParams(location.search).get('id');
+let _enPantalla = null;      // the one whose terminals are attached: projectId runs ahead during a change
 const _t = (s) => window.JarvisI18n?.t?.(s) ?? s;
 
 // Texts born on the server follow the language of the page (core/idioma_ui): told at the
@@ -99,6 +100,7 @@ async function inicializar() {
       if (!projectId) { location.href = '/'; return; }
     }
 
+    projectId = _enPantalla = String(projectId);
     // The browser tab knows the project before the panel restores its open tab.
     window.WebPreview?.onProjectChanged?.(projectId);
     window.JarvisDock?.init({ onTabShown: _alMostrarPestana, onResized: () => terminales.forEach((_, id) => refitTerminal?.(id)) });
@@ -164,21 +166,25 @@ let _cambiando = false, _despues = null;
 const _AVISAR = ['TerminalLayout', 'JarvisVista', 'JarvisMemory', 'JarvisPublicar', 'JarvisReview',
   'JarvisSettings', 'JarvisSidebar', 'JarvisArchivos', 'WebPreview', 'JarvisDock'];
 
+function _nombrar(id) {
+  projectId = String(id);
+  window.JarvisSidebar?.pintarTerminales?.();
+  window.JarvisBarra?.pintar?.();
+}
 /** `empujar` = a new entry in the browser's history. Resolves to false if the person chose to stay. */
 async function cambiarProyecto(id, empujar = true) {
   if (_cambiando) { _despues = [id, empujar]; return true; }
-  if (String(id) === String(projectId)) return true;
+  if (String(id) === _enPantalla) { _nombrar(_enPantalla); return true; }
   _cambiando = true;
   try {
     // An open file with changes: leaving would lose them.
     if ((await window.JarvisEditor?.confirmarSalida?.()) === false) { _despues = null; return false; }
-    projectId = String(id);
-    window.JarvisSidebar?.pintarTerminales?.();
-    window.JarvisBarra?.pintar?.();
+    _nombrar(id);
     // The click is answered in this frame; the heavy part (terminals) comes after it.
     await new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 80); });
     if (_despues) return true;
 
+    _enPantalla = projectId;
     desconectarTodasLasTerminales();       // tmux goes on
     if (empujar) history.pushState({ projectId }, '', window.JarvisShell.url('proyecto', projectId));
     window.JarvisShell.recordarProyecto(projectId);

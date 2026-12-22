@@ -137,11 +137,10 @@
       global.JarvisDock?.setModo?.('proyecto');
       global.JarvisSidebar?.marcarAgente?.(null);
     }
-    if (destino != null && String(destino) !== String(actual)) {
-      await _host.irAProyecto?.(destino, { push: opts.push });
-    } else if (eraAgente && opts.push !== false && actual != null) {
-      history.pushState({ projectId: String(actual) }, '', urlDe('proyecto', actual, esQa()));
+    if (eraAgente && opts.push !== false && actual != null && destino === String(actual)) {
+      history.pushState({ projectId: destino }, '', urlDe('proyecto', destino, esQa()));
     }
+    if (destino != null) await _host.irAProyecto?.(destino, { push: opts.push });      // it knows if it is there already
     // The mosaic was display:none: lay it out and refit once it is visible.
     if (eraAgente) requestAnimationFrame(() => _host.refit?.());
     _emitir();
