@@ -32,3 +32,5 @@ edge-tts>=6.0.0
 # remote_browser.py crashea al importar Playwright en una máquina limpia.
 # Tras instalar: `playwright install chromium`.
 playwright>=1.50.0
+# The agents' computer: turns what changed on its screen into JPEG (agentes_escritorio.py).
+pillow>=10.0
