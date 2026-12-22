@@ -4,7 +4,7 @@ import asyncio
 import time
 
 from plotspace.core import bandeja, liveness, pane_capture
-from plotspace.core.conversacion import caja, pendientes, vinculo
+from plotspace.core.conversacion import caja, envio, pendientes, vinculo
 from plotspace.core.conversacion.seguidor import Seguidor
 from plotspace.core.conversacion.vivo import Vivo
 from plotspace.core.idioma_ui import L
@@ -65,6 +65,7 @@ class Sala:
         self.estado_cli, self.pantalla, self.cerrada = None, '', False
         self.caida, self._archivo_cli, self._puerta = False, None, asyncio.Lock()
         self._t_pantalla = self._t_vinculo = self._sin_pantalla_hasta = 0.0
+        self._sin_caja = 0                   # looks in a row without its prompt box in sight
 
     # ── what the clients get ────────────────────────────────────────────
 
@@ -184,6 +185,7 @@ class Sala:
             if m and m != self.estado.get('modo'):
                 self.estado['modo'] = m
                 self._decir({'type': 'ops', 'ops': [{'op': 'estado', 'estado': {'modo': m}}]})
+        self._sin_caja = self._sin_caja + 1 if caja.caja(self.pantalla) is None else 0
         cmd = (await asyncio.to_thread(liveness.panes_ahora) or {}).get(self.tid)
         self.caida = bool(cmd) and liveness.resolver(None, self.cli, cmd, True) == 'caido'
 
@@ -223,6 +225,10 @@ class Sala:
                          'detalle': p.get('contexto') or '', 'opciones': p.get('opciones') or [], 'mas': 0,
                          'paso_id': next((i for i, it in items.items() if it.get('estado') == 'corriendo'
                                           and it.get('empezo') is False), None)}
+            elif self.cli in envio.CON_CAJA and self._sin_caja > 1 and self.pantalla.strip():
+                # A full-screen list, a viewer…: nothing can be sent until it is closed.
+                nuevo = {'id': envio.OTRA_PANTALLA, 'via': 'teclas', 'clase': 'panel', 'titulo': '', 'detalle': '',
+                         'opciones': [], 'mas': 0, 'paso_id': None}
         if nuevo != self.pendiente:
             self.pendiente = nuevo
             self._decir({'type': 'pendiente', 'pendiente': nuevo})

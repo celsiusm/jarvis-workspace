@@ -261,7 +261,7 @@ class LectorClaude:
             return []                                                # the plan comes in full with ExitPlanMode
         it = {**base, 'tipo': 'paso', 'clase': clase, 'herramienta': n, 'archivo': arch,
               'detalle': _corto(e.get('command') or e.get('pattern') or e.get('query') or e.get('url') or e.get('description')
-                                or e.get('skill') or arch or ''),
+                                or e.get('skill') or arch or (json.dumps(e, ensure_ascii=False) if e else '')),
               'que': _corto(e.get('description')) if n in ('Bash', 'Agent', 'Task') else '',
               **_orden(e.get('command') or (e.get('prompt') if n in ('Agent', 'Task') else ''))}
         return [self._poner(it, u)]

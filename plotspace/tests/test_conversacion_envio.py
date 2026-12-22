@@ -156,6 +156,16 @@ def test_contestar_otra_pregunta_que_la_que_se_leyo_no_hace_nada(cli):
     assert asyncio.run(envio.responder(7, tecla='1'))['estado'] == 'cambio'        # nothing is asked any more
 
 
+def test_una_pantalla_que_no_se_entiende_solo_se_puede_cerrar(cli):
+    c = cli()
+    c.menu = '● Listo.\n\n  Showing detailed transcript · ctrl+o to toggle\n'
+    assert enviar('hola')['estado'] == 'bloqueada' and c.teclas == []
+    assert asyncio.run(envio.responder(7, tecla='1', firma=envio.OTRA_PANTALLA))['estado'] == 'cambio' and c.teclas == []
+    assert asyncio.run(envio.responder(7, tecla='esc', firma=envio.OTRA_PANTALLA))['ok'] and c.teclas == ['Escape']
+    c.menu = None                            # already back at its prompt: an Escape there would mean something else
+    assert asyncio.run(envio.responder(7, tecla='esc', firma=envio.OTRA_PANTALLA))['ok'] and c.teclas == ['Escape']
+
+
 def test_interrumpir_no_contesta_una_pregunta(cli):
     c = cli()
     c.menu = MENU

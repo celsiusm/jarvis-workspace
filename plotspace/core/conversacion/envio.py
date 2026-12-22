@@ -15,6 +15,7 @@ from plotspace.core.pane_capture import LINEAS_PANE
 from plotspace.core.terminal_backend import backend
 
 CON_CAJA = ('claude', 'codex')     # CLIs whose prompt box we can read
+OTRA_PANTALLA = 'pantalla'         # stands for the `firma` of a screen we can't read: it can only be closed
 ESPERA_CAJA_S = 1.5                # for the paste to show up
 ESPERA_ACUSE_S = 3.0
 PAUSA_TECLAS_S = 0.15              # between a key and the next, or the CLI takes the Enter as part of a paste
@@ -255,6 +256,10 @@ async def responder(terminal_id: int, tecla=None, texto=None, firma=None) -> dic
         return {'ok': False, 'estado': 'invalida'}
     async with _candados.setdefault(terminal_id, asyncio.Lock()):
         p = await pregunta_en_pantalla(terminal_id)
+        if firma == OTRA_PANTALLA and tecla == 'esc' and not p:
+            if _caja.caja(await backend().capturar_async(terminal_id, None, unir=True)) is None:
+                await asyncio.to_thread(backend().enviar_tecla, terminal_id, 'Escape')
+            return {'ok': True, 'estado': 'recibido'}
         if (firma and (not p or p['firma'] != firma)) or (tecla is not None and not p):
             return {'ok': False, 'estado': 'cambio', 'pregunta': p}
         if tecla is not None or (p or {}).get('yn'):
