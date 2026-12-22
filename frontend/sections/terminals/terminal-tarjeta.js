@@ -188,7 +188,8 @@
     // Writing here makes it the current one, without moving the keyboard.
     host.addEventListener('pointerdown', () => seleccionar(id), true);
     host.addEventListener('focusin', () => { if (!_apuntando) seleccionar(id); });
-    Promise.resolve().then(() => root.JarvisConversacion.montar(host, { id: Number(id), tipo: card.dataset.tipo, nombre: card.dataset.nombre,
+    // `nombre`: you write to the AI, not to the task the terminal is called after.
+    Promise.resolve().then(() => root.JarvisConversacion.montar(host, { id: Number(id), tipo: card.dataset.tipo, nombre: CLI[card.dataset.tipo],
       projectId: _pid, modo: pie ? 'pie' : 'completo', tarea: card._tarea, creada: card._creada })).then((api) => {
       if (card._chat !== chat) { api?.destruir?.(); return; }      // it closed meanwhile
       chat.api = api;

@@ -12,7 +12,7 @@
   const P = global.JarvisPublicarPure;
   const { api, esc, T, Th, ico, decir } = J._u;
 
-  const _borradores = new Map();      // project → {firma, mensaje, fuera: Set, repo, privado}
+  const _borradores = new Map();      // project → {mensaje, de: [paths it is about], fuera: Set, repo, privado}
   let _d = null;                      // the open dialog: {nodo, pid, api(), cerrar(), titulo()}
   let _aparte = null;                 // the body of the last «No se trajo nada»
 
@@ -52,6 +52,11 @@
       }));
       return d.pie.children;
     };
+    // Its buttons are its own, so Enter in a field is too.
+    nodo.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Enter' || ev.isComposing || !ev.target.matches('input:not([type="checkbox"], [type="radio"])')) return;
+      ev.preventDefault(); d.pie.querySelector('.btn--primary:not(:disabled)')?.click();
+    });
     d.fin = global.ui.dialogo({ titulo, cuerpo: nodo, acciones: [], clase: 'pbd-dialogo' }).then(() => { d.cerrado = true; if (_d === d) _d = null; });
     _d = d;
     return d;
@@ -127,6 +132,7 @@
     if (r?.ok) { f.remove(); return true; }
     const malo = v('nombre').value.trim() ? v('email') : v('nombre');
     malo.setAttribute('aria-invalid', 'true'); malo.focus();
+    malo.addEventListener('input', () => malo.removeAttribute('aria-invalid'), { once: true });
     return false;
   }
 
@@ -150,12 +156,12 @@
       d.botones([_masDeGitHub(d), { texto: T('Cerrar'), hacer: d.cerrar }]);
       return;
     }
-    const firma = P.firmaDe(grupos), guardado = _borradores.get(pid), previo = guardado?.firma === firma ? guardado : null;
+    const previo = _borradores.get(pid), escrito = previo && P.sigueElMensaje(previo.de, grupos) ? previo.mensaje : '';
     const inicial = P.seleccionInicial(grupos);
     const todos = new Set(grupos.flatMap((g) => g.archivos.map((f) => f.path)));
     const c = {
       estado: e, sel: previo?.fuera ? new Set([...inicial].filter((p) => !previo.fuera.has(p))) : inicial,
-      mensaje: '', aMano: !!previo?.mensaje, repo: previo?.repo || datos.repo_sugerido, privado: previo?.privado !== false, publico: datos.publico === true,
+      mensaje: '', aMano: !!escrito, repo: previo?.repo || datos.repo_sugerido, privado: previo?.privado !== false, publico: datos.publico === true,
       gh: datos.gh, sinGh: !(datos.gh.conectado && e.remoto?.tipo === 'github'), prs: datos.prs || [], sumarElegido: opts.sumar,
     };
     const ultimoCommit = datos.commits[0]?.asunto || '';
@@ -163,7 +169,7 @@
     // the ticks until the person writes their own.
     const filas = grupos.flatMap((g) => g.archivos);
     const propuesto = () => P.mensajeDeArchivos(filas.filter((f) => c.sel.has(f.path)), datos.mensajes);
-    c.mensaje = previo?.mensaje || propuesto();
+    c.mensaje = escrito || propuesto();
     // The agents' work goes first in the list; tool output and what a PR already has, folded.
     const abiertos = new Set(grupos.filter((g) => g.id !== 'gen' && !String(g.id).startsWith('pr:')).map((g) => g.id));
 
@@ -299,7 +305,7 @@
     function _recordar() {
       c.mensaje = area.value;
       const fuera = new Set([...inicial].filter((p) => !c.sel.has(p)));
-      _borradores.set(pid, { firma, mensaje: c.aMano ? c.mensaje : '', fuera, repo: c.repo, privado: c.privado });
+      _borradores.set(pid, { mensaje: c.aMano ? c.mensaje : '', de: [...c.sel], fuera, repo: c.repo, privado: c.privado });
     }
     d.fin.then(() => { if (!d.enviado) _recordar(); });
 
@@ -403,7 +409,7 @@
     if (!t) return;
     J.refrescar();
     if (t.estado === 'listo') {
-      _borradores.delete(d.pid);
+      _sinMensaje(d.pid);
       const x = _dicho(t);
       // Only what still needs the person stays on screen.
       if (!d.cerrado && (x.abrir || (t.resultado.omitidos || []).length)) { _final(d, t); return; }
@@ -442,6 +448,9 @@
     d.pie.lastElementChild?.focus();
   }
 
+  /** Its changes are saved: the message went with them. What was unticked stays unticked. */
+  function _sinMensaje(pid) { const b = _borradores.get(pid); if (b) _borradores.set(pid, { ...b, mensaje: '' }); }
+
   function _fallo(d, t) {
     const er = t.error;
     d.titulo(T('No se pudo completar'));
@@ -452,6 +461,7 @@
       if (r.ok) _seguir(d, r.trabajo); else { b?.removeAttribute('aria-busy'); _aviso(d, r.error); }
     };
     const hecho = t.pasos.some((p) => p.estado === 'ok' && p.id !== 'revisar');
+    if (hecho) _sinMensaje(d.pid);
     d.cuerpo.innerHTML = `${_pasosHtml(t)}<div class="pbd-error"><p class="pbd-et">${esc(er.texto)}</p>${er.hacer ? `<p>${esc(er.hacer)}</p>` : ''}
       ${(er.archivos || []).length && er.codigo !== 'clave' ? `<ul>${er.archivos.slice(0, 12).map((a) => `<li><code class="pb-cod">${esc(a)}</code></li>`).join('')}</ul>` : ''}
       ${hecho ? `<p class="pbd-chico">${esc(T('Lo que ya se hizo queda hecho: no se pierde nada.'))}</p>` : ''}
