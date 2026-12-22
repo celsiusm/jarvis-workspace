@@ -7,6 +7,8 @@
   const proximoDelay = (intentos) => Math.min(1500 * Math.pow(2, Math.max(0, intentos | 0)), 30000);
 
   global.WsStatus = { _pure: { proximoDelay },
+    /** Is it on screen that the connection is down? Then nobody else says it. */
+    dicho: () => document.getElementById('jw-ws-dot')?.hidden === false,
     /** 'conectado' | 'reconectando' | 'caido' */
     set(estado) {
       const el = document.getElementById('jw-ws-dot');

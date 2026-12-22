@@ -500,7 +500,7 @@
         if (ws !== s) return;
         ws = null;
         if (!visible || destruido) return;
-        if (++intento === 3) c.nota(t('Reconectando…'));
+        if (++intento === 3 && !global.WsStatus?.dicho?.()) c.nota(t('Reconectando…'));  // the title bar already says it
         tWs = setTimeout(_conectar, Math.min(500 * 2 ** (intento - 1), 8000));
       };
     }

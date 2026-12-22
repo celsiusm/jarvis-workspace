@@ -16,7 +16,9 @@
 .jw-up-espera { width: min(360px, 100%); align-items: center; padding: var(--sp-6); text-align: center; }
 .jw-up-espera > .spinner { margin-bottom: var(--sp-3); }
 
-/* It went down on its own: a float that covers nothing. */
+/* It went down on its own: a float that covers nothing. While Jarvis says it is restarting,
+   the title bar doesn't add «Reconectando…». */
+body:has(.jw-up-caida, .jw-up-espera) .jw-ws-dot { display: none; }
 .jw-up-caida { position: fixed; top: 56px; left: 0; right: 0; z-index: var(--z-modal); display: flex; justify-content: center; pointer-events: none; }
 .jw-up-caida > div { pointer-events: auto; display: flex; gap: var(--sp-3); max-width: calc(100% - 32px); padding: var(--sp-3) var(--sp-4); border-radius: var(--radius-lg);
   background: var(--raised); box-shadow: var(--shadow-pop); color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
