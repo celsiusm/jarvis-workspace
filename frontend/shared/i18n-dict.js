@@ -2138,6 +2138,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Cerraste {n} terminales": "You closed {n} terminals",
   "No se pudo cerrar: {m}": "Couldn't close it: {m}",
   "El programa": "The program",
+  "Su programa se cerró": "Its program closed",
   "{x} se cerró": "{x} closed",
   "Volver a abrir": "Open again",
   "Volver a abrir {x}": "Open {x} again",
