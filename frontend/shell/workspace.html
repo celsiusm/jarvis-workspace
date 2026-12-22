@@ -31,7 +31,7 @@
   <link rel="stylesheet" href="/static/sections/publicar/publicar.css">
   <link rel="stylesheet" href="/static/sections/panel/panel.css">
   <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css">
-  <link rel="stylesheet" href="/static/sections/agentes/agentes.css">
+  <link rel="stylesheet" href="/static/sections/agentes/agentes-avatar.css">
   <link rel="stylesheet" href="/static/sections/servicios/servicios.css">
   <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
        del CDN): las terminales no dependen de internet para renderizar. -->
@@ -68,6 +68,8 @@
       "/static/sections/settings/cuentas.js", "/static/sections/settings/modelos.js", "/static/sections/settings/computadora.js",
       "/static/sections/memory/memory-meta.js", "/static/sections/memory/memory.js", "/static/sections/settings/settings.js",
       "/static/sections/settings/groq-setup.js"],
+    "agentes": ["/static/sections/agentes/agentes.css", "/static/sections/agentes/agentes-rutinas-pure.js", "/static/sections/agentes/agentes-rutinas.js",
+      "/static/sections/agentes/agentes-plantillas.js", "/static/sections/agentes/agentes-compu.js", "/static/sections/agentes/agentes.js"],
     "novedades": ["/static/sections/panel/updater.js"]
   }</script>
   <script src="/static/shared/cargar.js"></script>
@@ -93,6 +95,8 @@
         fijo: { close: nada, refrescar: nada, onCuentaAgregada: nada } });
       puente('JarvisMemory', 'ajustes', { recuerda: ['init', 'onProjectChanged'] });
       puente('JarvisGroqSetup', 'ajustes', { carga: ['abrir'] });
+      puente('JarvisAgentes', 'agentes', { carga: ['abrir', 'cerrar', 'nuevo'], recuerda: ['init', 'montar'],
+        fijo: { agentes: () => [], evento: nada, TIPOS_WS: new Set() } });
       puente('JarvisUpdater', 'novedades', { carga: ['chequear', 'mostrarVersion', 'buscarYAvisar', 'recargarCuandoListo'], fijo: { avisarPosibleCaida: nada } });
     })(JarvisCargar.puente);
   </script>
@@ -406,11 +410,6 @@
   <script src="/static/sections/sidebar/sidebar.js"></script>
   <script src="/static/sections/agentes/agentes-avatar.js"></script>
   <script src="/static/sections/agentes/agentes-pure.js"></script>
-  <script src="/static/sections/agentes/agentes-rutinas-pure.js"></script>
-  <script src="/static/sections/agentes/agentes-rutinas.js"></script>
-  <script src="/static/sections/agentes/agentes-plantillas.js"></script>
-  <script src="/static/sections/agentes/agentes-compu.js"></script>
-  <script src="/static/sections/agentes/agentes.js"></script>
   <script src="/static/sections/servicios/servicios-pure.js"></script>
   <script src="/static/sections/servicios/servicios.js"></script>
   <script src="/static/shell/controles.js"></script>

@@ -601,7 +601,7 @@ async function inicializar() {
     // página quieta: la voz, el aviso de versión nueva, qué CLIs hay instalados (para que «Nueva terminal»
     // diga «Sin instalar» al instante) y la descarga de lo que se abre después.
     (window.requestIdleCallback || ((f) => setTimeout(f, 500)))(() => {
-      for (const g of ['voz', 'novedades']) window.JarvisCargar(g).catch(() => {});
+      for (const g of ['agentes', 'voz', 'novedades']) window.JarvisCargar(g).catch(() => {});
       _cargarEstadoClis();
       window.JarvisCargar.precargar();
     }, { timeout: 2500 });
