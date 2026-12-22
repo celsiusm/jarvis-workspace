@@ -24,7 +24,7 @@
     if (motivo === 'limite') return { estado: 'error', texto: tr('Sin cuota'), porque: at.detalle || '' };
     if (motivo) return { estado: 'error', texto: motivo === 'bloqueado' ? tr('Se trabó') : tr('Con error'), porque: at.detalle || '' };
     if (a && a.estado === 'caido') return { estado: 'error', texto: tr('Se cerró'), porque: tr('El programa del agente se cerró') };
-    if (x.trabajando) return { estado: 'trabajando', texto: '', porque: '' };
+    if (x.trabajando || (a && a.estado === 'arrancando')) return { estado: 'trabajando', texto: '', porque: '' };
     if (x.aviso === 'error') return { estado: 'error', texto: tr('Con error'), porque: '' };
     if (x.aviso === 'fin') return { estado: 'fin', texto: tr('Terminó'), porque: '' };
     if (x.aviso === 'mensaje') return { estado: 'fin', texto: tr('Tiene un mensaje'), porque: '' };

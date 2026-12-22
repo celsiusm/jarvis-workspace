@@ -3428,7 +3428,7 @@ const CONTROLS = [
   },
   {
     id: 'quick-terminal',
-    label: 'Nueva terminal rápida',
+    label: 'Nueva terminal',
     desc: 'Con Ctrl + esta tecla elegís con qué agente abrir una terminal y qué tiene que hacer.',
     iconSVG: icon('terminal', 15),
     default: { type: 'key', value: 'Backslash' },

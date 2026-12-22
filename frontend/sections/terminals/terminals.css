@@ -133,6 +133,7 @@
 .t-acciones:focus-within,
 .t-acciones:has([aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
 .terminal-card.dragging .t-acciones { opacity: 0; }
+.terminals-grid:not(:has(> .terminal-card ~ .terminal-card)) .t-btn-max { display: none; }   /* alone: nothing to bring forward */
 .t-btn-close:hover:not(:disabled), .t-tab__x:hover:not(:disabled) { color: var(--ob-err); background: var(--ob-err-08); }
 
 /* Narrow cards (the engine sets these from the real width) */
@@ -153,6 +154,7 @@
 .t-tab:hover { --t-sup: var(--ob-bg-2); background: var(--t-sup); }
 .t-tab:hover .t-name { color: var(--ob-fg-0); }
 .t-tab[aria-selected="true"] { flex-shrink: .4; max-width: 420px; --t-sup: var(--ob-bg-3); background: var(--t-sup); }
+:root[data-mode="light"] .t-tab[aria-selected="true"] { --t-sup: var(--ob-bg-void); }
 .t-tab[aria-selected="true"] .t-name { color: var(--ob-fg-0); font-weight: 500; }
 .t-tab__x { position: absolute; right: 2px; top: 50%; translate: 0 -50%; background: var(--t-sup); opacity: 0; pointer-events: none; }
 .t-tab:hover .t-tab__x, .t-tab__x:focus-visible { opacity: 1; pointer-events: auto; }

@@ -12,6 +12,7 @@ const filasDe = (f) => L.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y |
   assert.deepStrictEqual(auto(3, 1170, 840), [3], 'wide: three columns');
   assert.deepStrictEqual(auto(3, 790, 840), [2, 1], 'the dock opened: 2 + 1, not three 255 px slivers');
   assert.deepStrictEqual(auto(2, 500, 840), [1, 1], 'narrow: one over the other');
+  assert.deepStrictEqual(auto(4, 468, 648), [2, 2], 'not four strips of five lines');
   assert.deepStrictEqual(auto(9, 1170, 840), [3, 3, 3]);
   assert.deepStrictEqual(auto(12, 2500, 1200), [6, 6]);
   assert.deepStrictEqual(auto(1, 300, 300), [1]);

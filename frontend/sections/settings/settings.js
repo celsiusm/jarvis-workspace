@@ -472,7 +472,10 @@
     { k: 'Ctrl J',         que: 'Chat de Jarvis' },
     { k: 'Ctrl E',         que: 'Archivos y editor' },
     { k: 'Ctrl Shift P',   que: 'Ir a un archivo' },
-    { k: 'Esc',            que: 'Cerrar o salir de pantalla completa' },
+    { k: 'Ctrl Shift F',   que: 'Mosaico o Foco: todas las terminales o una en grande' },
+    { k: 'Ctrl Shift ←',   que: 'Terminal anterior' },
+    { k: 'Ctrl Shift →',   que: 'Terminal siguiente' },
+    { k: 'Esc',            que: 'Cerrar' },
   ];
   const _MOUSE = [
     { k: 'Click derecho', que: 'Acciones del proyecto o de la terminal' },

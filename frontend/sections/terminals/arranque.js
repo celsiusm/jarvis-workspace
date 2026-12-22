@@ -42,7 +42,7 @@
     const falta = Q().faltaDe(_tipo);
     $('arr-ia').innerHTML = `${global.cliLogo(_tipo, 16)}<span>${op.label}</span>
       <svg class="arr-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
-    $('arr-empezar').textContent = falta ? t('Instalar {n}').replace('{n}', op.label) : t('Empezar');
+    $('arr-empezar').textContent = falta ? `${t('Instalar')} ${op.label}` : t('Empezar');
   }
 
   function _empezar() {

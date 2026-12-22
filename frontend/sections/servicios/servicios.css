@@ -5,7 +5,7 @@ body.jw-modo-agente #jw-servicios { display: none; }
 
 .sv-chip { max-width: 220px; }
 .sv-chip__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.sv-chip--err, .sv-chip--err:hover { color: var(--ob-err); }
+.btn.sv-chip.sv-chip--err, .btn.sv-chip.sv-chip--err:hover:not(:disabled) { color: var(--ob-err); }
 .sv-chip[aria-expanded="true"] { background: var(--ob-active); }
 
 .popover.sv-pop { width: min(460px, calc(var(--jw-vw, 100vw) - 16px)); max-width: none; overflow: hidden; display: flex; }

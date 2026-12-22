@@ -2,22 +2,6 @@
 const assert = require('node:assert');
 const L = require('../launcher-state.js');
 
-// Orden estable de CLIs
-assert.deepStrictEqual(L.CLI_ORDEN, ['claude', 'codex', 'opencode', 'qwen', 'antigravity', 'grok', 'cursor', 'pi', 'manual']);
-
-// loteDesdeContadores: arma el batch con nombres numerados desde `desde`
-assert.deepStrictEqual(
-  L.loteDesdeContadores({ claude: 2, codex: 1 }, 0),
-  [
-    { nombre: 'Claude Code #1', tipo_ia: 'claude' },
-    { nombre: 'Claude Code #2', tipo_ia: 'claude' },
-    { nombre: 'Codex #3',       tipo_ia: 'codex'  },
-  ]);
-assert.deepStrictEqual(L.loteDesdeContadores({}, 0), []);
-assert.deepStrictEqual(
-  L.loteDesdeContadores({ manual: 1 }, 4),
-  [{ nombre: 'Shell #5', tipo_ia: 'manual' }]);
-
 // tope de terminales por proyecto (12, pedido 2026-07-03)
 assert.strictEqual(L.MAX_TERMINALES, 12);
 

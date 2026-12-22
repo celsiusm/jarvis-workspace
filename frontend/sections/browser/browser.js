@@ -120,6 +120,7 @@
     tablet: svg('<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M11 18.5h2"/>'), celular: ic('phone') };
   const NOMBRE_MEDIDA = { ajustar: 'Ajustar al panel', escritorio: 'Escritorio', tablet: 'Tablet', celular: 'Celular' };
   const S = () => root.JarvisServicios;
+  const _corriendo = () => (S()?.lista?.() || []).filter((s) => s.url && s.estado === 'corriendo');
 
   let _cont = null, _cuerpo = null, _input = null, _pid = null, _pendiente = null;
   let _tabs = [], _activaId = null, _sigId = 1, _medida = 'ajustar';
@@ -322,11 +323,12 @@
   function _htmlError(tab) {
     const e = tab.error, x = explicarError(e.codigo, e.url || tab.url, t);
     const NOMBRES = { reintentar: 'Reintentar', externo: 'Abrir en tu navegador', direccion: 'Corregir la dirección', instalar: 'Instalar' };
-    const hayCmd = (S()?.comandos?.() || []).length > 0;
+    const hayCmd = (S()?.comandos?.() || []).length > 0, otro = e.codigo === 'nadie' && _corriendo()[0];
+    if (otro) x.texto = t('Lo que está corriendo es {u}.').replace('{u}', () => urlCorta(otro.url));
     return `<div class="empty-state">${ic(e.codigo === 'nadie' ? 'unplug' : 'alert', 24)}
         <p class="empty-state__title">${esc(x.titulo)}</p>
         ${x.texto ? `<p class="empty-state__desc">${esc(x.texto)}</p>` : ''}
-        <div class="br-acc">${x.acciones.map((a, i) => `<button class="btn${i ? ' btn--ghost' : ' btn--primary'}" type="button" data-act="${a}">${esc(a === 'ejecutar' ? t(hayCmd ? 'Ejecutar el proyecto' : 'Escribir el comando') : t(NOMBRES[a]))}</button>`).join('')}</div>
+        <div class="br-acc">${x.acciones.map((a, i) => `<button class="btn${i ? ' btn--ghost' : ' btn--primary'}" type="button" data-act="${a}">${esc(a !== 'ejecutar' ? t(NOMBRES[a]) : otro ? `${t('Abrir')} ${urlCorta(otro.url)}` : t(hayCmd ? 'Ejecutar el proyecto' : 'Escribir el comando'))}</button>`).join('')}</div>
         ${e.comando ? `<code class="br-cmd">${esc(e.comando)}</code>` : e.codigo === 'otro' && e.msg ? `<code class="br-cmd">${esc(e.msg)}</code>` : ''}</div>`;
   }
 
@@ -335,6 +337,7 @@
     if (act === 'servidor') setUrl(b.dataset.url);
     else if (act === 'registro') S()?.abrir?.({ registro: b.dataset.tid });
     else if (act === 'otro') { _alCorrer = true; S()?.abrir?.({ escribir: true }); }
+    else if (act === 'ejecutar' && _corriendo().length) setUrl(_corriendo()[0].url);
     else if (act === 'ejecutar') {
       const c = (S()?.comandos?.() || [])[0];
       _alCorrer = true;                                   // you asked to see it: it opens by itself
@@ -350,7 +353,7 @@
     const x = _activa();
     if (!x) return;
     if (_alCorrer && (!x.url || x.error)) {
-      const s = (S()?.lista?.() || []).find((r) => r.url && r.estado === 'corriendo');
+      const s = _corriendo()[0];
       if (s) { _alCorrer = false; setUrl(s.url); return; }
     }
     if (!x.url) _pintarPagina(x);
@@ -476,7 +479,8 @@
   function _cerrarSug() { const s = _sug; _sug = null; s?.pop.close(false); }
   function _sugerir(texto) {
     const actual = urlCorta(_activa()?.url);
-    const lista = sugerencias(texto, (S()?.lista?.() || []).filter((s) => s.url && s.estado === 'corriendo'), _recientes()).filter((x) => urlCorta(x.url) !== actual);
+    if (!actual && !String(texto).trim()) { _cerrarSug(); return; }      // the start page already lists them
+    const lista = sugerencias(texto, _corriendo(), _recientes()).filter((x) => urlCorta(x.url) !== actual);
     if (!lista.length) { _cerrarSug(); return; }
     if (!_sug) {
       const el = document.createElement('div');

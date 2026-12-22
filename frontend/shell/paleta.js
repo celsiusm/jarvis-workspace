@@ -172,7 +172,8 @@
       A(t('Revisar cambios'), SVG.review, '', () => global.JarvisDock?.setTab?.('review'), t('git diff commit'));
       A(t('Navegador'), ico('globe'), '', () => global.JarvisDock?.setTab?.('preview'), t('web preview localhost'));
       A(t('Mostrar u ocultar el panel'), SVG.panel, 'Ctrl P', () => global.JarvisDock?.toggle?.(), t('dock derecho'));
-      A(t('Redistribuir terminales'), ico('refresh'), '', () => global.JarvisDisposicion?.redistribuir?.(), t('layout mosaico ordenar'));
+      A(global.JarvisVista?.enFoco?.() ? t('Ver todas las terminales (Mosaico)') : t('Ver una terminal en grande (Foco)'), ico('maximize'), 'Ctrl Shift F', () => global.JarvisVista?.alternar?.(), t('mosaico foco layout maximizar'));
+      A(t('Ejecutar el proyecto'), ico('play'), '', () => global.JarvisServicios?.abrir?.(), t('servicios servidor correr run dev localhost'));
     }
     A(t('Mostrar u ocultar la barra lateral'), SVG.sidebar, 'Ctrl B', () => global.toggleStrip?.(), t('sidebar riel'));
     const modo = global.JarvisThemes?.modoEfectivo?.() === 'light' ? 'dark' : 'light';

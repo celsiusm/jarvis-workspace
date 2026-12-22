@@ -101,7 +101,7 @@
       : `${ic('play')}<span class="sv-chip__t">${esc(t('Ejecutar'))}</span>`;
     if (b._html !== html) { b._html = html; b.innerHTML = html; }     // untouched = no tooltip flicker
     b.classList.toggle('sv-chip--err', !!c && c.tono === 'err');
-    b.dataset.tip = c ? t('Lo que está corriendo en este proyecto') : t('Ejecutar el proyecto');
+    b.dataset.tip = !c ? t('Ejecutar el proyecto') : c.tono === 'err' ? (_serv.find((s) => s.estado === 'caido')?.error || c.texto) : t('Lo que está corriendo en este proyecto');
     b.setAttribute('aria-label', c ? `${t('Servicios')}: ${c.texto}` : t('Ejecutar el proyecto'));
   }
 
@@ -135,7 +135,7 @@
       _leer();
     }
     if (opts.registro != null) _abrirRegistro(opts.registro);
-    if (opts.escribir) _raiz?.querySelector('.sv-otro input')?.focus();
+    if (opts.escribir || (_serv && !_serv.length && !_cmds.length)) _raiz?.querySelector('.sv-otro input')?.focus();
   }
   function cerrar() { _pop?.close(false); }
   function alternar() { if (_pop) cerrar(); else abrir(); }
@@ -148,7 +148,7 @@
     const nuestro = s.clase !== 'puerto';
     const punto = ocupado || s.estado === 'arrancando' ? '<span class="spinner"></span>'
       : `<span class="dot${s.estado === 'corriendo' ? ' dot--run' : s.estado === 'caido' ? ' dot--err' : ''}"></span>`;
-    const det = [P.textoEstado(s, t), s.comando && s.comando !== s.nombre ? s.comando : '', s.carpeta].filter(Boolean);
+    const det = [P.textoEstado(s, t), s.comando && !s.comando.startsWith(s.nombre.replace(/…$/, '')) ? s.comando : '', s.carpeta].filter(Boolean);
     const abierto = _reg && String(_reg.tid) === String(s.terminal_id) && nuestro;
     const principal = s.url && s.estado === 'corriendo'
       ? `<button class="btn btn--sm" type="button" data-act="abrir">${esc(t('Abrir'))}</button>`
@@ -189,9 +189,11 @@
     const filas = P.ordenar(_serv);
     const logPrevio = lista.querySelector('.sv-log');      // keep its scroll and selection across repaints
     lista.innerHTML =
-      (filas.length ? `<h3 class="sv-h">${esc(t('Corriendo'))}</h3>${filas.map(_filaServicio).join('')}` : '')
+      (filas.length ? `<h3 class="sv-h">${esc(t('Servicios'))}</h3>${filas.map(_filaServicio).join('')}` : '')
       + (_cmds.length ? `<h3 class="sv-h">${esc(filas.length ? t('También podés ejecutar') : t('Ejecutar el proyecto'))}</h3>${_cmds.map(_filaComando).join('')}`
         : (filas.length ? '' : `<p class="sv-nada">${esc(t('No encontré cómo se ejecuta este proyecto. Escribí el comando y queda guardado.'))}</p>`));
+    const inp = _raiz.querySelector('.sv-otro input');
+    inp.placeholder = _cmds.length || filas.length ? t('Otro comando…') : t('Comando, por ejemplo: npm run dev');
     const log = lista.querySelector('.sv-log');
     if (log && logPrevio) log.replaceWith(logPrevio);
     else if (log) _pintarRegistro();

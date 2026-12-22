@@ -20,7 +20,7 @@
 
   const MIN_W = 160, MIN_H = 90;          // walls never squeeze a card below this (px)
   // Under this a card can't be read comfortably: the automatic arrangement adds a row.
-  const LEGIBLE_W = 340, LEGIBLE_H = 200;
+  const LEGIBLE_W = 340, LEGIBLE_H = 250;
   // Under this it is unusable (xterm < 20 columns, tmux ignores those resizes; the
   // height is the header + the 5 minimum rows): even a person's choice steps aside.
   const ESTRECHO_W = 180, ESTRECHO_H = 165;

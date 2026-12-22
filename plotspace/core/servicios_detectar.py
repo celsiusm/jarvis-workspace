@@ -315,6 +315,7 @@ def puerto_libre(desde: int = 5500, excluidos=()) -> int:
         if p in excluidos:
             continue
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # one just stopped is free (TIME_WAIT)
             try:
                 s.bind(('127.0.0.1', p))
                 return p

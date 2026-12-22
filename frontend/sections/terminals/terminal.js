@@ -1898,6 +1898,8 @@ function refitTerminal(terminalId, force = false) {
   // al final mandamos UN solo resize idempotente. La fuente es FIJA — un solo fit,
   // sin doble-fit ni escalado (ver el comentario de política arriba de _modoChico).
   inst._suppressResize = true;
+  const buf = inst.term.buffer.active, vista = cont.querySelector('.xterm-viewport');
+  const alFinal = buf.viewportY >= buf.baseY || (vista && vista.scrollTop + vista.clientHeight >= vista.scrollHeight - 2);
   try {
     _fitReal(inst.term, cont, inst.fitAddon);
     inst._lastFitW = W; inst._lastFitH = H;   // contabilidad del dedupe (solo con fit OK)
@@ -1905,6 +1907,14 @@ function refitTerminal(terminalId, force = false) {
   } finally {
     inst._suppressResize = false;
   }
+  // Estaba al final → sigue al final. Cuando la card crece, el navegador recorta el
+  // scroll ANTES de este fit y xterm lo lee como «la persona subió a leer»: la vista
+  // quedaba clavada a mitad del historial (por eso se mira también el scroll del DOM).
+  if (alFinal) for (const ms of [40, 160]) setTimeout(() => {
+    if (inst._cerrando) return;
+    try { inst.term._core._bufferService.isUserScrolling = false; } catch (_) {}
+    inst.term.scrollToBottom();
+  }, ms);
 
   // UN solo resize final, IDEMPOTENTE (no re-mandar si cols/rows no cambiaron → colapsa
   // refits redundantes) e INMEDIATO. El throttle de 150ms que vivía acá se ELIMINÓ

@@ -67,6 +67,7 @@
   /** Foco on this terminal (or, already in Foco, switch to it). */
   function ver(id) {
     if (id == null) return;
+    if ((TL()?.orden?.() || []).length < 2) { JT()?.activar?.(id); return; }      // alone it already has it all
     _modo = 'foco'; _foco = String(id);
     _guardar();
     aplicar();

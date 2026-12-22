@@ -333,7 +333,7 @@ _ESTATICA = 'python3 -m http.server '
 
 def comandos(project_id: int, activos: Optional[list] = None) -> list:
     """What «Ejecutar» offers: detected commands + the ones the person typed
-    before, the last one used first; what is already running isn't repeated."""
+    before, the last one used first; what is already a service isn't repeated."""
     proy = _proyecto(project_id)
     detectados = servicios_detectar.detectar(proy['ruta'])
     if any(c['clave'] == 'estatica' for c in detectados):
@@ -358,9 +358,8 @@ def comandos(project_id: int, activos: Optional[list] = None) -> list:
     def clave(c):
         fija = c['comando'].startswith(_ESTATICA)       # same page, whatever port it got
         return (_ESTATICA if fija else c['comando'], c['carpeta'])
-    corriendo = {clave(s) for s in (activos or [])
-                 if s['clase'] == 'servicio' and s['estado'] in ('corriendo', 'arrancando')}
-    return [c for c in out if clave(c) not in corriendo]
+    en_la_lista = {clave(s) for s in (activos or []) if s['clase'] == 'servicio'}   # a crashed one has its own «Reintentar»
+    return [c for c in out if clave(c) not in en_la_lista]
 
 
 # ─── Acting ──────────────────────────────────────────────────────────────────
