@@ -9,8 +9,7 @@
 /* «Jarvis v1.7 · Buscar actualizaciones» (updater.js paints it) */
 .sx-ver { flex: none; display: flex; align-items: center; gap: var(--sp-1_5); height: var(--h-md); padding: 0 var(--sp-2); font-size: var(--text-sm); color: var(--muted); }
 .sx-ver[hidden] { display: none; }
-.sx-ver .jw-ver-act { padding: 0; border: 0; background: none; font: inherit; color: var(--link); cursor: pointer; }
-.sx-ver .jw-ver-act:hover { text-decoration: underline; text-underline-offset: 2px; }
+.sx-ver .link { padding: 0; border: 0; background: none; font: inherit; }
 
 /* ── A page ── */
 .sx-hoja { max-width: 680px; margin: 0 auto; padding: var(--sp-8) var(--sp-6) var(--sp-10); }

@@ -2030,6 +2030,18 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Jarvis cerró {n} terminales": "Jarvis closed {n} terminals",
   "No se pudo traer de vuelta: {m}": "Couldn't bring it back: {m}",
   "Empezaste una conversación nueva": "You started a new conversation",
+
+  // A new version (sections/panel/updater.js)
+  "Hay una versión nueva": "There is a new version",
+  "Novedades de Jarvis {v}": "What's new in Jarvis {v}",
+  "Nuevo": "New",
+  "Más rápido": "Faster",
+  "Arreglado": "Fixed",
+  "Otros cambios": "Other changes",
+  "Ver {n} más": "See {n} more",
+  "Jarvis tardó en volver. Si algo quedó raro, recargá la página.": "Jarvis took a while to come back. If anything looks off, reload the page.",
+  "Ya volvió. Acomodando las terminales… ({n} s)": "It's back. Settling the terminals… ({n} s)",
+  "Esperando que vuelva… ({n} s)": "Waiting for it to come back… ({n} s)",
 });
 
 // ── The frame: title bar, list, search, shortcuts, «Ejecutar» ──

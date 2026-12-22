@@ -1,0 +1,25 @@
+/* A new version (updater.js): the news inside the shared dialog, and what is on screen while
+   the server isn't there. Its row uses the list's own classes (.sb-ir). */
+#jw-up-fila { position: relative; flex: none; width: 100%; }
+#jw-up-fila:hover { background: var(--hover); }
+#jw-up-fila .sb-cara > svg { width: 16px; height: 16px; color: var(--muted); }
+
+.jw-up-que { margin: var(--sp-4) 0 var(--sp-1); font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
+.jw-up-que:first-child { margin-top: 0; }
+.jw-up-lista { margin: 0; padding-left: 1.2em; color: var(--text); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
+.jw-up-lista li[hidden] { display: none; }
+.jw-up-lista li + li { margin-top: var(--sp-1); }
+.jw-up-mas { margin: var(--sp-1) 0 0 1.2em; padding: 0; border: 0; background: none; font: inherit; }
+.jw-up-nada { margin: 0; }
+.jw-up-err { margin: 0; padding: var(--sp-2) var(--sp-3); max-height: 180px; overflow: auto; border-radius: var(--radius-sm);
+  background: var(--hover); color: var(--text); font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.jw-up-espera { width: min(360px, 100%); align-items: center; padding: var(--sp-6); text-align: center; }
+.jw-up-espera > .spinner { margin-bottom: var(--sp-3); }
+
+/* It went down on its own: a float that covers nothing. */
+.jw-up-caida { position: fixed; top: 56px; left: 0; right: 0; z-index: var(--z-modal); display: flex; justify-content: center; pointer-events: none; }
+.jw-up-caida > div { pointer-events: auto; display: flex; gap: var(--sp-3); max-width: calc(100% - 32px); padding: var(--sp-3) var(--sp-4); border-radius: var(--radius-lg);
+  background: var(--raised); box-shadow: var(--shadow-pop); color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.jw-up-caida .spinner { margin-top: 3px; }
+.jw-up-caida b { font-weight: 500; color: var(--text); }
+.jw-up-caida p { margin: 0; }

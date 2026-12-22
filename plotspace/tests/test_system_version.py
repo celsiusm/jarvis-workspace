@@ -174,9 +174,9 @@ def test_calcular_siguiente_version_tolera_basura():
 
 
 def test_es_hotfix():
-    fix   = {'subject': 'fix(voz): límite de tamaño', 'files': []}
-    feat  = {'subject': 'feat: cosa nueva', 'files': []}
-    ruido = {'subject': 'chore: deps', 'files': []}
+    fix   = 'fix(voz): límite de tamaño'
+    feat  = 'feat: cosa nueva'
+    ruido = 'chore: deps'
     assert system._es_hotfix([fix]) is True
     assert system._es_hotfix([fix, ruido]) is True    # el ruido no vota
     assert system._es_hotfix([fix, feat]) is False    # hay una feature → update normal
@@ -210,38 +210,18 @@ def test_estado_git_detecta_commits(monkeypatch):
     monkeypatch.setattr(system, '_FIRMA_BOOT', ('aaa', 'firma-boot'))
     monkeypatch.setattr(system, '_COMMIT_BOOT', 'aaa')
     monkeypatch.setattr(system, '_firma_codigo', lambda: ('bbb', 'firma-nueva'))
-    monkeypatch.setattr(system, '_commits_con_archivos', lambda: [
-        {'subject': 'feat(automations): botón ⚡ en la barra', 'files': ['frontend/sections/automations/a.js']},
-        {'subject': 'perf(db): índice nuevo', 'files': ['plotspace/core/database.py']},
-        {'subject': 'fix(seguridad): límite de tamaño en voz', 'files': ['plotspace/routers/voice.py']},
-        {'subject': 'chore: bump deps', 'files': ['x']},           # ruido → fuera
-        {'subject': 'Merge branch main', 'files': []},             # merge → fuera
+    monkeypatch.setattr(system, '_commits_nuevos', lambda: [
+        'feat(automations): botón en la barra',
+        'perf(db): índice nuevo',
+        'fix(seguridad): límite de tamaño en voz',
+        'chore: bump deps',           # ruido → fuera
+        'Merge branch main',             # merge → fuera
     ])
     hay, titulo, nov = system._estado_git()
     assert hay is True
-    assert titulo == 'Hay una nueva versión'              # texto simple, fijo
-    areas = {g['area']: g for g in nov}
-    assert [g['area'] for g in nov] == ['Interfaz', 'Motor', 'Seguridad']   # orden fijo
-    assert areas['Interfaz']['items'] == ['Botón ⚡ en la barra']           # prefijo limpio + capitalizado
-    assert areas['Interfaz']['icon'] == '🎨'
-    assert areas['Motor']['items'] == ['Índice nuevo']
-    assert areas['Seguridad']['items'] == ['Límite de tamaño en voz']      # keyword 'segur' → Seguridad
-
-
-# ─── Gate de app: unir "Actualizar ahora" con el build del shell ─────────────
-
-def _mock_commits_desktop(monkeypatch):
-    monkeypatch.setattr(system, '_FIRMA_BOOT', ('aaa', 'boot'))
-    monkeypatch.setattr(system, '_COMMIT_BOOT', 'aaa')
-    monkeypatch.setattr(system, '_firma_codigo', lambda: ('bbb', 'nueva'))
-
-
-def test_area_de_clasifica_app_como_shell():
-    assert system._area_de('feat: splash', ['desktop/ui/index.html']) == 'App'
-    # desktop gana sobre frontend cuando el commit toca ambos
-    assert system._area_de('feat: x', ['desktop/a', 'frontend/b']) == 'App'
-    # seguridad sigue ganando por keyword
-    assert system._area_de('fix(security): x', ['desktop/a']) == 'Seguridad'
+    assert nov == [{'area': 'Nuevo', 'items': ['Botón en la barra']},
+                   {'area': 'Más rápido', 'items': ['Índice nuevo']},
+                   {'area': 'Arreglado', 'items': ['Límite de tamaño en voz']}]
 
 
 def test_limpiar_subject():
@@ -250,34 +230,23 @@ def test_limpiar_subject():
     assert system._limpiar_subject('sin prefijo convencional')[1] == 'Sin prefijo convencional'
     assert system._limpiar_subject('Merge branch a')[1] == ''       # merge → vacío
     assert system._limpiar_subject('chore: x')[0] == 'chore'        # tipo detectado
-    largo = system._limpiar_subject('feat: ' + 'a' * 120)[1]
-    assert len(largo) <= 72 and largo.endswith('…')                 # recortado y corto
+    assert len(system._limpiar_subject('feat: ' + 'a' * 200)[1]) == 200, 'the news are read whole'
+    assert system._limpiar_subject('feat: ' + 'a' * 900)[1].endswith('…')
 
 
-def test_agrupar_novedades_categoriza_dedupe_y_orden():
-    commits = [
-        {'subject': 'feat(ui): nuevo ícono', 'files': ['frontend/a.js']},
-        {'subject': 'fix(ui): nuevo ícono', 'files': ['frontend/a.js']},   # dup del texto → una sola vez
-        {'subject': 'fix(api): bug del login', 'files': ['plotspace/b.py']},
-        {'subject': 'docs(security): nota', 'files': ['README.md']},        # keyword → Seguridad aunque no toque backend
-    ]
-    nov = system._agrupar_novedades(commits)
-    areas = {g['area']: g['items'] for g in nov}
-    assert areas['Interfaz'] == ['Nuevo ícono']        # dedupe
-    assert areas['Motor'] == ['Bug del login']
-    assert areas['Seguridad'] == ['Nota']
-    assert [g['area'] for g in nov] == ['Interfaz', 'Motor', 'Seguridad']
+def test_agrupar_novedades():
+    nov = system._agrupar_novedades([
+        'fix(api): bug del login', 'feat(ui): nuevo ícono', 'feat: nuevo ícono', 'arreglo a mano',
+        'refactor(core): partes', 'docs: nota', 'test: uno', 'chore: deps', 'Merge branch a'])
+    assert nov == [{'area': 'Nuevo', 'items': ['Nuevo ícono']},
+                   {'area': 'Arreglado', 'items': ['Bug del login']},
+                   {'area': 'Otros cambios', 'items': ['Arreglo a mano']}]
 
 
-def test_commits_con_archivos_parsea(monkeypatch):
+def test_commits_nuevos(monkeypatch):
     monkeypatch.setattr(system, '_COMMIT_BOOT', 'aaa')
-    salida = '\x1ffeat(x): uno\nfrontend/a.js\nplotspace/b.py\n\x1ffix: dos\nplotspace/c.py\n'
-    monkeypatch.setattr(system, '_git', lambda *a: salida if a[0] == 'log' else '')
-    commits = system._commits_con_archivos()
-    assert len(commits) == 2
-    assert commits[0]['subject'] == 'feat(x): uno'
-    assert commits[0]['files'] == ['frontend/a.js', 'plotspace/b.py']
-    assert commits[1]['files'] == ['plotspace/c.py']
+    monkeypatch.setattr(system, '_git', lambda *a: 'feat(x): uno\nfix: dos\n' if a[:2] == ('log', 'aaa..HEAD') else '')
+    assert system._commits_nuevos() == ['feat(x): uno', 'fix: dos']
 
 
 def test_estado_git_sin_cambios(monkeypatch):
@@ -357,14 +326,14 @@ def _client():
 
 def test_endpoint_hay_update(monkeypatch):
     monkeypatch.setattr(system, '_estado_git',
-                        lambda: (True, 'Hay una nueva versión', [{'area': 'Interfaz', 'icon': '🎨', 'items': ['a', 'b']}]))
+                        lambda: (True, 'Hay una nueva versión', [{'area': 'Nuevo', 'items': ['a', 'b']}]))
     client = _client()
     r = client.get('/api/system/version')
     assert r.status_code == 200, r.text
     d = r.json()
     assert d['hay_update'] is True
     assert d['titulo'] == 'Hay una nueva versión'
-    assert d['novedades'][0]['area'] == 'Interfaz'
+    assert d['novedades'][0]['area'] == 'Nuevo'
     assert d['novedades'][0]['items'] == ['a', 'b']
 
 
@@ -386,7 +355,7 @@ def test_endpoint_fallback_sin_git(tmp_path, monkeypatch):
     client = _client()
     d = client.get('/api/system/version').json()
     assert d['hay_update'] is True
-    assert d['novedades'][0]['area'] == 'Novedades'        # fallback: un solo grupo
+    assert d['novedades'][0]['area'] == 'Nuevo'
     assert 'algo nuevo' in d['novedades'][0]['items']
 
 
@@ -443,7 +412,7 @@ def test_endpoint_incluye_proxima(monkeypatch):
     # the only one where VERSION is bumped.
     monkeypatch.setenv('AUTO_PUSH', 'on')
     monkeypatch.setattr(system, '_estado_git', lambda: (True, 'Hay una nueva versión', []))
-    monkeypatch.setattr(system, '_commits_con_archivos', lambda: [{'subject': 'feat: x', 'files': []}])
+    monkeypatch.setattr(system, '_commits_nuevos', lambda: ['feat: x'])
     monkeypatch.setattr(system, '_VERSION_BOOT', '1.5.0')
     client = _client()
     d = client.get('/api/system/version').json()
@@ -455,7 +424,7 @@ def test_endpoint_proxima_hotfix(monkeypatch):
     # Si TODO lo nuevo son fixes, la próxima es un hotfix: 4º segmento.
     monkeypatch.setenv('AUTO_PUSH', 'on')
     monkeypatch.setattr(system, '_estado_git', lambda: (True, 'Hay una nueva versión', []))
-    monkeypatch.setattr(system, '_commits_con_archivos', lambda: [{'subject': 'fix: bug feo', 'files': []}])
+    monkeypatch.setattr(system, '_commits_nuevos', lambda: ['fix: bug feo'])
     monkeypatch.setattr(system, '_VERSION_BOOT', '1.5.1')
     client = _client()
     d = client.get('/api/system/version').json()
@@ -466,7 +435,7 @@ def test_endpoint_proxima_en_clon_publico_es_la_corriente(monkeypatch):
     # A public clone never bumps VERSION: the banner doesn't promise one.
     monkeypatch.delenv('AUTO_PUSH', raising=False)
     monkeypatch.setattr(system, '_estado_git', lambda: (True, 'Hay una nueva versión', []))
-    monkeypatch.setattr(system, '_commits_con_archivos', lambda: [{'subject': 'feat: x', 'files': []}])
+    monkeypatch.setattr(system, '_commits_nuevos', lambda: ['feat: x'])
     monkeypatch.setattr(system, '_VERSION_BOOT', '1.5.0')
     d = _client().get('/api/system/version').json()
     assert d['proxima'] == '1.5.0'
@@ -553,7 +522,7 @@ def _preparar_restart(monkeypatch, tmp_path, canary=(True, ''),
     vf.write_text('1.5.0\n')
     monkeypatch.setattr(system, '_canary_import', lambda modulo='plotspace.main': canary)
     monkeypatch.setattr(system, '_estado_git', lambda: estado)
-    monkeypatch.setattr(system, '_commits_con_archivos', lambda: list(commits))
+    monkeypatch.setattr(system, '_commits_nuevos', lambda: list(commits))
     monkeypatch.setattr(system, '_VERSION_BOOT', '1.5.0')
     monkeypatch.setattr(system, '_VERSION_PATH', str(vf))
     monkeypatch.setattr(system, 'reiniciar_servidor',
@@ -573,7 +542,7 @@ def test_restart_endpoint_no_reinicia_de_verdad(monkeypatch, tmp_path):
 def test_restart_bumpea_patch(monkeypatch, tmp_path):
     # Aplicar un update normal escribe VERSION con el patch siguiente.
     llamado, vf = _preparar_restart(monkeypatch, tmp_path,
-                                    commits=[{'subject': 'feat: x', 'files': []}])
+                                    commits=['feat: x'])
     client = _client()
     d = client.post('/api/system/restart').json()
     assert d['ok'] is True and d['version'] == '1.5.01'
@@ -583,7 +552,7 @@ def test_restart_bumpea_patch(monkeypatch, tmp_path):
 
 def test_restart_bumpea_hotfix(monkeypatch, tmp_path):
     llamado, vf = _preparar_restart(monkeypatch, tmp_path,
-                                    commits=[{'subject': 'fix: urgente', 'files': []}])
+                                    commits=['fix: urgente'])
     client = _client()
     d = client.post('/api/system/restart').json()
     assert d['version'] == '1.5.00.1'

@@ -213,32 +213,19 @@ threading.Thread(target=_asegurar_firma_boot, daemon=True,
 _TITULO = "Hay una nueva versión"
 
 
-# ─── Novedades auto-detectadas (como los títulos vivos de las terminales) ─────
-# No se escriben a mano: se LEEN del git. Por los archivos que tocó cada commit
-# nuevo se clasifica el cambio por área, y el texto sale del mensaje del commit
-# limpiado y recortado (corto). Cero mantenimiento.
+# ─── What is new ─────────────────────────────────────────────────────────────
+# Nobody writes it apart: it is the subjects of the new commits, by what they are.
 
-# Áreas en orden fijo de presentación, con su ícono. 'App' = cambios del shell
-# de escritorio (desktop/): cuando el update los incluye, aparecen bajo esta
-# etiqueta para que se lea "esto también actualiza la app".
-_AREAS = [('Interfaz', '🎨'), ('Motor', '⚙️'), ('App', '🖥️'), ('Seguridad', '🔒'), ('General', '✨')]
-_ICONO = dict(_AREAS)
-_ORDEN = [a for a, _ in _AREAS]
+_GRUPOS = {'feat': 'Nuevo', 'perf': 'Más rápido', 'fix': 'Arreglado', 'hotfix': 'Arreglado', '': 'Otros cambios'}
 
-# Prefijo de Conventional Commits: feat: / fix(scope): / refactor!: …
+# Conventional Commits: feat: / fix(scope): / refactor!: …
 _PREFIJO_CC = re.compile(r'^(\w+)(?:\([^)]*\))?(?:!)?:\s+')
-# Tipos meta que no son "novedad" para el usuario.
-_TIPOS_RUIDO = frozenset({'chore', 'release', 'merge', 'ci', 'build', 'bump', 'wip'})
-# Tipos que califican un update como hotfix (4º segmento de versión).
-_TIPOS_HOTFIX = frozenset({'fix', 'hotfix'})
-# Palabras que marcan un cambio como de seguridad (gana sobre el área por archivo).
-_RE_SEGURIDAD = re.compile(r'segur|security|vuln|secret|cve|csrf|xss|ssrf', re.I)
-_MAX_LEN = 72
+_TIPOS_HOTFIX = frozenset({'fix', 'hotfix'})      # only these → 4th segment of the version
+_MAX_LEN = 240
 
 
 def _limpiar_subject(subject: str):
-    """(tipo, texto). Saca el prefijo `tipo(scope):`, capitaliza y recorta a un
-    texto corto. texto='' si es un merge o queda vacío. tipo='' si no hay prefijo."""
+    """(type, text) of a commit's subject. text='' for a merge; type='' without a prefix."""
     s = (subject or '').strip()
     if s.lower().startswith('merge '):
         return ('merge', '')
@@ -246,79 +233,41 @@ def _limpiar_subject(subject: str):
     tipo = m.group(1).lower() if m else ''
     if m:
         s = s[m.end():].strip()
-    if not s:
-        return (tipo, '')
-    s = s[0].upper() + s[1:]
-    if len(s) > _MAX_LEN:
-        s = s[:_MAX_LEN - 1].rstrip() + '…'
-    return (tipo, s)
+    s = s[:1].upper() + s[1:]
+    return (tipo, s if len(s) <= _MAX_LEN else s[:_MAX_LEN - 1].rstrip() + '…')
 
 
-def _area_de(subject: str, files) -> str:
-    """Área del cambio: Seguridad (por keyword) gana; después el shell (desktop/);
-    si no, por carpeta tocada."""
-    if _RE_SEGURIDAD.search(subject or ''):
-        return 'Seguridad'
-    if any(f.startswith('desktop/') for f in files):
-        return 'App'
-    if any(f.startswith('frontend/') for f in files):
-        return 'Interfaz'
-    if any(f.startswith('plotspace/') for f in files):
-        return 'Motor'
-    return 'General'
+def _es_novedad(subject: str) -> bool:
+    """What the person notices: not chore, refactor, docs, tests…"""
+    tipo, texto = _limpiar_subject(subject)
+    return bool(texto) and tipo in _GRUPOS
 
 
-def _agrupar_novedades(commits) -> list:
-    """commits: [{'subject','files'}] → [{'area','icon','items'}] por área (orden
-    fijo), con texto corto/limpio, sin duplicados ni ruido (chore/merge/…)."""
-    grupos = {a: [] for a in _ORDEN}
-    for c in commits:
-        tipo, texto = _limpiar_subject(c.get('subject', ''))
-        if not texto or tipo in _TIPOS_RUIDO:
-            continue
-        area = _area_de(c.get('subject', ''), c.get('files', []))
-        if texto not in grupos[area]:
-            grupos[area].append(texto)
-    return [{'area': a, 'icon': _ICONO[a], 'items': grupos[a]}
-            for a in _ORDEN if grupos[a]]
+def _agrupar_novedades(subjects) -> list:
+    """[{'area', 'items'}]: new things first, then what was fixed. Nothing twice."""
+    grupos = {g: [] for g in _GRUPOS.values()}
+    for s in subjects:
+        tipo, texto = _limpiar_subject(s)
+        if _es_novedad(s) and texto not in grupos[_GRUPOS[tipo]]:
+            grupos[_GRUPOS[tipo]].append(texto)
+    return [{'area': g, 'items': items} for g, items in grupos.items() if items]
 
 
-def _es_hotfix(commits) -> bool:
-    """True si lo nuevo son SOLO fixes (conventional commits): el update se
-    versiona como hotfix (4º segmento). El ruido (chore/merge/…) no vota; sin
-    commits con novedad (p. ej. ediciones sin commitear) es un update normal."""
-    tipos = []
-    for c in commits or []:
-        tipo, texto = _limpiar_subject(c.get('subject', ''))
-        if not texto or tipo in _TIPOS_RUIDO:
-            continue
-        tipos.append(tipo)
+def _es_hotfix(subjects) -> bool:
+    """Everything the person would notice is a fix (what they wouldn't, doesn't vote)."""
+    tipos = [_limpiar_subject(s)[0] for s in subjects or [] if _es_novedad(s)]
     return bool(tipos) and all(t in _TIPOS_HOTFIX for t in tipos)
 
 
-def _commits_con_archivos() -> list:
-    """[{'subject','files'}] de los commits en (_COMMIT_BOOT, HEAD]. Vacío si no
-    hay commits nuevos. Usa \\x1f como separador de registro (no aparece en texto)."""
+def _commits_nuevos() -> list:
+    """Subjects of the commits since the server started."""
     _asegurar_firma_boot()
-    if not _COMMIT_BOOT:
-        return []
-    return _commits_rango(f'{_COMMIT_BOOT}..HEAD')
+    return _commits_rango(f'{_COMMIT_BOOT}..HEAD') if _COMMIT_BOOT else []
 
 
 def _commits_rango(rango: str) -> list:
-    """[{'subject','files'}] of the commits in a `git log` range."""
-    out = _git('log', rango, '--name-only', '--format=\x1f%s')
-    if not out:
-        return []
-    commits = []
-    actual = None
-    for linea in out.splitlines():
-        if linea.startswith('\x1f'):
-            actual = {'subject': linea[1:].strip(), 'files': []}
-            commits.append(actual)
-        elif linea.strip() and actual is not None:
-            actual['files'].append(linea.strip())
-    return commits
+    """Subjects of the commits in a `git log` range, newest first."""
+    return [l for l in (_git('log', rango, '--format=%s') or '').splitlines() if l.strip()]
 
 
 def _estado_git():
@@ -329,7 +278,7 @@ def _estado_git():
     tarea se commiteó, así se aplica lo terminado aunque otra terminal de Jarvis
     siga trabajando (pedido del usuario 2026-06-18). Como el HEAD es el de ESTE
     repo, solo cuenta el código de Jarvis (commits de otros proyectos no lo mueven).
-    novedades = los commits nuevos, agrupados por área (vacío si HEAD no se movió)."""
+    novedades = los commits nuevos, agrupados (vacío si HEAD no se movió)."""
     _asegurar_firma_boot()
     firma = _firma_codigo()
     if firma is None or _FIRMA_BOOT is None:
@@ -337,7 +286,7 @@ def _estado_git():
     head_actual, _ = firma
     if not (_COMMIT_BOOT and head_actual != _COMMIT_BOOT):
         return (False, '', [])    # sin commit nuevo (a lo sumo ediciones sin commitear)
-    return (True, _TITULO, _agrupar_novedades(_commits_con_archivos()))
+    return (True, _TITULO, _agrupar_novedades(_commits_nuevos()))
 
 
 # ─── Lectura de disco (modo viejo / fallback sin git) ────────────────────────
@@ -380,7 +329,7 @@ def _version_proxima(hay_update: bool) -> str:
     del dueño, donde nada se bumpea — es la corriente."""
     if not hay_update or not _bump_habilitado():
         return _VERSION_BOOT
-    return calcular_siguiente_version(_VERSION_BOOT, hotfix=_es_hotfix(_commits_con_archivos()))
+    return calcular_siguiente_version(_VERSION_BOOT, hotfix=_es_hotfix(_commits_nuevos()))
 
 
 # ─── Cache del trabajo git de /version ───────────────────────────────────────
@@ -668,12 +617,11 @@ def _payload_version(_loop: str):
             'loop_degradado': _loop_mal,
         }
 
-    # Fallback sin git: comparar el archivo VERSION (modo viejo). Las novedades
-    # salen del CHANGELOG (un solo grupo "✨ Novedades", misma forma que el modal).
+    # Without git: the VERSION file, and the news from the CHANGELOG.
     hay = _semver_mayor(disponible, corriendo)
     items = [it for sec in _novedades_entre(_leer_changelog(), corriendo, disponible)
              for it in sec['items']]
-    novedades = [{'area': 'Novedades', 'icon': '✨', 'items': items}] if items else []
+    novedades = [{'area': 'Nuevo', 'items': items}] if items else []
     return {
         'corriendo':  corriendo,
         'disponible': disponible,

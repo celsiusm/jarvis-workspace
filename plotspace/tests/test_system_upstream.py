@@ -181,7 +181,7 @@ def _restart_mockeado(monkeypatch, tmp_path):
     vf.write_text('1.5.0\n')
     monkeypatch.setattr(system, '_canary_import', lambda modulo='plotspace.main': (True, ''))
     monkeypatch.setattr(system, '_estado_git', lambda: (True, 'x', []))
-    monkeypatch.setattr(system, '_commits_con_archivos', lambda: [{'subject': 'feat: x', 'files': []}])
+    monkeypatch.setattr(system, '_commits_nuevos', lambda: ['feat: x'])
     monkeypatch.setattr(system, '_VERSION_BOOT', '1.5.0')
     monkeypatch.setattr(system, '_VERSION_PATH', str(vf))
     monkeypatch.setattr(system, 'reiniciar_servidor', lambda: None)
