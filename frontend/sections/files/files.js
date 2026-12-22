@@ -390,7 +390,7 @@
     },
     onProjectChanged,
     /** What git says of one file: its letter, or undefined. */
-    estado: (path) => _git.files?.[path],
+    estado: (path) => P.codigoDe(_git.files, path),
     recargarGit: _leerGit,
   };
 })(window);

@@ -610,28 +610,28 @@ def _avanzar(cwd: str, head: str, nuevo: str, llegan: dict, aceptar: List[str], 
 _de_jarvis: dict = {}          # (folder, file, mtime, HEAD) → bool
 
 
-def cambios(cwd: str) -> Tuple[int, List[dict]]:
-    """git_estado.cambios without the files where the only change is the block Jarvis
-    writes: that is nothing the person did or has to save."""
+def solo_de_jarvis(cwd: str, rel: str) -> bool:
+    """The only change in `rel` is the block Jarvis writes there: nothing the person did
+    or has to save."""
     from plotspace.core import protocolo_proyecto as pp
-    rc, filas = git_estado.cambios(cwd)
-    if not any(f['path'] in pp.ARCHIVOS for f in filas):
-        return rc, filas
+    if rel not in pp.ARCHIVOS:
+        return False
+    try:
+        mtime = os.stat(os.path.join(cwd, rel)).st_mtime_ns
+    except OSError:
+        mtime = 0
+    clave = (cwd, rel, mtime, G.sha(cwd, 'HEAD'))
+    if clave not in _de_jarvis:
+        if len(_de_jarvis) > 200:
+            _de_jarvis.clear()
+        _de_jarvis[clave] = pp.es_de_jarvis(cwd, rel)
+    return _de_jarvis[clave]
 
-    def suyo(f):
-        if f['path'] not in pp.ARCHIVOS:
-            return False
-        try:
-            mtime = os.stat(os.path.join(cwd, f['path'])).st_mtime_ns
-        except OSError:
-            mtime = 0
-        clave = (cwd, f['path'], mtime, G.sha(cwd, 'HEAD'))
-        if clave not in _de_jarvis:
-            if len(_de_jarvis) > 200:
-                _de_jarvis.clear()
-            _de_jarvis[clave] = pp.es_de_jarvis(cwd, f['path'])
-        return _de_jarvis[clave]
-    return rc, [f for f in filas if not suyo(f)]
+
+def cambios(cwd: str) -> Tuple[int, List[dict]]:
+    """git_estado.cambios without the files that only Jarvis touched."""
+    rc, filas = git_estado.cambios(cwd)
+    return rc, [f for f in filas if not solo_de_jarvis(cwd, f['path'])]
 
 
 # ─── Keys and passwords that must not leave ──────────────────────────────────

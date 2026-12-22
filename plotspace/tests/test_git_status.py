@@ -63,6 +63,25 @@ def test_archivo_nuevo_untracked():
     print('  untracked -> U OK')
 
 
+def test_the_block_jarvis_writes_is_not_a_change():
+    from plotspace.core import git_estado, protocolo_proyecto as pp
+    fresh_db()
+    d = tempfile.mkdtemp()
+    _init_repo(d)
+    reglas = os.path.join(d, 'AGENTS.md')
+    for texto, codigo in ((pp.con_bloque('Rules.\n'), None), (pp.con_bloque('Rules.\nOne more.\n'), 'M')):
+        if codigo is None:
+            with open(reglas, 'w', encoding='utf-8') as f:
+                f.write('Rules.\n')
+            _git(d, 'add', 'AGENTS.md')
+            _git(d, 'commit', '-q', '-m', 'rules')
+            client, pid = make_client_and_project(d)
+        with open(reglas, 'w', encoding='utf-8') as f:
+            f.write(texto)
+        git_estado.invalidar(d)
+        assert client.get(f"/api/projects/{pid}/files/git-status").json()['files'].get('AGENTS.md') == codigo
+
+
 def test_dir_no_repo():
     fresh_db()
     d = tempfile.mkdtemp()

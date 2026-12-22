@@ -11,6 +11,9 @@ const ver = (o) => P.filas(arbol, o).map((r) => '  '.repeat(r.depth) + (r.tipo =
 assert.deepStrictEqual(ver(), ['src', 'README.md']);
 assert.deepStrictEqual(ver({ abiertas: new Set(['src', 'src/ui']), files: { 'src/ui/menu.js': 'M', 'README.md': 'U', 'src/borrado.js': 'D' } }),
   ['src •', '  ui •', '    menu.js (Modificado)', '  app.js', 'README.md (Nuevo)']);
+// git names a folder that is all new only once
+assert.deepStrictEqual(ver({ abiertas: new Set(['src', 'src/ui']), files: { 'src/ui/': 'U' } }), ['src •', '  ui •', '    menu.js (Nuevo)', '  app.js', 'README.md']);
+assert.deepStrictEqual(['a/b/c.js', 'a/x.js', 'm.js'].map((p) => P.codigoDe({ 'a/b/': 'U', 'm.js': 'M' }, p)), ['U', '', 'M']);
 // a new file gets its name where it is going to be
 assert.deepStrictEqual(ver({ hueco: { dir: '' } }), ['▢', 'src', 'README.md']);
 assert.deepStrictEqual(ver({ hueco: { dir: 'src' }, abiertas: new Set(['src']) }), ['src', '  ▢', '  ui', '  app.js', 'README.md']);

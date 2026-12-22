@@ -6,6 +6,13 @@
   /** Git code (projects_files._mapear_xy) → what the row says. */
   const marcaDe = (code) => ({ M: 'Modificado', R: 'Modificado', A: 'Nuevo', C: 'Nuevo', U: 'Nuevo' }[code] || '');
 
+  /** The code of a file or folder. Git names a folder that is all new once (`lib/`),
+   *  without listing what is inside. */
+  function codigoDe(files, path) {
+    if (files?.[path]) return files[path];
+    return [...ancestros(path), path].some((c) => files?.[`${c}/`]) ? 'U' : '';
+  }
+
   /** Every folder that contains a change. */
   function carpetasConCambios(files) {
     const out = new Set();
@@ -28,9 +35,9 @@
       for (const n of ns || []) {
         if (n.type === 'dir') {
           const abierta = abiertas.has(n.path);
-          out.push({ path: n.path, name: n.name, tipo: 'dir', depth, abierta, marca: '', cambios: con.has(n.path), enlace: !!n.enlace });
+          out.push({ path: n.path, name: n.name, tipo: 'dir', depth, abierta, marca: '', cambios: con.has(n.path) || !!codigoDe(files, n.path), enlace: !!n.enlace });
           if (abierta) { nuevo(n.path, depth + 1); andar(n.children, depth + 1); }
-        } else out.push({ path: n.path, name: n.name, tipo: 'file', depth, abierta: false, marca: marcaDe(files[n.path]), cambios: false });
+        } else out.push({ path: n.path, name: n.name, tipo: 'file', depth, abierta: false, marca: marcaDe(codigoDe(files, n.path)), cambios: false });
       }
     };
     nuevo('', 0);
@@ -76,7 +83,7 @@
     return { nombre: s };
   }
 
-  const pure = { marcaDe, carpetasConCambios, cambioElArbol, filas, ancestros, carpetaDe, nombreDe, unir, porNombre, porArchivo, nombreValido };
+  const pure = { marcaDe, codigoDe, carpetasConCambios, cambioElArbol, filas, ancestros, carpetaDe, nombreDe, unir, porNombre, porArchivo, nombreValido };
   global.JarvisArchivosPure = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
 })(typeof window !== 'undefined' ? window : globalThis);

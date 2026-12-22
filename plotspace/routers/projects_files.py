@@ -16,7 +16,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
-from plotspace.core import datadir, escritura, git_estado, gitutil, texto_archivo
+from plotspace.core import datadir, escritura, git_estado, gitutil, publicar, texto_archivo
 from plotspace.core.idioma_ui import L
 
 
@@ -281,8 +281,7 @@ def _mapear_xy(xy: str) -> str:
 
 
 def _git_status_map(base: str) -> dict:
-    """Devuelve {'git': bool, 'branch': str|None, 'files': {path: code}}.
-    Síncrono — invocar vía run_in_executor."""
+    """{'git': bool, 'branch': str|None, 'files': {path: code}}. Blocking."""
     # Its own repository, or the bigger one it is a folder of.
     if gitutil.ubicar(base) is None:
         return {'git': False, 'branch': None, 'files': {}}
@@ -303,8 +302,10 @@ def _git_status_map(base: str) -> dict:
     if rc != 0:
         return {'git': True, 'branch': branch, 'files': {}}
     files: dict = {}
-    for xy, path, _origen in git_estado.entradas(raw):
-        files[path.replace('\\', '/')] = _mapear_xy(xy)   # R/C: the new path (origin not painted)
+    for xy, path, _origen in git_estado.entradas(raw):      # a rename counts under its new path
+        path = path.replace('\\', '/')
+        if not publicar.solo_de_jarvis(base, path):
+            files[path] = _mapear_xy(xy)
 
     return {'git': True, 'branch': branch, 'files': files}
 
