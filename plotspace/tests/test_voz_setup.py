@@ -87,6 +87,7 @@ def test_pedir_el_motor_local_avisa_al_terminar(pc, monkeypatch, salida, ok):
                 break
             await asyncio.sleep(0.05)
         assert w.listo is ok
+        assert voice._estado_local() == ('listo' if ok else 'sin_modelo')      # not «downloading» any more
         await w.terminar()
     asyncio.run(_flujo())
     assert len(emitidos) == 1

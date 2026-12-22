@@ -269,7 +269,8 @@ def _estado_local() -> str:
         return 'sin_motor'
     if whisper or _modelo_descargado():     # whoever sets STT_MOTOR=whisper knows it downloads
         return 'listo'
-    return 'descargando' if _worker_stt.vivo else 'sin_modelo'
+    # The worker of a failed download takes a moment to go.
+    return 'descargando' if _worker_stt.vivo and not _worker_stt.fallo_reciente() else 'sin_modelo'
 
 
 def mensaje_error_carga(codigo: str, detalle: str = '') -> str:

@@ -97,10 +97,10 @@
       global.JarvisSettings?.onCuentaAgregada?.(d);
     },
     voz_motor: (d) => {
+      global.JarvisSettings?.refrescar?.('avisos');      // the row said it was downloading
       if (!d.ok) { global.toast?.(d.error, 'error', 12000); return; }
       global.toast?.(leer('jarvis.voz.tecla') === '1' ? con('La voz está lista: mantené {k} y hablá.', { k: global.JarvisControls.label('mic-ptt') })
         : t('La voz está lista.'), 'success', 9000);
-      global.JarvisSettings?.refrescar?.('avisos');
     },
   };
 
