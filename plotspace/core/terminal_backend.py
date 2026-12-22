@@ -34,6 +34,7 @@ import os
 import subprocess
 import threading
 import time
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Set, Tuple
@@ -112,6 +113,11 @@ class TerminalBackend(ABC):
     @abstractmethod
     def enviar_tecla(self, terminal_id: int, tecla: str) -> None:
         """Manda una tecla con nombre ('Enter', 'BSpace', …)."""
+
+    def pegar(self, terminal_id: int, partes: list) -> bool:
+        """Pastes each piece on its own (bracketed when the program asked for it).
+        False = it could not be done."""
+        return False
 
     @abstractmethod
     def capturar(self, terminal_id: int, lineas: Optional[int] = None,
@@ -203,6 +209,22 @@ EDAD_FOTO_LECTURAS = 1.0
 
 # Guard de proceso: lo global del server tmux se aplica una vez, no una por terminal.
 _SERVIDOR_PREPARADO = False
+
+
+def lotes_de_pegado(partes: list, buffer: str, destino: str, tope: int = 12_000) -> list:
+    """The tmux command lines that paste each piece on its own, as few as fit: tmux refuses
+    a line over ~16 KB. Pure."""
+    out, args, peso = [], [], 0
+    for t in partes:
+        n = len(t.encode('utf-8', 'replace')) + 120
+        if args and peso + n > tope:
+            out.append(args)
+            args, peso = [], 0
+        # An argument that ends in «;» would end the tmux command.
+        args += ([';'] if args else []) + ['set-buffer', '-b', buffer, '--', t[:-1] + '\\;' if t.endswith(';') else t,
+                                           ';', 'paste-buffer', '-p', '-d', '-b', buffer, '-t', destino]
+        peso += n
+    return out + ([args] if args else [])
 
 
 class TmuxBackend(TerminalBackend):
@@ -352,6 +374,21 @@ class TmuxBackend(TerminalBackend):
             )
         except subprocess.TimeoutExpired:
             print(f'[tmux] send-keys {self.nombre_sesion(terminal_id)}: timeout (¿tmux trabado?)')
+
+    def pegar(self, terminal_id: int, partes: list) -> bool:
+        # `-p` lets tmux decide whether to bracket it. One piece goes by stdin (no size limit);
+        # the unique buffer name keeps two pastes at once from swapping their texts.
+        buf, destino = f'jarvis_{uuid.uuid4().hex[:12]}', self._pane_exacto(terminal_id)
+        if len(partes) == 1:
+            ordenes = [(['load-buffer', '-b', buf, '-'], partes[0]),
+                       (['paste-buffer', '-p', '-d', '-b', buf, '-t', destino], None)]
+        else:
+            ordenes = [(a, None) for a in lotes_de_pegado(partes, buf, destino)]
+        try:
+            return all(subprocess.run(['tmux', *args], input=entrada, capture_output=True, text=True,
+                                      timeout=TIMEOUT_CONTROL).returncode == 0 for args, entrada in ordenes)
+        except (OSError, subprocess.SubprocessError):
+            return False
 
     # ── lectura ──────────────────────────────────────────────────────────
     def capturar(self, terminal_id: int, lineas: Optional[int] = None,

@@ -34,6 +34,7 @@ Reglas del instalador (aprendidas de romper cosas ajenas):
 """
 import json
 import os
+import re
 import shlex
 import tempfile
 from typing import Optional
@@ -76,21 +77,23 @@ def escribir_settings(ruta: str, data: dict) -> None:
     escribir_atomico(ruta, json.dumps(data, indent=2, ensure_ascii=False).encode('utf-8'))
 
 
-def _es_nuestro(comando) -> bool:
-    return isinstance(comando, str) and NOMBRE_SCRIPT in comando
+def _es_nuestro(comando, marca: str = NOMBRE_SCRIPT) -> bool:
+    return isinstance(comando, str) and marca in comando
 
 
-def _sincronizar_evento(grupos: list, matcher: str, hook_cmd: str) -> bool:
+def _sincronizar_evento(grupos: list, matcher: str, hook_cmd: str,
+                        marca: str = NOMBRE_SCRIPT, timeout: int = TIMEOUT_S) -> bool:
     """Deja exactamente UNA entrada nuestra (con el comando y matcher actuales)
-    en la lista de grupos de un evento. Devuelve True si hubo cambios."""
+    en la lista de grupos de un evento. Devuelve True si hubo cambios.
+    `marca` = what tells our command from the person's."""
     cambio = False
     encontrado = False
     for grupo in list(grupos):
         hooks = grupo.get('hooks') or []
-        mios = [h for h in hooks if _es_nuestro(h.get('command'))]
+        mios = [h for h in hooks if _es_nuestro(h.get('command'), marca)]
         if not mios:
             continue
-        ajenos = [h for h in hooks if not _es_nuestro(h.get('command'))]
+        ajenos = [h for h in hooks if not _es_nuestro(h.get('command'), marca)]
         if ajenos:
             # Grupo mixto (el usuario metió el suyo al lado): sacamos el nuestro
             # de acá y lo dejamos en su propio grupo, sin tocar el ajeno.
@@ -102,7 +105,7 @@ def _sincronizar_evento(grupos: list, matcher: str, hook_cmd: str) -> bool:
             cambio = True
             continue
         encontrado = True
-        deseado = {'type': 'command', 'command': hook_cmd, 'timeout': TIMEOUT_S}
+        deseado = {'type': 'command', 'command': hook_cmd, 'timeout': timeout}
         if grupo.get('matcher') != matcher or mios[0] != deseado:
             if matcher is None:
                 grupo.pop('matcher', None)
@@ -112,7 +115,7 @@ def _sincronizar_evento(grupos: list, matcher: str, hook_cmd: str) -> bool:
             cambio = True
     if not encontrado:
         nuevo = {'hooks': [{'type': 'command', 'command': hook_cmd,
-                            'timeout': TIMEOUT_S}]}
+                            'timeout': timeout}]}
         if matcher is not None:
             nuevo['matcher'] = matcher
         grupos.append(nuevo)
@@ -233,3 +236,68 @@ def comando_session_hook(raiz_repo: str, sistema: Optional[str] = None) -> str:
     if (sistema or os.name) == 'nt':
         return f'python "{ruta}"'
     return _tolerante('python3', ruta)
+
+
+# ─── The Chat view of a terminal (core/conversacion) ─────────────────────────
+# A hook name that the installed Claude Code doesn't know makes it open a «Settings
+# Warning» screen at every start, so each one is installed from the version that has it,
+# and taken out if the version is older.
+SCRIPT_PERMISO = 'jarvis_permiso_hook.py'
+# `data/vivo/<terminal>` exists only while a Chat of that terminal is open: the rest of
+# the time these hooks are two shell tests.
+MARCA_CHAT = '/vivo/$JARVIS_TERMINAL_ID'
+_SOLO_CON_CHAT = f'[ -z "$JARVIS_TERMINAL_ID" ] || [ ! -e "$JARVIS_DATA_DIR{MARCA_CHAT}" ]'
+VERSION_PERMISO = (2, 0, 45)
+VERSION_TEXTO_VIVO = (2, 1, 152)
+UN_DIA_S = 86_400              # the person may take a while to answer
+
+
+def version_de(salida) -> Optional[tuple]:
+    """(2, 1, 355) from «2.1.355 (Claude Code)». Pure."""
+    m = re.search(r'\b(\d+)\.(\d+)\.(\d+)\b', salida or '')
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def eventos_chat(raiz_repo: str, version: tuple) -> dict:
+    """{event: (command, timeout) or None when that version doesn't have it}. Pure."""
+    q = shlex.quote(os.path.abspath(os.path.join(raiz_repo, 'scripts', SCRIPT_PERMISO)))
+    return {
+        'PermissionRequest': (f'{_SOLO_CON_CHAT} || test ! -f {q} || python3 -S {q}', UN_DIA_S)
+        if version >= VERSION_PERMISO else None,
+        'MessageDisplay': (f'{_SOLO_CON_CHAT} || {{ cat; echo; }} >> "$JARVIS_DATA_DIR{MARCA_CHAT}"', TIMEOUT_S)
+        if version >= VERSION_TEXTO_VIVO else None,
+    }
+
+
+def asegurar_hooks_chat(settings_path: str, raiz_repo: str, version: Optional[tuple]) -> bool:
+    """Installs, updates or takes out the Chat's hooks. True if it wrote. Unknown version
+    = nothing is touched."""
+    if not version:
+        return False
+    try:
+        data = leer_settings(settings_path)
+        if data is None or not isinstance(data.setdefault('hooks', {}), dict):
+            return False
+        hooks, cambio = data['hooks'], False
+        for evento, que in eventos_chat(raiz_repo, version).items():
+            grupos = hooks.get(evento, [])
+            if not isinstance(grupos, list):
+                continue
+            if que:
+                cambio |= _sincronizar_evento(hooks.setdefault(evento, grupos), None, que[0], MARCA_CHAT, que[1])
+                continue
+            quedan = []
+            for g in grupos:
+                h = [x for x in g.get('hooks') or [] if not _es_nuestro(x.get('command'), MARCA_CHAT)]
+                cambio |= len(h) != len(g.get('hooks') or [])
+                if h:
+                    quedan.append({**g, 'hooks': h})
+            if quedan:
+                hooks[evento] = quedan
+            elif evento in hooks:
+                hooks.pop(evento)
+        if cambio:
+            escribir_settings(settings_path, data)
+        return cambio
+    except Exception:
+        return False

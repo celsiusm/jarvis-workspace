@@ -112,8 +112,25 @@ def swarm_briefing(terminal_id: int, solo_si_cambio: bool = False,
     Devuelve SIEMPRE 200 con `texto` (vacío si no hay nada que decir): este
     endpoint cuelga del prompt de un agente y un error acá le arruinaría el turno."""
     from plotspace.core import briefing
+    if sesion and not solo_si_cambio:
+        _entro_un_prompt(terminal_id, sesion)
     return briefing.briefing_para(terminal_id, solo_si_cambio=solo_si_cambio,
                                   sesion=(sesion or '')[:80] or None)
+
+
+def _entro_un_prompt(terminal_id: int, sesion: str) -> None:
+    """The UserPromptSubmit hook runs when the CLI has just taken a prompt: the receipt the sender waits for, and
+    the exact start of a turn. Never lets an error reach the agent's prompt."""
+    try:
+        from plotspace.core import agent_watch
+        from plotspace.core.conversacion import envio, sala
+        envio.registrar_prompt(terminal_id)
+        s = sala.de(terminal_id)
+        if s and (not s.ruta or sesion != s.sesion):
+            s.pedir_revinculo()
+        agent_watch.turno_empezo(terminal_id)
+    except Exception as e:
+        print(f'[swarm] prompt de la terminal {terminal_id}: {type(e).__name__}')
 
 
 class HookOp(BaseModel):

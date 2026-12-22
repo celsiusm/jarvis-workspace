@@ -1001,6 +1001,9 @@ async def actualizar_session_uuid(terminal_id: int, body: SessionUuidUpdate):
     la reanudación (--resume) traiga el transcript actual, no el inicial.
     Idempotente y silencioso: uuid inválido → ok:false sin tocar la DB."""
     ok = await asyncio.to_thread(_guardar_session_uuid, terminal_id, body.session_uuid)
+    from plotspace.core.conversacion import sala
+    if ok and sala.de(terminal_id):
+        sala.de(terminal_id).pedir_revinculo()
     return {"ok": ok}
 
 

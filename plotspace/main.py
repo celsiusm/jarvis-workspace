@@ -33,7 +33,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from plotspace.core import estaticos, idioma_ui
 from plotspace.core.database import init_db
 from plotspace.core.events import broadcaster
-from plotspace.routers import agentes, archivos, browser, cuentas, fs, live, memory, publicar, review, orchestrator, projects, projects_files, rutinas, servicios, system, tasks, terminals, voice, workspace
+from plotspace.routers import agentes, archivos, browser, conversacion, cuentas, fs, live, memory, publicar, review, orchestrator, projects, projects_files, rutinas, servicios, system, tasks, terminals, voice, workspace
 
 # Referencias a los background tasks del startup: asyncio solo guarda weakrefs
 # a las tasks, así que sin esto el GC podía recogerlas a mitad de ejecución.
@@ -179,6 +179,13 @@ async def _startup():
             print('[startup] hooks de provenance del enjambre instalados')
     except Exception as e:
         print(f'[startup] no pude instalar los hooks de provenance: {e}')
+
+    # 2c-bis. The Chat view of the terminals: its live-text files of the last run, and its
+    #     hooks, only the ones the installed Claude Code knows (core/conversacion).
+    from plotspace.core.conversacion import sala, vivo
+    vivo.limpiar()
+    _bg_tasks.append(asyncio.create_task(asyncio.to_thread(
+        sala.preparar, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')), _raiz_efimera)))
 
     # 2d. Adaptador de provenance de opencode (plugin JS): opencode NO dispara el
     #     hook de Claude, así que sin esto sus ediciones son invisibles para el
@@ -364,6 +371,7 @@ app.include_router(workspace.router)
 app.include_router(orchestrator.router)
 app.include_router(voice.router)
 app.include_router(tasks.router)
+app.include_router(conversacion.router)  # /ws/conversacion + /api/terminals/{id}/conversacion: the Chat of a terminal
 app.include_router(memory.router)
 app.include_router(review.router)
 app.include_router(publicar.router)  # /api/projects/{id}/publicar: commit, push, PR, checks, merge, release

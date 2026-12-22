@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 # Claude Code SessionStart hook for Jarvis.
 #
-# claude rotates its transcript (new <uuid>.jsonl) every time the conversation
-# is compacted or continued. If Jarvis stored the INITIAL uuid, resuming with
-# --resume brings old/partial context. This hook, which claude fires on EVERY
-# start (startup/resume/clear), tells Jarvis the LIVE session-id so that
-# terminals.session_uuid always points to the current transcript — that way,
-# reopening the app brings the terminal back with the WHOLE conversation.
+# /clear, /resume and /branch move the terminal to ANOTHER session (another
+# <uuid>.jsonl; compacting keeps the same one). This hook, which claude fires on
+# every one of them, tells Jarvis the live session id: `--resume` after a reboot
+# and the Chat view of the terminal follow the conversation the person is in.
 #
 # Claude passes a JSON over stdin: {session_id, transcript_path, cwd, source, ...}.
 # The hook only acts if it runs inside a Jarvis terminal (JARVIS_TERMINAL_ID

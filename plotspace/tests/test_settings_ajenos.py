@@ -11,6 +11,7 @@ from plotspace.routers import terminals
 INSTALADORES = {
     'provenance': lambda p: hooks_cli.asegurar_hooks_provenance(p, 'python3 /r/scripts/jarvis_ops_hook.py'),
     'session': lambda p: terminals.asegurar_session_hook(p, 'python3 /r/scripts/jarvis_claude_hook.py'),
+    'chat': lambda p: hooks_cli.asegurar_hooks_chat(p, '/r', (9, 0, 0)),
     'antigravity': lambda p: cli_adapters.asegurar_antigravity_hook('/r', p),
     'qwen': lambda p: cli_adapters.asegurar_qwen_hook('/r', p),
 }
