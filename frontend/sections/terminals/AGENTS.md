@@ -53,5 +53,4 @@ Rendering of the terminals (xterm.js) + dashboard-like layout engine.
 
 ## Verification
 - Pure logic: `for t in frontend/sections/terminals/__tests__/*.test.js; do node $t; done`
-- DOM: manual smoke at `localhost:3000` (open/move/resize terminals, Ctrl+\\).
-- Bump `?v=N` of `terminal.js` in `shell/workspace.html` after each change.
+- DOM: manual smoke at your own server (open/move/resize terminals, Ctrl+\\).

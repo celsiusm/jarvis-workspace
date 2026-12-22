@@ -27,8 +27,7 @@ No build step, no linter.
 - Design: read [`frontend/shared/DESIGN.md`](frontend/shared/DESIGN.md). Colors come from
   `var(--ob-*)` tokens, never raw hex; controls from `shared/controls.css`
 - tmux/git: synchronous `subprocess.run` (async `create_subprocess_exec` hangs)
-- After frontend edits, bump `?v=N` on the `<script>` / `<link>` in
-  `frontend/shell/workspace.html`
+- Files under `/static` are versioned by content: never write `?v=` by hand
 - New UI text is written in Spanish and translated in `frontend/shared/i18n-dict.js`
 
 ## Don't commit

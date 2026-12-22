@@ -13,16 +13,17 @@ your own projects. It is a **cockpit**, not an IDE:
   plain shell, each in a persistent tmux session shown with xterm.js. All agents work on
   the project's main branch and coordinate through `.jarvis/` (file claims, a mailbox,
   shared memory notes).
-- **Review.** What changed, grouped by the agent that wrote it, with per-file diffs; commit
-  only one agent's hunks.
-- **Files and editor**, a **Web Preview** (a server-side Chromium that loads any site and
-  your detected dev servers), and an Activity timeline.
+- **Changes and publishing.** What changed, grouped by the agent that wrote it; comments on
+  lines go back to that agent; commit, push, pull request, checks, merge and release from one
+  button.
+- **Services.** Run the project in the background and open it in the built-in browser (a
+  server-side Chromium that loads any site). **Files and editor.**
 - **The Jarvis chat**: an orchestrator that runs on the user's Claude subscription
   (`claude -p`) and turns a request into agents with tasks.
-- **Persistent Agents**: chat agents with memory, routines (schedule, one-off, webhook),
-  mail and page watchers, their own browser and virtual desktop, and, when allowed, the
-  user's screen. They run Claude Code or OpenCode with the AI companies the user connects
-  in Settings → Models.
+- **Persistent Agents**: chat agents with memory, automations (a schedule, a mail, a page
+  that changes, a URL) and their own isolated computer that the person can watch and take
+  over. They run Claude Code or OpenCode with the companies connected in Settings →
+  Accounts and models.
 - **Accounts**: several logins per CLI, instant switch, rotation on rate limits, usage bars.
 - **Voice**: push-to-talk dictation into any terminal or chat.
 
@@ -35,7 +36,7 @@ a quick answer and to get back.
 ## Jobs to be done
 
 - See at a glance which agent is working, which one finished and which one needs me.
-- Answer an agent's question, review what it changed and commit it.
+- Answer an agent's question, review what it changed and ship it.
 - Switch projects and open terminals without losing the thread.
 - Hand recurring or background work to a persistent agent.
 - Configure voice, shortcuts, appearance and CLI accounts without slowing down.

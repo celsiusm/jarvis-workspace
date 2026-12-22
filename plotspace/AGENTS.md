@@ -1,175 +1,70 @@
-# plotspace/ — map for agents
+# plotspace/ — what you need to know here
 
-FastAPI + uvicorn. Organized by section in `routers/`.
+FastAPI + SQLite. `main.py` builds the app and starts the background pollers; `routers/` has one router per area; `core/` has the domain. Below: how each area really works and the rules that were paid for with a bug. Environment variables: [`docs/env.md`](../docs/env.md).
 
-```
-plotspace/
-├── main.py          # entrypoint: app, startup, mount /static, HTML routes. Command:
-│                    #   python3 -m uvicorn plotspace.main:app --host 0.0.0.0 --port 3000 --loop asyncio
-├── core/         # database, events, auth, ssrf, mantenimiento,
-│                 # agent_live, agent_watch, dev_detect, fe_watch, mailbox,
-│                 # puertos, stt_proc (STT worker in its own
-│                 # process — NEVER load ML models in-proc: the GIL freezes the loop)
-│   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…);
-│   │                # es_libre() = the ONE definition of a free terminal (needs st['pantalla'] None)
-│   ├── servicios.py # «Servicios»: the project's commands run as background terminals (`segundo_plano`, none of
-│   │                # the 12 slots); state = the pane + exit code in <data>/servicios/<id>.fin + dev_detect's ports.
-│   │                # What can be run: servicios_detectar.py (reads manifests only, never runs anything)
-│   ├── bandeja.py   # PURE: the question on a pane (extraer_pregunta), pantalla_bloqueante (is the CLI
-│   │                # NOT at its input prompt? unnumbered menus, first-run screens, «Press Enter»), plan_respuesta
-│   ├── protocolo_proyecto.py # the ONE generated block in each project's CLAUDE.md/AGENTS.md
-│   │                # (text: protocolos/jarvis.md — memory, jv, ports; the task closure rides only in
-│   │                # Jarvis-launched tasks); strips the six old blocks idempotently; Jarvis's runtime
-│   │                # files go to the project's .git/info/exclude (asegurar_exclusiones), never .gitignore
-│   ├── agentes.py   # persistent Agents: identity, chat, FIFO queue, turns (claude or opencode), approvals, team
-│   ├── agentes_motores.py # the engines: claude / opencode argv+env+inline config, model list, LectorOpenCode (pure)
-│   ├── proveedores.py # AI companies the person connects (keys 0600, OpenCode sessions, local, compatible) → env/config per turn
-│   ├── agentes_opencode_plugin.js # OpenCode plugin: tool.execute.before → Jarvis approval cards (ONE export)
-│   ├── agentes_flujo.py / agentes_herramientas.py / agentes_pc.py / agentes_mcp.py
-│   │                # stream-json → chat (pure) · MCP tools · its browser + desktop · stdio MCP bridge (stdlib, run by path)
-│   ├── cron.py      # PURE 5-field cron: parse, next fire in an IANA zone (DST: gap skipped, fold runs once), words ES/EN
-│   ├── rutinas.py   # agent Routines: horario/una_vez/webhook/correo/pagina; poller (15 s) ENQUEUES runs in the agent's
-│   │                # FIFO (rol='rutina'), skips missed runs, coalesces, last 20 runs; Motor.observador closes runs
-│   ├── rutinas_herramientas.py # MCP tools rutina_* (own routines) + correo_buscar/correo_leer (read-only, PEEK)
-│   ├── correo.py    # IMAP mailboxes: providers, app password 0600 in data/conexiones/<id>/secreto (never in DB/API),
-│   │                # EXAMINE + BODY.PEEK only (never marks read), pure FETCH/mail parsing + filters
-│   ├── vigilancias.py # zero-token watcher engine: mail per connection (60 s) + page watches (public-only SSRF, hash diff);
-│   │                # avisar (notice, no model) · agente (debounced wake) · si_importa (cheap filter first)
-│   ├── agentes_computadora.py # «Esta computadora»: parts switches (data/agentes-computadora.json) that filter
-│   │                # catalogo(), diagnose (what's missing + apt command), «Acción necesaria» cards,
-│   │                # per-turn receipts (data/agentes/<id>/recibos), screen panic stop, broadcaster listener
-│   ├── agentes_escritorio.py  # «Escritorio propio»: Xvfb :<100+id> (+openbox) per agent, escritorio_* tools,
-│   │                # live frames (?fuente=escritorio) + take-control input via xdotool; 15 min idle stop
-│   ├── agentes_delegar.py     # «Delegar a una terminal»: terminal_tarea/terminal_estado/proyectos_ver — spawns
-│   │                # through orchestrator._spawn_terminales + _lanzar_agente_con_tarea, waits the sentinel
-│   ├── orq_cli.py   # claude -p headless transport (prompt via stdin, stream-json parser)
-│   ├── memoria_recall.py / memoria_lint.py / memoria_categorias.py / memoria_scan.py
-│   │                # shared memory: zero-API recall (BM25) · health (+ auto-archive, opt-in) · the PROJECT's
-│   │                # categories (generic default in protocolos/categorias.json, override .jarvis/categorias.json)
-│   │                # · repo scan
-│   ├── database.py  # SQLite WAL (DB_PATH → data/jarvis.db), get_db(), init_db(), purgar_task_events()
-│   ├── events.py    # EventBroadcaster (WebSocket per project_id), singleton `broadcaster`
-│   ├── autoria.py   # Review's DURABLE authorship of uncommitted changes (data/review-autoria.json):
-│   │                # agent_live's ownership expires in 10 min and dies on restart; review/by-agent
-│   │                # adds this one so agents keep their groups. Pruned by Review (committed = gone)
-│   ├── escucha.py   # host/port THIS server listens on, resolved like uvicorn (LAST --host, UVICORN_HOST):
-│   │                # the token gate, the panes' JARVIS_PORT (jv + CLI hooks) and dev_detect read it
-│   ├── pane_capture.py # shared pane capture; captures requested together go out in ONE tmux process
-│   │                # (TmuxBackend.capturar_varios, byte-identical to the single capture)
-│   └── auth.py      # token-gate + host_permitido/origen_permitido (anti rebinding/CSWSH) + es_ruta_webhook
-│                    #   (POST /hooks/{token} is EXEMPT from token+Host on purpose: the URL token is the credential)
-├── routers/         # one router per area (18): orchestrator, terminals, agentes, rutinas,
-│   │                # agentes_computadora, projects, projects_files, plugins (read-only: installed
-│   │                # plugins + skills/detectadas), voice, workspace, memory, tasks (/api/agentes +
-│   │                # /api/actividad for the sidebar), browser, review, live (/api/swarm/* for jv
-│   │                # and the CLI hooks), system, cuentas, fs
-│   ├── orchestrator.py   # /api/orchestrator/* chat + actions (spawn agents with tarea, enviar_prompt)
-│   ├── agentes.py        # /api/bots/* persistent Agents + /ws/bots/{id}/pantalla + the agents' MCP bridge endpoints
-│   ├── rutinas.py        # /api/bots/{id}/rutinas, /api/rutinas/*, /api/correo/*, POST /hooks/{token}
-│   ├── agentes_computadora.py # /api/computadora (parts, diagnose, panic stop) + POST /api/bots/{id}/escritorio-propio,
-│   │                     # /navegador/dialogo|pestana, /recibos, /delegaciones (never a bare /api/bots/<word>: it
-│   │                     # collides with /api/bots/{aid} — host-level things live under /api/computadora)
-│   ├── terminals.py      # /api/terminals/* + tmux + task closure (_procesar_keyword_evento, called by the sentinel)
-│   ├── projects.py       # /api/projects/*
-│   ├── projects_files.py # «Archivos» tab + editor backend (tree/read/save/upload/git-status/git-diff, with safe-join)
-│   └── ...
-└── tests/           # pytest (config in pytest.ini) — each test also runs
-                     # as a standalone script (__main__ block). `python -m pytest`
-                     # or `python3 plotspace/tests/test_<x>.py` (isolated DB in tempfile).
-```
+## Map
+| Area | Files |
+|---|---|
+| Terminals | `routers/terminals.py`, `core/terminal_backend.py`, `control_mode.py`, `pane_capture.py`, `liveness.py`, `terminal_snapshot.py` |
+| What agents are doing | `core/agent_watch.py` (working / finished / waiting), `bandeja.py` (questions on screen, pure), `atencion.py`, `actividad.py`, `sentinel.py` (task closure) |
+| Coordination (`jv`) | `routers/live.py`, `core/agent_live.py` (ownership), `provenance.py`, `territorio.py`, `mailbox.py`, `briefing.py`, `hooks_cli.py`, `cli_adapters.py`, `codex_watch.py`, `autoria.py` |
+| Jarvis chat | `routers/orchestrator.py`, `core/orq_cli.py` (`claude -p`), `orq_contexto.py` |
+| Changes and publishing | `routers/review.py`, `routers/publicar.py`, `core/publicar.py`, `git_estado.py` (one 2 s `git status` per repo, shared) |
+| Running the project | `routers/servicios.py`, `core/servicios.py`, `servicios_detectar.py` (reads manifests, runs nothing), `dev_detect.py` (ports) |
+| Browser tab | `routers/browser.py`, `core/remote_browser.py` (Chromium on the server), `ssrf.py` |
+| Persistent agents | `routers/agentes*.py`, `routers/rutinas.py`, `core/agentes*.py`, `rutinas*.py`, `vigilancias.py`, `correo.py`, `cron.py`, `proveedores.py` |
+| Accounts and usage | `routers/cuentas.py`, `core/cli_accounts.py`, `cli_login.py`, `cuenta_watch.py`, `uso_suscripcion.py` |
+| Project memory | `routers/memory.py`, `core/memoria_*.py`, `protocolo_proyecto.py` + `protocolos/jarvis.md` (the block Jarvis writes in each project) |
+| App itself | `routers/system.py` (update, version), `core/estaticos.py` (compressed, versioned files), `auth.py`, `events.py`, `idioma_ui.py`, `mantenimiento.py`, `fe_watch.py` |
 
-## Critical rules (see CLAUDE.md for the detail)
-- **tmux/git control:** use `subprocess.run` (synchronous), NOT asyncio (hangs).
-- **Circular import** orchestrator ↔ terminals: resolve with lazy import inside the function.
-- **core imports:** `from plotspace.core.database import get_db`, `from plotspace.core.events import broadcaster`.
-- **Paths:** always `os.path.join`. The `ANTHROPIC_API_KEY` is excluded from the PTY environment.
-- **Agents' computer:** a new group of agent tools belongs to a PART of `agentes_computadora.PARTES`
-  (`catalogo()` filters it AND `llamar()` re-checks at call time). Acting tools wait while the person
-  holds control (`esperar_control`), never refuse; acting browser/desktop/screen tools go through
-  `agentes_computadora.con_recibo` (receipts). Xvfb/xdotool/import/notify-send/powershell are blocking:
-  `subprocess.run` inside `asyncio.to_thread`, Popen only for long-lived processes (Xvfb, openbox, apps).
+## Rules for any backend code
+- Blocking work (tmux, git, sqlite over a few ms, IMAP, Xvfb) runs in `asyncio.to_thread` with synchronous `subprocess.run` and a timeout; `Popen` only for long-lived processes. Never load an ML model in the server process: the GIL freezes the loop (`stt_proc.py` has its own).
+- `orchestrator.py` ↔ `terminals.py` import each other: import inside the function.
+- WebSocket events go through `core/events.py` `broadcaster` (per project, or global); grep `broadcaster.broadcast(` for the list. A module can listen to all of them with `broadcaster.escuchar(cb)`.
+- Text the person will read is written with `idioma_ui.L(es, en)`.
+- Anything from the browser is hostile: resolve paths inside the project, validate names, never build a shell string from it. `auth.py` checks Origin and Host (anti-rebinding); other machines need the token; `POST /hooks/{token}` is exempt on purpose, its URL is the credential.
+- `CREATE TABLE` / new columns in `init_db`; never drop a column (people update in place).
 
-## Terminals: attach, capture, liveness (rules)
-- **Seed of an attach** (`terminals._sesion_control` + `core/control_mode`): a control-mode capture is a
-  `%begin/%end` block — turn it into text with `captura_de_bloque` (every row ends in `\n`, the empty cursor
-  row too; a plain `'\n'.join` drops a row and the seed lands one line off). After the capture, drop from the
-  WS queue only what came before its `%end` (`comando_con_respuesta(..., con_marca=True)` +
-  `descartar_capturado`): output in the same chunk after `%end` must still be sent.
-- **Pane text for pollers** (`pane_capture`) is captured with `-J` (`capturar_async(unir=True)`): wrapped
-  lines come back whole (Bandeja questions, URLs, limits). The seed keeps the raw grid (no `-J`).
-- **Resize ≠ work:** every WS resize/attach calls `agent_watch.registrar_resize`; for `RESIZE_GRACIA_S` the
-  pane's new screen is the baseline (no «trabajando», a pending «terminé» re-bases).
-- **Pane programs run with job control:** `set -m; <cli>; exec bash -l` (resumes, `limpio`, qwen, Jarvis
-  agents) — without it tmux reports `bash` and an idle CLI looks crashed.
-- `wip_snapshots` signs its internal commit as Jarvis when git has no identity (new machines); Review's
-  commit unstages what it staged if git refuses the commit.
+## Terminals
+- One tmux session per terminal, `jarvis_{id}`, that survives server restarts. The pane runs `set -m; <cli>; exec bash -l`: without job control an idle CLI looks crashed.
+- A new pane inherits the tmux SERVER's environment, not ours: what it must have goes as `-e`, what it must not have (API keys, `CI`, `NO_COLOR`, Claude Code's session marks) is stripped with `env -u`.
+- `control_mode.py` is the typing hot path: every command written gives exactly one `%begin/%end` block, so each has its entry in `_esperas`; all writes go through `_escribir` (a paste interleaved with keys loses chunks); targets are exact (`=jarvis_N:`), because a bare name matches `jarvis_N0`.
+- Seeding an attach: turn the capture block into text with `captura_de_bloque` and drop from the queue only what came before its `%end`. A plain join shifts the screen one line.
+- xterm.js never answers terminal queries: tmux already did, and the second answer arrives as typed text.
+- A resize repaints the pane and is not work: `registrar_resize` opens a grace window.
+- Pollers read panes through `pane_capture` (cached, joined lines, one tmux process for many). Never fork per terminal.
+- Closing a terminal always goes through `teardown_terminal()`. 12 slots per project; background terminals (`segundo_plano`) don't use them and have their own cap.
 
-## Verification
-`python3 -c "import plotspace.main"` + run the suite: `python -m pytest`
-(or `for t in plotspace/tests/test_*.py; do python3 "$t"; done`).
+## Typing into someone's terminal
+- **Never type into a CLI that isn't at its input prompt.** `bandeja.pantalla_bloqueante` knows menus, first-run and login screens; `es_libre`, `enviar_prompt`, the mailbox and `send_to_agent` refuse with a reason the person can read. Folder trust is accepted by choosing the «Yes, I trust» option by its text, never by a blind Enter.
+- A task launched by Jarvis waits up to 10 minutes for the CLI and says so if it couldn't be delivered. Use `send_to_agent(..., registrar=False)` for anything that isn't the terminal's task.
+- «Finished» = the pane was quiet ~4 s and stayed the same 4 s more, or the CLI's own `Stop` hook, or the sentinel file `.jarvis/signals/terminal_<id>.json`. The delay is deliberate: a false «finished» is worse than a late one.
 
-## Swarm delivery (rules)
-- **Never type into a CLI that is not at its input prompt.** `agent_watch` keeps `st['pantalla']`
-  (`bandeja.pantalla_bloqueante`, recomputed only when the pane changes); `es_libre`, `enviar_prompt`
-  (also `es_respuesta` for setup/unnumbered screens), the mailbox idle delivery and `send_to_agent` itself
-  (fresh capture) refuse with a reason (`bandeja.motivo_bloqueo`, left in `orchestrator._motivos_no_entrega`).
-  A Jarvis-launched task waits `ESPERA_PANTALLA_S` for the person and says so in the chat. Only Claude
-  Code's folder trust is auto-accepted, by picking the «Yes, I trust» option (`plan_aceptar_trust`) —
-  never a blind Enter (2.1.3xx preselects «No, exit»). Pane fixtures: `tests/fixtures/panes/`.
-- `send_to_agent(..., registrar=False)` for anything that is not the terminal's task (mailbox digests).
-- Swarm briefing: UserPromptSubmit only when it changed for that CLI session (`briefing.briefing_para(sesion=)`);
-  edit-time piggyback only for CLIs without a prompt hook (`live.quiere_piggyback`); the signature ignores
-  peers' working/idle state.
-- Global CLI hooks (`hooks_cli`) start with `GUARDIA_FUERA_DE_JARVIS` (pure shell) so non-Jarvis sessions
-  never start python; every pane carries `JARVIS_TERMINAL_ID` (tmux `-e`).
-- Shell terminals count as working only with a foreground program that is not the shell, a log viewer, or
-  a terminal with a live dev server (`agent_watch.puede_trabajar`, B11).
+## Every byte here is paid by someone's quota
+- What Jarvis injects is short English and only when it changed. The project block has three rules (~1.9 KB); a CLAUDE.md that imports AGENTS.md doesn't get it twice.
+- The swarm briefing is re-sent only when it changed for that CLI session. Mailbox digests wake a terminal only for `ask` / `HANDOFF`.
+- The orchestrator's fixed prompt stays under 8 KB. It gets file paths, not contents.
+- CLI hooks start with a shell test, so a session outside Jarvis never starts Python.
 
-## Agent routines & watchers (rules)
-- A routine run is ALWAYS enqueued through `agentes.motor.enviar(..., rol='rutina', meta={fuente, ejecucion_id, …})` —
-  never run a turn on the side. The person's messages jump ahead of queued automated entries; nothing interrupts
-  the running turn. Missed runs are `saltada`, never replayed.
-- **Only the person's turns resume the chat session.** Every other turn (routine, watcher, webhook, another agent's
-  `pedir_a_agente`) runs in a FRESH engine session (`_turno` `aparte`: no `--resume` / `--session`, its session id is
-  never saved) with the same identity + memory + instructions (+ `AVISO_APARTE` in the system prompt); its answer is
-  saved with `meta.aparte = {fuente, nombre}`. The person's next message gets `prefacio_puente` (≤3 runs, ≤1200
-  chars each, newest last; `meta.puente` on that message = how far it covered) — stdin only, the chat keeps their text.
-- Claude records the first request's system prompt (`--system-prompt-snapshot`, on by default) and `--resume`
-  replays it. `data/agentes/<id>/sesion.json` keeps the hash of what the chat session started with; when the
-  agent's identity text changed (memory, instructions, team, other agents) the turn passes
-  `--system-prompt-snapshot off` for the rest of that session — only if `agentes_motores.soporta()` finds the
-  option in the installed CLI's `--help`.
-- «Solo si importa» never wakes the agent directly: `rutinas.filtrar` runs `agentes.consulta_breve` in the
-  background (Claude: `--model haiku --safe-mode --tools ''`, no MCP, no session, neutral cwd
-  `data/agentes/<id>/filtro`; OpenCode: the agent's model, every tool off) on a bounded batch (`lote_triaje`:
-  6 KB total, 900 chars per mail). NADA → the `nada_importante` marker only; it matters → `disparar(...,
-  ejecucion=e, importa=line)` (same run record); the filter failed → the old full turn with `TRIAJE`.
-- Runaway guards: a schedule fires at most every 5 min (`MIN_INTERVALO_MIN`, `cron.intervalo_minimo`, checked by
-  `validar`, the editor preview and `rutina_crear/editar`); per agent 12 automatic runs/hour and 100/day
-  (`MAX_AUTOMATICAS_HORA/DIA`, in memory; over → `omitida` with the reason; «Ejecutar ahora» doesn't count).
-  In a turn TRIGGERED by an untrusted mail/page/webhook, `rutina_crear/editar/borrar` and `pedir_a_agente`
-  (category `automatizacion`) need approval; the person's own turns never ask for them.
-- Queue order in the chat: when the worker pops an entry that waited, `agentes.marcar_envio` stamps
-  `meta.tras` (the last message id at that moment) and emits `agente_mensaje_actualizado`; the UI orders by it
-  and hides ids still in `cola`. Stop (`motor.parar(aid, devolver=True)`) DELETES the entries that never ran and
-  emits `agente_cola` with `quitados` + `devolver` (the UI hands the person's text back to the composer).
-- An acting tool waiting for the person to hand back the browser/desktop goes through `motor.espera_control(aid,
-  fuente, esperando)`: the agent's `estado` is `esperando` and `agente_estado` carries `control` (fila ámbar,
-  Bandeja, «Devolver el control»). A denied tool is noted in `turno['denegados']` → its step is `denegado`.
-- «Silenciar 1 h» is server-side: `POST /api/rutinas/{rid}/silenciar {minutos}` pauses it with
-  `cursor.silencio_hasta`; `vigilancias.tick` → `rutinas.reanudar_silenciadas` resumes it; DTO `silenciada_hasta`.
-- Third-party text (webhook body, mail, page) reaches the agent wrapped as DATA (`<webhook-payload>`,
-  `<correos-nuevos>`, `<cambio-de-pagina>`, `<datos>` for the filter, closing tags escaped) and those turns force
-  approval for acting tools (`turno['terceros']`); approvals in unattended turns expire after 30 min
-  (`EXPIRA_DESATENDIDO_S`).
-- Agent turns never inherit a Jarvis pane's markers (`agentes._ENV_FUERA`: `JARVIS_TERMINAL_ID`, `TMUX*`, Claude
-  Code session vars) — the swarm hooks must not fire inside them.
-- Browser tool diet (`agentes_pc`): `navegador_ver` ≤60 elements (fields first), ≤2000 chars of text, a JPEG
-  ≤1024 px wide (CDP `clip.scale`; x, y clicks are scaled back by `_escala`); acting tools return `texto_estado`
-  (url, title, ≤30 renumbered elements) — the numbers valid are always the LAST list's.
-- ⚙ → Computadora: «Tu pantalla» ships OFF (`_DEFECTO`); a key already saved in `agentes-computadora.json` wins.
-- Mail: never `select()` without `readonly=True`, never fetch without `BODY.PEEK`, never `STORE`. imaplib/httpx in
-  `asyncio.to_thread`. Page watches only reach PUBLIC IPs (stricter than core/ssrf: no LAN either).
-- Secrets: the app password lives only in `data/conexiones/<id>/secreto` (0600, dir 0700); DTOs expose `clave_pista`.
-  The webhook token is stored as sha256 only; the URL is returned once (create / regenerate).
-- Tests: `test_cron.py`, `test_rutinas.py`, `test_vigilancias.py` (fake IMAP server class), `test_rutinas_api.py`.
+## Accounts
+- Several logins per CLI, 0600 in `data/cli-accounts/<id>/`; never in the DB, git or a response. Codex accounts use separate homes, or OpenAI revokes them.
+- When an account hits its limit `agent_watch` rotates to the next healthy one (10 min cooldown). A running CLI reads the new credential on its next message; nothing restarts. «Seguir solo» (opt-in) types one «continue» line, only at an idle prompt.
+- Usage reads never refresh a token, and are cached 5 minutes.
+
+## Persistent agents
+The rules live in [`frontend/sections/agentes/AGENTS.md`](../frontend/sections/agentes/AGENTS.md) (behavior) and here (engine):
+- One turn at a time per agent from a FIFO queue. Automations are ENQUEUED (`rol='rutina'`), never run on the side; the person's messages go first; missed runs are skipped, not replayed. Caps: every 5 min at most, 12 automatic runs per hour and 100 per day.
+- Only the person's turns resume the chat session. Everything else runs in a fresh one, and the person's next message carries a short summary of it (`prefacio_puente`).
+- Text from mail, web pages and webhooks reaches the agent wrapped as DATA, and in those turns acting tools ask for approval.
+- «Solo si importa» first asks a cheap model without tools and wakes the agent only if it matters.
+- The CLI talks to Jarvis only through `core/agentes_mcp.py` (stdio, stdlib only, run by path) with a per-agent token. Turns never inherit a pane's marks (`JARVIS_TERMINAL_ID`, `TMUX`).
+- While the person holds the agent's computer, acting tools WAIT; they never fail.
+- Mail is read-only: `readonly=True`, `BODY.PEEK`, never `STORE`. Page watches reach public IPs only.
+- OpenCode needs `--dir` (it ignores the cwd). A provider key is passed as an environment variable of that turn only.
+
+## Updating
+- «Actualización lista» = HEAD moved since boot; «Actualización disponible» = the upstream is ahead (`git pull --ff-only`). Restarting imports `plotspace.main` in a subprocess first: if it fails the old server stays. Only the person applies updates.
+- `VERSION` is written by the owner's server (`AUTO_PUSH=on`), never by hand. The browser reloads only when `boot_id` changes.
+
+## Tests
+`python -m pytest plotspace/tests/ -q`. Temporary dirs, no network, no real CLI; anything that starts tmux uses its own `TMUX_TMPDIR`. Screens of real CLIs live in `tests/fixtures/panes/`: when a CLI changes its interface, add a fixture first.
