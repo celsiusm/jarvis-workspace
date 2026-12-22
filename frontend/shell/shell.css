@@ -98,6 +98,7 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 .terminals-empty.oculto, .jw-welcome.oculto { display: none; }
 /* First run: nothing to open a terminal in, nothing for the top bar to act on. */
 .jw-sin-proyecto :is(#sb-nuevo, #jw-bar-right) { display: none; }
+.jw-sin-proyecto:not(.jw-modo-agente) #sidebar-nav .sb-nada { display: none; }     /* the middle already says it, with its button */
 .es { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
   max-width: 420px; text-align: center; }
 .es-mark { width: 48px; height: 48px; object-fit: contain; margin-bottom: var(--sp-2); }
