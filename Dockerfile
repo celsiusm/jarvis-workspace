@@ -48,7 +48,11 @@ WORKDIR /app
 # ─── 1. System deps (the non-Chromium ones) ───────────────────────────────────
 # tmux → persistent terminal sessions · git → agents commit · ffmpeg → dictation
 # audio · curl/ca-certificates/gnupg → HTTPS, NodeSource, healthcheck ·
-# iproute2 (`ss`) / procps (`ps`) → agents check ports and processes.
+# iproute2 (`ss`) / procps (`ps`) → agents check ports and processes ·
+# xvfb/openbox/xterm → each persistent agent's own computer (its screen, its
+# browser, a terminal) · bubblewrap/socat → keep that computer away from your
+# files (Docker's default seccomp profile may forbid it: Jarvis says so in
+# Settings and those agents ask before each command).
 # Chromium's system libs come with `playwright install --with-deps` (step 4).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         tmux \
@@ -59,6 +63,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         gnupg \
         iproute2 \
         procps \
+        xvfb \
+        openbox \
+        xterm \
+        bubblewrap \
+        socat \
+        fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # ─── 2. Node.js LTS + npm + Claude Code CLI ───────────────────────────────────

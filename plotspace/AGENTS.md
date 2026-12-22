@@ -12,7 +12,9 @@ FastAPI + SQLite. `main.py` builds the app and starts the background pollers; `r
 | Changes and publishing | `routers/review.py`, `routers/publicar.py`, `core/publicar.py`, `git_estado.py` (one 2 s `git status` per repo, shared) |
 | Running the project | `routers/servicios.py`, `core/servicios.py`, `servicios_detectar.py` (reads manifests, runs nothing), `dev_detect.py` (ports) |
 | Browser tab | `routers/browser.py`, `core/remote_browser.py` (Chromium on the server), `ssrf.py` |
-| Persistent agents | `routers/agentes*.py`, `routers/rutinas.py`, `core/agentes*.py`, `rutinas*.py`, `vigilancias.py`, `correo.py`, `cron.py`, `proveedores.py` |
+| Persistent agents | `routers/agentes*.py`, `core/agentes.py` (chat, queue, turns), `agentes_motores.py` (claude / opencode), `agentes_flujo.py` (stream → chat, pure), `agentes_herramientas.py` + `agentes_mcp.py` (tools), `proveedores.py` |
+| Their computer | `core/agentes_escritorio.py` (Xvfb desktop, capture), `agentes_pc.py` (its Chromium), `agentes_x11.py`, `agentes_vista.py` (who watches, who holds control), `agentes_paginas.py`, `agentes_red.py` (filtering proxy), `agentes_aislado.py` (what it can touch), `agentes_computadora.py` (what this machine offers, receipts) |
+| Automations | `routers/rutinas.py`, `core/rutinas*.py`, `vigilancias.py` (mail, pages), `correo.py`, `cron.py` |
 | Accounts and usage | `routers/cuentas.py`, `core/cli_accounts.py`, `cli_login.py`, `cuenta_watch.py`, `uso_suscripcion.py` |
 | Project memory | `routers/memory.py`, `core/memoria_*.py`, `protocolo_proyecto.py` + `protocolos/jarvis.md` (the block Jarvis writes in each project) |
 | App itself | `routers/system.py` (update, version), `core/estaticos.py` (compressed, versioned files), `auth.py`, `events.py`, `idioma_ui.py`, `mantenimiento.py`, `fe_watch.py` |
@@ -58,7 +60,9 @@ The rules live in [`frontend/sections/agentes/AGENTS.md`](../frontend/sections/a
 - Text from mail, web pages and webhooks reaches the agent wrapped as DATA, and in those turns acting tools ask for approval.
 - «Solo si importa» first asks a cheap model without tools and wakes the agent only if it matters.
 - The CLI talks to Jarvis only through `core/agentes_mcp.py` (stdio, stdlib only, run by path) with a per-agent token. Turns never inherit a pane's marks (`JARVIS_TERMINAL_ID`, `TMUX`).
-- While the person holds the agent's computer, acting tools WAIT; they never fail.
+- **What an agent can touch** (`toca`: `computadora` · `proyectos` · `maquina`) is enforced by the system (bubblewrap through Claude Code's sandbox, plus a proxy that never lets it reach this machine's loopback), not by the prompt. When it can't be enforced (`agentes_aislado.disponible()` is False, or OpenCode) every command asks, and «Siempre» is never offered.
+- Each agent has ONE computer: a virtual desktop with its browser, a terminal and its files. Whatever starts one of its processes must die with it: `limpiar_restos()` at boot, `turno.json` for the turn's CLI. Everything X11 blocks: `asyncio.to_thread`.
+- While the person holds the computer, acting tools WAIT (`Control.esperar`); they never fail. New acting tools go through `con_recibo` and belong to a switch that `catalogo()` filters AND `llamar()` checks again.
 - Mail is read-only: `readonly=True`, `BODY.PEEK`, never `STORE`. Page watches reach public IPs only.
 - OpenCode needs `--dir` (it ignores the cwd). A provider key is passed as an environment variable of that turn only.
 

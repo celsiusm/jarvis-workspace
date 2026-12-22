@@ -257,10 +257,14 @@ def init_db():
     ''')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_agente_mensajes_ag ON agente_mensajes(agente_id, id)')
     # El equipo que orquesta (ids de otros agentes): llegó después de la tabla.
-    try:
-        cursor.execute("ALTER TABLE agentes ADD COLUMN equipo TEXT NOT NULL DEFAULT '[]'")
-    except sqlite3.OperationalError:
-        pass   # ya existe
+    # «Qué puede tocar» (core/agentes_aislado.py) y los proyectos que le dieron: los
+    # agentes que ya existían siguen con «maquina» (lo que tenían).
+    for col in ("equipo TEXT NOT NULL DEFAULT '[]'", "toca TEXT NOT NULL DEFAULT 'maquina'",
+                "proyectos TEXT NOT NULL DEFAULT '[]'"):
+        try:
+            cursor.execute(f'ALTER TABLE agentes ADD COLUMN {col}')
+        except sqlite3.OperationalError:
+            pass   # ya existe
 
     # Rutinas de los Agentes (core/rutinas.py, como las routines de OpenBot):
     # algo que el agente hace solo cuando toca — un horario (cron + zona IANA),

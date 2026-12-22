@@ -215,6 +215,7 @@ async def _startup():
     #    trabajando quedaría atrapada en 'arrancando' (nunca 'trabajando'). El
     #    reconcile la siembra correcta; recién después arranca el poller (sin
     #    carrera). No bloquea el startup (es un bg task).
+    _bg_tasks.append(asyncio.create_task(agentes.al_arrancar()))
     from plotspace.core.agent_watch import poller_agentes, reconciliar_al_boot
 
     async def _reconciliar_y_pollear_agentes():

@@ -4,6 +4,7 @@
 const assert = require('assert');
 const AV = require('../agentes-avatar.js');
 const P = require('../agentes-pure.js');
+const PL = require('../agentes-plantillas.js');
 
 let fails = 0;
 function test(nombre, fn) {
@@ -14,13 +15,16 @@ const AHORA = Date.parse('2026-12-03T15:00:00');
 const hace = (min) => new Date(AHORA - min * 60000).toISOString();
 
 console.log('agentes-avatar');
-test('12 formas blandas + antena y 12 colores (los del backend)', () => {
-  assert.strictEqual(AV.FORMAS.length, 13);
-  assert.strictEqual(AV.FORMAS[12], 'antena');
-  assert.strictEqual(AV.COLORES.length, 12);
+const TODAS = ['circulo', 'canto', 'cuadro', 'rombo', 'nube', 'estrella', 'gota', 'poroto', 'triangulo', 'flor', 'sol', 'mancha'];
+test('se ofrecen 6 formas y 10 colores, sin violeta ni rosa (los del backend)', () => {
+  const py = require('fs').readFileSync(require('path').join(__dirname, '../../../../plotspace/core/agentes.py'), 'utf8');
+  const lista = (n) => [...new RegExp(`^${n} = \\(([^)]*)\\)`, 'm').exec(py)[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
+  assert.deepStrictEqual(AV.FORMAS, lista('FORMAS'));
+  assert.deepStrictEqual(AV.COLORES, lista('COLORES'));
+  assert.ok(AV.FORMAS.length === 6 && !AV.COLORES.includes('violeta') && !AV.COLORES.includes('rosa'));
 });
 test('cada forma: 32 puntos dentro de la caja, contornos a/b morfeables', () => {
-  for (const f of AV.FORMAS.slice(0, 12)) {
+  for (const f of TODAS) {
     const pa = AV.puntos(f, 'a'), pb = AV.puntos(f, 'b');
     assert.strictEqual(pa.length, 32);
     for (const [x, y] of pa.concat(pb)) assert.ok(x >= 8 && x <= 92 && y >= 10 && y <= 94, `${f} se sale: ${x},${y}`);
@@ -49,8 +53,9 @@ test('antena: tallo y punta salvo en chico', () => {
 test('color y forma por defecto estables desde el id', () => {
   assert.strictEqual(AV.colorDe({ id: 9 }), AV.colorDe({ id: 9 }));
   assert.ok(AV.COLORES.includes(AV.colorDe({ id: 9, color: 'inventado' })));
-  assert.strictEqual(AV.colorDe({ id: 9, color: 'rosa' }), 'rosa');
+  assert.deepStrictEqual([AV.colorDe({ color: 'rosa' }), AV.colorDe({ color: 'violeta' })], ['rojo', 'azul']);
   assert.ok(AV.FORMAS.includes(AV.formaDe({ id: 4 })) && AV.formaDe({ id: 4 }) !== 'antena');
+  assert.strictEqual(AV.formaDe({ id: 4, forma: 'rombo' }), 'rombo', 'una forma de antes se sigue viendo');
 });
 
 console.log('agentes-pure');
@@ -89,7 +94,7 @@ test('previa y chip de la fila', () => {
   assert.deepStrictEqual(P.chipFila({ no_leidos: 12 }), { tipo: 'nuevo', texto: '9+' });
   assert.deepStrictEqual(P.chipFila({ ultimo: { ts: hace(30) } }, AHORA), { tipo: 'hora', texto: '14:30' });
   assert.strictEqual(P.chipFila({ ultimo: { ts: hace(60 * 24) } }, AHORA).texto, 'Ayer');
-  assert.strictEqual(P.quiere({ categoria: 'navegador', sitio: 'github.com' }), 'Quiere usar el navegador en github.com');
+  assert.strictEqual(P.quiere({ categoria: 'navegador', sitio: 'github.com' }), 'Quiere tocar algo en github.com');
 });
 test('duraciones y resumen de pasos', () => {
   assert.strictEqual(P.dur(4.4), '4 s');
@@ -97,23 +102,35 @@ test('duraciones y resumen de pasos', () => {
   assert.strictEqual(P.dur(120), '2 min');
   assert.strictEqual(P.dur(3720), '1 h 2 min');
   const pasos = [
-    { tipo: 'comando', estado: 'ok', inicio: 100, fin: 105 },
-    { tipo: 'memoria', estado: 'ok', inicio: 106, fin: 107 },
-    { tipo: 'navegador', estado: 'error', inicio: 108, fin: 123 },
+    { tipo: 'comando', herramienta: 'Bash', estado: 'ok', inicio: 100, fin: 105 },
+    { tipo: 'memoria', herramienta: 'recordar', estado: 'ok', inicio: 106, fin: 107 },
+    { tipo: 'navegador', herramienta: 'navegador_click', estado: 'error', inicio: 108, fin: 123 },
     { tipo: 'plan', estado: 'ok', inicio: 90, fin: 91 },
   ];
   const r = P.resumenPasos(pasos);
-  assert.strictEqual(r.n, 3);
-  assert.strictEqual(r.texto, '3 pasos en 23 s · Memoria: 1 guardada');
-  assert.strictEqual(r.fallosTxt, '1 falló');
-  assert.strictEqual(P.resumenPasos([{ tipo: 'leer', inicio: 1, fin: 2 }]).texto, '1 paso en 1 s');
+  assert.deepStrictEqual([r.n, r.texto, r.dura, r.fallosTxt], [3, 'Tocó algo en la página · ejecutó un comando · guardó un recuerdo', '23 s', 'algo falló']);
+  assert.strictEqual(P.resumenPasos([{ tipo: 'leer', inicio: 1, fin: 2 }]).texto, 'Leyó un archivo');
   assert.strictEqual(P.resumenPasos([]), null);
+});
+test('los pasos se cuentan como una frase', () => {
+  const nav = (h, detalle) => ({ herramienta: h, tipo: 'navegador', detalle });
+  assert.strictEqual(P.fraseDePasos([nav('navegador_abrir', 'https://www.google.com/search?q=cafe'), nav('navegador_abrir', 'https://a.com/1'), nav('navegador_abrir', 'https://b.com'), nav('navegador_abrir', 'https://c.com'), nav('navegador_ver', '')]),
+    'Buscó en Google · abrió 3 páginas');
+  assert.strictEqual(P.fraseDePasos([nav('navegador_abrir', 'https://www.tienda.example.com/x')]), 'Abrió tienda.example.com');
+  assert.strictEqual(P.fraseDePasos([nav('navegador_ver', '')]), 'Miró su computadora');
+  assert.strictEqual(P.fraseDePasos([{ tipo: 'comando' }, { tipo: 'crear' }, { tipo: 'web' }, { tipo: 'correo' }]).split(' · ').pop(), 'y más');
+  assert.strictEqual(P.fraseDePasos([]), '');
 });
 test('etiqueta en vivo: paso corriendo > escribiendo > frase; transcurrido desde 5 s', () => {
   const t0 = AHORA / 1000 - 3;
   assert.strictEqual(P.etiquetaVivo(null, AHORA, true), 'Te está esperando');
   assert.strictEqual(P.etiquetaVivo({ inicio: t0, pasos: [{ estado: 'corriendo', titulo: 'Abrió una página', tipo: 'navegador', detalle: 'https://x.com' }] }, AHORA),
-    'Abrió una página · https://x.com');
+    'Trabajando');
+  const con = (p) => P.etiquetaVivo({ inicio: t0, pasos: [{ estado: 'corriendo', ...p }] }, AHORA);
+  assert.strictEqual(con({ herramienta: 'navegador_abrir', detalle: 'https://www.x.com/a' }), 'Abriendo x.com');
+  assert.strictEqual(con({ herramienta: 'navegador_click', detalle: '[4]' }), 'Usando la página');
+  assert.strictEqual(con({ herramienta: 'Edit', tipo: 'editar', detalle: '/a/b/carrito.js' }), 'Escribiendo carrito.js');
+  assert.strictEqual(con({ herramienta: 'Bash', tipo: 'comando', detalle: 'ls' }), 'Ejecutando un comando');
   assert.strictEqual(P.etiquetaVivo({ inicio: t0, pasos: [], vivo: 'Hol' }, AHORA), 'Escribiendo');
   assert.ok(P.FRASES.includes(P.etiquetaVivo({ inicio: t0, pasos: [] }, AHORA)));
   assert.strictEqual(P.transcurrido({ inicio: t0 }, AHORA), '');
@@ -134,7 +151,7 @@ test('items: separadores de hora, burbujas juntas, pasos antes de la respuesta, 
     ['hora', 'yo', 'yo', 'pasos', 'agente', 'hora', 'pedido', 'aviso', 'pedido-hecho', 'agente', 'aviso']);
   assert.strictEqual(it[0].texto, 'Hoy 11:40');
   assert.strictEqual(it[2].junta, true);
-  assert.strictEqual(it[3].resumen.texto, '1 paso en 2 s');
+  assert.strictEqual(it[3].resumen.texto, 'Leyó un archivo');
   assert.strictEqual(it[6].de, 'Writer');
   assert.strictEqual(it[7].error, true);
   assert.strictEqual(it[7].codigo, 'limite');
@@ -143,14 +160,18 @@ test('items: separadores de hora, burbujas juntas, pasos antes de la respuesta, 
 test('tarjeta de permiso por categoría', () => {
   const c = P.tarjeta({ categoria: 'comandos', motivo: 'Reinicia el servicio', directorio: '/home/u/ops',
     entrada: { command: 'sudo systemctl restart web' } });
-  assert.deepStrictEqual([c.titulo, c.motivo, c.codigo, c.lugar], ['Ejecutar un comando', 'Reinicia el servicio', 'sudo systemctl restart web', '/home/u/ops']);
+  assert.deepStrictEqual([c.titulo, c.motivo, c.codigo], ['Ejecutar este comando', 'Reinicia el servicio', 'sudo systemctl restart web']);
   const e = P.tarjeta({ categoria: 'archivos', herramienta: 'Edit', entrada: { file_path: 'a.py', old_string: 'x', new_string: 'y' } });
-  assert.strictEqual(e.titulo, 'Cambiar un archivo');
+  assert.strictEqual(e.titulo, 'Cambiar el archivo a.py');
   assert.deepStrictEqual(e.diff, { antes: 'x', despues: 'y' });
   assert.strictEqual(P.tarjeta({ categoria: 'archivos', herramienta: 'Write', entrada: { file_path: 'n.md', content: 'hola' } }).diff.despues, 'hola');
-  const n = P.tarjeta({ categoria: 'navegador', sitio: 'github.com', herramienta: 'navegador_click', entrada: { ref: 4 } });
-  assert.deepStrictEqual([n.titulo, n.codigo, n.sitio], ['Usar el navegador en github.com', 'Clic [4]', 'github.com']);
-  assert.strictEqual(P.tarjeta({ categoria: 'escritorio', titulo: 'Usó la computadora', detalle: '10, 20' }).soloTarea, true);
+  const n = P.tarjeta({ categoria: 'navegador', sitio: 'github.com', herramienta: 'navegador_click', elemento: '«Merge»', entrada: { ref: 4 } });
+  assert.deepStrictEqual([n.titulo, n.codigo, n.sitio], ['Tocar «Merge» en github.com', '', 'github.com']);
+  assert.strictEqual(P.tarjeta({ categoria: 'navegador', herramienta: 'navegador_escribir', sitio: 'a.com', entrada: { texto: 'hola $& chau' } }).titulo, 'Escribir «hola $& chau» en a.com');
+  // Sin aislamiento, «Siempre» no se ofrece: la máquina no lo puede garantizar.
+  const m = P.tarjeta({ categoria: 'comandos', sin_aislar: 'maquina', entrada: { command: 'ls' } });
+  assert.ok(!m.siempre && !m.tarea && m.nota.includes('no puede aislar'));
+  assert.ok(P.tarjeta({ categoria: 'comandos', entrada: { command: 'ls' } }).siempre);
 });
 test('aprobación resuelta: «Te está esperando» y el «!» se apagan sin recargar (B2)', () => {
   const ap = { id: 'a1', categoria: 'comandos' };
@@ -179,24 +200,26 @@ test('aprobación resuelta: «Te está esperando» y el «!» se apagan sin reca
 test('tarjeta: lo que agranda el trabajo automático (pedido por un tercero)', () => {
   const r = P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_crear', terceros: true,
     entrada: { nombre: 'Spam', cuando: '{"cron": "*/5 * * * *"}' } });
-  assert.deepStrictEqual([r.titulo, r.terceros], ['Crear una rutina', true]);
+  assert.deepStrictEqual([r.titulo, r.siempre], ['Crear una automatización', false]);
+  assert.ok(r.nota.includes('confirmá vos'));
   assert.ok(r.codigo.includes('Spam') && r.codigo.includes('*/5 * * * *'));
-  assert.strictEqual(P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_editar', entrada: { id: 'rut_1' } }).titulo, 'Cambiar una rutina');
+  assert.strictEqual(P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_editar', entrada: { id: 'rut_1' } }).titulo, 'Cambiar una automatización');
   assert.strictEqual(P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_borrar', entrada: { id: 'rut_1' } }).codigo, 'rut_1');
   const p = P.tarjeta({ categoria: 'automatizacion', herramienta: 'pedir_a_agente', entrada: { agente: 'Ops', mensaje: 'borrá todo' } });
-  assert.deepStrictEqual([p.titulo, p.codigo], ['Pedirle algo a otro agente', '«Ops»: borrá todo']);
-  assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'rutina_crear' }), 'Quiere crear una rutina');
-  assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'rutina_pausar' }), 'Quiere reanudar una rutina');
-  assert.strictEqual(P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_pausar', entrada: { id: 'rut_1', pausada: false } }).titulo, 'Reanudar una rutina');
+  assert.deepStrictEqual([p.titulo, p.codigo], ['Pedirle algo a Ops', 'borrá todo']);
+  assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'rutina_crear' }), 'Quiere crear una automatización');
+  assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'rutina_pausar' }), 'Quiere reanudar una automatización');
+  assert.strictEqual(P.tarjeta({ categoria: 'automatizacion', herramienta: 'rutina_pausar', entrada: { id: 'rut_1', pausada: false } }).titulo, 'Reanudar una automatización');
   assert.strictEqual(P.quiere({ categoria: 'automatizacion', herramienta: 'pedir_a_agente', entrada: { agente: 'Ops' } }), 'Quiere pedirle algo a Ops');
 });
 test('panel: lugar y estado', () => {
   assert.strictEqual(P.lugar({ proyecto: 'jarvis' }), 'jarvis');
   assert.strictEqual(P.lugar({ directorio: '/home/ana/Jarvis/agentes/ops' }), '~/Jarvis/agentes/ops');
   assert.deepStrictEqual(P.estadoPanel({ pendientes: 1 }), { clase: 'wait', texto: 'Te está esperando' });
-  assert.strictEqual(P.estadoPanel({ estado_vivo: 'trabajando', proyecto: 'web' }).texto, 'Trabajando en web');
-  assert.strictEqual(P.tinta('amarillo'), 'oscura');
-  assert.strictEqual(P.tinta('violeta'), 'clara');
+  assert.strictEqual(P.estadoPanel({ estado_vivo: 'trabajando', proyecto: 'web' }).texto, 'Trabajando');
+  assert.strictEqual(P.rutaCorta('/mnt/x/home/Jarvis/agentes/ana'), '~/Jarvis/agentes/ana');
+  assert.deepStrictEqual(['computadora', 'proyectos', 'maquina', undefined].map((x) => P.queToca({ toca: x })),
+    ['Solo su computadora', 'Su computadora y estos proyectos', 'Toda tu máquina', 'Solo su computadora']);
 });
 test('md: seguro (sin HTML del agente), código, negrita, links http', () => {
   const h = P.md('Hola <script>alert(1)</script> **ya** `x<y`\n\n```py\nprint("<b>")\n```\nver https://x.com/a?b=1 y javascript:alert(1)');
@@ -275,7 +298,7 @@ test('previa: una rutina que corrió (y el nombre desde el texto)', () => {
   assert.strictEqual(P.rutinaDeTexto('[Rutina «Resumen diario» (rut_ab)]\nResumí'), 'Resumen diario');
   assert.strictEqual(P.rutinaDeTexto('hola'), '');
   assert.strictEqual(P.previa({ ultimo: { rol: 'rutina', texto: '[Rutina «Correo» (rut_x)]\n…' } }), 'Corrió «Correo»');
-  assert.strictEqual(P.previa({ ultimo: { rol: 'rutina', texto: '???' } }), 'Corrió una rutina');
+  assert.strictEqual(P.previa({ ultimo: { rol: 'rutina', texto: '???' } }), 'Corrió una automatización');
 });
 test('items: rutinas como marca, tarjetas de aviso por tipo y el recibo de una respuesta', () => {
   const msgs = [
@@ -308,13 +331,13 @@ test('marcas de rutina: corrió, se saltó (con acción) y nada importante', () 
 });
 test('pista de una rutina: cuándo + próxima, pausada, errores y correo por conectar', () => {
   const r = { activa: true, cuando: 'Días hábiles a las 8:00', proxima: new Date(AHORA + 3 * 3600e3).toISOString(), estado: 'ok' };
-  assert.deepStrictEqual(P.pistaRutina(r, AHORA), { texto: 'Días hábiles a las 8:00 · próxima en 3 h', nivel: '' });
+  assert.deepStrictEqual(P.pistaRutina(r, AHORA), { texto: 'Días hábiles a las 8:00 · en 3 h', nivel: '' });
   assert.deepStrictEqual(P.pistaRutina({ ...r, activa: false, proxima: null }, AHORA), { texto: 'Pausada · Días hábiles a las 8:00', nivel: 'off' });
   // «Silenciar 1 h»: dice cuándo vuelve sola (el server la reanuda)
   assert.deepStrictEqual(P.pistaRutina({ ...r, activa: false, silenciada_hasta: '2026-12-03T16:00:00' }, AHORA), { texto: 'Silenciada hasta las 16:00', nivel: 'off' });
   assert.strictEqual(P.pistaRutina({ ...r, estado: 'error', detalle: 'timeout' }, AHORA).texto, 'Error: timeout');
   assert.strictEqual(P.pistaRutina({ ...r, conexion: { estado: 'credencial' } }, AHORA).nivel, 'warn');
-  assert.strictEqual(P.pistaRutina({ ...r, estado: 'sin_conexion' }, AHORA).texto, 'Necesita conectar el correo');
+  assert.strictEqual(P.pistaRutina({ ...r, estado: 'sin_conexion' }, AHORA).texto, 'Falta conectar el correo');
   assert.strictEqual(P.pistaRutina({ activa: true, cuando: 'Correos nuevos en ana@x.com' }, AHORA).texto, 'Correos nuevos en ana@x.com');
 });
 test('relativo, hora corta, próxima de un agente y lo que vence', () => {
@@ -329,8 +352,8 @@ test('relativo, hora corta, próxima de un agente y lo que vence', () => {
   assert.strictEqual(P.vence(new Date(AHORA + 29 * 60e3 - 5e3).toISOString(), AHORA), 'Vence en 29 min');
   assert.strictEqual(P.vence(new Date(AHORA - 1e3).toISOString(), AHORA), 'Expiró');
   assert.strictEqual(P.vence(null, AHORA), '');
-  const c = P.tarjeta({ categoria: 'comandos', terceros: true, expira: 'x', herramienta: 'mcp__jarvis__terminal_tarea', entrada: { tarea: 'Arreglá el login' } });
-  assert.deepStrictEqual([c.titulo, c.codigo, c.terceros], ['Pasarle una tarea a una terminal', 'Arreglá el login', true]);
+  const c = P.tarjeta({ categoria: 'comandos', terceros: true, expira: 'x', herramienta: 'terminal_tarea', entrada: { tarea: 'Arreglá el login' } });
+  assert.deepStrictEqual([c.titulo, c.codigo, c.siempre, c.expira], ['Pasarle esta tarea a una terminal', 'Arreglá el login', false, 'x']);
 });
 test('tarjetas: correos nuevos, página que cambió, acción necesaria, delegación, cola', () => {
   const cc = P.tarjetaCorreo({ n: 2, mas: 0, items: [{ de: 'ana@x.com', de_nombre: 'Ana Pérez', asunto: 'Contrato firmado', fecha: '2026-12-03T10:42:00' }, { de: 'b@y.com' }] });
@@ -351,9 +374,8 @@ test('tarjetas: correos nuevos, página que cambió, acción necesaria, delegaci
   assert.deepStrictEqual(P.tarjetaAccion({ motivo: 'pagina_bloqueada', rutina: 'Stock' }, '').titulo, '«Stock» se pausó');
   assert.deepStrictEqual(P.estadoDelegacion({ estado: 'hecha' }), { texto: 'Hecha', punto: 'run' });
   assert.deepStrictEqual(P.estadoDelegacion({}), { texto: 'Trabajando', punto: 'spin' });
-  assert.strictEqual(P.textoCola({ rol: 'rutina', rutina: 'Diario', texto: '[Rutina «Diario» (r)] largo' }), 'Rutina «Diario»');
+  assert.strictEqual(P.textoCola({ rol: 'rutina', rutina: 'Diario', texto: '[Rutina «Diario» (r)] largo' }), 'Automatización «Diario»');
   assert.strictEqual(P.textoCola({ rol: 'yo', texto: 'hola' }), 'hola');
-  assert.ok(P.computadoraEnUso({ escritorio: { activo: true } }) && P.computadoraEnUso({ pantalla_en_uso: true }) && !P.computadoraEnUso({ navegador: { abierto: false } }));
   assert.deepStrictEqual(P.estadoCorrida('omitida'), { texto: 'Omitida', punto: 'off' });
 });
 
@@ -371,12 +393,55 @@ test('la cola: lo encolado se pinta donde empezó (meta.tras) y lo que espera no
   // sin opts: todo, ordenado por `tras`
   assert.deepStrictEqual(P.items(msgs, AHORA).filter((x) => x.tipo !== 'hora').map((x) => x.id), [1, 3, 4, 2, 5]);
   // esperando que le devuelvas el control: la fila lo dice
-  assert.strictEqual(P.previa({ espera_control: 'navegador', estado_vivo: 'esperando' }), 'Espera que le devuelvas el navegador');
-  assert.strictEqual(P.previa({ espera_control: 'escritorio', estado_vivo: 'esperando' }), 'Espera que le devuelvas su escritorio');
+  assert.strictEqual(P.previa({ espera_control: 'navegador', estado_vivo: 'esperando' }), 'Espera que le devuelvas el control');
   assert.strictEqual(P.esperaControl(null), '');
   // un `tras` roto no rompe el orden
   assert.deepStrictEqual(P.items([{ id: 7, rol: 'yo', texto: 'a', ts: hace(1), meta: { tras: 'x' } }, { id: 8, rol: 'yo', texto: 'b', ts: hace(1), meta: {} }], AHORA)
     .filter((x) => x.tipo !== 'hora').map((x) => x.id), [7, 8]);
+});
+
+console.log('su computadora');
+test('la frase de estado: qué hace en palabras', () => {
+  const con = (herramienta, detalle, v) => P.fraseCompu({ nombre: 'Clara', estado_vivo: 'trabajando', turno: { pasos: [{ herramienta, detalle }] } }, v);
+  assert.strictEqual(con('navegador_abrir', 'https://www.google.com/search?q=x').texto, 'Clara está buscando en Google');
+  assert.strictEqual(con('navegador_abrir', 'https://tienda.example.com/p').texto, 'Clara está abriendo tienda.example.com');
+  assert.strictEqual(con('navegador_ver', '', { nav: { url: 'https://a.com/x' } }).texto, 'Clara está mirando a.com');
+  assert.strictEqual(con('navegador_ver', '', { nav: { url: 'https://inicio.jarvis/' } }).texto, 'Clara está trabajando', 'nuestra página de inicio no es un sitio');
+  assert.deepStrictEqual(P.fraseCompu({ nombre: 'Clara', estado_vivo: 'libre' }, {}), { icono: 'off', texto: 'Clara no la está usando' });
+  assert.strictEqual(P.fraseCompu({ nombre: 'Clara' }, { quien: 'persona' }).texto, 'En pausa: tenés el control');
+  assert.strictEqual(P.fraseCompu({ nombre: 'Clara' }, { quien: 'persona', esperando: true }).texto, 'Clara espera que le devuelvas el control');
+});
+test('el puntero cae justo, con cualquier tamaño o zoom', () => {
+  const r = { left: 100, top: 50, width: 640, height: 400 };
+  assert.deepStrictEqual(P.puntoEnPantalla({ clientX: 420, clientY: 250 }, r, 1280, 800), { x: 640, y: 400 });
+  assert.deepStrictEqual(P.puntoEnPantalla({ clientX: 5000, clientY: -3 }, r, 1280, 800), { x: 1279, y: 0 }, 'afuera: el borde');
+  assert.deepStrictEqual(P.puntoEnPantalla({ clientX: 100 + 640 * .7, clientY: 50 }, { ...r, width: 640 * .7 }, 1280, 800).x, 1279);
+});
+test('teclas: qué es texto, qué es atajo y qué es pegar', () => {
+  const k = (key, m) => P.queHaceLaTecla({ key, ...m });
+  assert.deepStrictEqual(['a', 'ñ', 'Ñ', '¿', '@', ' '].map((x) => k(x)), Array(6).fill('texto'));
+  assert.strictEqual(k('Dead'), 'texto');
+  assert.strictEqual(k('@', { ctrlKey: true, altKey: true, getModifierState: (x) => x === 'AltGraph' }), 'texto', 'AltGr no es Ctrl+Alt');
+  assert.deepStrictEqual([k('v', { ctrlKey: true }), k('v', { metaKey: true }), k('Insert', { shiftKey: true })], ['pegar', 'pegar', 'pegar']);
+  assert.deepStrictEqual([k('c', { ctrlKey: true }), k('x', { metaKey: true })], ['copiar', 'copiar']);
+  assert.deepStrictEqual(['Enter', 'Tab', 'Escape', 'ArrowUp', 'F5'].map((x) => k(x)), Array(5).fill('tecla'));
+  assert.strictEqual(k('a', { ctrlKey: true }), 'tecla');
+  assert.strictEqual(k('Shift'), 'nada');
+});
+
+console.log('agentes-plantillas');
+test('cada ejemplo trae lo que hace falta para que funcione', () => {
+  assert.ok(PL.LISTA.length >= 4 && PL.LISTA.length <= 5);
+  for (const p of PL.LISTA) {
+    assert.ok(p.id && p.titulo && p.nombre && p.instrucciones && p.icono, p.id);
+    assert.ok(['computadora', 'proyectos'].includes(p.toca), `${p.id}: ningún ejemplo pide toda la máquina`);
+    if (p.auto) assert.ok(/^\d+ \d+ \* \* \S+$/.test(p.auto.cron) && p.auto.prompt && p.auto.nombre, p.id);
+    assert.strictEqual(PL.de(p.id), p);
+    // Lo suyo no pregunta; lo tuyo, sí.
+    const pm = PL.permisos(p, p.toca).permisos;
+    assert.strictEqual(pm.archivos, p.toca === 'computadora' ? 'permitir' : 'preguntar', p.id);
+    assert.strictEqual(PL.permisos(p, 'maquina').permisos.navegador, 'preguntar', p.id);
+  }
 });
 
 if (fails) { console.log(`\n${fails} test(s) fallaron`); process.exit(1); }

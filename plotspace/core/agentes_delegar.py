@@ -149,6 +149,13 @@ def proyectos() -> list:
         conn.close()
 
 
+def proyectos_de(agente: dict) -> list:
+    """Los que este agente puede ver: todos, o sólo los que le dieron si está aislado."""
+    from plotspace.core import agentes_aislado as I
+    dados = set(agente.get('proyectos') or [])
+    return [p for p in proyectos() if not I.aislado(agente) or p['id'] in dados]
+
+
 def terminales(project_id: int) -> list:
     from plotspace.core.database import get_db
     conn = get_db()
@@ -272,7 +279,8 @@ async def delegar(agente: dict, args: dict) -> str:
         # Sin el CLI el pane queda en una shell y la tarea se pegaría como comandos.
         raise RuntimeError(f'{NOMBRES_CLI[cli]} no está instalado en esta computadora. Instalados: '
                            f'{", ".join(instalados) or "ninguno"} (se instalan desde «Nueva terminal»).')
-    proj, err = resolver_proyecto(args.get('proyecto'), await asyncio.to_thread(proyectos), agente.get('project_id'))
+    proj, err = resolver_proyecto(args.get('proyecto'), await asyncio.to_thread(proyectos_de, agente),
+                                  (agente.get('proyectos') or [None])[0] or agente.get('project_id'))
     if err:
         raise RuntimeError(err)
     activas = await asyncio.to_thread(terminales, proj['id'])
@@ -430,7 +438,8 @@ def _texto(t: str, error: bool = False) -> dict:
 
 async def llamar(agente: dict, nombre: str, args: dict) -> dict:
     if nombre == 'proyectos_ver':
-        lista = await asyncio.to_thread(proyectos_con_terminales)
+        mios = {p['id'] for p in await asyncio.to_thread(proyectos_de, agente)}
+        lista = [p for p in await asyncio.to_thread(proyectos_con_terminales) if p['id'] in mios]
         instalados = await asyncio.to_thread(clis_instalados)
         return _texto(texto_proyectos(lista, agente.get('project_id'), instalados))
     if nombre == 'terminal_tarea':
@@ -438,6 +447,13 @@ async def llamar(agente: dict, nombre: str, args: dict) -> dict:
     if nombre == 'terminal_estado':
         return _texto(await estado_texto(args.get('terminal_id')))
     return _texto(f'Herramienta desconocida: {nombre}', True)
+
+
+def catalogo(agente: dict) -> list:
+    """Una terminal trabaja con todo el acceso de la persona: a un agente encerrado en su
+    computadora no se le ofrece; al que tiene proyectos, sólo ahí (y siempre pregunta)."""
+    from plotspace.core import agentes_aislado as I
+    return [] if I.modo_de(agente) == 'computadora' else HERRAMIENTAS
 
 
 def delegaciones(aid: int, n: int = 30) -> list:

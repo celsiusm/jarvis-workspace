@@ -1,11 +1,8 @@
-"""JARVIS — API de «Esta computadora» y de lo que la computadora de cada Agente
-le cuenta a la UI (fase A/B de computer use + delegar + recibos).
+"""JARVIS — API de «La computadora de los agentes» (⚙ → Agentes) y de lo que la
+computadora de cada uno le cuenta a la UI.
 
-  /api/computadora                 GET estado (host + partes con lo que falta)
-                                   PUT {navegador, pantalla, escritorio, terminales}: bool
-  /api/computadora/diagnostico     GET: cada binario/requisito y el comando para instalarlo
-  /api/computadora/parar           POST: freno de pánico de la pantalla de la persona
-  /api/bots/{id}/escritorio-propio POST {accion: iniciar|detener} (su estado va en /computadora)
+  /api/computadora                 GET qué puede dar esta máquina (escritorio, aislamiento) y las partes
+                                   PUT {computadora, terminales}: bool
   /api/bots/{id}/navegador/dialogo POST {accion: aceptar|cancelar, texto?}: la persona responde
   /api/bots/{id}/navegador/pestana POST {n}: la persona cambia la pestaña del agente
   /api/bots/{id}/recibos           GET: los recibos (turnos con acciones) del agente
@@ -13,15 +10,16 @@ le cuenta a la UI (fase A/B de computer use + delegar + recibos).
   /api/bots/{id}/recibos/{turno}/img/{archivo}  la captura (jpeg)
   /api/bots/{id}/delegaciones      GET: las terminales a las que les pasó tareas
 
-El contrato completo (JSON + eventos WS) está en el AGENTS.md de plotspace.
+La vista en vivo y el control están en routers/agentes.py.
 """
+import asyncio
+
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import FileResponse
 
 from plotspace.core import agentes as A
 from plotspace.core import agentes_computadora as C
 from plotspace.core import agentes_delegar as DEL
-from plotspace.core.agentes_escritorio import escritorios
 from plotspace.core.agentes_pc import computadoras
 from plotspace.core.events import broadcaster
 from plotspace.core.idioma_ui import L
@@ -38,56 +36,17 @@ def _agente(aid) -> dict:
 
 
 @router.get('/api/computadora')
-async def computadora():
-    return C.estado()
+async def computadora(refrescar: bool = False):
+    return await asyncio.to_thread(C.estado, refrescar)
 
 
 @router.put('/api/computadora')
 async def computadora_partes(datos: dict = Body(...)):
     partes = C.guardar_partes(datos)
-    if not partes['escritorio']:
-        await escritorios.cerrar_todo()
-    if not partes['pantalla']:
-        await computadoras.pantalla.soltar()
+    if not partes['computadora']:
+        await computadoras.cerrar_todo()
     await broadcaster.broadcast_global({'type': 'computadora_partes', 'partes': partes})
-    return C.estado()
-
-
-@router.get('/api/computadora/diagnostico')
-async def computadora_diagnostico():
-    import asyncio
-    d = await asyncio.to_thread(C.diagnostico)
-    return {'host': C.host(), **d}
-
-
-@router.post('/api/computadora/parar')
-async def computadora_parar(datos: dict = Body(default={})):
-    aids = []
-    if isinstance(datos, dict) and datos.get('agente_id'):
-        aids = [int(datos['agente_id'])]
-    return {'parados': await C.parar_pantalla(aids)}
-
-
-# ─── Escritorio virtual propio ────────────────────────────────────────────────
-
-@router.post('/api/bots/{aid}/escritorio-propio')
-async def escritorio_propio_accion(aid: int, datos: dict = Body(...)):
-    _agente(aid)
-    accion = str(datos.get('accion') or '')
-    e = escritorios.de(aid)
-    if accion == 'iniciar':
-        if not C.parte_activa('escritorio'):
-            raise HTTPException(409, L('El escritorio virtual está apagado en «Esta computadora».', 'The virtual desktop is off in «This computer».'))
-        try:
-            await e.asegurar()
-        except RuntimeError as ex:
-            raise HTTPException(409, str(ex)[:300])
-    elif accion == 'detener':
-        if e.activo:
-            await e.detener()
-    else:
-        raise HTTPException(400, 'accion: iniciar | detener')
-    return escritorios.estado(aid)
+    return await asyncio.to_thread(C.estado)
 
 
 # ─── El navegador del agente, desde la UI ─────────────────────────────────────

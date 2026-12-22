@@ -1,4 +1,4 @@
-// JARVIS — lógica pura de las Rutinas y Vigilancias de un agente (sección «Agentes»).
+// JARVIS — lógica pura de las automatizaciones de un agente (sección «Agentes»).
 //
 // Sin DOM, para testear en Node:
 //   · cronDe() / presetDe(): el editor «Cuándo corre» en palabras (cada día,
@@ -6,6 +6,7 @@
 //   · formDe() / cuerpo(): el estado del formulario de la hoja ⇄ el cuerpo del
 //     POST/PATCH de /api/bots/{id}/rutinas (contrato-rutinas-vigilancias.md)
 //   · direcciones(): «a@x.com, @cliente.com» → lista (filtros del correo)
+//   · nombreSugerido(), ultima(): cómo se llama si no le pusieron nombre · cómo le fue
 //   · lineaHallazgo(): un hallazgo (correo o página) en una línea
 //   · silencio: «Silenciar 1 h» de una vigilancia, guardado en el navegador
 (function (global) {
@@ -125,24 +126,24 @@
     const o = opts || {};
     const t = o.t || ident;
     const nombre = String(f.nombre || '').trim();
-    if (!nombre) return { error: t('La rutina necesita un nombre.') };
+    if (!nombre) return { error: t('La automatización necesita un nombre.') };
     const disp = f.disparador || 'horario';
     const prompt = String(f.prompt || '').trim();
     const out = { nombre, prompt };
     if (!o.editar) out.disparador = disp;
     const vigila = disp === 'correo' || disp === 'pagina';
     const accion = vigila ? (['avisar', 'agente', 'si_importa'].includes(f.accion) ? f.accion : 'avisar') : 'agente';
-    if (accion !== 'avisar' && !prompt) return { error: t('Contale al agente qué tiene que hacer en cada corrida.') };
+    if (accion !== 'avisar' && !prompt) return { error: t('Escribí qué tiene que hacer.') };
     if (disp === 'horario') {
       const cron = cronDe(f.preset);
       if (!cron) return { error: t('Completá cuándo corre.') };
       if ((f.preset || {}).modo === 'minutos' && Number((f.preset || {}).cada) < MIN_MINUTOS) {
-        return { error: t('Una rutina puede correr como mucho cada 5 minutos.') };
+        return { error: t('Puede correr como mucho cada 5 minutos.') };
       }
       out.cron = cron;
       if (f.zona) out.zona = f.zona;
     } else if (disp === 'una_vez') {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha || '') || !hm(f.hora)) return { error: t('No entiendo la fecha: usá AAAA-MM-DDTHH:MM.') };
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.fecha || '') || !hm(f.hora)) return { error: t('Completá cuándo corre.') };
       out.en = `${f.fecha}T${f.hora}`;
       if (f.zona) out.zona = f.zona;
     } else if (disp === 'webhook') {
@@ -167,6 +168,33 @@
       if (que === 'existe') out.config.buscar = String(f.buscar).trim();
     }
     return { cuerpo: out };
+  }
+
+  // Sin nombre escrito: el comienzo de lo que hace, o qué la dispara.
+  function nombreSugerido(f, t) {
+    t = t || ident;
+    const p = String((f && f.prompt) || '').trim().split(/[\n.;]/)[0].trim();
+    const vigila = f && (f.disparador === 'correo' || f.disparador === 'pagina');
+    if (p && !(vigila && f.accion === 'avisar')) return p.length > 48 ? p.slice(0, 47).replace(/\s+\S*$/, '') + '…' : p;
+    if (f && f.disparador === 'correo') return t('Correos nuevos');
+    if (f && f.disparador === 'pagina') {
+      let h = '';
+      try { h = new URL(f.url).host.replace(/^www\./, ''); } catch (_) {}
+      return h ? t('Cambios en {x}').replace('{x}', () => h) : t('Cambios en una página');
+    }
+    return t('Automatización');
+  }
+
+  // Cómo le fue la última vez: {texto, nivel: ''|'err', mensaje} (null = todavía no corrió).
+  function ultima(r, ahora, t) {
+    t = t || ident;
+    const e = r && r.ultima_ejecucion;
+    if (!e || !e.estado) return null;
+    const P = global.JarvisAgentesPure || (typeof require === 'function' ? require('./agentes-pure.js') : null);
+    const r0 = P.relativo(e.fin || e.inicio, ahora), cuando = r0 === 'ahora' ? t('recién') : P.relativo(e.fin || e.inicio, ahora, t);
+    const T = { ok: 'Salió bien {x}', error: 'Falló {x}', corriendo: 'Corriendo ahora', en_cola: 'En cola', parada: 'La paraste {x}', omitida: 'No corrió {x}', saltada: 'Se saltó {x}: Jarvis estaba apagado' };
+    return { texto: t(T[e.estado] || 'Corrió {x}').replace('{x}', () => cuando), nivel: e.estado === 'error' ? 'err' : '',
+      mensaje: e.mensaje_id || (e.estado === 'ok' || e.estado === 'error' ? e.entrada_id : null) || null };
   }
 
   // Un hallazgo en una línea: «Ana Pérez — Contrato firmado» · «$ 120 → $ 99».
@@ -208,7 +236,7 @@
     return xs.filter((p) => p.soportado !== false).concat(xs.filter((p) => p.soportado === false));
   }
 
-  const api = { MODOS, MIN_MINUTOS, DIAS, cronDe, presetDe, direcciones, formDe, cuerpo, lineaHallazgo, duracion, fechaManana,
+  const api = { MODOS, MIN_MINUTOS, DIAS, cronDe, presetDe, direcciones, formDe, cuerpo, nombreSugerido, ultima, lineaHallazgo, duracion, fechaManana,
     K_SILENCIO, leerSilencios, guardarSilencios, vencidos, ordenarProveedores };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesRutinasPure = api;

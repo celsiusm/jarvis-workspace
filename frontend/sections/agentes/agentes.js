@@ -1,21 +1,15 @@
-// JARVIS — Sección «Agentes» (window.JarvisAgentes), con el look de Grok Bot.
+// JARVIS — Sección «Agentes» (window.JarvisAgentes).
 //
 // No tiene marco propio: el shell (shell/workspace.js, `window.JarvisShell`) le da
 // dos anfitriones y la sección pinta SÓLO adentro de ellos (más menús, popovers y
 // diálogos flotantes):
-//   · principal (#jw-agente-main, la columna de las terminales): el chat — la
-//     píldora flotante con el nombre (centrada), arriba a la derecha el modelo
-//     («Gratis»), el monitor de su computadora y el botón de detalles; burbujas
-//     grises del agente y las tuyas en su color; pasos plegados «N pasos en X s»;
-//     la fila en vivo; tarjetas de permiso «¿Permitir esto?» (Ctrl+Enter = una vez);
-//     marcas de rutinas, avisos de vigilancias, «Acción necesaria», delegaciones;
-//     la cola «Esperando para enviar» y el compositor redondo. También la página de
-//     ajustes del agente (banda de su color, nombre editable, tarjetas).
-//   · dock (#jw-agente-dock, el contenido del panel derecho): los detalles — avatar,
-//     nombre, etiqueta y estado; Actividad (Rutinas, Vigilancias, Computadora, Su
-//     equipo / Trabaja para, Conversaciones) y Memoria.
+//   · principal (#jw-agente-main): el agente. Arriba su nombre, «Chat | Computadora» y el
+//     modelo. En «Chat», la conversación; en «Computadora», su pantalla en vivo
+//     (agentes-compu.js) — con el chat al lado cuando entran los dos (≥ 1100 px) y el
+//     compositor siempre a mano. También la página de ajustes del agente.
+//   · dock (#jw-agente-dock): quién es y cómo está, Automatizaciones
+//     (agentes-rutinas.js), Computadora, su equipo y lo que recuerda.
 // La lista de agentes la pinta el shell en la barra lateral (GET /api/bots).
-// Rutinas y vigilancias: agentes-rutinas.js · su computadora: agentes-compu.js.
 // Backend: /api/bots (routers/agentes.py), /api/rutinas (routers/rutinas.py),
 // /api/computadora (routers/agentes_computadora.py); eventos por el WS del workspace.
 (function (global) {
@@ -31,17 +25,18 @@
   const UI = () => global.ui || {};
   const RUT = () => global.JarvisAgentesRutinas;
   const PC = () => global.JarvisAgentesCompu;
+  const PL = global.JarvisAgentesPlantillas;
   const SHELL = () => global.JarvisShell;
   const LS_SEL = 'jarvis.ag.sel';
-  const LS_TAB = 'jarvis.ag.tab';
+  const LS_VISTA = 'jarvis.ag.vista';       // 'chat' | 'pc': lo último que miraste
 
   const TIPOS_WS = new Set(['agente_turno', 'agente_mensaje', 'agente_estado', 'agente_aprobacion',
     'agente_aprobacion_fin', 'agente_cola', 'agente_memoria', 'agente_control', 'agentes_lista',
-    // Rutinas y vigilancias (contrato-rutinas-vigilancias.md §6)
+    // Automatizaciones
     'rutinas_cambio', 'rutina_ejecucion', 'agente_vigilancia', 'conexion_estado',
-    // Su computadora (contrato-computadora.md)
+    // Su computadora
     'agente_mensaje_actualizado', 'agente_accion_necesaria', 'agente_accion_resuelta', 'agente_delegacion',
-    'agente_recibo', 'pantalla_en_uso', 'pantalla_parada', 'computadora_partes']);
+    'agente_recibo', 'computadora_partes']);
 
   // Íconos propios (trazo 1.6, como shared/ui.js) para lo que el set compartido no tiene.
   const SV = (d, s) => `<svg width="${s || 16}" height="${s || 16}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -55,9 +50,7 @@
     reloj: SV('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
     globo: SV('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>'),
     pedido: SV('<path d="M7 17 17 7M9 7h8v8"/>', 15),
-    agente: SV('<path d="M7 12a5 5 0 0 1 10 0v5H7z"/><path d="M10 12h.01M14 12h.01M12 7V4"/>'),
-    persona: SV('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>'),
-    lista: SV('<path d="M5 7h14M5 12h14M5 17h9"/>'),
+    volver: SV('<path d="M15 6 9 12l6 6"/>', 14),
   };
   const PASO = {
     comando: SV('<path d="m5 8 4 4-4 4M12 16h7"/>', 14), leer: SV('<path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4"/>', 14),
@@ -65,7 +58,6 @@
     editar: SV('<path d="M4 20h4L19 9l-4-4L4 16z"/>', 14), buscar: SV('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>', 14),
     web: SV('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/>', 14),
     navegador: SV('<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M3 9h18M6.5 6.8h.01M9 6.8h.01"/>', 14),
-    pantalla: SV('<rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M9 20h6M12 16v4"/>', 14),
     escritorio: SV('<rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M9 20h6M12 16v4M7 8h4"/>', 14),
     terminal: SV('<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7 10 3 2.5L7 15M12.5 15H17"/>', 14),
     agente: SV('<path d="M7 12a5 5 0 0 1 10 0v5H7z"/><path d="M10 12h.01M14 12h.01M12 7V4"/>', 14),
@@ -73,6 +65,7 @@
     rutina: SV('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', 14),
     correo: SV('<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>', 14),
     plan: SV('<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>', 14),
+    pr: SV('<circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V10a4 4 0 0 0-4-4h-3m2.5-2.5L11 6l2.500 2.500"/>', 14),
     otro: SV('<circle cx="12" cy="12" r="1.2"/><circle cx="6" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/>', 14),
   };
   const ICONO = { reloj: I.reloj, sobre: I.sobre, globo: I.globo, enlace: I.enlace };
@@ -80,8 +73,8 @@
   // ── Estado ──────────────────────────────────────────────────────
   const S = {
     iniciado: false, abierto: false, main: null, dock: null,
-    agentes: [], sel: null, det: null, vista: 'chat', tabPanel: 'actividad',
-    pasosAbiertos: new Set(), vivoAbierto: true, tick: null, borradores: {},
+    agentes: [], sel: null, det: null, vista: 'chat',
+    pasosAbiertos: new Set(), vivoAbierto: false, tick: null, borradores: {},
     modelos: null, opciones: null,
     necesita: {},            // aid → Set(mensaje_id): «Acción necesaria» sin resolver
     aviso: new Set(),        // agentes con un aviso de vigilancia que no viste
@@ -133,17 +126,6 @@
   function _irA(id) {
     const sh = SHELL();
     if (sh && sh.abrirAgente) sh.abrirAgente(Number(id)); else abrir(Number(id));
-  }
-  function _dockAbierto() {
-    const sh = SHELL();
-    if (sh && sh.dock) return !!sh.dock();
-    return !!(S.dock && !S.dock.hidden);
-  }
-  function _dock(abierto) {
-    const sh = SHELL();
-    if (sh && sh.dock) sh.dock(abierto);
-    else if (S.dock) S.dock.hidden = !abierto;
-    _pintarEsquina();
   }
   function _crumb() {
     const sh = SHELL();
@@ -205,14 +187,14 @@
   function cerrar() {
     S.abierto = false;
     _tick(false);
-    if (PC() && PC().cerrarVista) PC().cerrarVista();
+    if (PC()) PC().desmontar();
     if (!SHELL() && S.main) { S.main.hidden = true; if (S.dock) S.dock.hidden = true; }
   }
 
   function _tick(on) {
     clearInterval(S.tick);
     S.tick = on ? setInterval(() => {
-      if (!S.det || S.vista !== 'chat') return;
+      if (!S.det || S.vista === 'ajustes') return;
       if (S.det.turno || S.det.estado_vivo === 'trabajando') _pintarVivo();
       _pintarVence();
     }, 1000) : null;
@@ -249,7 +231,7 @@
 
   async function seleccionar(id) {
     S.sel = id;
-    S.vista = 'chat';
+    S.vista = _leer(LS_VISTA, 'chat') === 'pc' ? 'pc' : 'chat';
     _guardar(LS_SEL, id);
     S.det = null;
     S.pasosAbiertos.clear();
@@ -301,10 +283,12 @@
 
   // ── Columna principal ───────────────────────────────────────────
   function _estiloAgente(a) { return `--ag-c: var(--ag-${_color(a)})`; }
+  const _enChat = () => S.vista !== 'ajustes';
 
   function _pintarMain() {
     const el = S.main;
     if (!el) return;
+    if (PC() && (S.vista !== 'pc' || !S.det || PC().abierta() !== S.det.id)) PC().desmontar();
     if (S.sel == null) { el.innerHTML = S.agentes.length ? '' : _htmlBienvenida(); return; }
     const a = S.det;
     if (!a) { el.innerHTML = `<div class="agv-cargando"><span class="spinner"></span></div>`; return; }
@@ -317,70 +301,107 @@
       return;
     }
     el.innerHTML = `
-      <div class="agv" style="${_estiloAgente(a)}" data-tinta="${P.tinta(_color(a))}">
+      <div class="agv" data-vista="${S.vista}" style="${_estiloAgente(a)}">
         <div class="agv-tope">
-          <button class="agv-nombre" type="button" data-a="panel" data-tip="${esc(t('Detalles'))}" data-tip-kbd="">${_avatar(a, 26)}<b data-i18n-skip>${esc(a.nombre)}</b></button>
+          <button class="agv-nombre" type="button" data-a="ajustes" data-tip="${esc(t('Ajustes del agente'))}">${_avatar(a, 24)}<b data-i18n-skip>${esc(a.nombre)}</b></button>
+          <div class="seg agv-vistas" role="tablist" aria-label="${esc(t('Qué mirar'))}">
+            <button type="button" role="tab" data-a="vista" data-v="chat">${esc(t('Chat'))}</button>
+            <button type="button" role="tab" data-a="vista" data-v="pc">${esc(t('Computadora'))}<span class="agv-viva"></span></button></div>
           <div class="agv-esq" id="agv-esq"></div>
         </div>
-        <div class="agv-tr" id="agv-tr"><div class="agv-tr-in" id="agv-tr-in"></div></div>
-        <div class="agv-pie">
-          <div class="agv-cola" id="agv-cola"></div>
-          <div class="agv-comp" id="agv-comp">
-            <button class="agv-cib" type="button" data-a="adjuntar" data-tip="${esc(t('Adjuntar archivos'))}" aria-label="${esc(t('Adjuntar archivos'))}">${ic('plus', 18)}</button>
-            <textarea id="agv-ta" rows="1" placeholder="${esc(fill(t('Escribile a {x}'), { x: a.nombre }))}" spellcheck="true" data-i18n-skip></textarea>
-            <button class="agv-cib" type="button" data-a="mic" data-tip="${esc(t('Dictar'))}" aria-label="${esc(t('Dictar'))}">${ic('mic', 18)}</button>
-            <button class="agv-send" type="button" data-a="enviar" aria-label="${esc(t('Enviar'))}">${I.arriba}</button>
+        <div class="agv-cuerpo">
+          <div class="agv-tr" id="agv-tr"><div class="agv-tr-in" id="agv-tr-in"></div></div>
+          <div class="agv-pc" id="agv-pc"></div>
+          <div class="agv-pie">
+            <button class="agv-llama" id="agv-llama" type="button" data-a="vista" data-v="chat" hidden></button>
+            <div class="agv-cola" id="agv-cola"></div>
+            <div class="agv-comp" id="agv-comp">
+              <button class="agv-cib" type="button" data-a="adjuntar" data-tip="${esc(t('Adjuntar archivos'))}" aria-label="${esc(t('Adjuntar archivos'))}">${ic('plus', 18)}</button>
+              <textarea id="agv-ta" rows="1" placeholder="${esc(fill(t('Escribile a {x}'), { x: a.nombre }))}" spellcheck="true" data-i18n-skip></textarea>
+              <button class="agv-cib" type="button" data-a="mic" data-tip="${esc(t('Dictar'))}" aria-label="${esc(t('Dictar'))}">${ic('mic', 18)}</button>
+              <button class="agv-send" type="button" data-a="enviar" aria-label="${esc(t('Enviar'))}">${I.arriba}</button>
+            </div>
+            <input type="file" id="agv-file" multiple hidden>
           </div>
-          <input type="file" id="agv-file" multiple hidden>
         </div>
       </div>`;
+    // Al lado de la computadora el chat aparece y desaparece con el ancho: vuelve por el final.
+    const tr = $('#agv-tr', el);
+    let habia = false;
+    new ResizeObserver(() => { const hay = tr.clientHeight > 0; if (hay && !habia) tr.scrollTop = tr.scrollHeight; habia = hay; }).observe(tr);
     const ta = $('#agv-ta', el);
     ta.value = S.borradores[a.id] || '';
     _autoAlto(ta);
+    _pintarVista();
     _pintarEsquina();
     _pintarTr(true);
     _pintarCola();
     _pintarBoton();
-    if (global.innerWidth > 700) setTimeout(() => { if (document.activeElement === document.body || !document.activeElement) ta.focus(); }, 30);
+    if (global.innerWidth > 700 && S.vista === 'chat') setTimeout(() => { if (document.activeElement === document.body || !document.activeElement) ta.focus(); }, 30);
   }
 
-  // El avatar del tope del chat (su ánimo: el «!» cuando te espera) sin repintar el chat.
+  // «Chat | Computadora»: el mismo marco, sin perder el scroll ni lo que estabas escribiendo.
+  function _pintarVista() {
+    const v = S.main && $('.agv', S.main);
+    if (!v || !S.det) return;
+    v.dataset.vista = S.vista;
+    v.querySelectorAll('.agv-vistas button').forEach((b) => b.setAttribute('aria-selected', b.dataset.v === S.vista ? 'true' : 'false'));
+    if (S.vista === 'pc') { if (PC()) PC().montar($('#agv-pc', v), S.det); } else if (PC()) PC().desmontar();
+    _pintarLlama();
+    const tr = $('#agv-tr', v);
+    if (S.vista === 'chat' && tr) tr.scrollTop = tr.scrollHeight;
+  }
+  function _verVista(x) {
+    S.vista = x === 'pc' ? 'pc' : 'chat';
+    _guardar(LS_VISTA, S.vista);
+    if (S.main && $('.agv', S.main)) _pintarVista(); else _pintarMain();
+  }
+
+  // Mirando la pantalla sin el chat al lado: si te pide permiso, se dice ahí.
+  function _pintarLlama() {
+    const el = S.main && $('#agv-llama', S.main);
+    if (!el || !S.det) return;
+    const ap = (S.det.aprobaciones || [])[0];
+    const h = ap ? `<span class="dot dot--work"></span><span data-i18n-skip>${esc(P.quiere(ap, t))}</span><b>${esc(t('Ver'))}</b>` : '';
+    if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
+    el.hidden = !h;
+  }
+
+  // El avatar del tope (su ánimo: el «!» cuando te espera) sin repintar el chat.
   function _pintarAvatarTope() {
-    const b = S.main && S.det && S.vista === 'chat' ? $('.agv-nombre', S.main) : null;
-    if (b) b.innerHTML = `${_avatar(S.det, 26)}<b data-i18n-skip>${esc(S.det.nombre)}</b>`;
+    const b = S.main && S.det && _enChat() ? $('.agv-nombre', S.main) : null;
+    if (b) b.innerHTML = `${_avatar(S.det, 24)}<b data-i18n-skip>${esc(S.det.nombre)}</b>`;
+    _pintarLlama();
+    if (PC()) PC().pintar(S.det);
   }
 
-  // Arriba a la derecha: el modelo («Gratis»), el monitor de su computadora y los detalles.
+  // Arriba a la derecha: el modelo; y el punto de «Computadora» si está prendida.
   function _pintarEsquina() {
     const el = S.main && $('#agv-esq', S.main);
     const a = S.det;
     if (!el || !a) return;
-    const uso = P.computadoraEnUso(a);
-    const dock = _dockAbierto();
+    const viva = S.main.querySelector('.agv-viva');
+    if (viva) viva.innerHTML = a.computadora && a.computadora.prendida ? '<span class="dot dot--run"></span>' : '';
     el.innerHTML = `
-      <button class="agv-pill" type="button" data-a="modelo" aria-haspopup="dialog" data-tip="${esc(fill(t('Modelo · {x}'), { x: P.NOMBRE_MOTOR[a.cli] || a.cli || '' }))}">
-        <span data-i18n-skip>${esc(P.etiquetaModelo(a.cli, a.modelo, t))}</span>${P.esGratis(a.modelo) ? `<span class="agv-gratis">${esc(t('Gratis'))}</span>` : ''}${I.abajo}</button>
-      <button class="btn-icon agv-pc${uso ? ' en-uso' : ''}" type="button" data-a="ver-pc" aria-label="${esc(t('Su computadora'))}"
-        data-tip="${esc(uso ? t('Su computadora está en uso: ver en vivo') : t('Su computadora'))}">${ic('monitor')}</button>
-      <button class="btn-icon" type="button" data-a="panel" aria-pressed="${dock ? 'true' : 'false'}" aria-label="${esc(t('Detalles'))}" data-tip="${esc(t('Detalles'))}">${ic('panel-right')}</button>`;
+      <button class="btn btn--ghost btn--sm agv-pill" type="button" data-a="modelo" aria-haspopup="dialog" data-tip="${esc(fill(t('Modelo · {x}'), { x: P.NOMBRE_MOTOR[a.cli] || a.cli || '' }))}">
+        <span data-i18n-skip>${esc(P.etiquetaModelo(a.cli, a.modelo, t))}</span>${P.esGratis(a.modelo) ? `<span class="agv-gratis">${esc(t('Gratis'))}</span>` : ''}${I.abajo}</button>`;
   }
 
   function _htmlBienvenida() {
-    const ej = [{ id: 11, color: 'azul', forma: 'nube' }, { id: 12, color: 'turquesa', forma: 'cuadro' }, { id: 13, color: 'naranja', forma: 'antena' }];
+    const ej = [{ id: 11, color: 'azul', forma: 'nube' }, { id: 12, color: 'verde', forma: 'cuadro' }, { id: 13, color: 'naranja', forma: 'antena' }];
     return `<div class="agv-bienv">
       <div class="agv-bienv-avs">${ej.map((x, i) => AV.svg(x, { size: 64, animo: ['idle', 'trabajando', 'listo'][i], quieto: _quieto() })).join('')}</div>
       <h1>${esc(t('Poné a trabajar a un agente.'))}</h1>
-      <p>${esc(t('Un agente es un compañero con nombre propio: le escribís qué hacer y trabaja en su carpeta, con su propio navegador, y te pide permiso antes de cambiar algo.'))}</p>
+      <p>${esc(t('Le decís de qué se ocupa y trabaja en su propia computadora, aparte de la tuya. Lo mirás en vivo y tomás el control cuando quieras.'))}</p>
       <button class="btn btn--primary btn--lg" type="button" data-a="nuevo">${ic('plus')}${esc(t('Crear un agente'))}</button>
     </div>`;
   }
 
   function _htmlVacioChat(a) {
     return `<div class="agv-vacio">
-      <div class="agv-vacio-av">${_avatar(a, 80, 'idle')}</div>
+      <div class="agv-vacio-av">${_avatar(a, 64, 'idle')}</div>
       <h2 data-i18n-skip>${esc(fill(t('{x} está listo.'), { x: a.nombre }))}</h2>
-      <p>${esc(t('Pedile algo y miralo trabajar.'))}</p>
-      <p class="agv-vacio-q">${esc(t('Puede usar la terminal, su propio navegador{pc} y pedirle cosas a otros agentes. Te pregunta antes de cambiar algo.').replace('{pc}', a.computadora ? t(', tu computadora') : ''))}</p>
+      <p>${esc(t('Pedile algo y miralo trabajar en «Computadora».'))}</p>
     </div>`;
   }
 
@@ -438,7 +459,7 @@
       case 'hora': return `<div class="agv-sep">${esc(it.texto)}</div>`;
       case 'yo': return `<div class="agv-b yo${it.junta ? ' junta' : ''}" data-mid="${it.id}" data-i18n-skip>${esc(it.texto)}${it.enCola ? `<span class="agv-b-nota">${esc(t('Enviado mientras trabajaba'))}</span>` : ''}</div>`;
       case 'agente': return `<div class="agv-b bot${it.junta ? ' junta' : ''}" data-mid="${it.id}" data-i18n-skip>${P.md(it.texto)}</div>`
-        + (it.recibo && it.recibo.acciones ? `<button class="agv-recibo" type="button" data-a="recibo" data-turno="${esc(it.recibo.turno)}">${ic('history', 14)}${esc(fill(t('Recibo ({n})'), { n: it.recibo.acciones }))}</button>` : '');
+        + (it.recibo && it.recibo.acciones ? `<button class="agv-recibo" type="button" data-a="recibo" data-turno="${esc(it.recibo.turno)}">${ic('history', 14)}${esc(t('Ver qué hizo'))}</button>` : '');
       case 'pedido': return `<div class="agv-b pedido" data-mid="${it.id}"><span class="agv-b-de" data-i18n-skip>${esc(fill(t('Pedido de {x}'), { x: it.de }))}</span><span data-i18n-skip>${esc(it.texto)}</span></div>`;
       case 'pedido-hecho': return `<div class="agv-marca">${I.pedido}<span>${esc(t('Le pidió a'))} <button class="link" type="button" data-a="sel" data-id="${esc(it.a_id)}" data-i18n-skip>${esc(it.a)}</button></span><i data-i18n-skip>${esc(P.recorte(it.texto, 90))}</i></div>`;
       case 'aviso': return `<div class="agv-aviso${it.error ? ' err' : ''}"><span data-i18n-skip>${esc(it.texto)}</span>${_accionAviso(it.codigo)}</div>`;
@@ -498,8 +519,6 @@
       case 'accion_necesaria': return _htmlAccionNecesaria(it);
       case 'aprobacion_expirada':
         return `<div class="agv-marca">${ic('clock', 14)}<span data-i18n-skip>${esc(fill(t('Expiró: {x}'), { x: t(me.titulo || '') || it.texto }))}</span></div>`;
-      case 'pantalla_parada':
-        return `<div class="agv-marca">${PASO.pantalla}<span data-i18n-skip>${esc(it.texto || t('Paraste el uso de tu pantalla en esta tarea.'))}</span></div>`;
       case 'delegacion': return _htmlDelegacion(it);
       default: return '';
     }
@@ -510,7 +529,7 @@
     const c = P.tarjetaAccion(me, it.texto, t);
     const b = [];
     for (const x of c.acciones) {
-      if (x === 'tomar') b.push(`<button class="btn btn--primary btn--sm" type="button" data-a="acc-tomar" data-fuente="${esc(c.fuente)}">${esc(t('Tomar el control'))}</button>`);
+      if (x === 'tomar') b.push(`<button class="btn btn--primary btn--sm" type="button" data-a="acc-tomar">${esc(t('Tomar el control'))}</button>`);
       else if (x === 'aceptar') b.push(`<button class="btn btn--sm" type="button" data-a="acc-dialogo" data-v="aceptar">${esc(t('Aceptar'))}</button>`);
       else if (x === 'cancelar') b.push(`<button class="btn btn--ghost btn--sm" type="button" data-a="acc-dialogo" data-v="cancelar">${esc(t('Cancelar'))}</button>`);
       else if (x === 'arreglar') b.push(`<button class="btn btn--primary btn--sm" type="button" data-a="correo-editar" data-cid="${esc(me.conexion_id || '')}">${esc(t('Arreglar'))}</button>`);
@@ -548,10 +567,11 @@
     const corre = p.estado === 'corriendo';
     const ico = PASO[p.tipo] || PASO.otro;
     const est = corre ? '<span class="spinner"></span>' : p.estado === 'error' ? `<span class="agv-paso-e err">${esc(t('Falló'))}</span>`
-      : p.estado === 'denegado' ? `<span class="agv-paso-e">${esc(t('Denegado'))}</span>` : `<span class="agv-paso-e">${esc(t('Hecho'))}</span>`;
+      : p.estado === 'denegado' ? `<span class="agv-paso-e">${esc(t('Denegado'))}</span>` : '';
     const mono = p.tipo === 'comando';
+    const det = /^\[\d+\]$/.test(p.detalle || '') ? '' : p.detalle;      // el número de un elemento no le dice nada a nadie
     const cuerpo = mono ? `<code data-i18n-skip>$ ${esc(p.detalle || '')}</code>`
-      : `<span>${esc(t(p.titulo))}</span>${p.detalle ? `<span class="agv-paso-d" data-i18n-skip>${esc(p.detalle)}</span>` : ''}`;
+      : `<span>${esc(t(p.titulo))}</span>${det ? `<span class="agv-paso-d" data-i18n-skip>${esc(det)}</span>` : ''}`;
     const res = p.resumen ? `<pre class="agv-paso-r" data-i18n-skip>${esc(p.resumen)}</pre>` : '';
     return `<details class="agv-paso${p.estado === 'error' ? ' err' : ''}"${res ? '' : ' data-vacio'}><summary><span class="agv-paso-i">${ico}</span>
       <span class="agv-paso-t">${cuerpo}</span>${est}</summary>${res}</details>`;
@@ -559,7 +579,7 @@
 
   function _htmlPasos(pasos, r, key) {
     const abierto = S.pasosAbiertos.has(key);
-    return `<details class="agv-pasos" data-key="${esc(key)}"${abierto ? ' open' : ''}><summary>${I.chev}<span>${esc(r.texto)}</span>${r.fallos ? `<span class="agv-paso-e err">· ${esc(r.fallosTxt)}</span>` : ''}</summary>
+    return `<details class="agv-pasos" data-key="${esc(key)}"${abierto ? ' open' : ''}><summary>${I.chev}<span class="agv-pasos-t" data-i18n-skip>${esc(r.texto)}</span>${r.fallos ? `<span class="agv-paso-e err">${esc(r.fallosTxt)}</span>` : ''}<span class="agv-paso-e">${esc(r.dura)}</span></summary>
       <div class="agv-pasos-l">${(pasos || []).filter((p) => p.tipo !== 'plan').map(_htmlPaso).join('')}</div></details>`;
   }
 
@@ -622,7 +642,7 @@
       fila.classList.toggle('espera', esperando);
       fila.innerHTML = `<span class="agv-vivo-av">${_avatar(a, 22, esperando ? 'esperando' : 'trabajando')}</span>
         <span class="${esperando ? 'agv-vivo-l' : 'agv-brillo'}" data-i18n-skip></span><span class="agv-vivo-t"></span>
-        ${control ? `<button class="btn btn--sm" type="button" data-a="devolver-control" data-fuente="${esc(control)}">${esc(t('Devolver el control'))}</button>` : ''}
+        ${control ? `<button class="btn btn--sm" type="button" data-a="devolver-control">${esc(t('Devolver el control'))}</button>` : ''}
         ${pasos.length ? `<button class="btn-icon btn-icon--sm agv-vivo-tg" type="button" data-a="vivo-tg" aria-expanded="${S.vivoAbierto ? 'true' : 'false'}" aria-label="${esc(t('Ver los pasos'))}" data-tip="${esc(S.vivoAbierto ? t('Ocultar los pasos') : t('Ver los pasos'))}">${I.abajo}</button>` : ''}`;
     }
     const lab = fila.querySelector('.agv-vivo-l, .agv-brillo');
@@ -642,28 +662,21 @@
     });
   }
 
-  // Tarjeta de permiso al estilo Grok: la fila de la herramienta con «Necesita
-  // aprobación» y abajo la barra «¿Permitir esto?».
+  // Tarjeta de permiso: qué va a hacer, en una frase, y un botón para que siga.
   function _htmlAprobacion(ap) {
     const c = P.tarjeta(ap, t);
     const diff = c.diff ? `<div class="agv-diff" data-i18n-skip>${c.diff.antes ? `<pre class="menos">${esc(P.recorte(c.diff.antes, 1200))}</pre>` : ''}<pre class="mas">${esc(c.diff.despues.slice(0, 1600))}</pre></div>` : '';
-    const mono = ap.categoria === 'comandos';
-    const una = c.soloTarea ? 'tarea' : 'una';
-    const btns = [`<button class="btn btn--primary btn--sm" type="button" data-a="aprobar" data-d="${una}" data-tip="${esc(c.soloTarea ? t('Permitir en esta tarea') : t('Permitir una vez'))}" data-tip-kbd="Ctrl Enter">${esc(c.soloTarea ? t('Permitir en esta tarea') : t('Permitir'))}</button>`];
-    if (!c.soloTarea) btns.push(`<button class="btn btn--sm" type="button" data-a="aprobar" data-d="tarea">${esc(t('En esta tarea'))}</button>`);
-    if (!c.terceros) {
-      btns.push(c.sitio ? `<button class="btn btn--sm" type="button" data-a="aprobar" data-d="sitio" data-i18n-skip>${esc(fill(t('Siempre en {x}'), { x: c.sitio }))}</button>`
-        : `<button class="btn btn--sm" type="button" data-a="aprobar" data-d="siempre">${esc(t('Permitir siempre'))}</button>`);
-    }
-    btns.push(`<button class="btn btn--ghost btn--sm agv-negar" type="button" data-a="aprobar" data-d="denegar">${esc(t('Denegar'))}</button>`);
+    const btn = (d, txt, clase, extra) => `<button class="btn btn--sm${clase || ''}" type="button" data-a="aprobar" data-d="${d}"${extra || ''}>${esc(txt)}</button>`;
+    const btns = [btn('una', t('Permitir'), ' btn--primary', ' data-tip-kbd="Ctrl Enter" data-tip="' + esc(t('Permitir una vez')) + '"')];
+    if (c.tarea) btns.push(btn('tarea', t('En toda esta tarea')));
+    if (c.siempre) btns.push(c.sitio ? btn('sitio', fill(t('Siempre en {x}'), { x: c.sitio }), '', ' data-i18n-skip') : btn('siempre', t('Siempre')));
+    btns.push(btn('denegar', t('No'), ' btn--ghost'));
     return `<div class="agv-ap" data-ap="${esc(ap.id)}"${c.expira ? ` data-expira="${esc(c.expira)}"` : ''}>
-      <div class="agv-ap-fila"><span class="agv-ap-i">${PASO[ap.tipo] || (mono ? PASO.comando : PASO.otro)}</span>
-        <span class="agv-ap-c">${mono ? '' : `<b>${esc(c.titulo)}</b>`}<code data-i18n-skip>${mono ? '$ ' : ''}${esc(c.codigo)}</code></span>
-        <span class="agv-ap-est">${esc(t('Necesita aprobación'))}</span></div>
-      ${c.motivo || c.lugar ? `<p class="agv-ap-m" data-i18n-skip>${esc(c.motivo)}${c.lugar ? `${c.motivo ? ' · ' : ''}<span class="mono">${esc(P.lugar({ directorio: c.lugar }))}</span>` : ''}</p>` : ''}${diff}
-      <div class="agv-ap-barra"><b>${esc(t('¿Permitir esto?'))}</b>${btns.join('')}
-        ${c.expira ? `<span class="agv-ap-vence">${esc(P.vence(c.expira, Date.now(), t))}</span>` : ''}</div>
-      ${c.terceros ? `<p class="agv-ap-terceros">${ic('alert', 14)}${esc(t('Lo pidió un correo, una página o un webhook: confirmá vos.'))}</p>` : ''}
+      <p class="agv-ap-t"><span class="agv-ap-i">${PASO[ap.tipo] || PASO.otro}</span><b data-i18n-skip>${esc(c.titulo)}</b></p>
+      ${c.codigo ? `<code class="agv-ap-c" data-i18n-skip>${c.terminal ? '$ ' : ''}${esc(c.codigo)}</code>` : ''}${diff}
+      ${c.motivo ? `<p class="agv-ap-m" data-i18n-skip>${esc(c.motivo)}</p>` : ''}
+      ${c.nota ? `<p class="agv-ap-n">${esc(c.nota)}</p>` : ''}
+      <div class="agv-ap-barra">${btns.join('')}${c.expira ? `<span class="agv-ap-vence">${esc(P.vence(c.expira, Date.now(), t))}</span>` : ''}</div>
     </div>`;
   }
 
@@ -725,7 +738,7 @@
     if (ta) { ta.value = nuevo; _autoAlto(ta); _pintarBoton(); }
   }
 
-  // ── Dock: los detalles del agente ───────────────────────────────
+  // ── Dock: el agente de un vistazo ───────────────────────────────
   function _pintarDock() {
     const el = S.dock;
     if (!el) return;
@@ -735,76 +748,53 @@
         <p class="empty-state__title">${esc(t('Todavía no hay agentes'))}</p><p class="empty-state__desc">${esc(t('Creá uno y sus detalles aparecen acá.'))}</p></div></div>` : '';
       return;
     }
+    const foco = document.activeElement && el.contains(document.activeElement) && document.activeElement.id === 'agd-mem-in' ? document.activeElement.value : null;
     const st = P.estadoPanel(a, t);
     const scroll = el.querySelector('.agd') ? el.querySelector('.agd').scrollTop : 0;
-    const etiqueta = (a.equipo || []).length ? fill(t('Orquesta a {n}'), { n: a.equipo.length }) : `${P.NOMBRE_MOTOR[a.cli] || a.cli} · ${P.etiquetaModelo(a.cli, a.modelo, t)}`;
     el.innerHTML = `<div class="agd" style="${_estiloAgente(a)}">
-      <div class="agd-h">
+      <div class="agd-id"><span class="agd-av">${_avatar(a, 40)}</span>
+        <span class="agd-quien"><b data-i18n-skip>${esc(a.nombre)}</b>
+          <span class="agd-est ${st.clase}">${st.clase === 'work' ? '<span class="spinner"></span>' : `<span class="dot dot--${{ wait: 'work', err: 'err', ok: 'run' }[st.clase] || 'run'}"></span>`}<span>${esc(st.texto)}</span></span></span>
         <button class="btn-icon" type="button" data-a="ajustes" aria-label="${esc(t('Ajustes del agente'))}" data-tip="${esc(t('Ajustes del agente'))}">${ic('settings')}</button>
-        <button class="btn-icon" type="button" data-a="panel-cerrar" aria-label="${esc(t('Cerrar'))}" data-tip="${esc(t('Cerrar'))}">${ic('x')}</button>
       </div>
-      <div class="agd-hero">
-        <span class="agd-av">${_avatar(a, 84)}</span>
-        <b class="agd-nombre" data-i18n-skip>${esc(a.nombre)}</b>
-        <span class="agd-etq" data-i18n-skip>${esc(etiqueta)}</span>
-        <span class="agd-est ${st.clase}">${st.clase === 'work' ? '<span class="spinner"></span>' : `<span class="dot dot--${{ wait: 'work', err: 'err', ok: 'run' }[st.clase] || 'run'}"></span>`}<span data-i18n-skip>${esc(st.texto)}</span></span>
-      </div>
-      <div class="seg agd-tabs" role="tablist">
-        <button type="button" role="tab" data-a="tab" data-tab="actividad" aria-selected="${S.tabPanel === 'actividad'}">${esc(t('Actividad'))}</button>
-        <button type="button" role="tab" data-a="tab" data-tab="memoria" aria-selected="${S.tabPanel === 'memoria'}">${esc(t('Memoria'))}</button>
-      </div>
-      ${S.tabPanel === 'memoria' ? _htmlMemoria(a) : _htmlActividad(a)}
+      ${RUT() ? RUT().htmlSeccion(a) : ''}
+      ${_htmlCompu(a)}
+      ${_htmlPanelEquipo(a)}
+      ${_htmlMemoria(a)}
     </div>`;
     const nuevo = el.querySelector('.agd');
     if (nuevo && scroll) nuevo.scrollTop = scroll;
+    if (foco != null) { const inp = $('#agd-mem-in', el); inp.value = foco; inp.focus(); }
   }
 
-  function _htmlActividad(a) {
-    let h = '';
-    h += RUT() ? RUT().htmlActividad(a) : '';
-    h += PC() ? PC().htmlComputadora(a) : '';
-    h += _htmlPanelEquipo(a);
-    h += _htmlConversaciones(a);
-    return h;
-  }
+  const _titulo = (txt, extra) => `<div class="agd-t"><h3>${esc(txt)}</h3>${extra || ''}</div>`;
 
-  function _fila(o) {
-    return `<button class="agd-fila" type="button" data-a="sel" data-id="${o.id}"><span class="agd-fila-av">${_avatar(o, 30)}</span>
-      <span class="agd-fila-t"><b data-i18n-skip>${esc(o.nombre)}</b><i data-i18n-skip>${esc(P.NOMBRE_MOTOR[o.cli] || o.cli)} · ${esc(P.etiquetaModelo(o.cli, o.modelo, t))}</i></span>${I.chev}</button>`;
+  function _htmlCompu(a) {
+    const pc = (PC() && PC().datos(a.id)) || {};
+    const c = a.computadora || {};
+    const sitio = pc.navegador && pc.navegador.abierto && !/\.jarvis\//.test(pc.navegador.url || '') ? P.host(pc.navegador.url) : '';
+    const que = pc.partes && pc.partes.computadora === false ? t('Apagada para todos los agentes en ⚙ → Agentes')
+      : c.control === 'persona' ? t('La tenés vos') : c.prendida ? (sitio ? fill(t('Prendida · {x}'), { x: sitio }) : t('Prendida')) : t('Se prende cuando la necesita');
+    return `${_titulo(t('Computadora'))}
+      <button class="agd-fila" type="button" data-a="vista" data-v="pc"><span class="agd-ic">${ic('monitor')}</span>
+        <span class="agd-ft"><b data-i18n-skip>${esc(que)}</b></span><span class="agd-ver">${esc(t('Ver'))}</span></button>
+      <button class="agd-fila" type="button" data-a="ajustes"><span class="agd-ic">${ic('folder')}</span>
+        <span class="agd-ft"><b>${esc(P.queToca(a, t))}</b><i data-i18n-skip>${esc(P.lugar(a))}</i></span></button>`;
   }
 
   function _htmlPanelEquipo(a) {
     const eq = P.equipoDe(S.agentes, a.equipo || []);
     const jefes = P.jefesDe(S.agentes, a.id);
-    let h = '';
-    if (eq.length) h += `<h3 class="group-title agd-gt">${esc(t('Su equipo'))}</h3><div class="group agd-g">${eq.map(_fila).join('')}</div>`;
-    if (jefes.length) h += `<h3 class="group-title agd-gt">${esc(t('Trabaja para'))}</h3><div class="group agd-g">${jefes.map(_fila).join('')}</div>`;
-    return h;
-  }
-
-  function _htmlConversaciones(a) {
-    const ms = a.mensajes || [];
-    const tuyos = ms.filter((m) => (m.rol === 'yo' && !(m.meta || {}).de) || m.rol === 'agente');
-    const ult = tuyos[tuyos.length - 1];
-    const pedidos = new Map();
-    for (const m of ms) {
-      const de = (m.meta || {}).de;
-      if (m.rol === 'yo' && de) { const x = pedidos.get(de) || { n: 0, ts: null, id: m.id }; x.n++; x.ts = m.ts; x.id = m.id; pedidos.set(de, x); }
-    }
-    const fila = (icono, titulo, sub, data) => `<button class="agd-fila" type="button" ${data}><span class="agd-tile">${icono}</span>
-      <span class="agd-fila-t"><b data-i18n-skip>${esc(titulo)}</b><i>${esc(sub)}</i></span>${I.chev}</button>`;
-    const mensajes = (n) => (n === 1 ? t('1 mensaje') : fill(t('{n} mensajes'), { n }));
-    let h = fila(I.persona, t('Chat con vos'), `${mensajes(tuyos.length)}${ult ? ', ' + P.relativo(ult.ts, Date.now(), t) : ''}`, 'data-a="conv-chat"');
-    for (const [de, x] of pedidos) h += fila(I.lista, fill(t('Pedidos de {x}'), { x: de }), `${mensajes(x.n)}, ${P.relativo(x.ts, Date.now(), t)}`, `data-a="conv-pedido" data-mid="${x.id}"`);
-    return `<h3 class="group-title agd-gt">${esc(t('Conversaciones'))}</h3><div class="group agd-g">${h}</div>`;
+    const fila = (o) => `<button class="agd-fila" type="button" data-a="sel" data-id="${o.id}"><span class="agd-ic">${_avatar(o, 20, null, true)}</span>
+      <span class="agd-ft"><b data-i18n-skip>${esc(o.nombre)}</b></span></button>`;
+    return (eq.length ? _titulo(t('Su equipo')) + eq.map(fila).join('') : '') + (jefes.length ? _titulo(t('Trabaja para')) + jefes.map(fila).join('') : '');
   }
 
   function _htmlMemoria(a) {
     const mem = a.memoria || [];
-    return `<h3 class="group-title agd-gt">${esc(t('Lo que recuerda'))}</h3>
-      ${mem.length ? `<div class="group agd-g">${mem.map((m) => `<div class="agd-mem"><span data-i18n-skip>${esc(m.texto)}</span><button class="btn-icon btn-icon--sm" type="button" data-a="mem-x" data-mid="${esc(m.id)}" aria-label="${esc(t('Olvidar'))}" data-tip="${esc(t('Olvidar'))}">${ic('x', 14)}</button></div>`).join('')}</div>`
-        : `<p class="agd-nada">${esc(t('Nada todavía. El agente guarda datos acá cuando le pedís que se acuerde de algo.'))}</p>`}
-      <div class="agd-mem-n"><input class="input" id="agd-mem-in" type="text" maxlength="500" placeholder="${esc(t('Agregá un dato que deba saber'))}"><button class="btn" type="button" data-a="mem-add">${esc(t('Agregar'))}</button></div>`;
+    return `${_titulo(t('Lo que recuerda'))}
+      ${mem.map((m) => `<div class="agd-mem"><span data-i18n-skip>${esc(m.texto)}</span><button class="btn-icon btn-icon--sm" type="button" data-a="mem-x" data-mid="${esc(m.id)}" aria-label="${esc(t('Olvidar'))}" data-tip="${esc(t('Olvidar'))}">${ic('x', 14)}</button></div>`).join('')}
+      <div class="agd-mem-n"><input class="input input--sm" id="agd-mem-in" type="text" maxlength="500" placeholder="${esc(t('Agregá un dato que deba saber'))}"><button class="btn" type="button" data-a="mem-add">${esc(t('Agregar'))}</button></div>`;
   }
 
   // ── Modelo: un solo selector (crear · ajustes · píldora) ─────────
@@ -851,7 +841,7 @@
       <span class="input-wrap">${ic('search', 14)}<input class="input input--sm ag-mod-q" type="search" placeholder="${esc(t('Buscar un modelo o una compañía'))}" autocomplete="off" spellcheck="false"></span>
       <div class="ag-mod-l" role="listbox">${_htmlListaModelos(cli, modelo || '', '')}</div>
       <div class="ag-mod-pie"><button class="link" type="button" data-a="conectar-modelos">${esc(t('Conectar compañías'))}</button>
-        <span class="ag-mod-otro"><input class="input input--sm input--mono ag-mod-in" placeholder="${esc(t('u otro: proveedor/modelo'))}" autocomplete="off" spellcheck="false"><button class="btn btn--sm" type="button" data-a="elegir-modelo-otro">${esc(t('Usar'))}</button></span></div>
+        <span class="ag-mod-otro"><input class="input input--sm input--mono ag-mod-in" placeholder="${esc(t('u otro: proveedor/modelo'))}" autocomplete="off" spellcheck="false"><button class="btn" type="button" data-a="elegir-modelo-otro">${esc(t('Usar'))}</button></span></div>
     </div>`;
   }
 
@@ -917,82 +907,91 @@
     if (q) q.focus();
   }
 
-  // ── Imagen: formas y colores (el generador propio de Jarvis) ─────
-  function _htmlPicker(color, forma, pre) {
-    return `<div class="ag-pick" data-pre="${pre}">
+  // ── Imagen: una fila de colores y formas (nace elegida) ──────────
+  function _htmlPicker(color, forma) {
+    return `<div class="ag-pick">
       <div class="ag-pick-c" role="radiogroup" aria-label="${esc(t('Color'))}">${AV.COLORES.map((c) => `<button type="button" role="radio" aria-checked="${c === color}" data-a="pick-color" data-v="${c}" style="--ag-c: var(--ag-${c})" aria-label="${esc(c)}" data-tip-skip></button>`).join('')}</div>
-      <div class="ag-pick-f" role="radiogroup" aria-label="${esc(t('Forma'))}">${AV.FORMAS.map((f) => `<button type="button" role="radio" aria-checked="${f === forma}" data-a="pick-forma" data-v="${f}" aria-label="${esc(f)}" data-tip-skip>${AV.svg({ id: 1, color: f === forma ? color : 'gris', forma: f }, { size: 34, quieto: true })}</button>`).join('')}</div>
+      <div class="ag-pick-f" role="radiogroup" aria-label="${esc(t('Forma'))}">${AV.FORMAS.map((f) => `<button type="button" role="radio" aria-checked="${f === forma}" data-a="pick-forma" data-v="${f}" aria-label="${esc(f)}" data-tip-skip>${AV.svg({ id: 1, color: f === forma ? color : 'gris', forma: f }, { size: 26, quieto: true })}</button>`).join('')}</div>
     </div>`;
   }
 
-  // ── Ajustes del agente (página en la columna principal) ─────────
-  const PERMISOS = [
-    ['comandos', 'Ejecutar comandos', 'Comandos en la terminal de su carpeta y pasarle tareas a una terminal.'],
-    ['archivos', 'Cambiar archivos', 'Crear y editar archivos.'],
-    ['navegador', 'Hacer clic y escribir en el navegador', 'Mirar y navegar nunca pregunta.'],
-    ['escritorio_propio', 'Su escritorio virtual', 'Una pantalla aparte, sólo suya: no toca la tuya.'],
-    ['escritorio', 'Controlar tu computadora (mouse y teclado)', 'Sólo si la encendés abajo.'],
+  // ── «Qué puede tocar» ───────────────────────────────────────────
+  const TOCA = [
+    ['computadora', 'Solo su computadora', 'Su carpeta y su navegador. Tus archivos no existen para él.'],
+    ['proyectos', 'Su computadora y estos proyectos', 'Además lee y cambia los proyectos que marques.'],
+    ['maquina', 'Toda mi máquina', 'Todo lo que podés tocar vos. Mejor que pregunte antes de actuar.'],
   ];
+  const _proyectos = () => (global.JarvisProyectos ? global.JarvisProyectos() : []) || [];
 
+  // Si esta máquina no puede encerrarlo de verdad, se dice (y va a preguntar cada comando).
+  function _notaAislamiento(a) {
+    const ais = (S.opciones && S.opciones.aislamiento) || { ok: true };
+    if (!a || a.toca === 'maquina') return '';
+    const partes = [];
+    if (!ais.ok) {
+      partes.push(`<p class="agaj-nota avisa">${ic('alert', 14)}<span>${esc((ais.faltan || []).length
+        ? fill(t('A esta máquina le falta {x} para aislar sus comandos: hasta que esté, pregunta antes de cada uno.'), { x: ais.faltan.join(' y ') })
+        : t('Este sistema no deja aislar sus comandos: pregunta antes de cada uno.'))}${ais.motivo ? ` <span class="mono" data-i18n-skip>${esc(ais.motivo)}</span>` : ''}</span></p>`);
+      if (ais.instalar) partes.push(`<p class="agaj-cmd"><code data-i18n-skip>${esc(ais.instalar)}</code><button class="btn btn--ghost btn--sm" type="button" data-a="copiar" data-v="${esc(ais.instalar)}">${ic('copy', 14)}${esc(t('Copiar'))}</button></p>`);
+    } else if (a.cli === 'opencode') {
+      partes.push(`<p class="agaj-nota">${esc(t('Con OpenCode el límite es más débil: revisa las rutas que nombra y pregunta antes de ejecutar comandos. Con un modelo de Claude, el sistema lo encierra de verdad.'))}</p>`);
+    }
+    return partes.join('');
+  }
+
+  // ── Ajustes del agente (página en la columna principal) ─────────
   function _htmlAjustes(a) {
-    const proys = (global.JarvisProyectos ? global.JarvisProyectos() : []) || [];
-    const pant = S.opciones && S.opciones.pantalla;
-    const sitios = (a.permisos && a.permisos.sitios) || [];
+    const proys = _proyectos();
     const perm = a.permisos || {};
+    const sitios = perm.sitios || [];
     const otros = S.agentes.filter((o) => o.id !== a.id && !o.archivado);
     const eq = (a.equipo || []).map(Number);
-    return `<div class="agaj" style="${_estiloAgente(a)}">
-      <div class="agaj-banda"><button class="btn-icon agaj-x" type="button" data-a="volver" aria-label="${esc(t('Volver al chat'))}" data-tip="${esc(t('Volver al chat'))}" data-tip-kbd="Esc">${ic('x')}</button></div>
-      <div class="agaj-cuerpo">
-        <div class="agaj-hero"><span class="agaj-av">${_avatar(a, 96, 'idle', true)}</span>
-          <input class="agaj-nombre" id="agaj-nombre" value="${esc(a.nombre)}" maxlength="40" aria-label="${esc(t('Nombre'))}" data-i18n-skip>
-          <p class="agaj-hechos" data-i18n-skip>${esc(P.NOMBRE_MOTOR[a.cli] || a.cli)} · ${esc(P.etiquetaModelo(a.cli, a.modelo, t))} · ${esc(fill(t('trabaja en {x}'), { x: P.lugar(a) }))}</p></div>
+    const dados = (a.proyectos || []).map(Number);
+    const permiso = (k, tit, sub) => {
+      const v = perm[k] === 'permitir' ? 'permitir' : 'preguntar';
+      return `<div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t(tit))}</span>${sub ? `<span class="group-row__desc">${esc(t(sub))}</span>` : ''}</div>
+        <div class="group-row__control"><div class="seg" role="radiogroup"><button type="button" role="radio" data-a="set-perm" data-k="${k}" data-v="preguntar" aria-checked="${v === 'preguntar'}">${esc(t('Pregunta'))}</button><button type="button" role="radio" data-a="set-perm" data-k="${k}" data-v="permitir" aria-checked="${v === 'permitir'}">${esc(t('No pregunta'))}</button></div></div></div>`;
+    };
+    return `<div class="agaj" style="${_estiloAgente(a)}"><div class="agaj-cuerpo">
+        <button class="btn btn--ghost btn--sm agaj-volver" type="button" data-a="volver" data-tip="${esc(t('Volver al chat'))}" data-tip-kbd="Esc">${I.volver}${esc(t('Volver'))}</button>
+        <div class="agaj-hero"><span class="agaj-av">${_avatar(a, 56, 'idle', true)}</span>
+          <input class="agaj-nombre" id="agaj-nombre" value="${esc(a.nombre)}" maxlength="40" aria-label="${esc(t('Nombre'))}" data-i18n-skip></div>
+        ${_htmlPicker(_color(a), AV.formaDe(a))}
 
-        <h3 class="group-title">${esc(t('Imagen'))}</h3>
-        <div class="group agaj-pad">${_htmlPicker(_color(a), AV.formaDe(a), 'aj')}</div>
+        <h3 class="group-title">${esc(t('De qué se ocupa'))}</h3>
+        <textarea class="textarea" id="agaj-inst" rows="6" placeholder="${esc(t('Qué hace, cómo trabaja, qué tiene que evitar…'))}" data-i18n-skip>${esc(a.instrucciones || '')}</textarea>
+        <div class="agaj-acc" id="agaj-acc" hidden><button class="btn" type="button" data-a="inst-cancelar">${esc(t('Cancelar'))}</button><button class="btn btn--primary" type="button" data-a="inst-guardar">${esc(t('Guardar'))}</button></div>
 
-        <h3 class="group-title">${esc(t('Rol e instrucciones'))}</h3>
-        <div class="group agaj-pad"><textarea class="textarea" id="agaj-inst" rows="6" placeholder="${esc(t('Qué hace este agente, cómo trabaja, qué tiene que evitar…'))}" data-i18n-skip>${esc(a.instrucciones || '')}</textarea>
-          <div class="agaj-acc" id="agaj-acc" hidden><button class="btn" type="button" data-a="inst-cancelar">${esc(t('Cancelar'))}</button><button class="btn btn--primary" type="button" data-a="inst-guardar">${esc(t('Guardar'))}</button></div></div>
+        <h3 class="group-title">${esc(t('Qué puede tocar'))}</h3>
+        <div class="group" role="radiogroup" aria-label="${esc(t('Qué puede tocar'))}">${TOCA.map(([k, tit, sub]) => `<label class="group-row"><input type="radio" class="radio" name="agaj-toca" data-a="toca" value="${k}" ${a.toca === k ? 'checked' : ''}>
+            <div class="group-row__text"><span class="group-row__label">${esc(t(tit))}</span><span class="group-row__desc">${esc(t(sub))}</span></div></label>`).join('')}</div>
+        ${a.toca === 'proyectos' ? `<div class="agaj-proys">${proys.length ? proys.map((p) => `<label class="agr-check"><input type="checkbox" class="check" data-a="toca-proy" data-id="${esc(p.id)}" ${dados.includes(Number(p.id)) ? 'checked' : ''}><span data-i18n-skip>${esc(p.name || p.nombre)}</span></label>`).join('')
+          : `<p class="agaj-nota">${esc(t('Todavía no hay proyectos.'))}</p>`}</div>` : ''}
+        ${a.toca === 'maquina' ? `<label class="field agaj-donde"><span class="field__label">${esc(t('Dónde trabaja'))}</span><select class="input" id="agaj-proy"><option value="">${esc(t('Su carpeta propia'))}</option>
+          ${proys.map((p) => `<option value="${esc(p.id)}"${String(p.id) === String(a.project_id || '') ? ' selected' : ''} data-i18n-skip>${esc(p.name || p.nombre)}</option>`).join('')}</select></label>` : ''}
+        ${_notaAislamiento(a)}
+        <p class="agaj-nota">${esc(t('Su carpeta:'))} <span class="mono" data-i18n-skip>${esc(P.rutaCorta(a.carpeta_propia))}</span></p>
+
+        <h3 class="group-title">${esc(t('Antes de actuar'))}</h3>
+        <div class="group">${permiso('comandos', 'Ejecutar comandos')}${permiso('archivos', 'Cambiar archivos')}${permiso('navegador', 'Tocar y escribir en páginas web', 'Abrir y leer páginas nunca pregunta.')}
+        ${sitios.map((s) => `<div class="group-row"><div class="group-row__text"><span class="group-row__label" data-i18n-skip>${esc(s)}</span><span class="group-row__desc">${esc(t('En este sitio no pregunta.'))}</span></div>
+          <div class="group-row__control"><button class="btn btn--sm" type="button" data-a="quitar-sitio" data-v="${esc(s)}">${esc(t('Volver a preguntar'))}</button></div></div>`).join('')}</div>
 
         <h3 class="group-title">${esc(t('Modelo'))}</h3>
-        <div class="group agaj-pad"><p class="agaj-nota">${esc(fill(t('Corre con {x}.'), { x: P.NOMBRE_MOTOR[a.cli] || a.cli }))}</p>${_htmlModelos(a.cli, a.modelo, 'aj')}</div>
+        ${_htmlModelos(a.cli, a.modelo, 'aj')}
 
-        <h3 class="group-title">${esc(t('Dónde trabaja'))}</h3>
-        <div class="group"><div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t('Proyecto'))}</span><span class="group-row__desc mono" data-i18n-skip>${esc(a.directorio || '')}</span></div>
-          <div class="group-row__control"><select class="input" id="agaj-proy"><option value="">${esc(t('Su carpeta propia'))}</option>
-          ${proys.map((p) => `<option value="${esc(p.id)}"${String(p.id) === String(a.project_id || '') ? ' selected' : ''} data-i18n-skip>${esc(p.name || p.nombre)}</option>`).join('')}</select></div></div></div>
-
-        <h3 class="group-title">${esc(t('Equipo'))}</h3>
-        <div class="group">${otros.length ? otros.map((o) => `<label class="group-row agaj-eq"><span class="agaj-eq-av">${_avatar(o, 28, null, true)}</span>
-            <div class="group-row__text"><span class="group-row__label" data-i18n-skip>${esc(o.nombre)}</span><span class="group-row__desc" data-i18n-skip>${esc(P.NOMBRE_MOTOR[o.cli] || o.cli)} · ${esc(P.etiquetaModelo(o.cli, o.modelo, t))}</span></div>
-            <div class="group-row__control">${P.esGratis(o.modelo) ? `<span class="agv-gratis">${esc(t('Gratis'))}</span>` : ''}<input type="checkbox" class="check" data-a="equipo-tg" data-id="${o.id}" ${eq.includes(o.id) ? 'checked' : ''}></div></label>`).join('')
-          : `<div class="group-row"><span class="group-row__desc">${esc(t('Creá otro agente para armarle un equipo.'))}</span></div>`}</div>
-        <p class="agaj-nota">${esc(t('Con un equipo, este agente se vuelve orquestador: planifica y le reparte el trabajo a los que marques, que pueden ser más fuertes que él (por ejemplo, un modelo gratis dirigiendo a Claude Opus).'))}</p>
-
-        <h3 class="group-title">${esc(t('Permisos'))}</h3>
-        <div class="group">${PERMISOS.map(([k, tit, sub]) => {
-          const v = perm[k] === 'permitir' ? 'permitir' : 'preguntar';
-          return `<div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t(tit))}</span><span class="group-row__desc">${esc(t(sub))}</span></div>
-            <div class="group-row__control"><div class="seg" role="radiogroup"><button type="button" role="radio" data-a="set-perm" data-k="${k}" data-v="preguntar" aria-checked="${v === 'preguntar'}">${esc(t('Preguntar'))}</button><button type="button" role="radio" data-a="set-perm" data-k="${k}" data-v="permitir" aria-checked="${v === 'permitir'}">${esc(t('Permitir'))}</button></div></div></div>`;
-        }).join('')}
-        ${sitios.map((s) => `<div class="group-row"><div class="group-row__text"><span class="group-row__label" data-i18n-skip>${esc(s)}</span><span class="group-row__desc">${esc(t('El navegador actúa sin preguntar en este sitio.'))}</span></div>
-          <div class="group-row__control"><button class="btn btn--sm" type="button" data-a="quitar-sitio" data-v="${esc(s)}">${esc(t('Dejar de permitir'))}</button></div></div>`).join('')}</div>
-
-        <h3 class="group-title">${esc(t('Tu computadora'))}</h3>
-        <div class="group"><div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t('Puede usar tu computadora'))}</span>
-          <span class="group-row__desc">${esc(pant ? t('Mira tu pantalla y usa el mouse y el teclado. Siempre te pregunta antes, salvo que lo permitas arriba.') : t('No hay cómo manejar la pantalla en esta máquina (hace falta WSL o X11 con xdotool).'))}</span></div>
-          <div class="group-row__control"><input type="checkbox" class="switch" role="switch" data-a="sw-pc" ${a.computadora ? 'checked' : ''} ${pant ? '' : 'disabled'}></div></div>
-          <div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t('Partes de esta computadora'))}</span><span class="group-row__desc">${esc(t('Su navegador, tu pantalla, el escritorio virtual y las terminales se encienden en ⚙ → Computadora.'))}</span></div>
-          <div class="group-row__control"><button class="btn btn--sm" type="button" data-a="abrir-computadora">${esc(t('Abrir'))}</button></div></div></div>
+        ${otros.length ? `<h3 class="group-title">${esc(t('Equipo'))}</h3>
+        <p class="agaj-nota">${esc(t('Marcá a quiénes les puede repartir trabajo.'))}</p>
+        <div class="group">${otros.map((o) => `<label class="group-row"><span class="agaj-eq-av">${_avatar(o, 22, null, true)}</span>
+            <div class="group-row__text"><span class="group-row__label" data-i18n-skip>${esc(o.nombre)}</span></div>
+            <div class="group-row__control"><input type="checkbox" class="check" data-a="equipo-tg" data-id="${o.id}" ${eq.includes(o.id) ? 'checked' : ''}></div></label>`).join('')}</div>` : ''}
 
         <h3 class="group-title">${esc(t('Más'))}</h3>
-        <div class="group"><div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t('Borrar el chat'))}</span><span class="group-row__desc">${esc(t('Empieza una sesión nueva. Su memoria queda.'))}</span></div>
+        <div class="group"><div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t('Borrar el chat'))}</span><span class="group-row__desc">${esc(t('Empieza una conversación nueva. Lo que recuerda queda.'))}</span></div>
             <div class="group-row__control"><button class="btn btn--sm" type="button" data-a="borrar-chat">${esc(t('Borrar'))}</button></div></div>
-          <div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t('Eliminar agente'))}</span><span class="group-row__desc">${esc(t('Se borran el agente, su chat, su memoria y su navegador. Su carpeta de trabajo queda.'))}</span></div>
+          <div class="group-row"><div class="group-row__text"><span class="group-row__label">${esc(t('Eliminar agente'))}</span><span class="group-row__desc">${esc(t('Se borran el agente, su chat, lo que recuerda y su computadora. Su carpeta queda en tu disco.'))}</span></div>
             <div class="group-row__control"><button class="btn btn--danger btn--sm" type="button" data-a="eliminar">${esc(t('Eliminar'))}</button></div></div></div>
-      </div>
-    </div>`;
+    </div></div>`;
   }
 
   async function _patch(cambios) {
@@ -1012,88 +1011,153 @@
     }
   }
 
-  // ── Nuevo agente: nombre e imagen primero, «Más opciones» para el resto ─
+  // ── Nuevo agente: empieza por para qué está ─────────────────────
+  // Un nombre y de qué se ocupa. Una plantilla completa el resto (instrucciones, cuándo
+  // corre solo, qué puede tocar); el modelo y el aspecto ya vienen elegidos.
   function nuevo() {
     init();
     if (!UI().dialogo) return;
-    _cargarModelos();                 // «Más opciones» suele abrirse enseguida: que la lista ya venga
-    if (!S.opciones) _api('/api/bots/opciones').then((o) => { S.opciones = o; }).catch(() => {});
+    _cargarModelos();
+    const listo = _api('/api/bots/opciones').then((o) => { S.opciones = o; }).catch(() => {});
     const n = S.agentes.length;
-    const st = { color: AV.COLORES[(n * 5 + 1) % 12], forma: AV.FORMAS[(n * 7) % 12], mas: false, cli: 'claude', modelo: 'sonnet', equipo: [], inst: '', proy: '' };
-    const proys = (global.JarvisProyectos ? global.JarvisProyectos() : []) || [];
+    const proys = _proyectos();
+    const st = { color: AV.COLORES[(n * 3) % AV.COLORES.length], forma: AV.FORMAS[n % AV.FORMAS.length], cli: 'claude', modelo: 'sonnet',
+      plantilla: null, toca: 'computadora', proy: proys.length === 1 ? String(proys[0].id) : '', auto: true, sucio: false, nombreSucio: false };
     const nodo = document.createElement('div');
     nodo.className = 'agn';
-    const prev = () => `<span class="agn-prev-c" style="--ag-c: var(--ag-${st.color})">${AV.svg({ id: 99, color: st.color, forma: st.forma }, { size: 88, animo: 'idle', quieto: true })}</span>`;
-    const pintarOps = () => {
-      const ops = nodo.querySelector('.agn-ops');
-      const tg = nodo.querySelector('[data-n="mas"]');
-      ops.hidden = !st.mas;
-      tg.innerHTML = `${esc(st.mas ? t('Menos opciones') : t('Más opciones'))}${st.mas ? I.abajo : I.chev}`;
-      if (st.mas && !ops.dataset.listo) {
-        ops.dataset.listo = '1';
-        ops.innerHTML = `
-          <label class="field"><span class="field__label">${esc(t('Para qué está'))}</span><textarea class="textarea" id="agn-inst" rows="3" placeholder="${esc(t('Ej.: revisá el deploy cada mañana y avisame si algo falla'))}"></textarea></label>
-          <div class="field"><span class="field__label">${esc(t('Modelo'))}</span>${_htmlModelos(st.cli, st.modelo, 'n')}</div>
-          <label class="field"><span class="field__label">${esc(t('Dónde trabaja'))}</span><select class="input" id="agn-proy"><option value="">${esc(t('Su carpeta propia'))}</option>${proys.map((p) => `<option value="${esc(p.id)}" data-i18n-skip>${esc(p.name || p.nombre)}</option>`).join('')}</select></label>
-          ${S.agentes.length ? `<div class="field"><span class="field__label">${esc(t('Orquesta a (opcional)'))}</span><div class="agn-eq">${S.agentes.filter((o) => !o.archivado).map((o) => `<button type="button" data-n="equipo" data-id="${o.id}" aria-pressed="false">${_avatar(o, 20, null, true)}<span data-i18n-skip>${esc(o.nombre)}</span></button>`).join('')}</div></div>` : ''}`;
-      }
+    nodo.innerHTML = `
+      <div class="agn-quien"><button class="agn-av" type="button" data-n="look" aria-label="${esc(t('Cambiar su aspecto'))}" data-tip="${esc(t('Cambiar su aspecto'))}"></button>
+        <input class="input agn-nombre" id="agn-nombre" maxlength="40" placeholder="${esc(t('Nombre'))}" aria-label="${esc(t('Nombre'))}" autocomplete="off" spellcheck="false" autofocus></div>
+      <div class="agn-look" hidden></div>
+      <div class="field"><span class="field__label">${esc(t('¿De qué se ocupa?'))}</span>
+        <div class="agn-pls" role="group">${PL.LISTA.map((p) => `<button type="button" class="btn btn--sm" data-n="pl" data-v="${p.id}" aria-pressed="false">${ic(p.icono, 14)}${esc(t(p.titulo))}</button>`).join('')}</div>
+        <textarea class="textarea" id="agn-inst" rows="5" placeholder="${esc(t('Contale con tus palabras, o elegí un ejemplo de arriba.'))}" aria-label="${esc(t('¿De qué se ocupa?'))}" data-i18n-skip></textarea></div>
+      <div class="agn-extra"></div>
+      <div class="agn-fila"><label class="field"><span class="field__label">${esc(t('Qué puede tocar'))}</span><select class="input" id="agn-toca">${TOCA.map(([k, tit]) => `<option value="${k}">${esc(t(tit))}</option>`).join('')}</select></label>
+        <div class="field"><span class="field__label">${esc(t('Modelo'))}</span><button class="btn agn-modelo" type="button" data-n="modelo" aria-haspopup="dialog"></button></div></div>
+      <div class="agn-nota"></div>`;
+    const $n = (s) => nodo.querySelector(s);
+    const inst = $n('#agn-inst'), nombre = $n('#agn-nombre');
+    const pintarLook = () => {
+      $n('.agn-av').innerHTML = AV.svg({ id: 99, color: st.color, forma: st.forma }, { size: 36, quieto: true });
+      if (!$n('.agn-look').hidden) $n('.agn-look').innerHTML = _htmlPicker(st.color, st.forma);
     };
-    nodo.innerHTML = `<div class="agn-prev">${prev()}</div>
-      <input class="input agn-nombre" id="agn-nombre" maxlength="40" placeholder="${esc(t('Nuevo agente'))}" autocomplete="off" spellcheck="false" autofocus>
-      <div class="agn-pick">${_htmlPicker(st.color, st.forma, 'n')}</div>
-      <button class="link agn-mas" type="button" data-n="mas"></button>
-      <div class="agn-ops" hidden></div>`;
-    pintarOps();
-    const repintar = () => {
-      nodo.querySelector('.agn-prev').innerHTML = prev();
-      nodo.querySelector('.agn-pick').innerHTML = _htmlPicker(st.color, st.forma, 'n');
+    const pintar = () => {
+      const p = PL.de(st.plantilla);
+      nodo.querySelectorAll('[data-n="pl"]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === st.plantilla ? 'true' : 'false'));
+      $n('#agn-toca').value = st.toca;
+      $n('.agn-modelo').innerHTML = `<span data-i18n-skip>${esc(P.etiquetaModelo(st.cli, st.modelo, t))}</span>${I.abajo}`;
+      let h = '';
+      if (st.toca === 'proyectos') {
+        h += `<label class="field"><span class="field__label">${esc(t('Proyecto'))}</span><select class="input" id="agn-proy"><option value="">${esc(proys.length ? t('Elegí uno') : t('Todavía no hay proyectos'))}</option>${proys.map((x) => `<option value="${esc(x.id)}"${String(x.id) === st.proy ? ' selected' : ''} data-i18n-skip>${esc(x.name || x.nombre)}</option>`).join('')}</select></label>`;
+      }
+      if (p && p.auto) h += `<label class="agr-check"><input type="checkbox" class="check" data-n="auto" ${st.auto ? 'checked' : ''}><span>${esc(t(p.auto.texto))}</span></label>`;
+      else if (p && p.despues) h += `<p class="agr-nota">${esc(t(p.despues.texto))}</p>`;
+      $n('.agn-extra').innerHTML = h;
+      $n('.agn-nota').innerHTML = _notaAislamiento({ toca: st.toca, cli: st.cli });
+    };
+    const elegir = (id) => {
+      const p = PL.de(id);
+      st.plantilla = st.plantilla === id ? null : id;
+      if (!st.plantilla) { if (!st.sucio) inst.value = ''; st.toca = 'computadora'; pintar(); return; }
+      if (!st.nombreSucio || !nombre.value.trim()) nombre.value = t(p.nombre);
+      if (!st.sucio || !inst.value.trim()) inst.value = t(p.instrucciones);
+      st.toca = p.toca || 'computadora';
+      st.auto = true;
+      pintar();
+      const hueco = /\[[^\]]+\]/.exec(inst.value);              // lo que falta completar queda marcado
+      inst.focus();
+      if (hueco) inst.setSelectionRange(hueco.index, hueco.index + hueco[0].length); else inst.setSelectionRange(0, 0);
+    };
+    let pop = null;
+    const menuModelo = (b) => {
+      const x = document.createElement('div');
+      x.className = 'ag-pop-modelo';
+      x.innerHTML = _htmlModelos(st.cli, st.modelo, 'n');
+      x.addEventListener('input', (e) => { if (e.target.classList.contains('ag-mod-q')) _repintarModelos(); });
+      x.addEventListener('click', (e) => {
+        const c = e.target.closest('[data-a]');
+        if (!c) return;
+        const a = c.dataset.a;
+        if (a === 'elegir-modelo' || a === 'elegir-modelo-otro') {
+          const v = _modeloDe(c);
+          if (!v.modelo && a === 'elegir-modelo-otro') return;
+          st.cli = v.cli; st.modelo = v.modelo; st.modeloElegido = true;
+          pop.close(); pintar();
+        } else if (a === 'reintentar-modelos') _cargarModelos(true);
+        else if (a === 'conectar-modelos') { pop.close(); _cerrarDialogo(nodo); global.JarvisSettings?.open?.('modelos'); }
+        else if (a === 'instalar-motor') { pop.close(); _cerrarDialogo(nodo); global.JarvisCliInstalar?.instalar?.(c.dataset.v); }
+      });
+      pop = UI().popover(b, x, { lado: 'top', alinear: 'end', clase: 'ag-pop' });
+      _verElegido(x.querySelector('.ag-mod'));
     };
     nodo.addEventListener('click', (e) => {
       const b = e.target.closest('[data-n], [data-a]');
-      if (!b) return;
-      if (b.dataset.a === 'pick-forma') { st.forma = b.dataset.v; repintar(); return; }
-      if (b.dataset.a === 'pick-color') { st.color = b.dataset.v; repintar(); return; }
-      if (b.dataset.a === 'elegir-modelo' || b.dataset.a === 'elegir-modelo-otro') {
-        const v = _modeloDe(b);
-        if (!v.modelo && b.dataset.a === 'elegir-modelo-otro') return;
-        st.cli = v.cli; st.modelo = v.modelo;
-        _marcarModelo(b.closest('.ag-mod'), st.cli, st.modelo);
-        return;
-      }
-      if (b.dataset.a === 'reintentar-modelos') { _cargarModelos(true); return; }
-      if (b.dataset.a === 'conectar-modelos') { _cerrarDialogo(nodo); global.JarvisSettings?.open?.('modelos'); return; }
-      if (b.dataset.a === 'instalar-motor') { _cerrarDialogo(nodo); global.JarvisCliInstalar?.instalar?.(b.dataset.v); return; }
-      if (b.dataset.n === 'mas') { st.mas = !st.mas; pintarOps(); return; }
-      if (b.dataset.n === 'equipo') {
-        const id = Number(b.dataset.id);
-        st.equipo = st.equipo.includes(id) ? st.equipo.filter((x) => x !== id) : st.equipo.concat([id]);
-        b.setAttribute('aria-pressed', st.equipo.includes(id) ? 'true' : 'false');
-      }
+      if (!b || b.tagName === 'INPUT') return;
+      if (b.dataset.a === 'pick-forma' || b.dataset.a === 'pick-color') { st[b.dataset.a.slice(5)] = b.dataset.v; pintarLook(); }
+      else if (b.dataset.a === 'copiar') _copiar(b.dataset.v);
+      else if (b.dataset.n === 'look') { $n('.agn-look').hidden = !$n('.agn-look').hidden; pintarLook(); }
+      else if (b.dataset.n === 'pl') elegir(b.dataset.v);
+      else if (b.dataset.n === 'modelo') menuModelo(b);
     });
-    nodo.addEventListener('input', (e) => { if (e.target.classList.contains('ag-mod-q')) _repintarModelos(); });
+    nodo.addEventListener('input', (e) => {
+      if (e.target === inst) st.sucio = !!inst.value.trim();
+      else if (e.target === nombre) { st.nombreSucio = !!nombre.value.trim(); nombre.removeAttribute('aria-invalid'); }
+    });
+    nodo.addEventListener('change', (e) => {
+      if (e.target.id === 'agn-toca') { st.toca = e.target.value; pintar(); }
+      else if (e.target.id === 'agn-proy') { st.proy = e.target.value; e.target.removeAttribute('aria-invalid'); }
+      else if (e.target.dataset.n === 'auto') st.auto = e.target.checked;
+    });
+    pintarLook();
+    pintar();
+    listo.then(pintar);
+    // Sin Claude en esta máquina: el primer modelo gratis que haya.
+    _modelosListos().then((gs) => {
+      if (st.modeloElegido || !gs.length || gs.some((g) => g.cli === 'claude')) return;
+      const m = gs[0].modelos[0];
+      if (m) { st.cli = gs[0].cli; st.modelo = m.id; pintar(); }
+    });
     UI().dialogo({
-      titulo: t('Nuevo agente'), ancho: 'sm', clase: 'agn-dlg', cuerpo: nodo,
+      titulo: t('Nuevo agente'), ancho: 'md', clase: 'agn-dlg', cuerpo: nodo,
       acciones: [{ texto: t('Cancelar'), valor: null }, { texto: t('Crear agente'), valor: 'ok', primaria: true }],
       alAceptar: () => {
-        const inp = nodo.querySelector('#agn-nombre');
-        const nombre = inp.value.trim();
-        if (!nombre) { inp.setAttribute('aria-invalid', 'true'); inp.focus(); return undefined; }
+        if (!nombre.value.trim()) { nombre.setAttribute('aria-invalid', 'true'); nombre.focus(); return undefined; }
+        const proy = $n('#agn-proy');
+        if (st.toca === 'proyectos' && !st.proy) { if (proy) { proy.setAttribute('aria-invalid', 'true'); proy.focus(); } return undefined; }
+        const p = PL.de(st.plantilla) || {};
         return {
-          nombre, color: st.color, forma: st.forma,
-          instrucciones: (nodo.querySelector('#agn-inst') || {}).value || '',
-          cli: st.cli, modelo: st.modelo, equipo: st.equipo,
-          project_id: (nodo.querySelector('#agn-proy') || {}).value || null,
+          plantilla: p, auto: st.auto,
+          agente: { nombre: nombre.value.trim(), color: st.color, forma: st.forma, instrucciones: inst.value.trim(), cli: st.cli, modelo: st.modelo,
+            toca: st.toca, ...(st.toca === 'proyectos' ? { proyectos: [Number(st.proy)] } : {}), ...PL.permisos(p, st.toca) },
         };
       },
-    }).then(async (datos) => {
-      if (!datos) return;
+    }).then(async (d) => {
+      if (!d) return;
       try {
-        const a = await _api('/api/bots', { method: 'POST', body: datos });
+        const a = await _api('/api/bots', { method: 'POST', body: d.agente });
+        if (d.plantilla.auto && d.auto) {
+          await _api(`/api/bots/${a.id}/rutinas`, { method: 'POST', body: { disparador: 'horario', nombre: t(d.plantilla.auto.nombre), prompt: t(d.plantilla.auto.prompt), cron: d.plantilla.auto.cron } })
+            .catch((e) => _toast(e.message, 'warning'));
+        }
+        S.vista = 'chat';
+        _guardar(LS_VISTA, 'chat');
         await refrescarLista();
         _irA(a.id);
+        if (d.plantilla.despues && RUT()) RUT().hoja(a, null, { disparador: d.plantilla.despues.disparador });
       } catch (err) { _toast(err.message, 'error'); }
     });
   }
+
+  // Los grupos de modelos cuando terminan de llegar (sin apuro: hasta 10 s).
+  async function _modelosListos() {
+    for (let i = 0; i < 40; i++) {
+      if (S.modelos && S.modelos.estado !== 'cargando') return S.modelos.grupos || [];
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    return (S.modelos && S.modelos.grupos) || [];
+  }
+  async function _copiar(x) { try { await navigator.clipboard.writeText(x); _toast(t('Copiado.'), 'success', 2000); } catch (_) {} }
 
   // Cierra el diálogo de ui.dialogo que contiene `nodo` (su ✕).
   function _cerrarDialogo(nodo) {
@@ -1158,11 +1222,17 @@
   }
 
   function _verChatMensaje(mid) {
-    if (S.vista !== 'chat') { S.vista = 'chat'; _pintarMain(); }
+    if (S.vista !== 'chat') _verVista('chat');
     const el = S.main && S.main.querySelector(`[data-mid="${CSS.escape(String(mid))}"]`);
     if (!el) return;
     el.scrollIntoView({ block: 'center' });
     el.classList.remove('agv-destello'); void el.offsetWidth; el.classList.add('agv-destello');
+  }
+
+  function _salirDeAjustes() {
+    S.vista = _leer(LS_VISTA, 'chat') === 'pc' ? 'pc' : 'chat';
+    _pintarMain();
+    _crumb();
   }
 
   // ── Eventos del DOM ─────────────────────────────────────────────
@@ -1176,27 +1246,23 @@
       if (RUT()) RUT().accion(b, det);
       return;
     }
-    if (a.startsWith('pc-')) { if (PC()) PC().accion(b, det); return; }
     switch (a) {
-      case 'panel': _dock(!_dockAbierto()); break;
-      case 'panel-cerrar': _dock(false); break;
+      case 'vista': _verVista(b.dataset.v); break;
       case 'nuevo': nuevo(); break;
       case 'sel': _irA(Number(b.dataset.id)); break;
-      case 'tab': S.tabPanel = b.dataset.tab; _guardar(LS_TAB, S.tabPanel); _pintarDock(); break;
       case 'ajustes': S.vista = 'ajustes'; _pintarMain(); break;
-      case 'volver': S.vista = 'chat'; _pintarMain(); _crumb(); break;
+      case 'volver': _salirDeAjustes(); break;
       case 'enviar': _enviar(); break;
       case 'parar': if (det) _api(`/api/bots/${det.id}/parar`, { method: 'POST' }).catch(() => {}); break;
       case 'mic': _dictar(b); break;
       case 'adjuntar': S.main && $('#agv-file', S.main)?.click(); break;
       case 'vivo-tg': S.vivoAbierto = !S.vivoAbierto; _pintarVivo(); break;
-      case 'ver-pc': if (det && PC()) PC().ver(det); break;
       case 'devolver-control':
-        if (det) _api(`/api/bots/${det.id}/control`, { method: 'POST', body: { accion: 'devolver', fuente: b.dataset.fuente || 'navegador' } }).catch((err) => _toast(err.message, 'error'));
+        if (det) _api(`/api/bots/${det.id}/control`, { method: 'POST', body: { accion: 'devolver' } }).catch((err) => _toast(err.message, 'error'));
         break;
+      case 'copiar': _copiar(b.dataset.v); break;
       case 'recibo': if (det && PC()) PC().recibo(det.id, b.dataset.turno); break;
       case 'cuentas': global.JarvisSettings?.open?.('cuentas'); break;
-      case 'abrir-computadora': global.JarvisSettings?.open?.('computadora'); break;
       case 'instalar': global.JarvisCliInstalar?.instalar?.('claude'); break;
       case 'modelo': _menuModelo(b); break;
       case 'elegir-modelo':
@@ -1242,7 +1308,7 @@
         }
         break;
       case 'eliminar':
-        if (await global.confirmar(t('Se borran el agente, su chat, su memoria y su navegador. Su carpeta de trabajo queda.'), { titulo: fill(t('¿Eliminar a {x}?'), { x: det.nombre }), confirmText: t('Eliminar'), peligro: true })) {
+        if (await global.confirmar(t('Se borran el agente, su chat, lo que recuerda y su computadora. Su carpeta queda en tu disco.'), { titulo: fill(t('¿Eliminar a {x}?'), { x: det.nombre }), confirmText: t('Eliminar'), peligro: true })) {
           try { await _api(`/api/bots/${det.id}`, { method: 'DELETE' }); } catch (err) { _toast(err.message, 'error'); break; }
           S.sel = null;
           await refrescarLista();
@@ -1254,11 +1320,13 @@
       // Tarjetas del chat
       case 'resumir': _enviar(b.dataset.rutina ? fill(t('Resumime los correos nuevos de «{x}».'), { x: b.dataset.rutina }) : t('Resumime los correos nuevos.')); break;
       case 'abrir-url': { const u = b.dataset.url || ''; if (/^https?:\/\//i.test(u)) global.open(u, '_blank', 'noopener,noreferrer'); break; }
-      case 'acc-tomar': if (det && PC()) PC().tomar(det, b.dataset.fuente || 'navegador'); break;
+      case 'acc-tomar':
+        if (!det) break;
+        try { await _api(`/api/bots/${det.id}/control`, { method: 'POST', body: { accion: 'tomar' } }); } catch (err) { _toast(err.message, 'error'); }
+        _verVista('pc');
+        break;
       case 'acc-dialogo': if (det && PC()) PC().dialogoPagina(det.id, b.dataset.v); break;
       case 'deleg-ir': _irATerminal(b.dataset.pid, b.dataset.tid); break;
-      case 'conv-chat': { S.vista = 'chat'; const ta = S.main && $('#agv-ta', S.main); if (ta) ta.focus(); else _pintarMain(); break; }
-      case 'conv-pedido': _verChatMensaje(b.dataset.mid); break;
       default: break;
     }
   }
@@ -1299,7 +1367,11 @@
       const id = Number(el.dataset.id);
       const eq = (S.det.equipo || []).map(Number).filter((x) => x !== id).concat(el.checked ? [id] : []);
       await _patch({ equipo: eq });
-    } else if (el.dataset.a === 'sw-pc') { await _patch({ computadora: el.checked }); if (PC()) PC().cargar(S.det.id).then(_pintarDock); }
+    } else if (el.dataset.a === 'toca') { if (await _patch({ toca: el.value })) _pintarMain(); }
+    else if (el.dataset.a === 'toca-proy') {
+      const id = Number(el.dataset.id);
+      if (await _patch({ proyectos: (S.det.proyectos || []).map(Number).filter((x) => x !== id).concat(el.checked ? [id] : []) })) _pintarMain();
+    }
     else if (el.dataset.a && el.dataset.a.startsWith('rut-') && RUT()) RUT().accion(el, S.det);
     else if (el.id === 'agaj-proy') { if (await _patch({ project_id: el.value || null })) _pintarMain(); }
     else if (el.id === 'agaj-nombre') {
@@ -1327,7 +1399,7 @@
   function _hayFlotante() { return !!document.querySelector('.dialog-scrim, .menu, .popover'); }
   function _onKeyDoc(e) {
     if (!S.abierto || !S.det || !S.main || S.main.hidden) return;
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !_hayFlotante() && S.vista === 'chat') {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !_hayFlotante() && _enChat()) {
       const card = S.main.querySelector('.agv-ap:not(.enviando)');
       if (card) {
         e.preventDefault();
@@ -1336,8 +1408,8 @@
       }
       return;
     }
-    if (e.key === 'Escape' && S.vista === 'ajustes' && !_hayFlotante()) { e.preventDefault(); S.vista = 'chat'; _pintarMain(); _crumb(); return; }
-    if (e.key === '/' && S.vista === 'chat' && !e.ctrlKey && !e.metaKey && !e.altKey && !_hayFlotante()) {
+    if (e.key === 'Escape' && S.vista === 'ajustes' && !_hayFlotante()) { e.preventDefault(); _salirDeAjustes(); return; }
+    if (e.key === '/' && _enChat() && !e.ctrlKey && !e.metaKey && !e.altKey && !_hayFlotante()) {
       const tag = (document.activeElement && document.activeElement.tagName) || '';
       if (/INPUT|TEXTAREA|SELECT/.test(tag) || (document.activeElement && document.activeElement.isContentEditable)) return;
       if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.xterm')) return;
@@ -1349,7 +1421,7 @@
   // ── Eventos del server (WS del workspace) ───────────────────────
   let _debLista = null;
   function _listaPronto() { clearTimeout(_debLista); _debLista = setTimeout(refrescarLista, 250); }
-  const _viendo = (id) => S.abierto && S.sel === Number(id) && S.vista === 'chat' && document.visibilityState !== 'hidden';
+  const _viendo = (id) => S.abierto && S.sel === Number(id) && _enChat() && document.visibilityState !== 'hidden';
 
   function _reemplazarMensaje(det, m) {
     if (!det || !m) return;
@@ -1372,15 +1444,15 @@
     if (!d || !TIPOS_WS.has(d.type)) return false;
     const id = d.agente_id;
     const det = S.det && S.det.id === id ? S.det : null;
-    const chat = det && S.abierto && S.vista === 'chat';
+    const chat = det && S.abierto && _enChat();
     switch (d.type) {
       case 'agente_turno':
         if (det) {
           det.turno = d.turno;
-          if (chat) _pintarVivo();
+          if (chat) { _pintarVivo(); if (PC()) PC().pintar(det); }
           _pintarBoton();
           const usa = d.turno && (d.turno.pasos || []).some((p) => p.tipo === 'navegador' || p.tipo === 'escritorio');
-          if (usa && PC()) PC().cargarPronto(id).then(() => { if (S.det && S.det.id === id) { _pintarEsquina(); _pintarDock(); } });
+          if (usa && PC()) PC().cargarPronto(id).then(() => { if (S.det && S.det.id === id) { S.det.computadora = Object.assign({}, S.det.computadora, { prendida: true }); _pintarEsquina(); _pintarDockPronto(); } });
         }
         break;
       case 'agente_mensaje': {
@@ -1396,9 +1468,7 @@
             if (chat) _pintarCola();
           }
           if (chat) { _pintarTr(m.rol === 'yo'); if (m.rol !== 'yo' && m.rol !== 'rutina') _marcarLeido(id, true); }
-          if (S.tabPanel === 'actividad') _pintarDockPronto();
         }
-        if (det && m.rol === 'agente' && PC()) PC().cargarPronto(id).then(() => { if (S.det && S.det.id === id) _pintarEsquina(); });
         if ((m.rol === 'agente' || (m.rol === 'aviso' && me.tipo === 'delegacion')) && !_viendo(id)) _avisar(id, m);
         _listaPronto();
         break;
@@ -1478,21 +1548,15 @@
         if (det) _api(`/api/bots/${id}`).then((x) => { det.memoria = x.memoria; if (S.abierto) _pintarDock(); }).catch(() => {});
         break;
       case 'agente_control':
-      case 'pantalla_en_uso':
-      case 'pantalla_parada':
       case 'computadora_partes':
-        if (d.type === 'pantalla_en_uso') {
-          for (const a of S.agentes) a.pantalla_en_uso = d.agente_id != null && a.id === d.agente_id;
-          if (S.det) S.det.pantalla_en_uso = d.agente_id != null && S.det.id === d.agente_id;
-          _pintarEsquina();
-        }
+        if (det && d.type === 'agente_control') det.computadora = Object.assign({}, det.computadora, { control: d.quien });
         if (PC()) PC().evento(d);
         if (S.det && PC()) PC().cargarPronto(S.det.id).then(() => { _pintarEsquina(); _pintarDock(); });
         break;
       case 'rutinas_cambio':
       case 'rutina_ejecucion':
       case 'conexion_estado':
-        if (RUT()) RUT().evento(d).then((cambio) => { if (cambio && S.det) { _pintarDock(); if (S.vista === 'chat') _pintarTr(); } });
+        if (RUT()) RUT().evento(d).then((cambio) => { if (cambio && S.det) { _pintarDock(); if (_enChat()) _pintarTr(); } });
         if (d.type !== 'conexion_estado') _proximasPronto();
         break;
       case 'agente_vigilancia':
@@ -1548,14 +1612,20 @@
   function init() {
     if (S.iniciado) return;
     S.iniciado = true;
-    S.tabPanel = _leer(LS_TAB, 'actividad') === 'memoria' ? 'memoria' : 'actividad';
     document.addEventListener('keydown', _onKeyDoc);
     // ⚙ → Modelos conectó o quitó una compañía: la próxima vez se vuelve a pedir la lista.
     global.addEventListener('jw-modelos', () => { if (S.modelos && S.modelos.estado !== 'cargando') S.modelos.viejo = true; });
     // Contexto para los módulos de rutinas y computadora.
     const ctx = {
       api: _api, t, avatar: _avatar, irA: _irA, agente: _ag, det: () => S.det, toast: _toast,
-      repintar: () => { _pintarDock(); if (S.vista === 'chat') _pintarTr(); },
+      repintar: () => { _pintarDock(); if (_enChat()) _pintarTr(); },
+      // Mirarla la prende (y se apaga sola): el punto de «Computadora» y el panel lo cuentan.
+      computadora: (id, prendida) => {
+        if (!S.det || S.det.id !== id) return;
+        S.det.computadora = Object.assign({}, S.det.computadora, { prendida });
+        _pintarEsquina();
+        PC().cargar(id).then(_pintarDockPronto);
+      },
       enviar: (txt) => _enviar(txt), verMensaje: _verChatMensaje, irTerminal: _irATerminal,
       agentes: () => S.agentes,
     };

@@ -597,6 +597,11 @@ def _reexec():
         _voice.matar_worker_stt_para_reexec()
     except Exception:
         pass
+    try:
+        from plotspace.core import agentes_escritorio as _esc
+        _esc.cerrar_para_reexec()          # las computadoras de los agentes
+    except Exception:
+        pass
     # El libro de provenance del enjambre vive en memoria y el execv se la lleva
     # entera: sin este volcado, actualizar apagaba TODOS los íconos de vínculo de
     # las cards y el overlay se quedaba sin grupo, aunque los agentes siguieran
