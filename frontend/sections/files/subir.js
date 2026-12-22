@@ -18,9 +18,8 @@
   /** items: [{file, rel}] · zips: [File] → [paths that arrived]. Says how it went. */
   async function _subir(pid, dir, items, zips) {
     const q = dir ? `?target_dir=${encodeURIComponent(dir)}` : '';
-    const subidos = [];
-    const no = [];
-    const sumar = (d) => { subidos.push(...(d.subidos || [])); no.push(...(d.rechazados || [])); };
+    const subidos = [], no = [], pisados = [];
+    const sumar = (d) => { subidos.push(...(d.subidos || [])); no.push(...(d.rechazados || [])); pisados.push(...(d.reemplazados || [])); };
     items = items.filter((x) => x.rel && !ignorada(x.rel));
     try {
       for (let i = 0; i < items.length; i += TANDA) {
@@ -31,13 +30,30 @@
       for (const z of zips) { const f = new FormData(); f.append('file', z); sumar(await _mandar(pid, `upload-zip${q}`, f)); }
     } catch (e) { global.toast?.(e.message, 'error'); }
     const n = subidos.length;
-    if (n) global.toast?.(n === 1 ? T('Se agregó 1 archivo') : T('Se agregaron {n} archivos', { n }), 'success');
+    if (n > pisados.length) global.toast?.(n - pisados.length === 1 ? T('Se agregó 1 archivo') : T('Se agregaron {n} archivos', { n: n - pisados.length }), 'success');
+    if (pisados.length) {
+      global.toast?.(pisados.length === 1 ? T('Reemplazaste «{n}»', { n: pisados[0].archivo }) : T('Reemplazaste {n} archivos', { n: pisados.length }), 'info', 12000,
+        { accion: { texto: T('Deshacer'), alHacer: () => _volver(pid, pisados) } });
+    }
     if (no.length) {
       const { archivo: a, motivo: m } = no[0];
       global.toast?.(no.length === 1 ? T('No se agregó {a}: {m}.', { a, m }) : T('No se agregaron {n} archivos. {a}: {m}.', { n: no.length, a, m }), 'warning', 8000);
     }
     if (!n && !no.length && !items.length && !zips.length) global.toast?.(T('No había archivos para agregar'), 'info');
     return subidos;
+  }
+
+  /** The files that were there before come back; the uploaded ones go to the bin. */
+  async function _volver(pid, pisados) {
+    const base = `/api/projects/${encodeURIComponent(pid)}/files`;
+    try {
+      for (const x of pisados) {
+        await fetch(`${base}?path=${encodeURIComponent(x.archivo)}`, { method: 'DELETE' });
+        const r = await fetch(`${base}/restaurar`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: x.deshacer }) });
+        if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail || T('No se pudo subir'));
+      }
+      global.JarvisArchivos?.recargarGit?.();
+    } catch (e) { global.toast?.(String(e.message || e), 'error'); }
   }
 
   /** The system's picker. tipo: 'archivos' | 'carpeta' | 'zip'. */

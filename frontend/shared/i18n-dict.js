@@ -324,6 +324,8 @@
     "No se pudo subir": "Couldn't upload",
     "Se agregó 1 archivo": "1 file added",
     "Se agregaron {n} archivos": "{n} files added",
+    "Reemplazaste «{n}»": "You replaced “{n}”",
+    "Reemplazaste {n} archivos": "You replaced {n} files",
     
     "No se agregó {a}: {m}.": "{a} wasn't added: {m}.", "No se agregaron {n} archivos. {a}: {m}.": "{n} files weren't added. {a}: {m}.",
     "No había archivos para agregar": "There were no files to add",

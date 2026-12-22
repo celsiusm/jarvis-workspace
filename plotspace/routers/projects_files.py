@@ -14,7 +14,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
-from plotspace.core import datadir, escritura, git_estado, gitutil, publicar, texto_archivo
+from plotspace.core import datadir, escritura, git_estado, gitutil, papelera, publicar, texto_archivo
 from plotspace.core.idioma_ui import L
 
 
@@ -521,6 +521,29 @@ MAX_UNZIP_TOTAL = 200 * 1024 * 1024
 _ZIP_CHUNK = 1024 * 1024
 
 
+def _escribir_subido(project_id: int, base: str, dest: str, contenido: bytes, queda_lugar: bool) -> Optional[str]:
+    """Blocking. Writes an uploaded file; another one that was there goes to the bin → its
+    id there ('' = it was the same, None = there was none). FileExistsError when it can't be kept."""
+    if os.path.lexists(dest):
+        if os.path.isdir(dest) or not queda_lugar:
+            raise FileExistsError(dest)
+        with open(dest, 'rb') as f:
+            if f.read() == contenido:
+                return ''
+    ident = papelera.tirar(project_id, base, os.path.relpath(dest, base)) if os.path.lexists(dest) else None
+    try:
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, 'wb') as out:
+            out.write(contenido)
+    except OSError:
+        if ident:
+            if os.path.lexists(dest):
+                os.remove(dest)
+            papelera.restaurar(ident, dest)
+        raise
+    return ident
+
+
 @router.post("/{project_id}/files/upload")
 async def subir_archivos(
     project_id: int,
@@ -544,6 +567,7 @@ async def subir_archivos(
                             detail=L(f'Son demasiados archivos (más de {MAX_UPLOAD_FILES})', f'Too many files (over {MAX_UPLOAD_FILES})'))
 
     subidos = []
+    reemplazados = []
     rechazados = []
     total_bytes = 0
     for i, f in enumerate(files):
@@ -589,17 +613,23 @@ async def subir_archivos(
             rechazados.append({'archivo': rel, 'motivo': L('ese lugar está protegido', 'that place is protected')})
             continue
 
+        rel_final = os.path.relpath(dest, base).replace('\\', '/')
         try:
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with open(dest, 'wb') as out:
-                out.write(contenido)
-            rel_final = os.path.relpath(dest, base).replace('\\', '/')
-            subidos.append(rel_final)
+            ident = await asyncio.to_thread(_escribir_subido, project_id, base, dest, contenido, len(reemplazados) < papelera.MAX // 2)
+        except FileExistsError:
+            rechazados.append({'archivo': rel, 'motivo': L('ya hay algo con ese nombre', 'something with that name is already there')})
+            continue
+        except OSError as e:
+            print(f'[files] subir {dest}: {e}')
+            rechazados.append({'archivo': rel, 'motivo': L('no se pudo escribir', "it couldn't be written")})
+            continue
+        subidos.append(rel_final)
+        if ident:
+            reemplazados.append({'archivo': rel_final, 'deshacer': ident})
+        elif ident is None:
             _marcar_creado(project_id, rel_final)
-        except Exception as e:
-            rechazados.append({'archivo': rel, 'motivo': L(f'no se pudo escribir: {e}', f"couldn't be written: {e}")})
 
-    return {'ok': True, 'subidos': subidos, 'rechazados': rechazados}
+    return {'ok': True, 'subidos': subidos, 'reemplazados': reemplazados, 'rechazados': rechazados}
 
 
 def _nombre_carpeta_zip(filename: str) -> str:
