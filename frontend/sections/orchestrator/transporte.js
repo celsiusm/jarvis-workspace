@@ -262,4 +262,14 @@
   global._orchOnStop = () => _enCurso?.abort();
   global._orchOnNueva = nueva;
   global._orchGetFiles = _archivos;
+
+  // ── What reaches the chat by itself (shell/eventos.js) ─────────────
+  const _avisar = (texto) => { agregar('jarvis', texto); global.JarvisDock?.notify?.('jarvis', 1); };
+  global.JarvisEventos?.on('orquestador_mensaje', (d) => _avisar(d.message));
+  // The terminals Jarvis opened report back: one line when they finish, get stuck or fail.
+  global.JarvisEventos?.on('task_event', (d) => {
+    if (d.origen !== 'jarvis' || d.terminal_id == null) return;
+    const frase = d.event === 'TASK_DONE' ? '{n} terminó su tarea.' : d.event === 'TASK_BLOCKED' ? '{n} se trabó: {m}' : '{n} tuvo un error: {m}';
+    _avisar(t(frase).replace('{n}', () => d.terminal_nombre || `#${d.terminal_id}`).replace('{m}', () => String(d.motivo || '').trim() || '—'));
+  });
 })(window);

@@ -74,7 +74,6 @@ function _primerArchivoDelArbol(nodes) {
   return null;
 }
 
-let eventsWs      = null;
 
 // (El estado de los paneles vive en window.JarvisDock. El editor de código es el
 // deslizante — window.JarvisSlideEditor.)
@@ -117,282 +116,6 @@ window.JarvisVozHost = {
     nombre: () => document.getElementById('jw-crumb-ag-t')?.textContent.trim() || _sbT('El agente'),
   },
 };
-
-// ─── WebSocket de eventos ─────────────────────────────────────────────────────
-
-let _wsIntentos    = 0;      // # de reintentos (backoff exponencial del WS)
-let _bootIdServer = null;    // boot_id del server al cargar la página (FE Watch)
-let _wsAvisoTope = false;   // ya avisamos del tope global (1013) en esta ráfaga
-// Eventos WS que cambian el estado de algún agente → la barra lateral
-// (Bandeja / Recientes / Agentes) se refresca al instante.
-const _EVENTOS_AGENTES = new Set([
-  'agente_termino', 'agente_espera', 'agente_trabajando', 'task_event',
-  'cuenta_rotada', 'limite_sin_cuenta', 'agente_no_siguio', 'dev_server_detectado', 'dev_server_caido',
-  'live_update', 'agentes_update',
-]);
-
-function conectarEventosWs() {
-  if (eventsWs) {
-    // Soltar los handlers ANTES de cerrar: si no, el onclose del socket viejo
-    // corre async tras el cambio de proyecto → pinta "Reconectando…" con el
-    // nuevo ya abierto, infla el backoff, sondea /api/health y agenda un
-    // reconnect que puede voltear al socket nuevo.
-    const viejo = eventsWs;
-    viejo.onopen = viejo.onmessage = viejo.onerror = viejo.onclose = null;
-    try { viejo.close(); } catch (_) {}
-    eventsWs = null;
-  }
-
-  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/events/${projectId}`;
-  eventsWs  = new WebSocket(url);
-
-  eventsWs.onopen = () => {
-    _wsIntentos = 0;
-    window.WsStatus?.set?.('conectado');
-  };
-
-  eventsWs.onmessage = e => {
-    let data;
-    try { data = JSON.parse(e.data); } catch { return; }
-    // Persistent agents: their events belong to the agents module (the sidebar
-    // rows follow its `jw-agentes` window event — contract shell ⇄ agentes).
-    if (window.JarvisAgentes?.TIPOS_WS?.has(data.type)) { window.JarvisAgentes.evento(data); return; }
-
-    // FE Watch — UN solo camino de reload autorizado (pedido del usuario 2026-07-03):
-    // - 'hola' trae el boot_id del server; si cambió desde que cargó la página,
-    //   el server se reinició (camino autorizado: el botón Actualizar) → recargar.
-    // - Las ediciones de frontend SIN commit NO recargan la vista (parpadeaba el
-    //   workspace mientras el enjambre iteraba). El único disparador de reload por
-    //   CÓDIGO es el banner "Actualizar ahora", que se basa en COMMITS.
-    if (data.type === 'hola') {
-      if (_bootIdServer && data.boot_id !== _bootIdServer) {
-        // El server se reinició. NO recargar de una: esperar a que reconcilie las
-        // sesiones tmux (/api/system/ready) ANTES de recargar. Si no, la página
-        // fresca re-attachea las N terminales contra un tmux todavía arrancando →
-        // seeds vacíos/tardíos → cards negras + scroll muerto (bug del update).
-        // recargarCuandoListo pone recargando=true (que ninguna terminal auto-
-        // reintente en paralelo con el reload — doble re-attach, auditoría
-        // 2026-07-02). Si no se puede esperar, reload directo.
-        Promise.resolve(window.JarvisUpdater.recargarCuandoListo()).catch(() => location.reload());
-        return;
-      }
-      _bootIdServer = data.boot_id;
-      return;
-    }
-    // 'codigo_commiteado' = fe_watch detectó un commit nuevo. Un commit NO es
-    // "tarea terminada": los agentes commitean MUCHAS veces mientras trabajan (uno
-    // por archivo/subtarea), así que sonar la campanita acá la disparaba una y otra
-    // vez a mitad de tarea. Pedido del usuario (2026-07-04): que suene SOLO cuando el
-    // agente terminó DE VERDAD todo. Por eso acá NO suena — la campanita "terminé"
-    // queda a cargo de `agente_termino` (quietud real del pane, agent_watch) y del
-    // TASK_DONE del protocolo. Este evento solo re-chequea el banner "Actualizar
-    // ahora" (que SÍ se basa en commits).
-    if (data.type === 'codigo_commiteado' || data.type === 'actualizacion_disponible') {
-      // actualizacion_disponible = fe_watch found new commits upstream (public install).
-      window.JarvisUpdater?.chequear?.();
-      return;
-    }
-    // Cualquier cambio de estado de un agente refresca la barra lateral.
-    if (_EVENTOS_AGENTES.has(data.type)) {
-      _pingSidebar();   // Bandeja / Recientes / Agentes al instante (el poll de 4 s es la red)
-    }
-
-    if (data.type === 'task_event') {
-      // The Jarvis chat follows up on the agents IT launched (origen 'jarvis'):
-      // one line per closure, with the reason when it got stuck. (It used to stay
-      // silent «because the Tasks monitor shows it» — that monitor is gone.)
-      if (data.origen === 'jarvis' && data.terminal_id != null) {
-        const n = data.terminal_nombre || `#${data.terminal_id}`;
-        const m = String(data.motivo || '').trim() || '—';
-        const plantilla = data.event === 'TASK_DONE' ? '{n} terminó su tarea.'
-          : data.event === 'TASK_BLOCKED' ? '{n} se trabó: {m}' : '{n} tuvo un error: {m}';
-        window.JarvisChat.agregar('jarvis', _sbT(plantilla).replace('{n}', () => n).replace('{m}', () => m));
-        window.JarvisDock?.notify?.('jarvis', 1);
-      }
-      // Sonido de notificación: el agente avisa que terminó (o que necesita atención).
-      if (data.event === 'TASK_DONE') window.JarvisSonido?.termino(data.terminal_id);
-      else window.JarvisSonido?.evento(data.event);
-      if (data.terminal_id != null) {
-        if (data.event === 'TASK_DONE') window.JarvisDock?.notify?.('review', 1);
-        _marcarAviso(data.terminal_id, data.event === 'TASK_DONE' ? 'fin' : 'error', data.event);
-      }
-    } else if (data.type === 'terminal_creada') {
-      // Una terminal nacida fuera del chat de Jarvis (un Agente le pasó una
-      // tarea, core/agentes_delegar): su card aparece ya, sin F5.
-      const t = data.terminal;
-      if (t && String(data.project_id) === String(projectId)
-          && !document.getElementById(`terminal-card-${t.id}`)) {
-        agregarTarjetaTerminal(t);
-        actualizarVista();
-      }
-    } else if (data.type === 'projects_update') {
-      // La lista de proyectos cambió en el server (creado por CLI/API/otro
-      // cliente/el orquestador): refrescar el sidebar en vivo, sin F5.
-      cargarSidebar();
-    } else if (data.type === 'orquestador_mensaje') {
-      // Mensajes intermedios del orquestador — solo chat, sin TTS
-      window.JarvisChat.agregar('jarvis', data.message);
-      window.JarvisDock?.notify?.('jarvis', 1);
-    } else if (data.type === 'dev_server_detectado' || data.type === 'dev_server_caido' || data.type === 'servicios_cambio') {
-      // Un server apareció, cayó o cambió de estado. Nunca abre nada solo: lo
-      // cuenta el chip de Servicios. Si su página ya estaba abierta en el
-      // navegador, se recarga (el agente lo reinició para mostrar un cambio).
-      if (data.type === 'dev_server_detectado') window.WebPreview?.refrescarSiExiste?.(data.url);
-      window.JarvisServicios?.refrescar?.();
-    } else if (data.type === 'terminal_renombrada') {
-      window.JarvisTarjetas?.renombrada?.(data.terminal_id, data.nombre);
-    } else if (data.type === 'terminal_tarea') {
-      window.QuickPicker?.avisoTarea?.(data);     // la tarea con la que nació una terminal
-    } else if (data.type === 'agente_termino') {
-      // agent_watch (heurística server-side, ~4s): el agente terminó DE VERDAD su
-      // trabajo — venía cambiando el pane y quedó quieto, sin prompt de pregunta
-      // (mientras trabaja el spinner del CLI redibuja cada ~1s, así que esto NO
-      // salta entre commits ni en pausas de pensamiento). Esta es LA señal de
-      // "terminó todo", no el commit. Acorde ascendente.
-      _trabWs.delete(String(data.terminal_id));
-      window.JarvisSonido?.termino(data.terminal_id);
-      _marcarAviso(data.terminal_id, 'fin', 'agente_termino');
-      window.JarvisNotify?.avisar?.({ tipo: 'termino', nombre: _nombreTerm(data.terminal_id), sonidoOn: window.JarvisSonido?.get() });
-      // ¿Era el último agente ocupado? El banner del updater puede aparecer.
-      window.JarvisUpdater?.chequear?.();
-      _pingTitulos();   // el título cambió → refrescar YA, sin esperar el poll
-    } else if (data.type === 'agente_espera') {
-      // El agente quedó esperando una respuesta del usuario (prompt y/n,
-      // permiso) — mismas notas graves de atención que TASK_BLOCKED.
-      _trabWs.delete(String(data.terminal_id));
-      window.JarvisSonido?.evento('TASK_BLOCKED');
-      _marcarAviso(data.terminal_id, 'espera', 'agente_espera');
-      window.JarvisNotify?.avisar?.({ tipo: 'espera', nombre: _nombreTerm(data.terminal_id), sonidoOn: window.JarvisSonido?.get() });
-      _pingTitulos();
-    } else if (data.type === 'limite_sin_cuenta') {
-      // agent_watch vio la firma de rate-limit y NO hay otra cuenta sana del
-      // CLI a la que rotar: el agente queda parado hasta que el usuario haga
-      // algo (esperar el reset o sumar una cuenta en ⚙→Cuentas). Antes nadie
-      // escuchaba este evento y el agente quedaba mudo.
-      window.JarvisSonido?.evento('TASK_BLOCKED');
-      _marcarAviso(data.terminal_id, 'espera', 'agente_espera');
-      toast(_sbT('{n} llegó al límite de uso y no hay otra cuenta de {cli} para rotar. Sumá una en Ajustes → Cuentas o esperá el reset.')
-        .replace('{n}', _nombreTerm(data.terminal_id) || `Terminal ${data.terminal_id}`)
-        .replace('{cli}', data.tipo_ia || 'CLI'), 'warning', 9000);
-    } else if (data.type === 'cuenta_rotada') {
-      // Auto-rotación: el agente llegó al límite y se pasó solo a otra cuenta.
-      // Con «seguir solo» (⚙ → Cuentas y uso) Jarvis además le escribe que siga.
-      toast(_sbT(data.seguira
-        ? '{n} llegó al límite de uso: rotado de {de} a {a}. Sigue solo con la cuenta nueva.'
-        : '{n} llegó al límite de uso: rotado de {de} a {a}.')
-        .replace('{n}', _nombreTerm(data.terminal_id) || `Terminal ${data.terminal_id}`)
-        .replace('{de}', data.de_label || '?').replace('{a}', data.a_label || '?'), 'info', 6000);
-    } else if (data.type === 'agente_no_siguio') {
-      // «Seguir solo» no pudo escribirle (un menú en pantalla, el CLI caído…).
-      _marcarAviso(data.terminal_id, 'espera', 'agente_espera');
-      toast(_sbT('{n} cambió de cuenta pero no pudo seguir solo: {m}. Escribile vos.')
-        .replace('{n}', _nombreTerm(data.terminal_id) || `Terminal ${data.terminal_id}`)
-        .replace('{m}', data.motivo || '?'), 'warning', 9000);
-    } else if (data.type === 'agente_trabajando') {
-      // El agente retomó actividad: el aura vieja ya no informa nada.
-      _trabWs.set(String(data.terminal_id), { noDesde: 0 });
-      window.TerminalAura?.apagar?.(data.terminal_id);
-      window.JarvisTarjetas?.evento?.(data.terminal_id, '');   // el poll de /api/agentes la reconcilia por nivel
-      // Y si el banner de update estaba visible, se esconde al toque.
-      window.JarvisUpdater?.chequear?.();
-      _pingTitulos();
-    } else if (data.type === 'proyecto_atencion') {
-      // Un agente de OTRO proyecto te necesita (core/atencion.py, global). En el
-      // proyecto que mirás ya avisaron sus propios eventos (sonido + aura).
-      const pidA = String(data.project_id);
-      const lista = (_sbAtencionRaw[pidA] || []).filter(x => String(x.terminal_id) !== String(data.terminal_id));
-      _sbAtencionRaw[pidA] = [...lista, data];
-      _sbAplicarAtencion();
-      if (window.JarvisAtencion?.debeAvisar(data, projectId)) {
-        const frase = window.JarvisAtencion.frase(data, _sbT);
-        const ir = () => cambiarProyecto(data.project_id);
-        window.JarvisSonido?.evento(data.motivo === 'error' ? 'TASK_ERROR' : 'TASK_BLOCKED');
-        toast(`${data.project_nombre ? data.project_nombre + ' · ' : ''}${frase}`, 'warning', 10000,
-          { accion: { texto: _sbT('Ir'), alHacer: ir } });
-        window.JarvisNotify?.avisar?.({ tipo: data.motivo, nombre: data.terminal_nombre,
-          proyecto: data.project_nombre, sonidoOn: window.JarvisSonido?.get(), alHacer: ir });
-      }
-    } else if (data.type === 'voz_motor') {
-      // Terminó de bajar el motor de voz que pediste (Configuración → Voz).
-      if (data.ok) toast(_sbT('La voz está lista: mantené {k} y hablá.').replace('{k}', () => window.JarvisControls.label('mic-ptt')), 'success', 9000);
-      else toast(data.error, 'error', 12000);
-    } else if (data.type === 'proyecto_trabajo') {
-      // Anillo VERDE del orbe en la franja: ON mientras el workspace tenga
-      // agentes trabajando, OFF al terminar. Señal GLOBAL (agent_watch) → aplica
-      // a CUALQUIER proyecto, no solo al activo.
-      _sbAplicarTrabajo(data.project_id, data.trabajando);
-    } else if (data.type === 'mailbox_aviso') {
-      // Otro agente le dejó un mensaje a ESTA terminal (mailbox 1-a-1) → aura
-      // sutil en su card, sin sonido (es un "tenés mensaje", no una alarma).
-      _marcarAviso(data.terminal_id, 'mensaje', 'mailbox_aviso');
-    } else if (data.type === 'sistema_huerfanos') {
-      // Janitor (post-mortem segfault tmux 2026-07-02): procesos huérfanos
-      // pesados de los proyectos quemando CPU sin terminal. No se matan solos
-      // (pueden ser legítimos): se avisa para que el usuario decida.
-      const n = (data.procesos || []).length;
-      toast(_sbT('⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Revisalos con ps.').replace('{n}', n),
-            'warning', 9000);
-    } else if (data.type === 'cuenta_agregada') {
-      // Configuración → Cuentas: el watcher detectó la cuenta nueva tras el login.
-      toast(_sbT('✓ Cuenta agregada: {label}').replace('{label}', data.label || data.email || data.tipo), 'success');
-      window.JarvisSettings?.onCuentaAgregada?.(data);
-      window.JarvisSettings?.refrescar?.('cuentas');
-    } else if (data.type === 'cuenta_watch_timeout') {
-      // Venció la ventana de login sin detectar cuenta nueva (el usuario abandonó).
-      window.JarvisSettings?.refrescar?.('cuentas');
-    } else if (data.type === 'cuentas_update') {
-      // Cambió el estado de cuentas en otro cliente/acción: refrescar si está abierto.
-      window.JarvisSettings?.refrescar?.('cuentas');
-    }
-  };
-
-  eventsWs.onerror  = () => { window.WsStatus?.set?.('caido'); };
-  eventsWs.onclose  = (event) => {
-    window.WsStatus?.set?.('reconectando');
-    // ¿El server murió de verdad? (p.ej. un agente lo reinició) → el updater
-    // prueba /api/health y, si no responde, muestra el aviso "Un agente está
-    // actualizando algo" y recarga sola cuando el server vuelve.
-    window.JarvisUpdater?.avisarPosibleCaida?.();
-    // 1013 = el server llegó al tope global de WS (demasiadas conexiones): no es
-    // una caída, es saturación → reintentar al toque no libera presión. Esperamos
-    // largo (30s) y avisamos al usuario que cierre pestañas, una sola vez por ráfaga.
-    if (event && event.code === 1013) {
-      if (!_wsAvisoTope) {
-        _wsAvisoTope = true;
-        toast(_sbT('Demasiadas conexiones abiertas: cerrá alguna pestaña.'), 'info');
-      }
-      setTimeout(() => { if (eventsWs && eventsWs.readyState !== WebSocket.OPEN) conectarEventosWs(); }, 30000);
-      return;
-    }
-    _wsAvisoTope = false;
-    // Backoff exponencial (3→6→12→24s, cap 30) en vez de 3s fijo.
-    const delay = window.WsStatus?._pure?.proximoDelay?.(_wsIntentos++) ?? 3000;
-    setTimeout(() => { if (eventsWs && eventsWs.readyState !== WebSocket.OPEN) conectarEventosWs(); }, delay);
-  };
-}
-
-// Something happened in a terminal you may not be looking at: the mark stays until
-// you go there (TerminalAura) and the header says WHAT, in words (JarvisTarjetas):
-// 'espera' (needs you) · 'fin' · 'mensaje' (from another agent) · 'error'.
-function _marcarAviso(tid, tipo, evento) {
-  window.TerminalAura?.notificar?.(evento, tid);
-  window.JarvisTarjetas?.evento?.(tid, tipo);
-}
-
-// Al VOLVER a visible: si el WS de eventos quedó CERRADO durante el idle, se
-// reconecta AL TOQUE. Sin esto, el reintento vive en un setTimeout de backoff
-// que Chrome throttlea a 1/min en pestañas ocultas — al volver podías esperar
-// hasta 30s sin eventos globales (auras, live, títulos) con la app "muda".
-// CONNECTING/OPEN/CLOSING no se tocan: churn cero en el caso sano.
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
-    if (eventsWs && eventsWs.readyState === WebSocket.CLOSED) {
-      _wsIntentos = 0;
-      conectarEventosWs();
-    }
-  });
-}
 
 // ─── Inicialización ───────────────────────────────────────────────
 
@@ -491,7 +214,7 @@ async function inicializar() {
     }
 
     // Conectar canal de eventos en tiempo real
-    conectarEventosWs();
+    window.JarvisEventos.conectar(projectId);
 
     // «Nueva terminal» (Ctrl+\ — configurable)
     window.QuickPicker?.init({ onPick: _quickCrearTerminal });
@@ -1467,7 +1190,7 @@ async function cambiarProyecto(nuevoId) {
   window.JarvisChat.restaurar();
 
   // Reconectar canal de eventos al nuevo proyecto
-  conectarEventosWs();
+  window.JarvisEventos.conectar(projectId);
 
   // 4. Cargar el nuevo proyecto
   try {
@@ -1567,7 +1290,7 @@ window.addEventListener('popstate', async e => {
     window.JarvisChat.restaurar();
     // El canal /ws/events es POR proyecto: sin re-suscribir, tras Atrás/Adelante
     // seguían llegando los eventos del proyecto anterior (chat, sonidos, links).
-    conectarEventosWs();
+    window.JarvisEventos.conectar(projectId);
     try {
       await cargarProyecto();
     } catch (err) {
@@ -1581,9 +1304,6 @@ window.addEventListener('popstate', async e => {
 
 // (Las terminales: su card en sections/terminals/terminal-tarjeta.js, Mosaico y
 //  Foco en terminal-vista.js, la grilla en terminal-layout.js.)
-
-// Nombre visible de una terminal (para los avisos del sistema).
-const _nombreTerm = (id) => window.JarvisTarjetas?.nombre?.(id) || `Terminal ${id}`;
 
 // ─── Live levels: titles, working state, rings, counts — ONE poll ──────
 // Claude Code (y toda CLI que publique OSC title) escribe en el título del
@@ -1622,10 +1342,26 @@ function _aplicarNivelesVivos(agentes) {
   window.JarvisSidebar?.pintarTerminales?.();   // the nested rows show the same live titles
 }
 window.addEventListener('jw-agentes-vivos', (e) => _aplicarNivelesVivos(e.detail?.agentes || []));
-// A WS agent event → the ONE poll right away (debounced), not three fetches.
-function _pingTitulos() { _pingSidebar(); }
-let _sidebarDeb = 0;
-function _pingSidebar() { clearTimeout(_sidebarDeb); _sidebarDeb = setTimeout(() => window.JarvisSidebar?.refrescar?.(), 300); }
+const _on = window.JarvisEventos.on;
+_on('agente_trabajando', (d) => _trabWs.set(String(d.terminal_id), { noDesde: 0 }));
+for (const x of ['agente_termino', 'agente_espera']) _on(x, (d) => _trabWs.delete(String(d.terminal_id)));
+_on('projects_update', () => cargarSidebar());
+_on('proyecto_trabajo', (d) => _sbAplicarTrabajo(d.project_id, d.trabajando));
+// An agent of ANOTHER project needs you (in this one its own events already told).
+_on('proyecto_atencion', (data) => {
+  const pidA = String(data.project_id);
+  const lista = (_sbAtencionRaw[pidA] || []).filter(x => String(x.terminal_id) !== String(data.terminal_id));
+  _sbAtencionRaw[pidA] = [...lista, data];
+  _sbAplicarAtencion();
+  if (!window.JarvisAtencion?.debeAvisar(data, projectId)) return;
+  const frase = window.JarvisAtencion.frase(data, _sbT);
+  const ir = () => cambiarProyecto(data.project_id);
+  window.JarvisSonido?.evento(data.motivo === 'error' ? 'TASK_ERROR' : 'TASK_BLOCKED');
+  toast(`${data.project_nombre ? data.project_nombre + ' · ' : ''}${frase}`, 'warning', 10000,
+    { accion: { texto: _sbT('Ir'), alHacer: ir } });
+  window.JarvisNotify?.avisar?.({ tipo: data.motivo, nombre: data.terminal_nombre,
+    proyecto: data.project_nombre, sonidoOn: window.JarvisSonido?.get(), alHacer: ir });
+});
 
 // ─── Nuevo proyecto · Nueva terminal ──────────────────────────────────
 // «Nuevo proyecto» (Ctrl+T, el + de Proyectos, la bienvenida) = buscar la
