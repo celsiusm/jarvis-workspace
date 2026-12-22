@@ -44,7 +44,7 @@
       publicar: !!((e.n || 0) + (e.subir || 0)) || !!e.trabajo || !!e.nuevo,
       resumen: peor ? peor.resumen : '',
       traer: e.traer || 0, mezclado: !!e.mezclado,
-      mas: !!e.remoto,
+      mas: !e.nuevo,
     };
     b.visible = b.publicar || b.mas || !!b.cambios || !!prs.length || !!b.traer;
     return b;

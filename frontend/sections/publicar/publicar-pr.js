@@ -139,7 +139,10 @@
     try {
       const { nombre, ...resto } = cuerpo;
       const d = await api('/pedir', resto);
-      if (d.ok) { global.toast(T('Se lo mandé a {n}', { n: d.terminal || nombre }), 'success'); return true; }
+      if (d.ok) {
+        global.toast(resto.cli ? T('Abrí «{n}» con esa tarea', { n: d.terminal }) : T('Se lo mandé a {n}', { n: d.terminal || nombre }), 'success');
+        return true;
+      }
       global.toast(d.terminal ? T('No se lo pude mandar a {n}: {m}.', { n: d.terminal, m: d.error.texto }) : decir(d.error), 'warning', 9000);
     } catch (e) { global.toast(String(e.message || e), 'error'); }
     return false;

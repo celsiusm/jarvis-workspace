@@ -177,6 +177,10 @@
 
   function menuMas(ancla, teclado) {
     const e = _estado || {}, web = e.remoto?.web;
+    if (!e.remoto) {
+      global.ui.menu(ancla, [{ label: T('Crear repositorio en GitHub…'), icon: 'upload', onSelect: () => abrir({ destino: 'subir' }) }], { alinear: 'end', teclado });
+      return;
+    }
     global.ui.menu(ancla, [
       { label: T('Nueva versión…'), icon: 'sparkles', onSelect: () => global.JarvisPublicarDialogo?.version?.() },
       { label: T('Buscar novedades en GitHub'), icon: 'refresh', onSelect: async () => {

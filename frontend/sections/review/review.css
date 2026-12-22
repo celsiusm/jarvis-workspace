@@ -76,7 +76,7 @@
 .rv-pista { margin: 0; padding: var(--sp-1_5) var(--sp-4); color: var(--ob-fg-3); font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); }
 
 /* Comments */
-.rv-nota, .rv-ed { margin: var(--sp-1_5) var(--sp-3) var(--sp-1_5) var(--sp-4); border: 1px solid var(--ob-line-2); border-radius: var(--radius); background: var(--ob-bg-2); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
+.rv-nota, .rv-ed { max-width: 720px; margin: var(--sp-1_5) var(--sp-3) var(--sp-1_5) var(--sp-4); border: 1px solid var(--ob-line-2); border-radius: var(--radius); background: var(--ob-bg-2); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
 .rv-nota { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1_5) var(--sp-1_5) var(--sp-1_5) var(--sp-3); }
 .rv-nota p { flex: 1 1 auto; margin: 0; padding: var(--sp-1) 0; color: var(--ob-fg-0); white-space: pre-wrap; overflow-wrap: anywhere; }
 .rv-ed { padding: var(--sp-2); }

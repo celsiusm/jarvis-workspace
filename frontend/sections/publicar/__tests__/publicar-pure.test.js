@@ -16,7 +16,8 @@ const estado = (o) => ({ git: true, n: 0, subir: 0, traer: 0, rama: 'main', base
 // The bar shows only what applies.
 let b = P.barra(estado());
 assert.deepStrictEqual([b.visible, b.publicar, b.cambios, b.prs.length, b.traer, b.mas], [true, false, 0, 0, 0, true]);
-assert.strictEqual(P.barra(estado({ remoto: null })).visible, false, 'nothing to do, nowhere to go: no buttons');
+b = P.barra(estado({ remoto: null }));
+assert.deepStrictEqual([b.publicar, b.mas], [false, true], 'all saved, not on GitHub: only the menu, which offers it');
 b = P.barra(estado({ n: 3, subir: 1, prs: [{ numero: 1, resumen: 'ok' }, { numero: 2, resumen: 'fallo' }] }));
 assert.deepStrictEqual([b.publicar, b.cambios, b.resumen], [true, 3, 'fallo']);
 assert.strictEqual(P.barra(estado({ subir: 2 })).publicar, true, 'commits that are not on GitHub count');

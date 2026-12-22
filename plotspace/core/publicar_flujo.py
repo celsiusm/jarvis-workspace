@@ -607,12 +607,13 @@ def publicar(pid, cwd: str, datos: dict, autores: Optional[List[Tuple[int, str]]
         return lanzar(Trabajo(pid, cwd, 'publicar', ctx, pasos))
 
     subir = ('subir', L('Subir a GitHub', 'Push to GitHub'), _paso_subir)
+    abrir_pr = L('Abrir el pull request', 'Open the pull request') if puede_gh(r) else L('Preparar el pull request', 'Prepare the pull request')
     if destino == 'subir' or not r['en_base'] and not datos.get('sumar'):
         if rels:
             pasos.append(guardar)
         pasos.append(subir)
         if destino == 'pr':
-            pasos.append(('pr', L('Abrir el pull request', 'Open the pull request'), _paso_pr))
+            pasos.append(('pr', abrir_pr, _paso_pr))
         return lanzar(Trabajo(pid, cwd, 'publicar', ctx, pasos))
 
     # A PR from the base branch (or adding to one): on a side branch.
@@ -639,7 +640,7 @@ def publicar(pid, cwd: str, datos: dict, autores: Optional[List[Tuple[int, str]]
         pasos.append(('rama', L(f"Crear la rama {ctx['rama']}", f"Create the branch {ctx['rama']}"), _paso_rama))
     pasos.append(subir)
     pasos.append(('pr', L('Actualizar el pull request', 'Update the pull request') if sumar
-                  else L('Abrir el pull request', 'Open the pull request'), _paso_pr))
+                  else abrir_pr, _paso_pr))
     return lanzar(Trabajo(pid, cwd, 'publicar', ctx, pasos))
 
 

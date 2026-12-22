@@ -291,6 +291,23 @@ def test_ciclo_del_pr_checks_mezclar_traer(a):
     assert m.git('for-each-ref', '--format=%(refname:short)', 'refs/heads') == 'main\n'
 
 
+def test_mezclado_el_pr_de_tu_rama_te_deja_en_main(a):
+    a.m.git('checkout', '-q', '-b', 'mi-rama')
+    a.m.escribir('app.js', 'en la rama\n')
+    a.publicar(destino='pr', archivos=['app.js'], mensaje='feat: x')
+    a.m.escribir('index.html', 'de otro, a medias\n')
+    a.m.commit_en_origin(None, merge='mi-rama')
+    a.m.guion(pr_view={'out': pr_json(estado='MERGED', rama='mi-rama', headRefOid=a.m.git('rev-parse', 'HEAD').strip())})
+    a.post('/publicar/refrescar', forzar=True)
+    e = a.estado()
+    assert e['mezclado']['numero'] == 12 and e['traer'] >= 1
+    r = a.post('/publicar/traer')
+    assert r['ok'] and r['rama'] == 'main', r
+    e = r['estado']
+    assert (e['rama'], e['n'], e['traer'], e['subir'], e['mezclado']) == ('main', 1, 0, 0, None)
+    assert a.m.leer('app.js') == 'en la rama\n' and a.m.leer('index.html') == 'de otro, a medias\n'
+
+
 def test_mezclado_por_otro_en_la_web(a):
     a.m.escribir('app.js', 'carrito\n')
     a.publicar(destino='pr', archivos=['app.js'], mensaje='feat: agrega carrito')

@@ -161,7 +161,7 @@
 
     d.cuerpo.innerHTML = `
       ${datos.en_curso ? `<p class="pbd-nota pbd-nota--mal">${ico('alert', 16)}<span>${esc(T('Hay un {op} a medio hacer en este proyecto. Que lo termine quien lo empezó y volvé a intentar.', { op: datos.en_curso }))}</span></p>` : ''}
-      <section class="pbd-s"><div class="pbd-sh"><h3>${esc(T('Qué entra'))}</h3><span class="pbd-cuenta"></span></div><div class="pbd-arch" data-i18n-skip></div></section>
+      <section class="pbd-s" ${grupos.length || datos.commits.length ? '' : 'hidden'}><div class="pbd-sh"><h3>${esc(T('Qué entra'))}</h3><span class="pbd-cuenta"></span></div><div class="pbd-arch" data-i18n-skip></div></section>
       <section class="pbd-s pbd-msg"><div class="pbd-sh"><h3><label for="pbd-mensaje"></label></h3>
         <button type="button" class="btn btn--ghost btn--sm" id="pbd-sugerir" data-tip="${esc(T('Escribe el mensaje leyendo los cambios. Usa un poco de tu cuota de Claude.'))}">${ico('sparkles', 14)}<span>${esc(T('Sugerir'))}</span></button></div>
         <textarea class="textarea" id="pbd-mensaje" rows="3" autofocus spellcheck="true"></textarea></section>
@@ -438,7 +438,7 @@
     const cerrar = { texto: T('Cerrar'), hacer: () => { _vistos.id = t.id; d.cerrar(); } };
     const bs = [cerrar];
     if (er.accion === 'traer') {
-      bs.push({ texto: T('Traer y seguir'), primaria: true, hacer: async (b) => { b.setAttribute('aria-busy', 'true'); const ok = await J.traer(); b.removeAttribute('aria-busy'); if (ok) reintentar()(b); } });
+      bs.push({ texto: T('Traer y seguir'), primaria: true, hacer: async (b) => { b.setAttribute('aria-busy', 'true'); const ok = await J.traer(); b.removeAttribute('aria-busy'); if (ok) reintentar()(b); else d.cerrar(); } });
     } else if (er.accion === 'conectar' || er.accion === 'instalar_gh') {
       bs.push({ texto: T('Reintentar'), hacer: reintentar() }, { texto: T('Conectar GitHub'), primaria: true, hacer: () => { d.cerrar(); J.conectar(); } });
     } else if (er.accion === 'pr') {
@@ -498,7 +498,7 @@
         f.push(Th(v.publico === true ? 'Se publica {v} en {repo}, que es público: la puede ver y descargar cualquiera.'
           : v.publico === false ? 'Se publica {v} en {repo}, que es privado: la ve quien tenga acceso.' : 'Se publica {v} en {repo}.', { v: val, repo: e.remoto.repo }));
         if (v.archivos.length) f.push(Th('Cambia el número en {f}.', { f: v.archivos.join(', ') }));
-        if (e.subir) f.push(Th(e.subir === 1 ? 'También sube 1 versión guardada que no estaba en GitHub.' : 'También suben {s} versiones guardadas que no estaban en GitHub.', { s: e.subir }));
+        if (e.subir) f.push(Th(e.subir === 1 ? 'También sube 1 cambio guardado que no estaba en GitHub.' : 'También suben {s} cambios guardados que no estaban en GitHub.', { s: e.subir }));
         if (v.sucios.length) f.push(Th('{f} tiene cambios sin guardar, así que su número no se toca.', { f: v.sucios.join(', ') }));
       }
       d.frase(f.join(' '));

@@ -96,6 +96,7 @@
     cuenta.hidden = !n;
     $('#rv-publicar').hidden = !(n || e?.subir);
     $('.rv-h2').hidden = !(d?.git && d.rama);
+    $('.rv-h').hidden = $('.rv-h1').hidden && $('.rv-h2').hidden;
     $('.rv-rama').textContent = d?.rama || '';
     $('.rv-ult').textContent = d?.ultimo || '';
     $('.rv-ult').title = d?.ultimo || '';
@@ -174,7 +175,9 @@
     const tip = esc(T('Comentar esta línea'));
     const soloNuevo = tramos.every((h) => h.filas.every((f) => f.v == null));
     let cupo = d.todo ? Infinity : MAX_FILAS, cortado = 0;
-    const out = _yaComento() ? [] : [`<p class="rv-pista">${esc(T('Tocá el número de una línea para dejarle un comentario al agente.'))}</p>`];
+    // Said once, on the first diff in sight, until a comment is left.
+    const dicho = _yaComento() || [..._pane().querySelectorAll('.rv-pista')].some((x) => !caja.contains(x));
+    const out = dicho ? [] : [`<p class="rv-pista">${esc(T('Tocá el número de una línea para dejarle un comentario al agente.'))}</p>`];
     tramos.forEach((h, i) => {
       if (cupo <= 0) { cortado += h.filas.length; return; }
       if (i || h.cab) out.push(`<div class="rv-tramo">${esc(h.cab || '···')}</div>`);
