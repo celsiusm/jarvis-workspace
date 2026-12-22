@@ -9,6 +9,13 @@ es('<script>alert(1)</script>', '<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>');
 es('`<img src=x onerror=a>`', '<p><code>&lt;img src=x onerror=a&gt;</code></p>');
 assert.ok(!html('[x](javascript:alert(1))').includes('<a'), 'only http(s) links');
 assert.ok(html('[x](https://a.com/"onmouseover="alert(1))').includes('href="https://a.com/&quot;onmouseover=&quot;alert(1"'), 'a quote cannot close the attribute');
+// A link or a `code` inside the address of another one: its quotes would close that address and
+// what follows would be attributes (onmouseover=…).
+for (const malo of ['https://x.com/[t](https://e.com/onmouseover=alert`1`//)', 'https://x.com/[t](https://e.com/onfocus=x//) b', '[a](https://x.com/`b`)',
+  '[a](https://x.com/[[n]])', 'https://x.com/[[n]]']) {
+  const h = html(malo, { nota: (t) => `<button data-link="${t}">${t}</button>` });
+  assert.ok(!/<[^>]*<|="[^"]*</.test(h), `a tag never lands inside another one: ${h}`);
+}
 assert.ok(!html('\u00000\u0000 `a`').includes('undefined'), 'placeholder bytes in the text are dropped');
 
 // ── inline ──
