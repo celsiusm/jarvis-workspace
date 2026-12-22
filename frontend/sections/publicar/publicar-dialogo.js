@@ -29,6 +29,8 @@
     const caja = () => nodo.closest('.dialog');
     d.titulo = (t) => { const h = caja()?.querySelector('.dialog__title'); if (h) h.textContent = t; };
     d.cerrar = () => caja()?.querySelector('.dialog__close')?.click();
+    /** Closes, and then opens something else: one dialog at a time. */
+    d.pasarA = (abrirOtro) => { d.fin.then(abrirOtro); d.cerrar(); };
     d.cuerpo = nodo.querySelector('.pbd-c');
     d.pie = nodo.querySelector('.pbd-pie');
     /** The sentence that says what will happen: always in sight, over the buttons. */
@@ -58,8 +60,8 @@
   function _masDeGitHub(d, subirAca) {
     const xs = J.opciones();
     if (!xs.length) return null;
-    if (!J.estado()?.remoto) return { texto: T('Subir a GitHub…'), ghost: true, izq: true, hacer: subirAca || (() => { d.cerrar(); xs[0].onSelect(); }) };
-    return { texto: T('Más de GitHub'), ghost: true, izq: true, menu: true, hacer: (b) => global.ui.menu(b, xs.map((x) => ({ ...x, onSelect: () => { d.cerrar(); x.onSelect(); } })), { lado: 'top' }) };
+    if (!J.estado()?.remoto) return { texto: T('Subir a GitHub…'), ghost: true, izq: true, hacer: subirAca || (() => d.pasarA(xs[0].onSelect)) };
+    return { texto: T('Más de GitHub'), ghost: true, izq: true, menu: true, hacer: (b) => global.ui.menu(b, xs.map((x) => ({ ...x, onSelect: () => d.pasarA(x.onSelect) })), { lado: 'top' }) };
   }
 
   // ── Opening ─────────────────────────────────────────────────────────
@@ -238,7 +240,7 @@
       d.frase(faltaGh ? '' : P.frases(x).map((f) => Th(f.t, f.v)).join(' '));
       const v = P.verbo(x);
       d.botones([c.destino === 'subir' && !e.remoto ? null : _masDeGitHub(d, () => _formulario(d, datos, { destino: 'subir' })), { texto: T('Cancelar'), hacer: d.cerrar },
-        faltaGh ? { texto: T('Conectar GitHub'), primaria: true, hacer: async () => { _recordar(); d.cerrar(); J.conectar(); } }
+        faltaGh ? { texto: T('Conectar GitHub'), primaria: true, hacer: () => { _recordar(); d.pasarA(J.conectar); } }
           : { texto: T(v.t, v.v), primaria: true, id: 'pbd-ir', apagado: !!no[c.destino] || !!datos.en_curso, hacer: enviar }]);
     }
 
@@ -267,7 +269,7 @@
       if (r) { r.value = c.repo; r.addEventListener('input', () => { c.repo = r.value.trim(); r.removeAttribute('aria-invalid'); pie(); }); }
       cont.querySelector('#pbd-priv')?.addEventListener('change', (ev) => { c.privado = ev.target.checked; pie(); });
       cont.querySelectorAll('[name="pbd-cual"]').forEach((i) => i.addEventListener('change', () => { c.sumarElegido = i.value; pie(); }));
-      cont.querySelector('[data-conectar]')?.addEventListener('click', () => { _recordar(); d.cerrar(); J.conectar(); });
+      cont.querySelector('[data-conectar]')?.addEventListener('click', () => { _recordar(); d.pasarA(J.conectar); });
       _cablearEnlace(cont);
     }
     function _enlazarHtml() {
@@ -436,7 +438,7 @@
   function _fallo(d, t) {
     const er = t.error;
     d.titulo(T('No se pudo completar'));
-    const volver = async () => { if (t.tipo === 'version') { d.cerrar(); version(); return; } const p = await api('/preparar'); if (!d.cerrado) _formulario(d, p, {}); };
+    const volver = async () => { if (t.tipo === 'version') { d.pasarA(version); return; } const p = await api('/preparar'); if (!d.cerrado) _formulario(d, p, {}); };
     const reintentar = (cuerpo) => async (b) => {
       b?.setAttribute('aria-busy', 'true');
       const r = await api('/trabajo/reintentar', cuerpo || {}).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
@@ -452,7 +454,7 @@
     if (er.accion === 'traer') {
       bs.push({ texto: T('Traer y seguir'), primaria: true, hacer: async (b) => { b.setAttribute('aria-busy', 'true'); const ok = await J.traer(); b.removeAttribute('aria-busy'); if (ok) reintentar()(b); else d.cerrar(); } });
     } else if (er.accion === 'conectar' || er.accion === 'instalar_gh') {
-      bs.push({ texto: T('Reintentar'), hacer: reintentar() }, { texto: T('Conectar GitHub'), primaria: true, hacer: () => { d.cerrar(); J.conectar(); } });
+      bs.push({ texto: T('Reintentar'), hacer: reintentar() }, { texto: T('Conectar GitHub'), primaria: true, hacer: () => d.pasarA(J.conectar) });
     } else if (er.accion === 'pr') {
       bs.push({ texto: T('Abrir un pull request'), primaria: true, hacer: async () => { const p = await api('/preparar'); if (!d.cerrado) _formulario(d, p, { destino: 'pr' }); } });
     } else if (er.accion === 'sacar') {
