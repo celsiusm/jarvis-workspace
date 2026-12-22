@@ -99,5 +99,6 @@ def reintento(pantalla: str):
 def firma(pregunta) -> str:
     """Short id of a question on screen: two questions that differ in anything a person reads differ here."""
     p = pregunta or {}
-    partes = [p.get('pregunta') or '', p.get('contexto') or ''] + [o.get('texto') or '' for o in p.get('opciones') or []]
+    opciones = [o.get('texto') or '' for o in p.get('opciones') or []]
+    partes = [p.get('pregunta') or '', (p.get('contexto') or '') if opciones else ''] + opciones
     return hashlib.sha1('\x1f'.join(partes).encode('utf-8', 'replace')).hexdigest()[:12]

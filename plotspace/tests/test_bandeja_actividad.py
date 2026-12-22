@@ -443,8 +443,11 @@ def _client():
 
 class _MotorFalso:
     def __init__(self, vivo=True):
-        self.vivo = vivo
+        self.vivo, self.pantalla = vivo, CLAUDE_BASH
         self.llamadas = []
+
+    async def capturar_async(self, tid, lineas=None, unir=False):
+        return self.pantalla
 
     def existe(self, tid):
         return self.vivo
@@ -460,7 +463,8 @@ class _MotorFalso:
 def motor(monkeypatch):
     m = _MotorFalso()
     terminal_backend.set_backend(m)
-    monkeypatch.setattr(tasks, 'PAUSA_ENTRE_TECLAS_S', 0)
+    from plotspace.core.conversacion import envio
+    monkeypatch.setattr(envio, 'PAUSA_TECLAS_S', 0)
     yield m
     terminal_backend.set_backend(None)
 
@@ -518,14 +522,26 @@ def test_responder_digito_va_solo(motor):
     assert motor.llamadas == [('texto', tid, '2')]
 
 
-def test_responder_yn_y_texto_llevan_enter(motor):
+def test_responder_yn_lleva_enter(motor):
     tid = _terminal(_proyecto(), 'Backend')
-    c = _client()
-    assert c.post(f'/api/agentes/{tid}/responder', json={'tecla': 'y'}).status_code == 200
-    assert c.post(f'/api/agentes/{tid}/responder',
-                  json={'texto': 'usá date-fns\ny sumá tests'}).status_code == 200
-    assert motor.llamadas == [('texto', tid, 'y'), ('tecla', tid, 'Enter'),
-                              ('texto', tid, 'usá date-fns y sumá tests'), ('tecla', tid, 'Enter')]
+    motor.pantalla = 'Overwrite config.json? (y/n)'
+    assert _client().post(f'/api/agentes/{tid}/responder', json={'tecla': 'y'}).status_code == 200
+    assert motor.llamadas == [('texto', tid, 'y'), ('tecla', tid, 'Enter')]
+
+
+def test_responder_no_contesta_otra_pregunta(motor):
+    from plotspace.core.bandeja import pantalla_bloqueante
+    from plotspace.core.conversacion.caja import firma
+    tid = _terminal(_proyecto(), 'Backend')
+    leida, c, ruta = firma(pantalla_bloqueante(CLAUDE_BASH)), _client(), f'/api/agentes/{tid}/responder'
+    motor.pantalla = CLAUDE_BASH.replace('npm test', 'rm -rf build')     # it was answered in the terminal and asks again
+    assert c.post(ruta, json={'tecla': '1', 'firma': leida}).status_code == 409
+    motor.pantalla = '● Listo.\n'
+    assert c.post(ruta, json={'tecla': '1'}).status_code == 409           # nothing is asked any more
+    motor.pantalla = CLAUDE_BASH
+    assert c.post(ruta, json={'texto': 'mejor otra cosa'}).status_code == 400       # a menu doesn't take text
+    assert motor.llamadas == []
+    assert c.post(ruta, json={'tecla': '1', 'firma': leida}).json() == {'ok': True}
 
 
 def test_responder_errores(motor):

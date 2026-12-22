@@ -145,8 +145,10 @@ async def responder(terminal_id: int, r: Respuesta):
         res = await envio.responder(terminal_id, r.tecla, r.texto, firma=r.pendiente_id)
         if res['estado'] == 'invalida':
             raise HTTPException(400, L('Respuesta vacía o tecla no válida', 'Empty answer or invalid key'))
-        if not res['ok']:
+        if res['estado'] == 'cambio':
             raise cambio
+        if not res['ok']:
+            raise HTTPException(409, res['motivo'])
         if s:
             s.retener()
     sala.despertar(terminal_id)

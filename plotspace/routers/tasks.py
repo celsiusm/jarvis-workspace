@@ -13,7 +13,8 @@ from typing import Optional
 from fastapi import APIRouter, Body, HTTPException
 
 from plotspace.core import actividad as _actividad
-from plotspace.core import bandeja, estado_terminal
+from plotspace.core import estado_terminal
+from plotspace.core.conversacion import caja
 from plotspace.core.database import get_db
 from plotspace.core.idioma_ui import L
 
@@ -73,7 +74,8 @@ def armar_agente(row: dict, info: dict, titulo: Optional[str], estado: Optional[
         'marca': estado['marca'],
         'porque': estado['porque'],
         'cerrada': estado['cerrada'],
-        'pregunta': estado['pregunta'],
+        # `firma`: whoever answers says which question it was reading (POST …/responder).
+        'pregunta': {**estado['pregunta'], 'firma': caja.firma(estado['pregunta'])} if estado['pregunta'] else None,
         'titulo': titulo or None,
         'tarea': tarea,
         'segundo_plano': fondo,                          # hidden: not in the grid
@@ -122,7 +124,6 @@ def _titulos() -> dict:
         return {}
 
 
-PAUSA_ENTRE_TECLAS_S = 0.15     # between a text and its Enter, or the CLI takes the Enter as part of a paste
 
 
 def _terminales_todas() -> list:
@@ -172,35 +173,24 @@ def _terminal_activa(terminal_id: int):
     return dict(row) if row else None
 
 
-async def _ejecutar_plan(motor, terminal_id: int, plan: list) -> None:
-    for i, (clase, valor) in enumerate(plan):
-        if i and PAUSA_ENTRE_TECLAS_S:
-            await asyncio.sleep(PAUSA_ENTRE_TECLAS_S)
-        if clase == 'texto':
-            await asyncio.to_thread(motor.enviar_texto, terminal_id, valor)
-        else:
-            await asyncio.to_thread(motor.enviar_tecla, terminal_id, valor)
-
-
 @router.post("/agentes/{terminal_id}/responder")
 async def responder_agente(terminal_id: int, body: dict = Body(default=None)):
-    """Contesta la pregunta en pantalla de un agente: {tecla?: '1'-'9'|'y'|'n',
-    texto?: str}. El dígito va solo (el menú elige sin Enter); y/n y el texto
-    libre llevan Enter. → {ok: true}"""
+    """Answers the question a terminal has on screen: {tecla?: one of its options, texto?: free answer, firma?: the
+    `pregunta.firma` the person was reading}. 409 = that question is no longer there."""
+    from plotspace.core.conversacion import envio
     body = body if isinstance(body, dict) else {}
     if not await asyncio.to_thread(_terminal_activa, terminal_id):
-        raise HTTPException(status_code=404, detail=L('Terminal no encontrada', 'Terminal not found'))
-    plan = bandeja.plan_respuesta(body.get('tecla'), body.get('texto'))
-    if plan is None:
-        raise HTTPException(status_code=400,
-                            detail=L('Respuesta vacía o tecla no válida', 'Empty answer or invalid key'))
-    from plotspace.core.terminal_backend import backend
-    motor = backend()
-    if not await asyncio.to_thread(motor.existe, terminal_id):
-        raise HTTPException(status_code=404,
-                            detail=L('La sesión de la terminal no está viva',
-                                     "The terminal's session is not alive"))
-    await _ejecutar_plan(motor, terminal_id, plan)
+        raise HTTPException(404, L('Terminal no encontrada', 'Terminal not found'))
+    if not await asyncio.to_thread(envio.backend().existe, terminal_id):
+        raise HTTPException(404, L('La sesión de la terminal no está viva', "The terminal's session is not alive"))
+    firma = body.get('firma')
+    r = await envio.responder(terminal_id, body.get('tecla'), body.get('texto'), firma=firma if isinstance(firma, str) else None)
+    if r['estado'] == 'invalida':
+        raise HTTPException(400, L('Respuesta vacía o tecla no válida', 'Empty answer or invalid key'))
+    if r['estado'] == 'cambio':
+        raise HTTPException(409, L('Esa pregunta ya no está abierta', 'That question is no longer open'))
+    if not r['ok']:
+        raise HTTPException(409, r['motivo'])
     return {'ok': True}
 
 

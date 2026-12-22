@@ -11,11 +11,13 @@ import time
 from plotspace.core import bandeja
 from plotspace.core.conversacion import caja as _caja
 from plotspace.core.idioma_ui import L
+from plotspace.core.pane_capture import LINEAS_PANE
 from plotspace.core.terminal_backend import backend
 
 CON_CAJA = ('claude', 'codex')     # CLIs whose prompt box we can read
 ESPERA_CAJA_S = 1.5                # for the paste to show up
 ESPERA_ACUSE_S = 3.0
+PAUSA_TECLAS_S = 0.15              # between a key and the next, or the CLI takes the Enter as part of a paste
 _MAX_TROZOS = 400                  # beyond this the folding is fine: it is a file, not a sentence
 _IMAGEN = re.compile(r'\.(png|jpe?g|gif|webp)$', re.I)
 
@@ -240,29 +242,31 @@ def _enviar_ya(terminal_id: int, cli: str, cuerpo: str, imagenes, comando: bool)
 
 async def pregunta_en_pantalla(terminal_id: int):
     """The question the pane shows right now (fresh, not the pollers' copy) with its `firma`, or None."""
-    texto = await backend().capturar_async(terminal_id, None, unir=True)
+    texto = await backend().capturar_async(terminal_id, LINEAS_PANE, unir=True)      # the same view the poller reads
     p = bandeja.pantalla_bloqueante(texto) or bandeja.extraer_pregunta(texto)
     return {**p, 'firma': _caja.firma(p)} if p else None
 
 
 async def responder(terminal_id: int, tecla=None, texto=None, firma=None) -> dict:
-    """Answers the question on screen, if it is still the one the person read.
-    → {ok, estado}: `cambio` when it is another one (or none), `invalida` when the answer makes no sense."""
+    """Answers the question on screen, if it is still the one the person read: `tecla` chooses, `texto` is a free
+    answer. → {ok, estado}: `cambio` when it is another one (or none), `invalida` when the answer makes no sense."""
     plan = [('tecla', 'Escape')] if tecla == 'esc' else bandeja.plan_respuesta(tecla, texto)
     if plan is None:
         return {'ok': False, 'estado': 'invalida'}
     async with _candados.setdefault(terminal_id, asyncio.Lock()):
         p = await pregunta_en_pantalla(terminal_id)
-        if firma and (not p or p['firma'] != firma):
+        if (firma and (not p or p['firma'] != firma)) or (tecla is not None and not p):
             return {'ok': False, 'estado': 'cambio', 'pregunta': p}
-        if tecla is not None and not p:
-            return {'ok': False, 'estado': 'cambio', 'pregunta': None}
-        motor = backend()
-        for i, (clase, valor) in enumerate(plan):
-            if i:
-                await asyncio.sleep(0.15)    # or the CLI takes the Enter as part of a paste
-            await asyncio.to_thread(motor.enviar_texto if clase == 'texto' else motor.enviar_tecla, terminal_id, valor)
-    return {'ok': True, 'estado': 'recibido'}
+        if tecla is not None or (p or {}).get('yn'):
+            motor = backend()
+            for i, (clase, valor) in enumerate(plan):
+                if i:
+                    await asyncio.sleep(PAUSA_TECLAS_S)
+                await asyncio.to_thread(motor.enviar_texto if clase == 'texto' else motor.enviar_tecla, terminal_id, valor)
+            return {'ok': True, 'estado': 'recibido'}
+        if p and p.get('opciones'):          # text typed into a menu would end up choosing the marked option
+            return {'ok': False, 'estado': 'invalida'}
+    return await enviar(terminal_id, texto)  # a question asked in prose: the CLI is at its prompt box
 
 
 # ─── Stop, permission mode, model ────────────────────────────────────────────

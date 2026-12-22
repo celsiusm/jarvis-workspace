@@ -219,7 +219,7 @@ class Sala:
         elif time.monotonic() >= self._sin_pantalla_hasta and not self.caida:
             p = bandeja.pantalla_bloqueante(self.pantalla)
             if p:
-                nuevo = {'id': caja.firma(p), 'via': 'teclas', 'clase': 'menu', 'titulo': p.get('pregunta') or '',
+                nuevo = {'id': caja.firma(p), 'via': 'teclas', 'clase': 'panel' if p.get('tipo') == 'panel' else 'menu', 'titulo': p.get('pregunta') or '',
                          'detalle': p.get('contexto') or '', 'opciones': p.get('opciones') or [], 'mas': 0,
                          'paso_id': next((i for i, it in items.items() if it.get('estado') == 'corriendo'
                                           and it.get('empezo') is False), None)}
@@ -232,7 +232,7 @@ class Sala:
         texto = ''
         if self.cerrada or self.caida or not self.pantalla:
             fase = 'cerrado'
-        elif self.pendiente or self.estado_cli == 'waiting':
+        elif (self.pendiente or {}).get('clase', 'panel') != 'panel' or self.estado_cli == 'waiting':
             fase = 'esperando'
         else:
             if self.estado_cli:
