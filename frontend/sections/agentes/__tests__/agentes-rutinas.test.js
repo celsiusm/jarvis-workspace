@@ -1,5 +1,5 @@
 // node frontend/sections/agentes/__tests__/agentes-rutinas.test.js
-// Lógica pura de Rutinas y Vigilancias (agentes-rutinas-pure.js).
+// Lógica pura de las automatizaciones (agentes-rutinas-pure.js).
 'use strict';
 const assert = require('assert');
 const R = require('../agentes-rutinas-pure.js');
@@ -60,14 +60,14 @@ test('cuerpo: horario, una vez, webhook, correo y página (y sus errores)', () =
   assert.deepStrictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'habiles', hora: '08:00' } }).cuerpo,
     { nombre: 'Diario', prompt: 'Resumí', disparador: 'horario', cron: '0 8 * * 1-5', zona: 'UTC' });
   assert.ok(!('disparador' in R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'dia', hora: '08:00' } }, { editar: true }).cuerpo));
-  assert.strictEqual(R.cuerpo({ ...base, nombre: ' ', disparador: 'horario' }).error, 'La rutina necesita un nombre.');
+  assert.strictEqual(R.cuerpo({ ...base, nombre: ' ', disparador: 'horario' }).error, 'La automatización necesita un nombre.');
   assert.strictEqual(R.cuerpo({ ...base, prompt: '', disparador: 'horario', preset: { modo: 'dia', hora: '8:00' } }).error,
-    'Contale al agente qué tiene que hacer en cada corrida.');
+    'Escribí qué tiene que hacer.');
   assert.strictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'semana', hora: '8:00', dias: [] } }).error, 'Completá cuándo corre.');
   // Como mucho cada 5 minutos (el server también lo exige y la vista previa lo dice)
   assert.strictEqual(R.MIN_MINUTOS, 5);
   assert.strictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'minutos', cada: 2 } }).error,
-    'Una rutina puede correr como mucho cada 5 minutos.');
+    'Puede correr como mucho cada 5 minutos.');
   assert.strictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'minutos', cada: 5 } }).cuerpo.cron, '*/5 * * * *');
   assert.strictEqual(R.cuerpo({ ...base, disparador: 'una_vez', fecha: '2026-12-24', hora: '09:00' }).cuerpo.en, '2026-12-24T09:00');
   assert.ok(R.cuerpo({ ...base, disparador: 'una_vez', fecha: 'mañana', hora: '09:00' }).error);
@@ -83,6 +83,18 @@ test('cuerpo: horario, una vez, webhook, correo y página (y sus errores)', () =
   assert.deepStrictEqual(p.cuerpo.config, { url: 'https://tienda.example.com/p', que_mirar: 'existe', intervalo_min: 5, confiar: false, via: 'http', selector: '#s', buscar: 'hay stock' });
   assert.strictEqual(R.cuerpo({ nombre: 'S', disparador: 'pagina', url: 'tienda' }).error, 'La página tiene que ser una dirección http(s) completa.');
   assert.strictEqual(R.cuerpo({ nombre: 'S', disparador: 'pagina', url: 'https://a.com/x', que_mirar: 'existe' }).error, 'Decime qué texto buscar en la página.');
+});
+test('sin nombre, se llama como lo que hace; y cómo le fue la última vez', () => {
+  assert.strictEqual(R.nombreSugerido({ disparador: 'horario', prompt: 'Revisá mis pendientes. Después avisame.' }), 'Revisá mis pendientes');
+  assert.strictEqual(R.nombreSugerido({ disparador: 'pagina', accion: 'avisar', url: 'https://www.tienda.example.com/p' }), 'Cambios en tienda.example.com');
+  assert.strictEqual(R.nombreSugerido({ disparador: 'correo', accion: 'avisar' }), 'Correos nuevos');
+  const largo = R.nombreSugerido({ disparador: 'horario', prompt: 'Armá un resumen larguísimo de todo lo que pasó ayer en la tienda' });
+  assert.ok(largo.length <= 48 && largo.endsWith('…') && !largo.includes('pasó…a'));
+  const ya = Date.parse('2026-12-03T12:00:00Z');
+  const u = R.ultima({ ultima_ejecucion: { estado: 'ok', fin: '2026-12-03T09:00:00Z', mensaje_id: 41 } }, ya);
+  assert.deepStrictEqual(u, { texto: 'Salió bien hace 3 h', nivel: '', mensaje: 41 });
+  assert.strictEqual(R.ultima({ ultima_ejecucion: { estado: 'error', fin: '2026-12-03T09:00:00Z' } }, ya).nivel, 'err');
+  assert.strictEqual(R.ultima({}, ya), null);
 });
 test('hallazgos en una línea, duración de una corrida', () => {
   assert.strictEqual(R.lineaHallazgo({ resumen: { de: 'ana@x.com', de_nombre: 'Ana Pérez', asunto: 'Contrato' } }), 'Ana Pérez — Contrato');

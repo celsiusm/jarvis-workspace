@@ -35,13 +35,13 @@
     sol:       { r: (t) => 1 + 0.055 * Math.cos(10 * t), w: (t) => 0.03 * Math.cos(10 * t + 1.2) },
     mancha:    { r: (t) => 1 + 0.08 * Math.cos(3 * t + 1) + 0.05 * Math.cos(5 * t + 2), w: (t) => 0.04 * Math.cos(4 * t + 2) },
   };
-  const LISTA_FORMAS = Object.keys(FORMAS).concat(['antena']);
+  // Las que se ofrecen (core/agentes.FORMAS); las otras se siguen dibujando para quien ya las tenía.
+  const LISTA_FORMAS = ['circulo', 'cuadro', 'nube', 'gota', 'flor', 'antena'];
 
-  // Doce colores de identidad (los mismos que conoce el backend, core/agentes.py).
-  const COLORES = ['violeta', 'azul', 'turquesa', 'verde', 'amarillo', 'ambar',
-    'naranja', 'rojo', 'rosa', 'marron', 'grafito', 'gris'];
-  // Colores claros: el texto encima va oscuro (burbujas, iniciales).
-  const CLAROS = new Set(['amarillo', 'ambar']);
+  // Los colores de identidad (los mismos que conoce el backend, core/agentes.py). El
+  // violeta y el rosa de antes son azul y rojo.
+  const COLORES = ['azul', 'turquesa', 'verde', 'amarillo', 'ambar', 'naranja', 'rojo', 'marron', 'grafito', 'gris'];
+  const VIEJOS = { violeta: 'azul', rosa: 'rojo' };
 
   const ANIMOS = ['idle', 'trabajando', 'esperando', 'listo', 'fallo', 'dormido', 'aviso'];
 
@@ -87,8 +87,14 @@
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return h >>> 0;
   }
-  function colorDe(a) { return COLORES.includes(a && a.color) ? a.color : COLORES[hash((a && a.id) || 0) % COLORES.length]; }
-  function formaDe(a) { return LISTA_FORMAS.includes(a && a.forma) ? a.forma : LISTA_FORMAS[hash('f' + ((a && a.id) || 0)) % 12]; }
+  function colorDe(a) {
+    const c = a && a.color;
+    return COLORES.includes(c) ? c : VIEJOS[c] || COLORES[hash((a && a.id) || 0) % COLORES.length];
+  }
+  function formaDe(a) {
+    const f = a && a.forma;
+    return FORMAS[f] || f === 'antena' ? f : LISTA_FORMAS[hash('f' + ((a && a.id) || 0)) % (LISTA_FORMAS.length - 1)];
+  }
 
   // Ojos: dos cápsulas blancas inclinadas, o arcos («listo» = contento,
   // «dormido» = cerrados). Medidas en la caja 100×100.
@@ -148,7 +154,7 @@
     return `<svg class="${clases}" style="--ag-fase:-${fase}s" width="${size}" height="${size}" viewBox="0 0 100 100" aria-hidden="true">${cuerpo}</svg>`;
   }
 
-  const api = { FORMAS: LISTA_FORMAS, COLORES, CLAROS, ANIMOS, puntos, path, camino, hash, colorDe, formaDe, svg };
+  const api = { FORMAS: LISTA_FORMAS, COLORES, ANIMOS, puntos, path, camino, hash, colorDe, formaDe, svg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesAvatar = api;
 })(typeof window !== 'undefined' ? window : globalThis);
