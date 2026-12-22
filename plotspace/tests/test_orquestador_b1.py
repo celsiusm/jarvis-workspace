@@ -6,7 +6,6 @@ Repro original: HOME nuevo → Claude Code en su selector de tema → «agregá 
 Enter del pegado eligió un tema, el trust quedó en «❯ No, exit» y la tarea se
 perdió. Acá se fija, con panes REALES de Claude Code 2.1.346:
   · es_libre / el rechazo de enviar_prompt (también es_respuesta);
-  · send_to_agent no pega nada y deja el porqué;
   · la entrega de una tarea lanzada avisa en el chat en vez de mentir;
   · el trust se acepta eligiendo «Yes, I trust» (el Enter a ciegas era «No, exit»);
   · agent_watch mantiene st['pantalla'] y la Bandeja ve la pregunta."""
@@ -20,6 +19,7 @@ import pytest
 
 import plotspace.routers.orchestrator as orch
 from plotspace.core import agent_watch, bandeja, idioma_ui, orq_contexto
+from plotspace.core.conversacion import envio
 
 _FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'panes')
 
@@ -96,66 +96,15 @@ def test_el_bloque_de_estado_lo_marca_para_el_orquestador():
     assert 'libres: ninguna' in txt
 
 
-# ─── send_to_agent: nada se pega en un menú ──────────────────────────────────
-
-def test_send_to_agent_no_pega_en_el_selector_de_tema(monkeypatch):
-    motor = _Motor({5: THEME})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
-    monkeypatch.setattr(orch, '_nombre_terminal', lambda tid: 'Claude Code #2')
-    pegados = []
-    monkeypatch.setattr(orch.subprocess, 'run', lambda *a, **k: pegados.append(a))
-    ok = asyncio.run(orch.send_to_agent(5, 'Add a /health endpoint'))
-    assert ok is False
-    assert pegados == [] and motor.teclas == []
-    assert orch._motivos_no_entrega.pop(5).startswith('Claude Code #2 is on its setup screen')
-
-
-def test_send_to_agent_sin_prefijo_y_registra_la_tarea(monkeypatch):
-    motor = _Motor({6: READY})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
-
-    class _R:
-        returncode = 0
-        stderr = b''
-    pegados = []
-    monkeypatch.setattr(orch.subprocess, 'run', lambda argv, **k: pegados.append(argv) or _R())
-    monkeypatch.setattr(orch.asyncio, 'sleep', _no_dormir)
-    monkeypatch.setattr(orch, 'get_db', _db_rota)
-    orq_contexto._envios.pop(6, None)
-    assert asyncio.run(orch.send_to_agent(6, 'Add a /health endpoint')) is True
-    texto = pegados[0][pegados[0].index('--') + 1]
-    assert texto == 'Add a /health endpoint', 'sin «Lee tu CLAUDE.md primero»'
-    assert orq_contexto.ultimo_envio(6)[1] == 'Add a /health endpoint'
-
-
-def test_send_to_agent_registrar_false_no_pisa_la_tarea(monkeypatch):
-    motor = _Motor({7: READY})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
-
-    class _R:
-        returncode = 0
-        stderr = b''
-    monkeypatch.setattr(orch.subprocess, 'run', lambda argv, **k: _R())
-    monkeypatch.setattr(orch.asyncio, 'sleep', _no_dormir)
-    monkeypatch.setattr(orch, 'get_db', _db_rota)
-    orq_contexto.registrar_envio(7, 'la tarea de verdad')
-    assert asyncio.run(orch.send_to_agent(7, '📬 Mailbox — 1 message', registrar=False))
-    assert orq_contexto.ultimo_envio(7)[1] == 'la tarea de verdad'
-
-
 async def _no_dormir(*a, **k):
     return None
-
-
-def _db_rota():
-    raise RuntimeError('sin DB en este test')
 
 
 # ─── La entrega de una tarea lanzada: el chat se entera ──────────────────────
 
 def test_tarea_lanzada_a_un_cli_en_su_setup_avisa_y_no_miente(monkeypatch):
     motor = _Motor({9: THEME})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
+    monkeypatch.setattr(envio, 'backend', lambda: motor)
     monkeypatch.setattr(orch, '_nombre_terminal', lambda tid: 'Claude Code #2')
     monkeypatch.setattr(orch, 'ESPERA_PANTALLA_S', 0.01)
     esperas = []
@@ -187,7 +136,7 @@ def test_tarea_lanzada_a_un_cli_en_su_setup_avisa_y_no_miente(monkeypatch):
 
 def test_tarea_que_llega_cuando_la_persona_termina_el_setup(monkeypatch):
     motor = _Motor({9: THEME})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
+    monkeypatch.setattr(envio, 'backend', lambda: motor)
     monkeypatch.setattr(orch, '_nombre_terminal', lambda tid: 'Claude Code #2')
     llamadas = []
 

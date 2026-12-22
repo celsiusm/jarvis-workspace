@@ -2,7 +2,6 @@ import asyncio
 import json
 import os
 import re
-import subprocess
 import time
 import uuid
 from datetime import datetime
@@ -18,6 +17,7 @@ from plotspace.core import clis
 from plotspace.core import logs as _logs
 from plotspace.core import orq_turno
 from plotspace.core import idioma_ui
+from plotspace.core.conversacion.envio import motivos_no_entrega, pantalla_que_bloquea, send_to_agent
 from plotspace.core.idioma_ui import L
 from plotspace.core.terminal_backend import backend
 # Tope de terminales: fuente única de verdad (terminals.py no importa este
@@ -364,7 +364,7 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                 else:
                     ok = await send_to_agent(tid, texto + CIERRE_TAREA)
                 if ok is False:
-                    por_que = _motivos_no_entrega.pop(tid, '')
+                    por_que = motivos_no_entrega.pop(tid, '')
                     jarvis_message = _con_nota(jarvis_message, _no_entregue(quien, por_que))
                 else:
                     _logs.evento('prompt_directo', terminal_id=tid,
@@ -813,25 +813,6 @@ def listo_segun_fase(estado) -> bool:
     return fase in ('idle', 'trabajando')
 
 
-def comandos_pegar_tarea(session: str, texto: str) -> list:
-    """Comandos tmux para entregar una tarea larga como PASTE, no tipeada.
-
-    `send-keys -l` manda los saltos de línea como LF crudos al pty (verificado),
-    así que un prompt largo puede fragmentarse en varios envíos. Con el buffer
-    de tmux el texto viaja entero y de una; `-p` deja que TMUX decida si lo
-    envuelve en bracketed paste, según lo que haya pedido la app — meter los
-    escapes a mano se vería como basura en una app que no los entiende.
-    `-d` borra el buffer al usarlo (si no, queda uno colgado por tarea).
-    El buffer lleva un sufijo único: dos entregas concurrentes a la misma
-    terminal (mailbox + asignar tarea) se pisaban el texto. Target `=sesión:`
-    exacto (sin '=' tmux resuelve por prefijo: la 1 muerta pegaba en la 12)."""
-    buf = f'jarvis_tarea_{session}_{uuid.uuid4().hex[:8]}'
-    return [
-        ['tmux', 'set-buffer', '-b', buf, '--', texto],
-        ['tmux', 'paste-buffer', '-b', buf, '-t', f'={session}:', '-p', '-d'],
-    ]
-
-
 # Cuánto espera una tarea de Jarvis a que la PERSONA termine la pantalla de
 # configuración del CLI (tema, login…) antes de darla por no entregada.
 ESPERA_PANTALLA_S = 600
@@ -1067,7 +1048,7 @@ async def _entregar_tarea_cuando_listo(project_id: int, terminal_id: int,
     quien = nombre or f'#{terminal_id}'
     listo = await _esperar_agente_listo(terminal_id, timeout=30.0)
     if not listo:
-        pant = await _pantalla_que_bloquea(terminal_id, crudo=False)
+        pant = await pantalla_que_bloquea(terminal_id)
         if pant:
             from plotspace.core.bandeja import motivo_bloqueo
             await _avisar_chat(
@@ -1083,7 +1064,7 @@ async def _entregar_tarea_cuando_listo(project_id: int, terminal_id: int,
                 return False
     ok = (await send_to_agent(terminal_id, texto)) is not False
     if not ok:
-        nota = _no_entregue(quien, _motivos_no_entrega.pop(terminal_id, ''))
+        nota = _no_entregue(quien, motivos_no_entrega.pop(terminal_id, ''))
         await _avisar_chat(project_id, nota, nota)
     await _avisar_agentes(project_id)
     return ok
@@ -1150,154 +1131,6 @@ async def procesar_task_event_interno(terminal_id: int, event: str, project_id: 
         # follows up on its own agents' closures.
         "origen":          origen,
     })
-
-
-# tid → por qué la última entrega NO se hizo (la pantalla del CLI no era su
-# prompt). Quien llamó a send_to_agent lo lee con .pop() para decirlo en el chat.
-_motivos_no_entrega: dict = {}
-
-
-async def _pantalla_que_bloquea(terminal_id: int, crudo: bool):
-    """La pantalla del CLI si NO se le puede pegar el texto, o None. Captura
-    fresca (lo visible): agent_watch puede ir un tick atrasado. Un menú
-    numerado deja pasar una respuesta cruda ("2") pero no una tarea."""
-    try:
-        from plotspace.core import bandeja
-        texto = await backend().capturar_async(terminal_id, None, unir=True)
-        pant = bandeja.pantalla_bloqueante(texto)
-    except Exception:
-        return None                       # sin dato: falla abierta (como antes)
-    if not pant:
-        return None
-    if crudo and pant.get('tipo') not in ('setup', 'seleccion', 'continuar'):
-        return None
-    return pant
-
-
-def _cayo_al_shell(terminal_id: int) -> bool:
-    """The CLI of an AI terminal exited and its pane is a bare shell: whatever is
-    pasted there RUNS as commands (a task quoting a CI log, line by line). Fresh
-    read; no data = not fallen (liveness' doctrine)."""
-    from plotspace.core import liveness
-    try:
-        conn = get_db()
-        try:
-            fila = conn.execute('SELECT tipo_ia FROM terminals WHERE id = ?', (terminal_id,)).fetchone()
-        finally:
-            conn.close()
-        cmd = (liveness.panes_ahora(forzar=True) or {}).get(terminal_id, '')
-        return bool(fila) and liveness.resolver(None, fila['tipo_ia'], cmd, True) == 'caido'
-    except Exception:
-        return False
-
-
-async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False,
-                        registrar: bool = True) -> bool:
-    """Envía un texto al agente via tmux (paste). Devuelve True SOLO si el
-    pegado llegó al pane (los callers que no lo necesitan lo ignoran).
-
-    Sin prefijos: cada CLI ya carga solo su CLAUDE.md/AGENTS.md (el viejo «Lee
-    tu CLAUDE.md primero» costaba una lectura entera del archivo por entrega).
-
-    `crudo=True` (respuesta a una pregunta en pantalla): el texto va tal cual
-    y con UN solo Enter — el segundo Enter a ciegas podía confirmar la opción
-    por defecto de la siguiente pregunta.
-    `registrar=False`: no es la TAREA de la terminal (el digest del mailbox):
-    no pisa lo que el orquestador ve como «tarea».
-
-    Si el CLI no está en su prompt de entrada (selector de tema, trust, un
-    menú) no se pega NADA y devuelve False; el porqué queda en
-    `_motivos_no_entrega[terminal_id]`. Lo mismo si el CLI se cerró y quedó un
-    shell: ahí el texto pegado se ejecutaría."""
-    pant = await _pantalla_que_bloquea(terminal_id, crudo)
-    if pant:
-        from plotspace.core.bandeja import motivo_bloqueo
-        try:
-            nombre = await asyncio.to_thread(_nombre_terminal, terminal_id)
-        except Exception:
-            nombre = f'#{terminal_id}'
-        _motivos_no_entrega[terminal_id] = motivo_bloqueo(pant, nombre)
-        print(f'[send_to_agent] jarvis_{terminal_id}: no está en su prompt '
-              f'({pant.get("tipo")}: {pant.get("pregunta", "")[:60]}) — no pego nada')
-        return False
-    if await asyncio.to_thread(_cayo_al_shell, terminal_id):
-        _motivos_no_entrega[terminal_id] = L('su CLI se cerró y quedó una consola: abrilo de nuevo',
-                                             'its CLI exited and left a shell: open it again')
-        print(f'[send_to_agent] jarvis_{terminal_id}: el CLI no está corriendo — no pego nada')
-        return False
-    session = f'jarvis_{terminal_id}'
-    print(f'[send_to_agent] → {session}: {mensaje[:100]}')
-
-    # Verificar que la sesión existe antes de enviar
-    if not backend().existe(terminal_id):
-        print(f'[send_to_agent] ERROR: sesión {session} no existe — abortando')
-        return False
-
-    # La tarea viaja como PASTE (buffer de tmux), no tipeada. `send-keys -l`
-    # manda los saltos de línea como LF crudos al pty —verificado—, así que un
-    # prompt largo (memorias + mailbox + protocolo de cierre) podía fragmentarse
-    # en varios envíos. El buffer lo entrega entero y de una, y `-p` deja que
-    # TMUX decida si envolverlo en bracketed paste según lo que pidió la app.
-    # Bonus: el texto nunca pasa por el lookup de nombres de tecla, así que una
-    # línea del MAILBOX con 'Enter' o 'C-c' adentro no se interpreta como tecla.
-    # subprocess.run en un thread (regla del repo: nada de
-    # create_subprocess_exec para tmux — `communicate()` puede no volver nunca)
-    # y con timeout, para que un tmux trabado no cuelgue el dispatch.
-    pegado = True
-    for argv in comandos_pegar_tarea(session, mensaje):
-        try:
-            r = await asyncio.to_thread(
-                subprocess.run, argv, stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE, timeout=5)
-            rc, e = r.returncode, r.stderr or b''
-        except subprocess.TimeoutExpired:
-            rc, e = -1, b'timeout'
-        if rc != 0:
-            pegado = False
-            print(f'[send_to_agent] ERROR rc={rc}: '
-                  f'{e.decode(errors="replace").strip()}')
-            break
-    else:
-        print(f'[send_to_agent] OK → {session} ({len(mensaje)} chars pegados)')
-    if pegado:
-        # Enter solo si el texto llegó: sin pegado, un Enter a ciegas manda
-        # lo que el usuario tuviera a medio escribir en el prompt.
-        await asyncio.to_thread(backend().enviar_tecla, terminal_id, 'Enter')
-        if not crudo:
-            # Esperar 1s y enviar Enter adicional para que Claude procese la tarea
-            await asyncio.sleep(1)
-            await asyncio.to_thread(backend().enviar_tecla, terminal_id, 'Enter')
-
-    if not pegado:
-        return False   # nada llegó al agente: no registrar un SENT que no ocurrió
-    if registrar and not crudo:
-        try:
-            from plotspace.core import orq_contexto
-            orq_contexto.registrar_envio(terminal_id, mensaje)
-        except Exception:
-            pass
-
-    # Registrar en task_events con el project_id REAL de la terminal (antes se
-    # insertaba 0 fijo → filas corruptas que no matcheaban ningún proyecto).
-    ahora = datetime.now().isoformat()
-    try:
-        conn = get_db()
-        try:
-            fila = conn.execute(
-                'SELECT project_id FROM terminals WHERE id = ?', (terminal_id,)
-            ).fetchone()
-            pid = fila['project_id'] if fila else 0
-            conn.execute(
-                'INSERT INTO task_events (terminal_id, project_id, event, timestamp) '
-                'VALUES (?, ?, ?, ?)',
-                (terminal_id, pid, 'SENT', ahora)
-            )
-            conn.commit()
-        finally:
-            conn.close()
-    except Exception:
-        pass
-    return True
 
 
 # ─── Helpers internos ──────────────────────────────────────────────────────────

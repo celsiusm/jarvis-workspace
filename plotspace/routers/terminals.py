@@ -1226,6 +1226,7 @@ async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea:
     from plotspace.core.bandeja import motivo_bloqueo
     from plotspace.core.events import broadcaster
     from plotspace.core.idioma_ui import L
+    from plotspace.core.conversacion import envio
     from plotspace.routers import orchestrator as orq      # lazy: import circular
 
     async def avisar(estado: str, motivo: str = ''):
@@ -1235,15 +1236,15 @@ async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea:
 
     listo = await orq._esperar_agente_listo(terminal_id, timeout=30.0)
     if not listo and not await _cli_caido(terminal_id):
-        pant = await orq._pantalla_que_bloquea(terminal_id, crudo=False)
+        pant = await envio.pantalla_que_bloquea(terminal_id)
         if pant:
             await avisar('esperando', motivo_bloqueo(pant, nombre))
         listo = await orq._esperar_agente_listo(terminal_id, timeout=orq.ESPERA_PANTALLA_S if pant else 60.0)
     if await _cli_caido(terminal_id):
         await avisar('no_entregada', L(f'el programa de {nombre} se cerró', f"{nombre}'s program closed"))
         return False
-    if not listo or await orq.send_to_agent(terminal_id, tarea) is False:
-        await avisar('no_entregada', orq._motivos_no_entrega.pop(terminal_id, '')
+    if not listo or await envio.send_to_agent(terminal_id, tarea) is False:
+        await avisar('no_entregada', envio.motivos_no_entrega.pop(terminal_id, '')
                      or L(f'{nombre} no llegó a estar listo', f'{nombre} never got ready'))
         return False
     await avisar('entregada')

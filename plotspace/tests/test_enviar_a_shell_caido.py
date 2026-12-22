@@ -5,8 +5,8 @@ import asyncio
 import pytest
 
 from plotspace.core import liveness
+from plotspace.core.conversacion import envio
 from plotspace.core.database import get_db
-from plotspace.routers import orchestrator as orq
 
 
 @pytest.fixture
@@ -22,20 +22,18 @@ def tid():
 def _enviar(monkeypatch, tid, panes):
     pegado = []
     monkeypatch.setattr(liveness, 'panes_ahora', lambda *a, **k: panes)
-    monkeypatch.setattr(orq, '_pantalla_que_bloquea', lambda *a, **k: asyncio.sleep(0))
-    monkeypatch.setattr(orq, 'comandos_pegar_tarea', lambda s, m: pegado.append(m) or [['true']])
+    monkeypatch.setattr(envio, '_enviar_ya', lambda t, cli, texto, *a: pegado.append(texto) or {'ok': True, 'estado': 'recibido'})
 
     class Motor:
         def existe(self, t): return True
-        def enviar_tecla(self, t, k): pass
-    monkeypatch.setattr(orq, 'backend', lambda: Motor())
-    ok = asyncio.run(orq.send_to_agent(tid, 'rm -rf x', registrar=False))
+    monkeypatch.setattr(envio, 'backend', lambda: Motor())
+    ok = asyncio.run(envio.send_to_agent(tid, 'rm -rf x', registrar=False))
     return ok, pegado
 
 
 def test_no_pega_en_el_shell_que_dejo_un_cli_caido(tid, monkeypatch):
     ok, pegado = _enviar(monkeypatch, tid, {tid: 'bash'})
-    assert ok is False and pegado == [] and orq._motivos_no_entrega.pop(tid)
+    assert ok is False and pegado == [] and envio.motivos_no_entrega.pop(tid)
 
 
 @pytest.mark.parametrize('panes', [None, {}, 'vivo'])

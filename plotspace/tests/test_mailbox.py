@@ -265,7 +265,7 @@ def test_solo_se_tipea_lo_que_amerita_despertar(monkeypatch):
     import asyncio
     from plotspace.tests._harness import fresh_db
     from plotspace.core import database as db, mailbox, agent_watch
-    import plotspace.routers.orchestrator as orch
+    from plotspace.core.conversacion import envio
     fresh_db()
     conn = db.get_db()
     try:
@@ -287,7 +287,7 @@ def test_solo_se_tipea_lo_que_amerita_despertar(monkeypatch):
         tipeado.append((tid, texto))
         assert registrar is False, 'un digest no es la tarea de la terminal'
         return True
-    monkeypatch.setattr(orch, 'send_to_agent', _fake_send)
+    monkeypatch.setattr(envio, 'send_to_agent', _fake_send)
 
     asyncio.run(mailbox._entregar_pendientes_idle(7))
 
@@ -306,7 +306,7 @@ def test_digest_que_no_se_pudo_pegar_queda_pendiente(monkeypatch):
     import asyncio
     from plotspace.tests._harness import fresh_db
     from plotspace.core import database as db, mailbox, agent_watch
-    import plotspace.routers.orchestrator as orch
+    from plotspace.core.conversacion import envio
     fresh_db()
     conn = db.get_db()
     try:
@@ -321,13 +321,13 @@ def test_digest_que_no_se_pudo_pegar_queda_pendiente(monkeypatch):
     monkeypatch.setattr(agent_watch, '_estados', {8: {'fase': 'idle', 'esperando': False}})
 
     async def _no_llega(tid, texto, registrar=True):
-        orch._motivos_no_entrega[tid] = 'Frontend is on its setup screen'
+        envio.motivos_no_entrega[tid] = 'Frontend is on its setup screen'
         return False
-    monkeypatch.setattr(orch, 'send_to_agent', _no_llega)
+    monkeypatch.setattr(envio, 'send_to_agent', _no_llega)
 
     asyncio.run(mailbox._entregar_pendientes_idle(7))
     assert len(db.mensajes_pendientes_mailbox(7, 8)) == 1
-    assert 8 not in orch._motivos_no_entrega
+    assert 8 not in envio.motivos_no_entrega
 
 
 def test_bloque_pendientes_para_tarea_marca_entregado():

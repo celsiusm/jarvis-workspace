@@ -15,6 +15,7 @@ from plotspace.core.pane_capture import LINEAS_PANE
 from plotspace.core.terminal_backend import backend
 
 CON_CAJA = ('claude', 'codex')     # CLIs whose prompt box we can read
+SOLO_LA_PERSONA = ('setup', 'seleccion', 'continuar')       # screens no model answers for them
 OTRA_PANTALLA = 'pantalla'         # stands for the `firma` of a screen we can't read: it can only be closed
 ESPERA_CAJA_S = 1.5                # for the paste to show up
 ESPERA_ACUSE_S = 3.0
@@ -334,6 +335,13 @@ async def cambiar_modelo(terminal_id: int, modelo=None, esfuerzo=None) -> dict:
 
 # ─── What the rest of Jarvis calls ───────────────────────────────────────────
 
+async def pantalla_que_bloquea(terminal_id: int):
+    """The screen the person has to deal with before this CLI takes a task (a menu, its setup, a login), or None."""
+    try:
+        return _bloquea(await backend().capturar_async(terminal_id, None, unir=True))
+    except Exception:
+        return None
+
 async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False, registrar: bool = True) -> bool:
     """Hands `mensaje` to a terminal's CLI. True only if it got there; if not, the reason the person can read is in
     `motivos_no_entrega`.
@@ -342,9 +350,10 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False, reg
     motivos_no_entrega.pop(terminal_id, None)
     if crudo:
         p = await pregunta_en_pantalla(terminal_id)
-        if p and p.get('opciones'):
+        if p and (p.get('opciones') or p.get('tipo') in SOLO_LA_PERSONA):
             t = (mensaje or '').strip()
-            r = await responder(terminal_id, tecla=t) if len(t) <= 2 else {'ok': False}
+            sirve = len(t) <= 2 and p.get('tipo') not in SOLO_LA_PERSONA
+            r = await responder(terminal_id, tecla=t) if sirve else {'ok': False}
             if not r['ok']:
                 ficha = await asyncio.to_thread(_ficha, terminal_id)
                 motivos_no_entrega[terminal_id] = motivo('bloqueada', (ficha or {}).get('nombre') or f'#{terminal_id}', p)

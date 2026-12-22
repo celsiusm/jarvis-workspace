@@ -400,15 +400,14 @@ async def _entregar_pendientes_idle(project_id: int, project_ruta: str = None):
         if not despiertan:
             continue
         try:
-            from plotspace.routers import orchestrator
+            from plotspace.core.conversacion import envio
             # registrar=False: un digest no es la TAREA de la terminal (el
             # orquestador lo mostraba como «tarea: 📬 Mailbox…»).
-            ok = await orchestrator.send_to_agent(tid, armar_digest(despiertan),
-                                                  registrar=False)
+            ok = await envio.send_to_agent(tid, armar_digest(despiertan), registrar=False)
             if ok is False:
                 # No llegó (su CLI no está en su prompt, o la sesión no
                 # responde): queda pendiente para el próximo momento seguro.
-                orchestrator._motivos_no_entrega.pop(tid, None)
+                envio.motivos_no_entrega.pop(tid, None)
                 continue
             await asyncio.to_thread(marcar_mensajes_entregados,
                                     [m['id'] for m in despiertan])

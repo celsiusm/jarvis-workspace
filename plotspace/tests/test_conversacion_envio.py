@@ -134,6 +134,24 @@ def test_send_to_agent_dice_por_que_no_llego(cli):
     assert 'API' in envio.motivos_no_entrega.pop(7)
 
 
+@pytest.mark.parametrize('crudo', [False, True])
+def test_su_pantalla_de_configuracion_la_termina_la_persona(cli, crudo):
+    c = cli()
+    c.menu = open(os.path.join(PANES, 'claude_2.1.346_theme.txt'), encoding='utf-8').read()
+    assert asyncio.run(envio.send_to_agent(7, '2', crudo=crudo)) is False
+    assert (c.pegados, c.teclas) == ([], []) and 'API' in envio.motivos_no_entrega.pop(7)
+    assert asyncio.run(envio.pantalla_que_bloquea(7))['tipo'] == 'setup'
+
+
+def test_solo_una_tarea_queda_anotada_como_la_tarea(cli, monkeypatch):
+    from plotspace.core import orq_contexto
+    monkeypatch.setattr(envio, '_anotar_envio', lambda tid: None)
+    cli()
+    assert asyncio.run(envio.send_to_agent(7, 'Add a /health endpoint')) is True
+    assert asyncio.run(envio.send_to_agent(7, '1 message for you', registrar=False)) is True
+    assert orq_contexto.ultimo_envio(7)[1] == 'Add a /health endpoint'
+
+
 def test_una_respuesta_del_chat_elige_la_opcion_sin_enter(cli):
     c = cli()
     c.menu = MENU

@@ -234,9 +234,9 @@ async def _enviar_texto(terminal_id: int, texto: str):
     """(entregado, motivo). Por el mismo camino que las tareas de Jarvis
     (send_to_agent: se niega si el CLI no está en su prompt) pero sin pisar la
     «tarea» de la terminal."""
-    from plotspace.routers import orchestrator as orq
-    ok = await orq.send_to_agent(terminal_id, texto, registrar=False)
-    return ok, ('' if ok else orq._motivos_no_entrega.pop(terminal_id, ''))
+    from plotspace.core.conversacion import envio
+    ok = await envio.send_to_agent(terminal_id, texto, registrar=False)
+    return ok, ('' if ok else envio.motivos_no_entrega.pop(terminal_id, ''))
 
 
 async def _seguir_tras_rotar(row) -> bool:
