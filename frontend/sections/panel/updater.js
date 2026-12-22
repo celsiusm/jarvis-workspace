@@ -9,7 +9,7 @@
 // Autosuficiente: crea su propio DOM y se auto-inicia. Solo necesita el <script>.
 // API pública (window.JarvisUpdater): chequear(), info() → {version, hay_update,
 // proxima}, abrir() (= click del banner), mostrarVersion(el) (pinta y mantiene al
-// día «Jarvis vX.Y.Z · al día / Actualizar» en `el`), avisarPosibleCaida(),
+// día «Jarvis vX.Y.Z · Buscar actualizaciones / Actualizar» en `el`), avisarPosibleCaida(),
 // recargarCuandoListo(), recargando, _pure.
 (function (global) {
   'use strict';
@@ -671,7 +671,7 @@
     setTimeout(tick, 250);
   }
 
-  // ── Versión para otros módulos (⚙ → rail: «Jarvis vX.Y.Z · al día / Actualizar») ──
+  // ── Versión para otros módulos (⚙ → rail: «Jarvis vX.Y.Z · Buscar actualizaciones / Actualizar») ──
   // mostrarVersion(el) pinta la línea en `el` y lo REGISTRA: cada chequeo
   // (polling de 2 min + los que dispara el WS) lo repinta; los nodos que salen
   // del DOM se sueltan solos. abrir() = el mismo flujo que el click del banner.
@@ -687,8 +687,13 @@
       `<span class="jw-ver-sep" aria-hidden="true">·</span>` +
       (ev.update
         ? `<button type="button" class="jw-ver-act" title="Ver las novedades y actualizar">Actualizar</button>`
-        : `<span class="jw-ver-st">al día</span>`);
-    el.querySelector('.jw-ver-act')?.addEventListener('click', abrir);
+        : `<button type="button" class="jw-ver-act" data-buscar>Buscar actualizaciones</button>`);
+    el.querySelector('.jw-ver-act')?.addEventListener('click', (e) => {
+      if (!e.currentTarget.hasAttribute('data-buscar')) { abrir(); return; }
+      const b = e.currentTarget;
+      b.disabled = true;
+      buscarYAvisar().finally(() => { b.disabled = false; });
+    });
   }
   function _pintarVistasVersion() {
     _vistasVersion.forEach((el) => {
@@ -710,7 +715,7 @@
     };
   }
   function abrir() {
-    if (!_info || !_info.hay_update) return false;
+    if (!['update', 'upstream'].includes(estadoBanner(_info))) return false;
     _abrirModal();
     return true;
   }
@@ -744,6 +749,16 @@
     const est = estadoBanner(_info);
     return { hay: est === 'update' || est === 'upstream', error };
   }
+
+  // «Buscar actualizaciones» (palette, Settings' version line): look now; something new
+  // → the news dialog, nothing → say so.
+  async function buscarYAvisar() {
+    const r = await buscar();
+    if (r.hay) { abrir(); return; }
+    const sinRed = r.error === 'sin_red';
+    global.toast?.((global.JarvisI18n?.t || ((x) => x))(sinRed ? 'No se pudo buscar actualizaciones (¿sin conexión?)' : 'Jarvis está al día'), sinRed ? 'warning' : 'success');
+  }
+  global.JarvisUpdater.buscarYAvisar = buscarYAvisar;
 
   function _init() {
     window.addEventListener('jarvis:lang', _onLang);

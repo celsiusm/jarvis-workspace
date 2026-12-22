@@ -1,10 +1,6 @@
-// JARVIS — «Ir a archivo» (Ctrl+Shift+P) y apertura de `archivo:línea`.
-//
-// Reemplaza a la paleta del editor Monaco del dock (retirado): esa paleta abría
-// los archivos en un editor que ya no se veía. Esta busca en el árbol del
-// proyecto con el mismo fuzzy y abre en el editor deslizante (editor-slide).
-// También normaliza rutas para `JarvisAbrirArchivo` (links `src/app.py:42` de
-// las terminales, «Abrir» de Review y de Extensiones).
+// JARVIS — files of the project by name (pure): what the palette ranks for «/…» and
+// Ctrl+Shift+P (shell/paleta.js), and how a path from a terminal link, Review or an
+// agent becomes one the editor can open (JarvisAbrirArchivo in shell/workspace.js).
 (function (global) {
   'use strict';
 
@@ -64,80 +60,7 @@
     return res.slice(0, max);
   }
 
-  const esc = (s) => String(s).replace(/[&<>"']/g, c => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-  /** HTML del texto con las posiciones resaltadas (todo escapado). Puro. */
-  function resaltar(texto, posiciones) {
-    const set = new Set(posiciones || []);
-    let out = '';
-    for (let i = 0; i < texto.length; i++) {
-      out += set.has(i) ? `<span class="ar-hl">${esc(texto[i])}</span>` : esc(texto[i]);
-    }
-    return out;
-  }
-
-  const pure = { normalizarRuta, aplanar, fuzzy, filtrar, resaltar };
-  global.JarvisAbrirRapido = Object.assign(global.JarvisAbrirRapido || {}, { _pure: pure, ...pure });
-  if (typeof module !== 'undefined' && module.exports) { module.exports = pure; return; }
-  if (typeof document === 'undefined') return;
-
-  // ── Navegador: la paleta ────────────────────────────────────────────────
-  const _t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
-  let _overlay = null;
-
-  function cerrar() {
-    if (_overlay) { _overlay.remove(); _overlay = null; }
-  }
-
-  /** Abre la paleta sobre los archivos del proyecto; `alElegir(path)` al confirmar. */
-  async function abrir(projectId, alElegir) {
-    cerrar();
-    if (projectId == null) return;
-    const overlay = document.createElement('div');
-    overlay.className = 'ar-overlay';
-    overlay.innerHTML = `<div class="ar-modal" role="dialog" aria-label="${esc(_t('Ir a archivo'))}">
-        <input class="ar-input" type="text" spellcheck="false" autocomplete="off" placeholder="${esc(_t('Ir a archivo…'))}">
-        <div class="ar-list" role="listbox"><div class="ar-empty">${esc(_t('Cargando…'))}</div></div>
-      </div>`;
-    document.body.appendChild(overlay);
-    _overlay = overlay;
-    const input = overlay.querySelector('.ar-input');
-    const lista = overlay.querySelector('.ar-list');
-    input.focus();
-
-    let archivos = [], items = [], activo = 0;
-    const pintar = () => {
-      if (!items.length) { lista.innerHTML = `<div class="ar-empty">${esc(_t('Sin resultados'))}</div>`; return; }
-      lista.innerHTML = items.map((it, i) =>
-        `<div class="ar-item${i === activo ? ' activo' : ''}" role="option" data-i="${i}">` +
-        `<span class="ar-nombre">${esc(it.name)}</span>` +
-        `<span class="ar-ruta">${resaltar(it.path, it.posiciones)}</span></div>`).join('');
-      lista.querySelector('.ar-item.activo')?.scrollIntoView({ block: 'nearest' });
-    };
-    const refiltrar = () => { items = filtrar(input.value.trim(), archivos); activo = 0; pintar(); };
-    const elegir = (it) => { if (!it) return; cerrar(); try { alElegir?.(it.path); } catch (_) {} };
-
-    input.addEventListener('input', refiltrar);
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) { activo = (activo + 1) % items.length; pintar(); } }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); if (items.length) { activo = (activo - 1 + items.length) % items.length; pintar(); } }
-      else if (e.key === 'Enter') { e.preventDefault(); elegir(items[activo]); }
-    });
-    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) cerrar(); });
-    lista.addEventListener('click', (e) => {
-      const row = e.target.closest('.ar-item');
-      if (row) elegir(items[+row.dataset.i]);
-    });
-
-    try {
-      const r = await fetch(`/api/projects/${encodeURIComponent(projectId)}/files/tree`);
-      const data = r.ok ? await r.json() : null;
-      archivos = aplanar(data?.children);
-    } catch (_) { archivos = []; }
-    if (_overlay === overlay) refiltrar();
-  }
-
-  Object.assign(global.JarvisAbrirRapido, { abrir, cerrar, abierto: () => !!_overlay });
+  const pure = { normalizarRuta, aplanar, fuzzy, filtrar };
+  if (typeof module !== 'undefined' && module.exports) module.exports = pure;
+  else global.JarvisAbrirRapido = pure;
 })(typeof window !== 'undefined' ? window : globalThis);

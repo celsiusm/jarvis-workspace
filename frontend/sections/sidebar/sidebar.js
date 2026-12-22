@@ -285,7 +285,7 @@
       const vs = (uso && Array.isArray(uso.ventanas)) ? uso.ventanas.filter((v) => v.usado != null) : [];
       const estado = uso ? uso.estado : 'sin_datos';
       const nota = !vs.length ? `<p class="sbp-nota">${esc(t(estado === 'no_soportado' ? 'Este CLI no informa su uso'
-        : estado === 'token_vencido' ? 'Sesión vencida — volvé a iniciar sesión' : 'Sin datos de uso'))}</p>` : '';
+        : estado === 'token_vencido' ? 'Se actualiza la próxima vez que la uses' : 'Sin datos de uso'))}</p>` : '';
       return `<div class="sbp-c">
         <div class="sbp-ch">${_logo(cuenta.tipo)}<b data-i18n-skip>${esc(cuenta.label || cuenta.email || cuenta.tipo)}</b>${uso && uso.plan ? `<small data-i18n-skip>${esc(_plan(uso.plan))}</small>` : ''}</div>
         ${vs.map(_barra).join('')}${nota}</div>`;

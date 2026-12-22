@@ -72,10 +72,7 @@ document.getElementById('jw-welcome-git')?.addEventListener('click', () => windo
 // previas = reabrirlas; sin nada = abrir el primer archivo con sentido del
 // proyecto (README/CLAUDE/package.json…, si no el primero del árbol).
 // «Ir a archivo» (Ctrl+Shift+P): buscar en el árbol del proyecto y abrir en el editor.
-function _abrirIrAArchivo() {
-  if (window.JarvisPaleta) { window.JarvisPaleta.abrir('/'); return; }
-  window.JarvisAbrirRapido?.abrir?.(projectId, (path) => _sbAbrirArchivo(projectId, path));
-}
+function _abrirIrAArchivo() { window.JarvisPaleta?.abrir?.('/'); }
 
 async function _abrirEditorWorkspace() {
   const ed = window.JarvisSlideEditor;
@@ -1904,8 +1901,8 @@ window.JarvisArchivosHost = {
 };
 
 // Abrir `ruta` (relativa al proyecto, o absoluta dentro de él) en el editor, en
-// `linea`:`col`. La usan los links `archivo:línea` de las terminales, «Abrir» de
-// Review y de Extensiones — antes llamaban al Monaco del dock, que ya no se veía.
+// `linea`:`col`. La usan los links `archivo:línea` de las terminales, los de
+// Cambios y la paleta.
 window.JarvisAbrirArchivo = (ruta, linea, col) => {
   const raiz = _sbProyectos.find(p => String(p.id) === String(projectId))?.ruta || '';
   const rel = window.JarvisAbrirRapido?.normalizarRuta?.(ruta, raiz);

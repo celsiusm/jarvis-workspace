@@ -32,7 +32,4 @@ assert.deepStrictEqual(res[0].posiciones, [7, 8, 9]);
 // Sin consulta: todos, los más cortos primero
 assert.deepStrictEqual(A.filtrar('', A.aplanar(arbol)).map(f => f.path), ['README.md', 'src/app.py', 'src/ui/boton.js']);
 
-// Resaltado: escapa TODO (un nombre de archivo es dato, no HTML)
-assert.strictEqual(A.resaltar('<a>.js', [1]), '&lt;<span class="ar-hl">a</span>&gt;.js');
-
 console.log('abrir-rapido OK');

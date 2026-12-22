@@ -20,6 +20,12 @@ assert.deepStrictEqual(P.puntaje('pa', 'api-pagos').pos, [4, 5]);
 assert.deepStrictEqual(P.puntaje('', 'x'), { s: 0, pos: [] });
 assert.strictEqual(P.puntaje('a', ''), null);
 
+// Letters scattered along a sentence are not a match; keywords and paths never match fuzzily
+assert.strictEqual(P.puntaje('tamano', 'Transcripción más rápida con Groq'), null);
+assert.ok(s('nvterm', 'Nueva terminal') > 0, 'a compact abbreviation still is');
+assert.strictEqual(P.puntaje('apg', 'api-pagos', false), null);
+assert.ok(P.puntaje('pagos', 'api-pagos', false));
+
 // rankear: no query → input order, capped per group
 const items = [
   { grupo: 'Proyectos', titulo: 'jarvis-demo' },
@@ -31,6 +37,9 @@ const items = [
 ];
 assert.deepStrictEqual(P.rankear(items, '', { porGrupo: 2 }).map((x) => x.titulo),
   ['jarvis-demo', 'landing-web', 'Ana', 'Nuevo agente', 'Nuevo proyecto']);
+// a setting shows up only once you search it
+assert.deepStrictEqual(P.rankear([{ grupo: 'Configuración', titulo: 'Idioma', soloBuscando: true }, items[0]], '').map((x) => x.titulo), ['jarvis-demo']);
+assert.strictEqual(P.rankear([{ grupo: 'Configuración', titulo: 'Idioma', soloBuscando: true }], 'idio').length, 1);
 // with a query: best first; title beats the secondary text
 assert.deepStrictEqual(P.rankear(items, 'nuevo').map((x) => x.titulo), ['Nuevo agente', 'Nuevo proyecto']);
 assert.strictEqual(P.rankear(items, 'hero')[0].titulo, 'landing-web', 'matches on the search text');

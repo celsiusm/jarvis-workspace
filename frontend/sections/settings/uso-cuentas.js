@@ -1,8 +1,8 @@
 'use strict';
-/* JARVIS — Uso de la suscripción por cuenta (⚙ → Cuentas y uso).
+/* JARVIS — Uso de la suscripción por cuenta (Settings → Cuentas y modelos).
    Pinta cuánto lleva usado cada cuenta de cada CLI con los datos de
    GET /api/cuentas/uso (plotspace/core/uso_suscripcion.py). Lógica pura
-   exportada para los tests de Node; el DOM lo arma settings.js.
+   exportada para los tests de Node; el DOM lo arma cuentas.js.
 
    Contrato de una ventana: {clave, modelo, usado (0-100), reinicia (ISO|null)}.
    `clave`: '5h' (o 'sesion', el nombre viejo), 'semana', 'mes', 'dia' u otra.
@@ -92,8 +92,8 @@
   /* Texto largo de un estado sin barras (detalle de la cuenta). */
   function textoEstado(uso) {
     switch (uso && uso.estado) {
-      case 'token_vencido': return _t('Sesión vencida: se renueva sola la próxima vez que uses este CLI.');
-      case 'sin_credencial': return _t('No encontré la credencial de esta cuenta.');
+      case 'token_vencido': return _t('Se actualiza sola la próxima vez que uses esta cuenta.');
+      case 'sin_credencial': return _t('Se perdió la sesión de esta cuenta: volvé a iniciarla.');
       case 'sin_datos': return _t('El proveedor no devolvió datos de uso para este plan.');
       case 'error': return _t('No se pudo consultar el uso ahora. Probá actualizar en un rato.');
       case 'no_soportado': return _t('Este CLI no informa cuánto te queda de cuota.');
@@ -106,8 +106,8 @@
     if (!uso) return _t('Consultando…');
     switch (uso.estado) {
       case 'ok': return (uso.ventanas || []).length ? '' : _t('Sin datos de uso');
-      case 'token_vencido': return _t('Sesión vencida');
-      case 'sin_credencial': return _t('Sin credencial guardada');
+      case 'token_vencido': return _t('Uso sin actualizar');
+      case 'sin_credencial': return _t('Falta iniciar sesión');
       case 'error': return _t('No se pudo consultar el uso');
       case 'no_soportado': return _t('Este CLI no informa su uso');
       default: return _t('Sin datos de uso');
