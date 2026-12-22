@@ -2101,7 +2101,7 @@ function _copiarLegacy(texto) {
 }
 
 // Sube una imagen o video (File del clipboard o del drag&drop) al backend y
-// devuelve su ruta absoluta en disco (/tmp/jarvis_uploads/...). El browser no
+// devuelve su ruta absoluta en disco (data/subidas/...). El browser no
 // expone file.path, así que el backend la materializa para que la CLI del pane
 // pueda leerla. Dos transportes: imagen → base64-en-JSON a /upload-image (el
 // camino del paste, chico y en milisegundos); video → multipart a /upload-media

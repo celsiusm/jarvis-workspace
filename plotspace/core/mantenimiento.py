@@ -336,6 +336,14 @@ async def _pasada_wip():
         print(f'[mantenimiento] snapshots de WIP fallaron: {e}')
 
 
+async def _limpiar_subidas():
+    from plotspace.core import subidas
+    try:
+        await asyncio.to_thread(subidas.limpiar)
+    except Exception as e:
+        print(f'[mantenimiento] limpiar data/subidas falló: {e}')
+
+
 async def poller_janitor():
     """Background task: cada 30 min respalda la DB fuera del repo (uno al boot
     y uno por ronda), saca la foto del WIP, mantiene el INDEX de memoria y
@@ -355,6 +363,7 @@ async def poller_janitor():
                   + (f" (+espejo {r0['espejo']})" if r0['espejo'] else ''))
     except Exception as e:
         print(f'[mantenimiento] backup de DB al boot falló: {e}')
+    await _limpiar_subidas()
     # Primera foto del WIP al minuto de arrancar, no a los 30: cada "Update now"
     # reinicia el proceso (y este reloj), así que con 30 min de espera la foto
     # casi nunca llegaba a salir durante una sesión de trabajo real.
@@ -371,6 +380,7 @@ async def poller_janitor():
         except Exception as e:
             print(f'[mantenimiento] janitor de memoria falló: {e}')
         await _pasada_wip()
+        await _limpiar_subidas()
         try:
             r2 = await asyncio.to_thread(ronda_huerfanos)
             if r2['clientes_attach_matados']:

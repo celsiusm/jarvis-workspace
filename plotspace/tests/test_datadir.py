@@ -86,23 +86,6 @@ def test_consumidores_siguen_el_data_dir(tmp_path):
             importlib.reload(m)
 
 
-def test_upload_dir_usa_el_tempdir_del_sistema(tmp_path):
-    """UPLOAD_DIR deriva de tempfile.gettempdir() (portable), no de '/tmp'
-    hardcodeado. En Linux es idéntico (/tmp); en mac/Windows apunta al temp
-    real del sistema."""
-    import tempfile as _tf
-
-    import plotspace.routers.terminals as terminals
-    previo = _tf.tempdir
-    try:
-        _tf.tempdir = str(tmp_path)
-        t2 = importlib.reload(terminals)
-        assert t2.UPLOAD_DIR == str(tmp_path / 'jarvis_uploads')
-    finally:
-        _tf.tempdir = previo
-        importlib.reload(terminals)
-
-
 def test_guard_del_editor_protege_el_data_activo(tmp_path):
     """projects_files bloquea servir archivos del data dir ACTIVO (no solo el
     del repo): el token/DB no deben poder leerse desde el editor aunque los

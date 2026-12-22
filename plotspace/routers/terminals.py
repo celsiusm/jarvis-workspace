@@ -4,7 +4,6 @@ import glob
 import os
 import re
 import subprocess
-import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -13,6 +12,7 @@ from typing import List, Optional
 from fastapi import APIRouter, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from plotspace.core import subidas
 from plotspace.core.database import get_db
 from plotspace.core.terminal_backend import EspecSesion, backend as motor_terminales
 
@@ -1390,7 +1390,6 @@ async def eliminar_terminal(terminal_id: int):
     await teardown_terminal(terminal_id)
 
 
-UPLOAD_DIR = os.path.join(tempfile.gettempdir(), 'jarvis_uploads')
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024      # tope de la imagen ya decodificada (15 MB)
 # Tope para VIDEOS por /upload-media (multipart streaming, no base64). Tiene que
 # quedar por DEBAJO de JARVIS_MAX_BODY_MB (256 default, main.py): el middleware
@@ -1399,7 +1398,6 @@ try:
     MAX_VIDEO_BYTES = int(os.environ.get('JARVIS_MAX_VIDEO_MB', '200')) * 1024 * 1024
 except ValueError:
     MAX_VIDEO_BYTES = 200 * 1024 * 1024
-_UPLOAD_TTL_SEG  = 24 * 3600             # borrar uploads más viejos que esto al subir uno nuevo
 
 
 class ImageUploadRequest(BaseModel):
@@ -1407,29 +1405,9 @@ class ImageUploadRequest(BaseModel):
     filename:     str = 'image.png'
 
 
-def _limpiar_uploads_viejos():
-    """Borra del UPLOAD_DIR los archivos con mtime más viejo que _UPLOAD_TTL_SEG.
-    Sin esto el dir crecía sin techo con cada drag-drop hasta llenar /tmp
-    (voice.py limpia sus temporales; acá faltaba). Best-effort: cualquier error
-    de borrado se ignora — no debe romper el upload en curso."""
-    try:
-        limite = datetime.now().timestamp() - _UPLOAD_TTL_SEG
-        with os.scandir(UPLOAD_DIR) as it:
-            for entrada in it:
-                try:
-                    if entrada.is_file() and entrada.stat().st_mtime < limite:
-                        os.remove(entrada.path)
-                except Exception:
-                    pass
-    except FileNotFoundError:
-        pass
-    except Exception:
-        pass
-
-
 @router.post("/api/terminals/{terminal_id}/upload-image")
 async def subir_imagen_terminal(terminal_id: int, req: ImageUploadRequest):
-    """Guarda una imagen drageada en /tmp/jarvis_uploads/ y devuelve la ruta absoluta.
+    """Guarda una imagen drageada en data/subidas/ y devuelve la ruta absoluta.
     Útil para drag-drop sobre terminales: el browser no expone file.path,
     así que el frontend manda la imagen como base64 y acá la materializamos en disco
     para que Claude Code (o cualquier app) pueda leerla."""
@@ -1439,12 +1417,6 @@ async def subir_imagen_terminal(terminal_id: int, req: ImageUploadRequest):
     if len(req.image_base64) > MAX_UPLOAD_BYTES * 4 // 3 + 16:
         raise HTTPException(status_code=413, detail='Imagen demasiado grande')
 
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    # Limpiar uploads viejos en cada subida (evita que el dir crezca sin techo).
-    _limpiar_uploads_viejos()
-    nombre_limpio = re.sub(r'[^a-zA-Z0-9._-]', '_', req.filename)[:60] or 'image.png'
-    ts = datetime.now().strftime('%H%M%S%f')[:9]
-    destino = os.path.join(UPLOAD_DIR, f't{terminal_id}_{ts}_{nombre_limpio}')
     try:
         datos = base64.b64decode(req.image_base64)
     except Exception as e:
@@ -1452,11 +1424,11 @@ async def subir_imagen_terminal(terminal_id: int, req: ImageUploadRequest):
     if len(datos) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail='Imagen demasiado grande')
     try:
-        with open(destino, 'wb') as f:
+        with subidas.abrir(f't{terminal_id}_{req.filename or "image.png"}') as f:
             f.write(datos)
     except Exception as e:
         raise HTTPException(status_code=400, detail=f'Error guardando imagen: {e}')
-    return {'path': destino}
+    return {'path': f.name}
 
 
 @router.post("/api/terminals/{terminal_id}/upload-media")
@@ -1464,7 +1436,7 @@ async def subir_media_terminal(terminal_id: int, archivo: UploadFile = File(...)
     """Video (o imagen) drageado sobre una card → multipart streaming a disco.
     Existe porque /upload-image viaja como base64-en-JSON con tope de 15 MB:
     perfecto para el paste de screenshots, imposible para un video real. Acá el
-    archivo se escribe en chunks a /tmp/jarvis_uploads/ SIN materializarlo en
+    archivo se escribe en chunks a data/subidas/ SIN materializarlo en
     RAM ni inflarlo un 33% con base64; el tope es por tipo (video/* hasta
     MAX_VIDEO_BYTES, el resto el de imagen). Devuelve la ruta absoluta que el
     frontend pega en el pane."""
@@ -1472,16 +1444,13 @@ async def subir_media_terminal(terminal_id: int, archivo: UploadFile = File(...)
     tope = MAX_VIDEO_BYTES if es_video else MAX_UPLOAD_BYTES
     tipo = 'Video' if es_video else 'Imagen'
 
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    _limpiar_uploads_viejos()
     default = 'video.mp4' if es_video else 'image.png'
-    nombre_limpio = re.sub(r'[^a-zA-Z0-9._-]', '_', archivo.filename or default)[:60] or default
-    ts = datetime.now().strftime('%H%M%S%f')[:9]
-    destino = os.path.join(UPLOAD_DIR, f't{terminal_id}_{ts}_{nombre_limpio}')
+    f = subidas.abrir(f't{terminal_id}_{archivo.filename or default}')
+    destino = f.name
 
     total = 0
     try:
-        with open(destino, 'wb') as f:
+        with f:
             while True:
                 chunk = await archivo.read(1024 * 1024)
                 if not chunk:

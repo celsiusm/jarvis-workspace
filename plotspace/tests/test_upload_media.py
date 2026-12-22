@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from plotspace.core import subidas
 from plotspace.tests._harness import fresh_db
 
 
@@ -40,7 +41,7 @@ def test_video_multipart_ok():
     assert r.status_code == 200, r.text
     path = r.json()['path']
     assert os.path.isfile(path), path
-    assert os.path.basename(path).startswith('t7_')
+    assert '_t7_' in os.path.basename(path)
     assert path.endswith('demo_clip.mp4')          # nombre saneado (espacio → _)
     with open(path, 'rb') as f:
         assert f.read() == datos                   # bytes intactos (sin base64 de por medio)
@@ -56,8 +57,7 @@ def test_video_supera_tope_413_y_no_deja_parcial():
         assert r.status_code == 413, r.text
         assert 'Video' in r.json()['detail']
         # El parcial escrito hasta el corte NO queda en disco.
-        restos = [n for n in os.listdir(terminals.UPLOAD_DIR) if n.endswith('grande.mp4')]
-        assert restos == [], restos
+        assert os.listdir(subidas.carpeta()) == []
     finally:
         terminals.MAX_VIDEO_BYTES = prev
 

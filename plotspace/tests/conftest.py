@@ -120,6 +120,13 @@ def _idioma_ui_aislado(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _subidas_aisladas(tmp_path, monkeypatch):
+    """What the tests «drop» on a terminal never lands in the real data/subidas."""
+    from plotspace.core import subidas
+    monkeypatch.setattr(subidas, 'ruta_data', lambda *p: str(tmp_path.joinpath('data-subidas', *p)))
+
+
+@pytest.fixture(autouse=True)
 def _publicar_aislado(tmp_path, monkeypatch):
     """The recorded pull requests (core/publicar_flujo) never touch the real
     data/publicar.json."""
