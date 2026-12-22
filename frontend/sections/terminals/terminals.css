@@ -18,7 +18,7 @@
   overflow: hidden;
 }
 .terminals-grid.oculto { display: none; }
-.terminals-grid.en-foco { inset: 0; }
+.terminals-grid.en-foco { inset: 0 var(--terminal-gap) var(--terminal-gap); }   /* the tabs above already leave the top margin */
 
 /* ── Card ──────────────────────────────────────────────────────── */
 .terminal-card {
@@ -44,7 +44,7 @@
 .terminals-grid:has(.tsnap-ghost.tsnap-ghost-on) .terminal-card:not(.dragging) { opacity: .7; }
 /* Foco: one card, edge to edge. Its header is the tab strip above. */
 .terminals-grid.en-foco .terminal-chrome { display: none; }
-.terminals-grid.en-foco > .terminal-card { border-width: 0; border-radius: 0; animation: none; }
+.terminals-grid.en-foco > .terminal-card { animation: none; }
 
 /* Flash when another view jumps to this card (JarvisIrATerminal). One shot. */
 .terminal-card.t-destello { animation: t-destello 600ms var(--ease-out) 1; }
@@ -142,8 +142,8 @@
 .terminal-card.t-xnarrow :is(.t-aviso, [data-act="foco"]) { display: none; }
 
 /* ── The tabs of Foco (terminal-vista.js) ───────────────────────── */
-.t-tabs { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: 36px; padding: 0 var(--sp-2);
-  background: var(--ob-bg-0); border-bottom: 1px solid var(--ob-line-1); user-select: none; }
+.t-tabs { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: 40px; padding: 0 var(--terminal-gap);
+  background: var(--ob-bg-0); user-select: none; }
 .t-tabs[hidden] { display: none; }
 .t-tabs__l { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-0_5); overflow-x: auto; scrollbar-width: none; }
 .t-tabs__l::-webkit-scrollbar { display: none; }
