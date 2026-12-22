@@ -28,7 +28,7 @@ Jarvis has terminals, so anyone who gets in can run commands on this computer. A
 | `TERMINALES_ARRANQUE` (`shell`) | `shell`: a terminal opens as your login shell and the CLI is typed in it. `limpio`: the CLI is the program |
 | `JARVIS_CLAUDE_FULLSCREEN` (on) · `JARVIS_CLAUDE_FULL_REPAINT` (on) · `JARVIS_PROMPT_SUGGESTIONS` (off) | How Claude Code draws inside Jarvis |
 | `AUTO_ROTACION` (on) | Switch account when one hits its limit. The switch in Settings wins |
-| `JARVIS_GIT_GUARD` (on) | With 2 or more agents in a project, Claude Code can't run git commands that take or move everybody's work (`stash`, `reset --hard`, `add -A`, `checkout`, `rebase`…). `off` lets it. The hook reads it from the terminal: export it in your shell's profile |
+| `JARVIS_GIT_GUARD` (on) | With 2 or more agents in a project, Claude Code can't run git commands that take or move everybody's work (`stash`, `reset --hard`, `add -A`, `checkout`, `rebase`…). `off` lets it, in the terminals opened from then on |
 | `SENTINEL` (on) · `CODEX_WATCH` (on) · `MAILBOX_ENTREGA_IDLE` (on) | Closing of tasks (`jv done`) · what Codex edits · deliver messages to idle agents |
 | `RECONCILE_INICIO` / `RECONCILE_GAP` (2.5 / 2.5) | After the computer restarts: seconds before reopening the first CLI, and between one and the next |
 | `ORQUESTADOR_MODEL` (`sonnet`) · `ORQ_CLI_TIMEOUT` (240) | The Jarvis chat's model and its limit in seconds |
