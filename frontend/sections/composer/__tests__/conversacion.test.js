@@ -112,6 +112,12 @@ assert.deepStrictEqual(P.preguntas(null), []);
   assert.deepStrictEqual(dos.map((x) => [x.clave, x.paso, x.varias]), [['¿A?', '1 de 2', false], ['¿B?', '2 de 2', true]]);
   assert.ok(dos[0].opciones[1].pideTexto, 'you can always answer something else');
   assert.deepStrictEqual(P.preguntas({ via: 'teclas', clase: 'menu', titulo: 'Switch model?', opciones: [{ tecla: '1', texto: 'Yes' }] })[0].opciones, [{ valor: '1', texto: 'Yes' }]);
+  // Asked before the Chat was open, so it is read off the screen: the conversation knows what each option means.
+  const item = { tipo: 'pregunta', preguntas: [{ question: '¿Dónde lo guardo?', options: [{ label: 'SQLite', description: 'Un archivo' }] }] };
+  const menu = { via: 'teclas', clase: 'menu', titulo: '¿Dónde lo guardo?', detalle: 'Ask · Base', opciones: [{ tecla: '1', texto: 'SQLite' }, { tecla: '2', texto: 'Type something else' }] };
+  const [m] = P.preguntas(menu, undefined, item);
+  assert.deepStrictEqual([m.detalle, m.opciones.map((o) => o.detalle)], ['', ['Un archivo', '']]);
+  assert.strictEqual(P.preguntas({ ...menu, titulo: 'Otra' }, undefined, item)[0].detalle, 'Ask · Base', 'another question: what the screen says');
 }
 assert.deepStrictEqual(P.preguntas({ id: 'pantalla', via: 'teclas', clase: 'panel', titulo: '', opciones: [] })[0].opciones.map((o) => o.valor), ['esc'], 'a screen nobody can read can at least be closed');
 console.log('conversacion.test.js OK');

@@ -196,8 +196,10 @@
     }
 
     // ── A question of the CLI in the place of the text ──────────
+    /** The item of the conversation that the box is asking about. */
+    const _enBoca = () => (pend?.paso_id && m.de.get(pend.paso_id)?.items.find((x) => x.id === pend.paso_id)) || null;
     function _preguntar() {
-      const qs = P.preguntas(pend, t);
+      const qs = P.preguntas(pend, t, _enBoca());
       if (!pend || !qs.length) { c.preguntar(null); return; }
       const q = qs[Math.min(qi, qs.length - 1)], esta = pend;
       c.preguntar({ ...q, codigo: q.codigo || P.cambio(q.cambio), diff: !!q.cambio, enlace: enlace(), atras: qi ? () => { qi--; _preguntar(); } : null,
@@ -254,7 +256,7 @@
     function _pintarTurno(n, bloques) {
       const hijos = [], quedan = new Set();
       for (const b of bloques) {
-        const firma = JSON.stringify([b.k, b.ms, b.item || b.items || b.archivos, abiertos.has(b.id), b.vivo ? [act.fase, act.texto, vivo] : 0]);
+        const firma = JSON.stringify([b.k, b.ms, b.item || b.items || b.archivos, abiertos.has(b.id), b.vivo ? [act.fase, act.texto, vivo] : 0, !!b.item && b.item === _enBoca()]);
         let x = n.bloques.get(b.id);
         if (!x || x.firma !== firma) { x = { firma, els: _bloque(b) }; n.bloques.set(b.id, x); }
         quedan.add(b.id);
@@ -278,6 +280,7 @@
           return [e];
         }
         case 'pregunta': {
+          if (x === _enBoca()) return [];                 // the box below is asking it
           const r = x.respuestas || {};
           return [crearEl(`<dl class="cnv-dicho" data-i18n-skip>${(x.preguntas || []).map((q) => { const v = r[q.question]; return `<dt>${esc(q.question)}</dt>${v ? `<dd>${esc(Array.isArray(v) ? v.join(', ') : v)}</dd>` : ''}`; }).join('')}</dl>`)];
         }
@@ -392,16 +395,17 @@
     const _lejos = () => cnv.scrollHeight - cnv.scrollTop - cnv.clientHeight;
     function _alFinal() { cnv.scrollTop = cnv.scrollHeight; _pintarIr(); }
     function _pintarIr() { irFin.hidden = _lejos() < 160; irFin.innerHTML = `${ABAJO}${esc(t('Ir al final'))}`; }
-    let ro = null;
+    let ro = null, alto = 0;
     if (completo) {
       cnv.addEventListener('scroll', () => {
-        if (!cnv.clientHeight) return;
+        // A different height = the box grew (a question): it wasn't you who moved away from the end.
+        if (!cnv.clientHeight || cnv.clientHeight !== alto) return;
         abajo = _lejos() < 48; _pintarIr();
         if (antes && cnv.scrollTop < 40) _traerAntes();
       }, { passive: true });
       irFin.addEventListener('click', () => { abajo = true; _alFinal(); c.foco(); });
       // The tile changed size, or something above the end grew: you stay at the end.
-      ro = new ResizeObserver(() => { if (abajo && cnv.clientHeight) _alFinal(); });
+      ro = new ResizeObserver(() => { alto = cnv.clientHeight; if (abajo && alto) _alFinal(); });
       ro.observe(cnv); ro.observe(col);
       // Page keys read the conversation from the box, where they do nothing else.
       c.caja.addEventListener('keydown', (e) => {
@@ -455,7 +459,7 @@
       _avisado = espera;
     }
     const _actividad = (a) => { if (a) act = { fase: a.fase || 'libre', texto: a.texto || '', desde: a.desde }; };
-    const _pendiente = (p) => { if (p?.id !== pend?.id || !p) { qi = 0; resp = {}; } const cambia = p?.id !== pend?.id; pend = p || null; if (cambia) _preguntar(); };
+    const _pendiente = (p) => { if (p?.id !== pend?.id || !p) { qi = 0; resp = {}; } const cambia = p?.id !== pend?.id; pend = p || null; if (cambia) { _preguntar(); m.sucios.add(m.de.get(pend?.paso_id)?.id); } };
     function _inicio(d) {
       if (sesion !== null && d.sesion !== sesion) abajo = true;
       soporte = d.soporte; sesion = d.sesion ?? ''; antes = d.antes || 0;

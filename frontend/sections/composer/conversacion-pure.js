@@ -204,8 +204,9 @@
     return out;
   }
 
-  /** An open question of the CLI (`pendiente`) → the questions the box asks, one by one. */
-  function preguntas(p, t = (s) => s) {
+  /** An open question of the CLI (`pendiente`) → the questions the box asks, one by one.
+   *  `item` = the same question in the conversation, if it is there. */
+  function preguntas(p, t = (s) => s, item = null) {
     if (!p) return [];
     if (p.clase === 'pregunta' && p.preguntas?.length) {
       return p.preguntas.map((q, i, l) => ({
@@ -231,8 +232,11 @@
       return [{ clave: 'teclas', titulo: t('Hay otra pantalla abierta en la terminal'), detalle: t('Mientras esté abierta no lee mensajes.'), opciones: [{ valor: 'esc', texto: t('Cerrarla y seguir acá') }] }];
     }
     // Read off the screen: its own words and its own keys.
-    return [{ clave: 'teclas', titulo: p.titulo || t('Te pregunta'), detalle: p.detalle || '',
-      opciones: (p.opciones || []).map((o) => ({ valor: o.tecla, texto: o.texto })) }];
+    const llana = (x) => String(x || '').replace(/\s+/g, ' ').trim();
+    const q = (item?.preguntas || []).find((x) => llana(x.question) === llana(p.titulo));
+    return [{ clave: 'teclas', titulo: p.titulo || t('Te pregunta'), detalle: q ? '' : p.detalle || '',
+      opciones: (p.opciones || []).map((o) => ({ valor: o.tecla, texto: o.texto,
+        ...(q && { detalle: (q.options || []).find((x) => llana(x.label) === llana(o.texto))?.description || '' }) })) }];
   }
 
   const pure = { crear, bloques, archivos, resumen, ahora, paso, tiempo, duracion, esNarracion, modelo, modo, MODOS, esComando, filtrarComandos, cambio, lineasDiff, preguntas, modeloDicho, nombre, llano };
