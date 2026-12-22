@@ -1154,7 +1154,7 @@ class Motor:
             plugin = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'agentes_opencode_plugin.js')
             mcp_env = {'JARVIS_URL': url, 'JARVIS_AGENTE_ID': str(aid), 'JARVIS_AGENTE_TOKEN': self.token(aid)}
             from plotspace.core import proveedores as PV
-            cfg = M.config_opencode([sys.executable, puente], mcp_env, plugin, instr, PV.config_turno())
+            cfg = M.config_opencode([sys.executable, puente], mcp_env, plugin, instr, PV.config_turno(), I.raices(agente))
             directorio = agente.get('directorio') or ''
             return (M.argv_opencode(agente, binario, directorio),
                     M.env_opencode(env_agente(), cfg, mcp_env, directorio))
@@ -1220,9 +1220,16 @@ class Motor:
             if await asyncio.to_thread(en_terminal, aid):
                 cat = 'comandos'             # escribir en una terminal es ejecutar
         # Encerrado de verdad sólo si esta máquina puede: si no, CADA comando pregunta.
-        # Una terminal de Jarvis trabaja con todo el acceso de la persona: pregunta siempre.
-        sin_aislar = donde is not None and cat == 'comandos' and (
-            corta == 'terminal_tarea' or not await asyncio.to_thread(I.disponible))
+        # OpenCode no tiene sandbox (sólo mira las rutas): pregunta, pero se le puede dar la
+        # tarea entera. Una terminal de Jarvis trabaja con todo el acceso de la persona.
+        sin_aislar = ''
+        if donde is not None and cat == 'comandos':
+            if corta == 'terminal_tarea':
+                sin_aislar = 'terminal'
+            elif not await asyncio.to_thread(I.disponible):
+                sin_aislar = 'maquina'
+            elif nombre == 'Bash' and agente.get('cli') == 'opencode':
+                sin_aislar = 'opencode'
         sitio = ''
         if cat == 'navegador':
             from plotspace.core.agentes_pc import computadoras
@@ -1236,7 +1243,7 @@ class Motor:
         forzar = bool(turno.get('terceros')) and cat in CATEGORIAS_QUE_ACTUAN
         if cat == F.AUTOMATIZACION:
             forzar = turno.get('fuente') in FUENTES_DE_TERCEROS and not turno.get('confiar')
-        if not sin_aislar and (cat in self._tarea_ok.get(aid, set())) or (
+        if (sin_aislar in ('', 'opencode') and cat in self._tarea_ok.get(aid, set())) or (
                 not forzar and not sin_aislar and F.decidir(agente.get('permisos'), cat, sitio) == 'permitir'):
             return {'behavior': 'allow', 'updatedInput': entrada}
         desatendido = turno.get('fuente') not in (None, 'persona')

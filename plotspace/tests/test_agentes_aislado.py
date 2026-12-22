@@ -59,6 +59,9 @@ def test_ajustes_para_claude(tmp_path):
     assert s['permissions']['blockWritesOutsideWorkingDirectories'] and s['permissions']['ask'] == ['Bash']
     assert argv[argv.index('--add-dir') + 1:] == [a['carpeta_propia']]       # trabaja en el proyecto + su carpeta
     assert I.argv_claude({**a, 'toca': 'maquina'}) == []
+    from plotspace.core import agentes_motores as M
+    cfg = M.config_opencode(['py'], {}, 'p.js', 'i.md', None, I.raices(a))
+    assert cfg['permission']['external_directory'] == {'*': 'deny', a['carpeta_propia'] + '/*': 'allow', '/p/web/*': 'allow'}
 
 
 def test_estado_dice_la_verdad():
@@ -189,6 +192,14 @@ def test_opencode_revisa_las_rutas_del_comando(motor, monkeypatch):
         aid = A.crear({'nombre': 'Ana', 'cli': 'opencode'})['id']
         p, r = await _pide(motor, aid, {'tool_name': 'bash', 'motor': 'opencode', 'input': {'command': 'cat ~/.ssh/id_rsa'}})
         assert p is None and r['behavior'] == 'deny' and '~/.ssh/id_rsa' in r['message']
+        # No tiene sandbox: sus comandos preguntan, pero se le puede dar la tarea entera.
+        motor._tarea_ok[aid] = set()
+        orden = {'tool_name': 'bash', 'motor': 'opencode', 'input': {'command': 'ls'}}
+        t = asyncio.create_task(motor.permiso(aid, orden))
+        await asyncio.sleep(0.15)
+        (p,) = motor.pendientes(aid)
+        assert p['sin_aislar'] == 'opencode' and motor.responder(aid, p['id'], 'tarea')
+        assert (await t)['behavior'] == 'allow' == (await motor.permiso(aid, orden))['behavior']
     asyncio.run(correr())
 
 
