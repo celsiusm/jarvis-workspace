@@ -1378,14 +1378,6 @@ def _fila_activa(terminal_id: int):
     finally:
         conn.close()
 
-    # Teardown completo (attach + sesión tmux) AWAITEADO. Antes era
-    # fire-and-forget (create_task): un re-exec del updater en esa ventana
-    # mataba la task antes del kill → sesión viva con activa=0 = agente
-    # fantasma invisible (auditoría 2026-07-02; el reconcile del boot ahora
-    # también los caza). Los timeouts internos de 5s acotan el DELETE. Los
-    # archivos del proyecto se mantienen — el agente trabajó directo en main.
-    await teardown_terminal(terminal_id)
-
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024      # tope de la imagen ya decodificada (15 MB)
 # Tope para VIDEOS por /upload-media (multipart streaming, no base64). Tiene que
