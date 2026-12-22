@@ -38,6 +38,12 @@ def test_the_row_says_how_it_is_with_the_words_of_the_state():
     assert tasks.armar_agente(_row(2), None, None)['marca'] == ''
 
 
+def test_el_nombre_de_la_carpeta_no_es_lo_que_hace():
+    """Codex titles its window «conversation | folder», and with the folder alone until it has one."""
+    fila = _row(1, ruta='/casa/shop/')
+    assert [tasks.armar_agente(fila, None, t)['titulo'] for t in ('shop', 'Carrito | shop', 'Carrito', None)] == [None, 'Carrito', 'Carrito', None]
+
+
 def test_a_hidden_terminal_is_not_a_service():
     a = tasks.armar_agente(_row(1, segundo_plano=1, comando=None), None, None)
     b = tasks.armar_agente(_row(2, segundo_plano=1, comando='npm run dev'), None, None)

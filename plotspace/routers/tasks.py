@@ -6,6 +6,7 @@
   POST /api/agentes/{id}/visto       the person looked at it: «finished» stops being news
 """
 import asyncio
+import os
 import re
 from typing import Optional
 
@@ -43,6 +44,13 @@ def limpiar_tarea(texto) -> str:
     return t
 
 
+def _sin_carpeta(titulo, ruta) -> str:
+    """Codex titles its window «conversation | folder», and with the folder alone until it has one."""
+    carpeta = os.path.basename((ruta or '').rstrip('/'))
+    t = (titulo or '').removesuffix(f' | {carpeta}')
+    return '' if t == carpeta else t
+
+
 def armar_agente(row: dict, enviada: Optional[str], titulo: Optional[str], estado: Optional[dict] = None) -> dict:
     """The public row of a terminal. Pure. Its task is what whoever launched it wrote down, or the
     last one Jarvis sent (`enviada`); `estado` = estado_terminal.de(id)."""
@@ -60,7 +68,7 @@ def armar_agente(row: dict, enviada: Optional[str], titulo: Optional[str], estad
         'cerrada': estado['cerrada'],
         # `firma`: whoever answers says which question it was reading (POST …/responder).
         'pregunta': {**estado['pregunta'], 'firma': caja.firma(estado['pregunta'])} if estado['pregunta'] else None,
-        'titulo': titulo or None,
+        'titulo': _sin_carpeta(titulo, row.get('ruta')) or None,
         'tarea': {'texto': tarea} if tarea else None,
         'segundo_plano': fondo,                          # hidden: not in the grid
         'servicio': fondo and bool(row.get('comando')),  # a command run by «Ejecutar», not a terminal of the list
@@ -82,7 +90,7 @@ def _terminales_todas() -> list:
     conn = get_db()
     try:
         filas = conn.execute(
-            "SELECT t.*, p.nombre AS proyecto_nombre FROM terminals t "
+            "SELECT t.*, p.nombre AS proyecto_nombre, p.ruta AS ruta FROM terminals t "
             "JOIN projects p ON p.id = t.project_id WHERE t.activa = 1 "
             "ORDER BY CASE p.seccion WHEN 'pinned' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, "
             "p.orden, p.id, t.id").fetchall()
