@@ -102,12 +102,11 @@
 .t-tabs__l.mas-der { mask-image: linear-gradient(to left, transparent, #000 28px); }
 .t-tabs__l.mas-izq.mas-der { mask-image: linear-gradient(to right, transparent, #000 28px calc(100% - 28px), transparent); }
 .t-tabs__f { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-1); padding-left: var(--sp-1); }
-.t-tab { position: relative; flex: 0 1 auto; min-width: 96px; max-width: 220px; display: flex; align-items: center; gap: var(--sp-2);
+.t-tab { position: relative; flex: none; max-width: 200px; display: flex; align-items: center; gap: var(--sp-2);
   padding: 0 var(--sp-3); background: var(--chrome); cursor: default; }
 .t-tab .t-name { color: var(--muted); font-weight: 400; }
 .t-tab:hover .t-name, .t-tab[aria-selected="true"] .t-name { color: var(--text); }
-.t-tab:has(> .t-aviso) { min-width: 140px; }
-.t-tab[aria-selected="true"] { flex-shrink: 0; min-width: 0; max-width: 420px; background: var(--t-fondo); }
+.t-tab[aria-selected="true"] { max-width: min(420px, 60cqw); background: var(--t-fondo); }
 .t-tab[aria-selected="true"] .t-name { font-weight: 500; }
 .t-tab[data-estado="espera"] { background: var(--wait-bg); }
 .t-tab[data-estado="error"] { background: var(--err-bg); }
