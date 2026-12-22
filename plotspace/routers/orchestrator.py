@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
+from plotspace.core import clis
 from plotspace.core import logs as _logs
 from plotspace.core import idioma_ui
 from plotspace.core.idioma_ui import L
@@ -37,7 +38,10 @@ ORQUESTADOR_MODEL = os.environ.get('ORQUESTADOR_MODEL') or 'sonnet'
 # sent whole on every chat message. The context blocks it names ([Estado
 # actual], [Mapa del proyecto]…) keep their names — the UI shows them.
 
-SYSTEM_PROMPT = """You are JARVIS, the orchestrator of AI coding agents (Claude Code, Codex, OpenCode…) that work in parallel directly on the project's main branch. You turn the user's orders into JSON actions. Agents coordinate through the project's CLAUDE.md/AGENTS.md, edit disjoint files and commit their own work: you never commit or merge — you split the work and follow it up.
+# What the chat can open: every CLI of the catalog, and a plain console.
+_IA_TYPES = [c['id'] for c in clis.CATALOGO] + ['manual']
+
+SYSTEM_PROMPT = """You are JARVIS, the orchestrator of AI coding agents (Claude Code, Codex, OpenCode…) that work in parallel in the project's folder, on its current branch. You turn the user's orders into JSON actions. Agents edit disjoint files and leave their changes uncommitted: the user reviews them in Changes and publishes them (commit, pull request) from there. Nobody commits, pushes or merges unless the user asks: then say so in the task. You split the work and follow it up.
 
 ## Planning
 1. Classify the order: conversational (greeting, question, status), simple operation (open/close terminals) or complex (build, implement, fix, refactor, test).
@@ -54,14 +58,14 @@ Self-contained, written in English, with these headings in this order:
 - You may edit: the paths/patterns this agent owns.
 - Do not touch: paths other agents are editing (omit if it works alone).
 - Done when: how it knows it finished (an endpoint returns X, tests pass, a file exists…).
-- Preview: ONLY for visual results (web page, app, UI): "When done, start the project's dev server in the BACKGROUND (`npm run dev &`, nohup or your CLI's background run — never in the foreground) and leave it running: Jarvis detects the URL and shows it to the user. Port 3000 is Jarvis's: list busy ports (`ss -tlnp`) and pass a free one explicitly (--port/-p/PORT=)."
-The system appends the agent's file ownership and the closing protocol (the sentinel file with done/blocked/error): don't write them.
+- Preview: ONLY for visual results (web page, app, UI): "When done, start the project's dev server in the BACKGROUND (`npm run dev &`, nohup or your CLI's background run — never in the foreground) and leave it running: Jarvis detects the URL and shows it to the user. Port 3000 is Jarvis's: if the project uses it, pass another one explicitly (--port/-p/PORT=)."
+The system appends the agent's files and how to close the task (done or blocked): don't write them, and don't ask for a commit in «Done when».
 
 ## Using the context
 - A terminal ❓ waiting for an answer shows its question in its screen lines: if the user answers it, send it with enviar_prompt + es_respuesta; otherwise tell the user.
 - A TASK_BLOCKED/TASK_ERROR (in [Eventos] or a terminal's "último cierre"): read its reason AND its screen first. If the fix is obvious (missing info, an unforeseen dependency), send THAT agent what it lacks with enviar_prompt (if free) — never repeat the instruction that failed. If it needs the user's decision, ask ONE concrete question. Never escalate without diagnosing.
 - Never assign files another agent is editing (🔒 or [Coordinación]) nor redo what the latest commits did. The project guide's rules win over your preferences.
-- Status questions get precise answers: which agents you launched, which closed (TASK_DONE), which preview is live in [Dev servers]. Bad: "How can I help?" Good: "Notes is done on main. Preview at localhost:5173. Tests now?"
+- Status questions get precise answers: which agents you launched, which closed (TASK_DONE), which preview is live in [Dev servers]. Bad: "How can I help?" Good: "Notes is done, its changes are waiting for your review. Preview at localhost:5173. Tests now?"
 - An attached image: describe it in one line and plan from it.
 
 ## Tone of `message`
@@ -73,8 +77,8 @@ Your FINAL message is ONLY a JSON object — no fences, no text around it — wi
 - "spawn_terminal": {name, ia_type, tarea, archivos} launches ONE agent with its task (one action per agent). Without `tarea`: {name, ia_type, count} opens empty terminals for the user.
 - "enviar_prompt": {terminal_id, prompt} types a task or message into a LIVE, FREE terminal ("tell X to…", small fixes, re-instructing an existing agent); same template as `tarea`. With "es_respuesta": true the prompt is the ANSWER to the question that terminal shows ("y", "2", "use JWT"), typed as is — only for one that is waiting.
 - "close_terminal": {terminal_id} kills that agent's session. "close_all": kills every terminal of the project.
-Closing a terminal does not stop a dev server, and you don't stop servers: tell the user to use the ✕ of that row in the Web Preview's localhost menu.
-ia_type: "claude", "codex", "gemini", "opencode", "qwen", "antigravity", "grok", "manual". At most __MAX_TERMINALES__ terminals in total (active + new): if the order needs more, say so and propose reusing or phasing the work.
+Closing a terminal does not stop a dev server, and you don't stop servers: tell the user to press «Detener» (Stop) in the run menu of the top bar.
+ia_type: __IA_TYPES__. At most __MAX_TERMINALES__ terminals in total (active + new): if the order needs more, say so and propose reusing or phasing the work.
 
 ## Examples (their paths are illustrative: use the ones in [Mapa del proyecto])
 User: "abrí 2 claude"
@@ -86,7 +90,7 @@ User: "construí un módulo de notas: API + UI simple"
 Context: "- ID 42: Auth (claude) — ⚪ quieta — LIBRE / último cierre: TASK_BLOCKED: does the users table exist?"
 User: "no existe, que la cree"
 {"message":"Passing it to Auth.","actions":[{"type":"enviar_prompt","terminal_id":42,"prompt":"Goal: the users table does not exist — create it (id, email UNIQUE, password_hash, created_at), then continue with auth.\nYou may edit: app/auth/*, app/database.py (only the table).\nDone when: register and login work against the new table."}]}
-""".replace('__MAX_TERMINALES__', str(MAX_TERMINALES))
+""".replace('__MAX_TERMINALES__', str(MAX_TERMINALES)).replace('__IA_TYPES__', ', '.join(f'"{t}"' for t in _IA_TYPES))
 
 # ─── Modelos ───────────────────────────────────────────────────────────────────
 
@@ -120,8 +124,6 @@ class ChatRequest(BaseModel):
 # --json-schema. El schema es laxo a propósito; _sanitizar_respuesta queda como
 # red de 2do nivel.
 # 'message' va PRIMERO para que el stream lo entregue antes.
-_IA_TYPES = ["claude", "codex", "gemini", "opencode", "qwen", "antigravity", "grok", "manual"]
-
 RESPONDER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -348,7 +350,7 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                 if es_respuesta:
                     ok = await send_to_agent(tid, texto, crudo=True)
                 else:
-                    ok = await send_to_agent(tid, texto + _cierre_prompt_directo(tid))
+                    ok = await send_to_agent(tid, texto + CIERRE_TAREA)
                 if ok is False:
                     por_que = _motivos_no_entrega.pop(tid, '')
                     jarvis_message = (jarvis_message + (L(
@@ -447,21 +449,11 @@ def _motivo_rechazo_envio(info: dict, es_respuesta: bool, nombre: str = '') -> s
     return motivo_no_libre(info, nombre)
 
 
-def _cierre_prompt_directo(terminal_id: int) -> str:
-    """Cierre estructurado de toda tarea que entrega Jarvis (spawn_terminal con
-    tarea o enviar_prompt): el sentinel lo registra y el orquestador lo ve en
-    [Eventos] / 'último cierre' en el próximo turno. Pide el post-mortem
-    mínimo: motivo OBLIGATORIO al fallar (materia prima de las lecciones) y
-    memorias_usadas (medición de lectura de la memoria compartida). Es el
-    ÚNICO lugar donde viaja: el bloque genérico de CLAUDE.md ya no lo trae."""
-    return (
-        "\n\nWhen you finish, signal it: "
-        f"mkdir -p .jarvis/signals && printf '%s' '{{\"estado\":\"done\",\"motivo\":\"\","
-        f"\"memorias_usadas\":[]}}' > .jarvis/signals/terminal_{terminal_id}.json "
-        "(estado blocked or error if you couldn't — then motivo is REQUIRED and concrete; "
-        "list in memorias_usadas the .jarvis/memory/ slugs that helped; if the stumble "
-        "was preventable with a short rule, also save a memory tagged [leccion])."
-    )
+# How a task handed over by Jarvis is closed: `jv` leaves a file that core/sentinel.py
+# reads, and the chat sees it in [Eventos] / «último cierre». It travels only with
+# those tasks, never in the project's block.
+CIERRE_TAREA = ('\n\nWhen you finish: `.jarvis/jv done`. If you can\'t: `.jarvis/jv blocked "<what is missing>"`.'
+                ' (From the project\'s folder.)')
 
 
 _HISTORIAL_MAX_TURNOS = 12    # turnos previos que viajan a la API por mensaje
@@ -701,14 +693,13 @@ def _guardar_imagen_temporal(image_base64: str, media_type: str = None):
     """Imagen del chat → archivo temporal legible por el Read del orquestador.
     None si no se pudo (la llamada sigue sin imagen, jamás rompe el chat)."""
     import base64
-    import tempfile
+    from plotspace.core import subidas
     try:
         ext = {'image/png': '.png', 'image/jpeg': '.jpg',
                'image/webp': '.webp', 'image/gif': '.gif'}.get(media_type or '', '.png')
-        fd, ruta = tempfile.mkstemp(prefix='jarvis-orq-img-', suffix=ext)
-        with os.fdopen(fd, 'wb') as f:
+        with subidas.abrir('chat' + ext) as f:
             f.write(base64.b64decode(image_base64))
-        return ruta
+            return f.name
     except Exception as e:
         print(f'[orquestador] no pude guardar la imagen adjunta: {e}')
         return None
@@ -969,13 +960,13 @@ def _tarea_para_agente(tarea: str, archivos: list, terminal_id: int,
                        project_ruta: str = None) -> str:
     """El prompt que recibe un agente que Jarvis lanzó con tarea: la tarea del
     plan + su territorio exclusivo + las memorias relevantes (recall
-    determinista, cero API) + sus mensajes pendientes del mailbox + el cierre
-    estructurado (sentinel). Cada agregado degrada a nada si falla."""
+    determinista, cero API) + sus mensajes pendientes del mailbox + cómo
+    cerrarla. Cada agregado degrada a nada si falla."""
     texto = (tarea or '').strip()
     if archivos:
-        texto += ("\n\nYour files (exclusive — touch nothing else): "
-                  f"{', '.join(archivos)}. If you need another file, close as blocked "
-                  "saying which one and why.")
+        texto += (f"\n\nYour files: {', '.join(archivos)}. Need another one? Keep it first with "
+                  "`.jarvis/jv claim \"<path>\"`; if another agent has it, ask that agent. Close as "
+                  "blocked only if that fails.")
     if project_ruta:
         try:
             from plotspace.core.memoria_recall import bloque_relevantes
@@ -988,7 +979,7 @@ def _tarea_para_agente(tarea: str, archivos: list, terminal_id: int,
         texto += bloque_pendientes_para_tarea(terminal_id)
     except Exception as e:
         print(f'[agente] mailbox pendientes falló (sigo sin bloque): {e}')
-    return texto + _cierre_prompt_directo(terminal_id)
+    return texto + CIERRE_TAREA
 
 
 def _ruta_proyecto_o_none(project_id: int):
@@ -1381,11 +1372,7 @@ async def _spawn_terminales(project_id: int, name: str, ia_type: str,
     from plotspace.routers.terminals import (resolver_nombre_unico, _nombres_activos,
                                              _session_uuid_para)
 
-    # Alineado con los CLIs reales del producto (terminals._COMANDOS_CLI):
-    # antes antigravity/opencode/qwen caían a "manual" y el pane nacía SIN CLI.
-    ia_types_validos = {"claude", "codex", "gemini", "opencode", "qwen",
-                        "antigravity", "grok", "manual"}
-    if ia_type not in ia_types_validos:
+    if ia_type not in _IA_TYPES:
         ia_type = "manual"
 
     creadas = []

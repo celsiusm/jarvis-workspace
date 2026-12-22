@@ -6,9 +6,9 @@ cierre con chrome de TUI (cajas, prefijos, reflow) la regex no matchea — y cad
 CLI pinta distinto. Además la ventana del monitor es de 100 líneas: un cierre
 tapado por output verboso se pierde.
 
-Acá la verdad vive en un ARCHIVO que el agente escribe con un comando de shell
-(`.jarvis/signals/terminal_<id>.json` con {estado, motivo, memorias_usadas};
-la instrucción la agrega orchestrator._cierre_prompt_directo a cada tarea que
+Acá la verdad vive en un ARCHIVO que el agente deja con `.jarvis/jv done` o
+`.jarvis/jv blocked "<motivo>"` (`.jarvis/signals/terminal_<id>.json` con {estado,
+motivo}; la instrucción, orchestrator.CIERRE_TAREA, viaja en cada tarea que
 entrega Jarvis). El contenido es byte-idéntico sin importar qué CLI lo corrió,
 no se sale de ninguna ventana y persiste a un reinicio. Un poller dedicado lo
 lee en TODAS las terminales activas y resuelve el cierre vía

@@ -59,10 +59,12 @@ def test_textos():
     assert D.texto_proyectos([]).startswith('La persona no tiene')
     assert D.texto_proyectos(LISTA[:1], instalados=['claude', 'codex']).startswith(
         'CLIs instalados para terminal_tarea: claude, codex.')
-    assert D.clis_instalados(lambda b: '/x' if b in ('claude', 'cursor-agent') else None) == ['claude']
+    assert D.clis_instalados(lambda b: '/x' if b in ('claude', 'cursor-agent') else None) == ['claude', 'cursor']
+    assert D.normalizar_cli('gemini') is None, 'no hay con qué lanzarlo: abriría una consola vacía'
     r = D.resultado_texto('Backend', 'claude', 7, 'Web', 'hecha', 'tests verdes', ['abc feat: x'], ['$ ok'])
     assert r.startswith('«Backend» (Claude Code, terminal #7 en «Web») cerró la tarea: TERMINADA.')
     assert 'Motivo: tests verdes' in r and '- abc feat: x' in r and '  $ ok' in r
+    assert 'Archivos que cambió' in D.resultado_texto('B', 'codex', 1, 'W', 'hecha', archivos=['a.py'])
     assert 'BLOQUEADA' in D.resultado_texto('B', 'codex', 1, 'W', 'bloqueada')
 
 
@@ -160,7 +162,7 @@ def test_delegar_y_esperar_el_cierre(entorno):
         assert fila['tarea'].startswith('OBJETIVO: arreglar el login') and fila['orquestacion'].startswith('Ana: ')
         assert entorno['sesiones'][0][0] == tid and entorno['sesiones'][0][2].split('; ')[-1].startswith('codex')
         ((tid_env, texto),) = entorno['enviados']
-        assert tid_env == tid and 'src/login.py' in texto and f'terminal_{tid}.json' in texto   # cierre sentinel
+        assert tid_env == tid and 'src/login.py' in texto and '.jarvis/jv done' in texto
         assert any(d['type'] == 'terminal_creada' and d['terminal']['id'] == tid for _, d in ws)
         assert any(d['type'] == 'agentes_update' for _, d in ws)
 

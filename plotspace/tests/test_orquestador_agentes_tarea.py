@@ -113,7 +113,7 @@ def test_spawn_con_tarea_registra_origen_y_entrega_la_tarea(tmp_path, monkeypatc
     assert t_env == tid and crudo is False
     assert texto.startswith('OBJETIVO: CRUD /api/notes.')
     assert 'plotspace/routers/notes.py' in texto
-    assert f'.jarvis/signals/terminal_{tid}.json' in texto
+    assert '.jarvis/jv done' in texto
 
     assert (1, {'type': 'agentes_update'}) in broadcasts
 

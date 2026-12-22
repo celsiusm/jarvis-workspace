@@ -13,7 +13,8 @@ En el chat del agente queda un marcador «Le pasó la tarea a <terminal>»
 (mensaje `aviso`, meta.tipo='delegacion' con terminal_id y project_id para
 saltar a ella) que se actualiza cuando la terminal cierra (task_event del
 sentinel). Con `esperar` la herramienta devuelve el resultado al agente: cómo
-cerró, el motivo, los commits nuevos y las últimas líneas de la terminal.
+cerró, el motivo, los archivos que cambió, los commits nuevos si los hubo y las
+últimas líneas de la terminal.
 
 Herramientas: proyectos_ver (lectura) · terminal_tarea (categoría «comandos»:
 pregunta por defecto) · terminal_estado (lectura).
@@ -26,11 +27,12 @@ import time
 from datetime import datetime
 from typing import Optional
 
-CLIS = ('claude', 'codex', 'opencode', 'qwen', 'gemini', 'antigravity', 'grok')
-NOMBRES_CLI = {'claude': 'Claude Code', 'codex': 'Codex', 'opencode': 'OpenCode', 'qwen': 'Qwen Code',
-               'gemini': 'Gemini CLI', 'antigravity': 'Antigravity', 'grok': 'Grok'}
-_ALIAS = {'claude code': 'claude', 'claude-code': 'claude', 'qwen code': 'qwen', 'gemini cli': 'gemini',
-          'agy': 'antigravity', 'open code': 'opencode'}
+from plotspace.core.clis import CATALOGO
+
+CLIS = tuple(c['id'] for c in CATALOGO)
+NOMBRES_CLI = {**{c['id']: c['nombre'] for c in CATALOGO}, 'codex': 'Codex', 'opencode': 'OpenCode', 'grok': 'Grok'}
+_ALIAS = {'claude code': 'claude', 'claude-code': 'claude', 'qwen code': 'qwen', 'agy': 'antigravity',
+          'open code': 'opencode', 'cursor cli': 'cursor', 'cursor-agent': 'cursor'}
 TIMEOUT_S = float(os.environ.get('JARVIS_DELEGAR_TIMEOUT', str(50 * 60)))
 ESTADOS = {'TASK_DONE': 'hecha', 'TASK_BLOCKED': 'bloqueada', 'TASK_ERROR': 'error'}
 
@@ -110,11 +112,14 @@ def texto_proyectos(lista: list, agente_pid=None, instalados: list = None) -> st
 
 
 def resultado_texto(nombre: str, cli: str, tid: int, proyecto: str, estado: str, motivo: str = '',
-                    commits: list = None, cola: list = None) -> str:
+                    commits: list = None, cola: list = None, archivos: list = None) -> str:
     """Lo que vuelve al agente cuando la terminal cierra su tarea. PURA."""
     palabra = {'hecha': 'TERMINADA', 'bloqueada': 'BLOQUEADA', 'error': 'CON ERROR'}.get(estado, estado.upper())
     out = [f'«{nombre}» ({NOMBRES_CLI.get(cli, cli)}, terminal #{tid} en «{proyecto}») cerró la tarea: {palabra}.']
     if motivo:
+    if archivos:
+        out.append('Archivos que cambió (la persona los revisa en Cambios): ' + ', '.join(archivos[:20])
+                   + (f' (+{len(archivos) - 20})' if len(archivos) > 20 else ''))
         out.append(f'Motivo: {motivo}')
     if commits:
         out.append('Commits nuevos:\n' + '\n'.join(f'- {c}' for c in commits))
@@ -127,14 +132,7 @@ def resultado_texto(nombre: str, cli: str, tid: int, proyecto: str, estado: str,
 
 def clis_instalados(which=shutil.which) -> list:
     """Los CLIs de CLIS que están en el PATH (los binarios de core/clis.CATALOGO)."""
-    try:
-        from plotspace.core import clis
-        bins = {c['id']: tuple(c.get('binarios') or (c['binario'],)) for c in clis.CATALOGO
-                if c.get('binarios') or c.get('binario')}
-    except Exception:
-        bins = {}
-    bins.setdefault('gemini', ('gemini',))
-    return [c for c in CLIS if any(which(b) for b in bins.get(c, (c,)))]
+    return [c['id'] for c in CATALOGO if any(which(b) for b in c.get('binarios') or (c['binario'],))]
 
 
 def proyectos() -> list:
@@ -223,6 +221,12 @@ def _commits_desde(ruta: str, inicio: float, n: int = 8) -> list:
         return [l.strip()[:160] for l in r.stdout.splitlines() if l.strip()] if r.returncode == 0 else []
     except Exception:
         return []
+
+def archivos_de(tid: int) -> list:
+    """The files that terminal edited, as its CLI reported them."""
+    from plotspace.core import provenance
+    return sorted({e['path'] for e in provenance.ediciones(tid=tid)})
+
 
 
 async def _cola_pane(tid: int, lineas: int = 20) -> list:
@@ -369,7 +373,7 @@ async def on_evento(data: dict):
     fut = p.get('futuro')
     if fut is not None and not fut.done():
         fut.set_result(resultado_texto(p['nombre'], p.get('cli') or '', tid, p.get('proyecto') or '',
-                                       estado, motivo, commits, cola))
+                                       estado, motivo, commits, cola, archivos_de(tid)))
 
 
 async def estado_texto(tid) -> str:
@@ -412,7 +416,7 @@ HERRAMIENTAS = [
        'están trabajando o libres). Usalo antes de terminal_tarea.'),
     _t('terminal_tarea', 'Le pasa una tarea de código a una TERMINAL nueva de Jarvis (Claude Code, Codex, '
        'OpenCode…) en un proyecto de la persona. La terminal trabaja sola y cierra con un resumen; con '
-       'esperar=true (por defecto) te devuelvo cómo cerró, sus commits y sus últimas líneas.',
+       'esperar=true (por defecto) te devuelvo cómo cerró, qué archivos cambió y sus últimas líneas.',
        {'proyecto': {'type': 'string', 'description': 'Id o nombre del proyecto (vacío = el tuyo).'},
         'cli': {'type': 'string', 'enum': list(CLIS), 'description': 'Qué CLI corre la terminal (claude por defecto).'},
         'tarea': {'type': 'string', 'description': 'La tarea AUTOSUFICIENTE: objetivo, archivos que puede tocar y '
