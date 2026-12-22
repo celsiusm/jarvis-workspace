@@ -2,13 +2,14 @@
 
 No es una lista de modelos: es «conectá tu cuenta de X y sus modelos aparecen».
   · gratis       OpenCode Zen: modelos gratis sin clave (DeepSeek Flash, GLM, MiMo…)
-  · suscripción  Claude Pro/Max (motor Claude Code, la cuenta activa de ⚙ Cuentas y uso),
-                 ChatGPT Plus/Pro y GitHub Copilot (inicio de sesión de OpenCode)
+  · suscripción  ChatGPT Plus/Pro y GitHub Copilot (inicio de sesión de OpenCode). La de
+                 Claude no va acá: es una cuenta de ⚙ → Cuentas y modelos, con su propio motor
   · clave        Anthropic, OpenAI, Google, xAI, DeepSeek, OpenRouter, Groq, Mistral…
   · local        Ollama y LM Studio en esta máquina
   · compatible   cualquier servicio compatible con OpenAI (URL + clave opcional)
 
-Todo lo que no es Claude Code corre con OpenCode: en cada turno Jarvis le pasa las
+Todas corren con OpenCode: sin él instalado, una compañía agregada NO está conectada
+(`falta: 'opencode'`). En cada turno Jarvis le pasa las
 claves guardadas como variables de entorno (las que OpenCode ya conoce por compañía)
 y los proveedores locales/compatibles en la config inline. Las claves viven en
 `data/proveedores.json` (0600) y NUNCA salen hacia el navegador: sólo «…abcd».
@@ -29,14 +30,14 @@ from plotspace.core.datadir import ruta_data
 CATALOGO = [
     {'id': 'opencode', 'nombre': 'OpenCode Zen', 'tipo': 'gratis', 'formas': ['gratis', 'clave'],
      'env': ['OPENCODE_API_KEY'], 'url_clave': 'https://opencode.ai/auth',
-     'nota': 'Modelos gratis sin clave (DeepSeek Flash, GLM, MiMo…). Con tu clave de Zen, también los pagos.'},
-    {'id': 'anthropic', 'nombre': 'Anthropic', 'tipo': 'clave', 'formas': ['suscripcion', 'clave'],
+     'nota': 'Modelos gratis, sin clave.'},
+    {'id': 'anthropic', 'nombre': 'Anthropic', 'tipo': 'clave', 'formas': ['clave'],
      'env': ['ANTHROPIC_API_KEY'], 'url_clave': 'https://console.anthropic.com/settings/keys',
-     'nota': 'Claude con tu suscripción (Claude Code) o con una clave de API.',
+     'nota': 'Claude con una clave de API (tu suscripción va arriba).',
      'prueba': ('https://api.anthropic.com/v1/models', 'anthropic')},
     {'id': 'openai', 'nombre': 'OpenAI', 'tipo': 'clave', 'formas': ['login', 'clave'],
      'env': ['OPENAI_API_KEY'], 'url_clave': 'https://platform.openai.com/api-keys',
-     'nota': 'GPT con tu ChatGPT Plus/Pro (iniciando sesión) o con una clave de API.',
+     'nota': 'GPT con tu ChatGPT Plus o Pro, o con una clave de API.',
      'prueba': ('https://api.openai.com/v1/models', 'bearer')},
     {'id': 'google', 'nombre': 'Google', 'tipo': 'clave', 'formas': ['clave'],
      'env': ['GOOGLE_GENERATIVE_AI_API_KEY'], 'url_clave': 'https://aistudio.google.com/apikey',
@@ -53,7 +54,7 @@ CATALOGO = [
      'nota': 'Cientos de modelos con una sola clave, varios gratis.',
      'prueba': ('https://openrouter.ai/api/v1/key', 'bearer')},
     {'id': 'github-copilot', 'nombre': 'GitHub Copilot', 'tipo': 'suscripcion', 'formas': ['login'],
-     'env': [], 'nota': 'Los modelos de tu plan de Copilot (iniciando sesión).'},
+     'env': [], 'nota': 'Los modelos de tu plan de Copilot.'},
     {'id': 'groq', 'nombre': 'Groq', 'tipo': 'clave', 'formas': ['clave'],
      'env': ['GROQ_API_KEY'], 'url_clave': 'https://console.groq.com/keys',
      'nota': 'Modelos abiertos muy rápidos, con capa gratis.',
@@ -215,7 +216,14 @@ def _env_presente(cat: dict, entorno=None) -> bool:
     return any(entorno.get(k) for k in cat.get('env') or [] if k not in _ENV_IGNORADAS)
 
 
-def estado_de(pid: str, guardado: dict = None, sesiones: dict = None, entorno=None) -> dict:
+def _hay_opencode() -> bool:
+    from plotspace.core import agentes_motores      # it imports this module
+    return agentes_motores.instalado('opencode')
+
+
+def estado_de(pid: str, guardado: dict = None, sesiones: dict = None, entorno=None, opencode: bool = None) -> dict:
+    """`agregada` = the person gave it something to connect with (or it is the free one);
+    `conectado` = it can be used right now; `falta` = what stops it ('opencode' or '')."""
     guardado = leer() if guardado is None else guardado
     sesiones = sesiones_opencode() if sesiones is None else sesiones
     g = guardado.get(pid) or {}
@@ -228,10 +236,13 @@ def estado_de(pid: str, guardado: dict = None, sesiones: dict = None, entorno=No
         fuente = 'sesion' if sesiones[pid] == 'oauth' else 'opencode'
     elif _env_presente(cat, entorno):
         fuente = 'entorno'
+    opencode = _hay_opencode() if opencode is None else opencode
+    agregada = bool(fuente) or cat['tipo'] == 'gratis'
     out = {
         'id': pid, 'nombre': cat['nombre'], 'tipo': cat['tipo'], 'formas': list(cat.get('formas') or []),
         'nota': cat.get('nota') or '', 'url_clave': cat.get('url_clave') or '',
-        'conectado': bool(fuente) or cat['tipo'] == 'gratis', 'fuente': fuente,
+        'agregada': agregada, 'conectado': agregada and opencode,
+        'falta': 'opencode' if agregada and not opencode else '', 'fuente': fuente,
         'pista': pista(g.get('clave')), 'probable': bool(cat.get('prueba')) or cat['tipo'] in ('local', 'compatible'),
     }
     if cat['tipo'] in ('local', 'compatible'):
@@ -243,9 +254,9 @@ def estado_de(pid: str, guardado: dict = None, sesiones: dict = None, entorno=No
 
 
 def estado() -> list:
-    guardado, sesiones = leer(), sesiones_opencode()
+    guardado, sesiones, opencode = leer(), sesiones_opencode(), _hay_opencode()
     ids = [p['id'] for p in CATALOGO] + sorted(k for k in guardado if _RE_ID_PROPIO.match(k))
-    return [estado_de(pid, guardado, sesiones) for pid in ids]
+    return [estado_de(pid, guardado, sesiones, opencode=opencode) for pid in ids]
 
 
 # ─── Lo que recibe cada turno de OpenCode ─────────────────────────────────────

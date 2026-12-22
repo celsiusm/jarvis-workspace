@@ -84,7 +84,19 @@ def test_sembrar_scan_escribe_memoria_valida():
         assert 'resumen:' in src
         assert 'Next.js' in src
         assert 'npm run dev' in src
-        assert 'verificalo y actualizá' in src.lower() or 'auto-detectado' in src.lower()
+        assert '3000' in src and '[[' not in src            # nunca un link a una nota que no existe
+
+
+def test_repara_el_link_roto_de_versiones_viejas():
+    with tempfile.TemporaryDirectory() as d:
+        _proj(d, {'package.json': '{}'})
+        dest = os.path.join(d, '.jarvis', 'memory', ms.SCAN_BASENAME)
+        viejo = '---\ntitulo: x\norigen: scan-automatico\n---\n\nmi cambio\n\n(el 3000 es de Jarvis) al levantar cualquier server — ver [[regla-de-puertos]].\n'
+        with open(dest, 'w') as f:
+            f.write(viejo)
+        assert ms.sembrar_scan(d) is False
+        src = open(dest).read()
+        assert '[[' not in src and 'mi cambio' in src and src.endswith('al levantar cualquier server.\n')
 
 
 def test_sembrar_scan_skip_corpus_poblado():

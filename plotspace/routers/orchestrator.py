@@ -690,12 +690,8 @@ def _guard_cli():
     if not shutil.which(orq_cli.BIN):     # el MISMO binario que después se ejecuta
         raise HTTPException(status_code=409, detail={
             "error": "no_cli",
-            "message": L("El orquestador corre con tu suscripción de Claude vía "
-                         "el CLI `claude`, pero no lo encuentro en el PATH. "
-                         "Instalalo y logueá tu cuenta.",
-                         "The orchestrator runs on your Claude subscription through "
-                         "the `claude` CLI, but I can't find it in PATH. "
-                         "Install it and log in."),
+            "message": L("Jarvis piensa con Claude Code, que no está instalado en esta computadora.",
+                         "Jarvis thinks with Claude Code, which isn't installed on this computer."),
         })
 
 
@@ -724,27 +720,19 @@ def _mensaje_error_orq(e) -> str:
     diag = orq_cli.diagnosticar(crudo)
     codigo = getattr(e, 'codigo', None) or diag['codigo']
     if codigo == 'login':
-        return L("Jarvis no tiene una sesión de Claude activa. Iniciá sesión en Ajustes → Cuentas "
-                 "(o corré `claude` en una terminal y usá /login).",
-                 "Jarvis has no active Claude session. Sign in under Settings → Accounts "
-                 "(or run `claude` in a terminal and use /login).")
+        return L("Jarvis usa tu cuenta de Claude y no hay ninguna conectada.",
+                 "Jarvis uses your Claude account and none is connected.")
     if codigo == 'limite':
         r = diag.get('reset')
-        return L("La cuenta de Claude activa llegó a su límite de uso"
-                 + (f" (se libera {r})" if r else "")
-                 + ". Cambiá a otra cuenta en Ajustes → Cuentas o esperá a que se libere.",
-                 "The active Claude account hit its usage limit"
-                 + (f" (resets {r})" if r else "")
-                 + ". Switch to another account under Settings → Accounts or wait for the reset.")
+        return L("Tu cuenta de Claude llegó a su límite de uso" + (f" (se libera {r})." if r else "."),
+                 "Your Claude account hit its usage limit" + (f" (resets {r})." if r else "."))
     if codigo == 'sobrecarga':
-        return L("Los servidores de Claude están saturados ahora mismo. Probá de nuevo en un rato.",
-                 "Claude's servers are overloaded right now. Try again in a bit.")
+        return L("Los servidores de Claude están saturados. Probá de nuevo en un rato.",
+                 "Claude's servers are overloaded. Try again in a bit.")
     if codigo == 'no_instalado':
-        return L("Falta el CLI `claude`, que es con lo que Jarvis piensa. Instalalo desde el selector "
-                 "de terminales (Ctrl+\\) o con `npm i -g @anthropic-ai/claude-code`.",
-                 "The `claude` CLI is missing — it's what Jarvis thinks with. Install it from the "
-                 "terminal picker (Ctrl+\\) or with `npm i -g @anthropic-ai/claude-code`.")
-    return L("Orquestador (suscripción): ", "Orchestrator (subscription): ") + crudo
+        return L("Jarvis piensa con Claude Code, que no está instalado en esta computadora.",
+                 "Jarvis thinks with Claude Code, which isn't installed on this computer.")
+    return L("Jarvis no pudo contestar: ", "Jarvis couldn't answer: ") + crudo
 
 
 async def _consultar_cli(mensajes: list, project: dict):

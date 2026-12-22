@@ -142,6 +142,8 @@
   let _timer = 0;
   let _describedPrev = null;
 
+  // Its menu/popover is open: the tooltip would sit on top of it.
+  const _abierto = (el) => el.matches('[aria-haspopup][aria-expanded="true"]');
   const _zoom = () => (window.JarvisEscala && window.JarvisEscala.zoom ? window.JarvisEscala.zoom() : 1);
 
   function _armar() {
@@ -224,7 +226,7 @@
   }
 
   function mostrar(trigger) {
-    if (!trigger || !trigger.isConnected || !trigger.getAttribute('data-tip')) return;
+    if (!trigger || !trigger.isConnected || !trigger.getAttribute('data-tip') || _abierto(trigger)) return;
     clearTimeout(_timer);
     _timer = 0;
     if (_trigger && _trigger !== trigger) _soltarDescribed();

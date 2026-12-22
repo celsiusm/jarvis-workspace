@@ -1,63 +1,51 @@
 'use strict';
-// Tests del resumen de salud del linter (memory-meta.js: problemasSalud).
-// Corre con: node frontend/sections/memory/__tests__/memory-meta.test.js
-const assert = require('assert');
+const assert = require('node:assert');
 const M = require('../memory-meta.js');
 
-// ── problemasSalud: solo los contadores > 0 ──────────────────────
-assert.deepStrictEqual(M.problemasSalud(null), [], 'sin datos = sin problemas');
-assert.deepStrictEqual(
-  M.problemasSalud({ rotos: [], citas_muertas: [], huerfanas: [] }), []);
-const p = M.problemasSalud({
-  rotos: [{ slug: 'a', destino: 'x' }],
-  citas_muertas: [{ slug: 'a', ruta: 'y' }, { slug: 'b', ruta: 'z' }],
-  huerfanas: ['s'],
-});
-assert.deepStrictEqual(p, [
-  { k: 'rotos', n: 1 },
-  { k: 'citas', n: 2 },
-  { k: 'huerfanas', n: 1 },
-]);
+const mems = [
+  { slug: 'deck-viejo', titulo: 'Command Deck', resumen: 'se quitó', tags: [], estado: 'Lápida', actualizado: '2026-12-20' },
+  { slug: 'puertos', titulo: 'Regla de puertos', resumen: 'El 3000 es de Jarvis', tags: ['entorno'], estado: 'vigente', actualizado: '2026-12-01' },
+  { slug: 'xterm-foco', titulo: 'La sesión pierde el foco', resumen: 'refit al maximizar', tags: ['xterm'], creado: '2026-12-10' },
+  { slug: 'raro', titulo: 'Raro', estado: 'obsoleta' },
+];
+const slugs = (q) => M.lista(mems, q).map((m) => m.slug);
 
-// ── problemasSalud: chequeos de coherencia (contrato, choques, cuarentena) ──
-const p2 = M.problemasSalud({
-  contrato: [{ slug: 'a', faltas: ['sin-tags'] }],
-  choques: [{ a: 'x', b: 'y' }],
-  cuarentena: ['vieja1', 'vieja2'],
-  candidatas_guard: [{ slug: 'l', veces: 4 }],   // backend viejo: se ignora
-});
-assert.deepStrictEqual(p2, [
-  { k: 'contrato', n: 1 },
-  { k: 'choques', n: 1 },
-  { k: 'cuarentena', n: 2 },
-], 'los chequeos de coherencia entran al strip');
+// ── the list: what holds first, newest first; retired ones at the end ──
+assert.deepStrictEqual(slugs(''), ['xterm-foco', 'puertos', 'deck-viejo', 'raro']);
+assert.deepStrictEqual(slugs('SESION foco'), ['xterm-foco'], 'every word, no accents, no case');
+assert.deepStrictEqual(slugs('3000'), ['puertos'], 'searches the summary');
+assert.deepStrictEqual(slugs('entorno'), ['puertos'], '…and the tags');
+assert.deepStrictEqual(slugs('nada que ver'), []);
+assert.deepStrictEqual(M.lista(null, ''), []);
 
-console.log('ok  memory-meta (problemasSalud)');
+assert.strictEqual(M.nota(mems[1]), '');
+assert.strictEqual(M.nota(mems[0]), 'Se descartó: no volver a hacerlo');
+assert.strictEqual(M.nota(mems[3]), 'Ya no se usa');
+assert.strictEqual(M.autor({ autor: 'usuario' }), 'la escribiste vos');
+assert.strictEqual(M.autor({ autor: 'scan-automatico' }), 'la escribió Jarvis');
+assert.strictEqual(M.autor({ autor: 'Tests' }), 'la escribió Tests');
+assert.strictEqual(M.autor({}), '');
 
-// ── problemasSalud: duplicados (las candidatas a global ya no existen) ──
-const p3 = M.problemasSalud({
-  duplicados: [{ a: 'x', b: 'y', similitud: 0.7 }],
-  candidatas_global: [{ slug: 'gotcha-wsl', motivo: 'leccion-de-entorno' }],
-});
-assert.deepStrictEqual(p3, [
-  { k: 'duplicados', n: 1 },
-], 'duplicados entran al strip; global ya no');
-assert.strictEqual(M.estadoLecciones, undefined, 'el loop de lecciones se eliminó');
+const edges = [{ from: 'xterm-foco', to: 'puertos' }, { from: 'puertos', to: 'xterm-foco' }, { from: 'deck-viejo', to: 'puertos' }, { from: 'puertos', to: 'no-existe' }];
+assert.deepStrictEqual(M.relacionadas('puertos', edges, mems), ['xterm-foco', 'deck-viejo'], 'both ways, once, only the ones that exist');
+assert.deepStrictEqual(M.relacionadas('raro', edges, mems), []);
 
-// ── The project's own categories (GET /memory → `categorias`) ──────────
-// The server sends each project's list (a generic default, or the project's
-// .jarvis/categorias.json); the hardcoded Jarvis list is only the fallback.
+// ── the editor sees a title and a body; the rest of the frontmatter survives ──
 {
-  M.fijarCategorias([{ id: 'backend', nombre: 'Backend' }, { id: 'frontend', nombre: 'Frontend' }, { nombre: 'sin id' }]);
-  assert.deepStrictEqual(M.categorias().map(c => c.id), ['backend', 'frontend']);
-  assert.strictEqual(M.categoria('backend').nombre, 'Backend');
-  assert.strictEqual(M.categoria('terminales').neutra, true, "Jarvis's own box is not imposed");
-  assert.deepStrictEqual(M.contarCategorias([{ categoria: 'frontend' }, { categoria: 'backend' }]).map(c => c.id),
-    ['backend', 'frontend'], 'the project order');
-  // Field missing (older server) → the current list
-  M.fijarCategorias(undefined);
-  assert.strictEqual(M.categorias().length, M.CATEGORIAS.length);
-  assert.strictEqual(M.categoria('terminales').nombre, 'Terminales & tmux');
+  const src = '---\ntitulo: "Regla de puertos"\ntags: [entorno]\nestado: vigente\n---\n\nEl 3000 es de Jarvis.\n';
+  const p = M.partir(src);
+  assert.deepStrictEqual(p, { front: 'tags: [entorno]\nestado: vigente', titulo: 'Regla de puertos', cuerpo: 'El 3000 es de Jarvis.\n' });
+  assert.strictEqual(M.armar(p.front, 'Puertos', 'Usá otro.'), '---\ntitulo: Puertos\ntags: [entorno]\nestado: vigente\n---\n\nUsá otro.\n');
+  assert.strictEqual(M.partir(M.armar(p.front, 'a\nestado: archivo', 'x')).titulo, 'a estado: archivo', 'a title cannot inject a field');
+  assert.deepStrictEqual(M.partir('sin nada'), { front: null, titulo: '', cuerpo: 'sin nada' });
+  assert.strictEqual(M.armar(null, '', 'sin nada'), 'sin nada\n', 'a plain file stays plain');
 }
 
-console.log('ok  memory-meta v3 (duplicados)');
+const hoy = new Date('2026-09-28T15:00:00');
+const f = (x) => M.fechaRelativa(x, hoy);
+assert.deepStrictEqual(['2026-09-28', '2026-09-27', '2026-09-23', '2026-09-01', '2026-06-01', '2024-09-01', '', 'cualquiera'].map(f),
+  ['hoy', 'ayer', 'hace 5 d', 'hace 4 sem', 'hace 4 mes', 'hace 2 a', '', 'cualquiera']);
+assert.strictEqual(M.slugDeLink('Diseño & Craft'), 'diseno-craft');
+assert.strictEqual(M.slugDeLink('flow-control'), 'flow-control');
+
+console.log('memory-meta: ok');

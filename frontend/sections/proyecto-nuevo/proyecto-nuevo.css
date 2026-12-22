@@ -1,69 +1,38 @@
-/* «Nuevo proyecto»: find the folder on your PC or paste a GitHub link.
-   A §7.14 dialog: plain scrim (live xterm underneath: no blur), bg-1 panel,
-   one shadow; primitives for the input and buttons (primary = ink). */
-.pn-veil { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--sp-6);
-  background: var(--ob-overlay); animation: ob-fade-in var(--dur-2) var(--ease-out); }
-.pn-veil[hidden] { display: none; }
-.pn { position: relative; width: min(560px, calc(var(--jw-vw, 100vw) - 32px)); max-height: calc(var(--jw-vh, 100vh) - 80px);
-  display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-xl);
-  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-1);
-  background: var(--ob-bg-1); box-shadow: var(--shadow-dialog); animation: ob-modal-in var(--dur-3) var(--ease-out); }
-:root[data-mode="light"] .pn { background: var(--ob-bg-2); }
-@media (prefers-reduced-motion: reduce) { .pn-veil, .pn { animation: none; } }
-.pn *, .pn *::before, .pn *::after { box-sizing: border-box; }
+/* «Nuevo proyecto»: the shared dialog (controls.css) + its three options, the
+   folder browser and the waiting cover. */
+.pn-veil[hidden], .pn [hidden] { display: none; }
+.pn { max-width: 480px; }
+.pn-h { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(24px + var(--h-md)); }
+.pn-atras { margin-left: calc(-1 * var(--sp-1_5)); }
+.pn .field { display: grid; gap: var(--sp-1_5); }
 
-.pn-h { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-5) var(--sp-5) 0; }
-.pn-h h2 { margin: 0; font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); color: var(--ob-fg-0); letter-spacing: -0.005em; }
-.pn-h p { margin: var(--sp-1) 0 0; color: var(--ob-fg-2); }
-.pn-x { margin-left: auto; margin-top: calc(-1 * var(--sp-1)); flex: none; }
-.pn-b { display: grid; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5) var(--sp-5); }
-.pn-b[hidden] { display: none; }
+/* First screen: three ways, same weight */
+.pn-ops { display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-3) var(--sp-4); }
+.pn-op { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: 10px var(--sp-3);
+  border: 0; border-radius: var(--radius); background: transparent; color: inherit; font: inherit; text-align: left; cursor: default;
+  transition: background var(--dur-1) var(--ease-out); }
+.pn-op:hover { background: var(--ob-hover); }
+.pn-op > svg { flex: none; color: var(--ob-fg-2); }
+.pn-op-t { min-width: 0; display: grid; gap: 1px; }
+.pn-op b { font-weight: 500; color: var(--ob-fg-0); }
+.pn-op small { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-2); }
 
-/* Way 1: a folder on your PC — one quiet row-card */
-.pn-big { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-3);
-  border: 1px solid var(--ob-line-2); border-radius: var(--radius-lg); background: transparent;
-  color: inherit; font: inherit; text-align: left; cursor: default;
-  transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
-.pn-big:hover { background: var(--ob-hover); border-color: var(--ob-line-3); }
-.pn-ic { width: 36px; height: 36px; flex: none; border-radius: var(--radius); display: grid; place-items: center;
-  color: var(--ob-fg-1); background: var(--ob-hover); }
-.pn-bt { min-width: 0; }
-.pn-bt b { display: block; font-weight: 500; color: var(--ob-fg-0); }
-.pn-bt small { display: block; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
-.pn-big > svg { margin-left: auto; color: var(--ob-fg-3); flex: none; }
-.pn-o { display: flex; align-items: center; gap: var(--sp-3); font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-3); }
-.pn-o::before, .pn-o::after { content: ''; flex: 1; height: 1px; background: var(--ob-line-1); }
+.pn-dest { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-1); min-height: var(--h-sm); margin: var(--sp-2) 0 0;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-2); }
+.pn-dest code { min-width: 0; overflow-wrap: anywhere; font: inherit; font-family: var(--font-mono); color: var(--ob-fg-1); }
+.pn-err { margin: var(--sp-2) 0 0; color: var(--ob-err); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); overflow-wrap: anywhere; }
+.pn-ops .pn-err { margin: 0 var(--sp-3) var(--sp-1); }
 
-/* Way 2: a git link */
-.pn-field { display: flex; align-items: center; gap: var(--sp-2); }
-.pn-in { flex: 1; min-width: 0; }
-.pn-in .input { width: 100%; }
-.pn-dest { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
-.pn-dest[hidden] { display: none; }
-.pn-dest code { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1); }
-.pn-dest .link { background: none; border: 0; padding: 0; font: inherit; color: var(--ob-accent-fg); }
-.pn-err { padding: var(--sp-2) var(--sp-3); border-radius: var(--radius); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui);
-  color: var(--ob-err); background: var(--ob-err-08); }
-.pn-err[hidden] { display: none; }
+/* Folder browser (when the system has no dialog of its own) */
+.pn-fs-bar { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+/* the end of a path is what tells you where you are */
+.pn-fs-ruta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1); }
+.pn-fs-list { height: min(280px, calc(var(--jw-vh, 100vh) * .4)); overflow-y: auto; margin: 0 calc(-1 * var(--sp-2)); }
+.pn-fs-vacio { margin: 0; padding: var(--sp-6) var(--sp-3); text-align: center; color: var(--ob-fg-2); }
 
-/* Jarvis' own folder browser (when there is no OS dialog) */
-.pn-fs-bar { display: flex; align-items: center; gap: var(--sp-2); }
-.pn-fs-ruta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1); }
-.pn-fs-list { height: min(320px, calc(var(--jw-vh, 100vh) * .4)); overflow-y: auto; padding: var(--sp-1);
-  border: 1px solid var(--ob-line-1); border-radius: var(--radius); }
-.pn-fs-it { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: var(--h-lg); padding: 0 var(--sp-2);
-  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ob-fg-1); font: inherit; text-align: left; cursor: default; }
-.pn-fs-it:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
-.pn-fs-it svg { color: var(--ob-fg-3); flex: none; }
-.pn-fs-it span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pn-fs-it em { font-style: normal; }
-.pn-fs-vacio { padding: var(--sp-6) var(--sp-3); text-align: center; color: var(--ob-fg-3); }
-.pn-fs-pie { display: flex; justify-content: flex-end; gap: var(--sp-2); }
-
-/* Waiting (OS dialog open · cloning · opening) */
+/* Waiting: the system's dialog is open · downloading · opening */
 .pn-espera { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: var(--sp-2); padding: var(--sp-6); text-align: center; background: var(--ob-bg-1); }
-:root[data-mode="light"] .pn-espera { background: var(--ob-bg-2); }
-.pn-espera[hidden] { display: none; }
+  gap: var(--sp-2); padding: var(--sp-6); text-align: center; background: var(--ob-bg-2); }
 .pn-espera b { font-weight: 600; color: var(--ob-fg-0); }
-.pn-espera small { max-width: 380px; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+.pn-espera small { max-width: 380px; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-2); }

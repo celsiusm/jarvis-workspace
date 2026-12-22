@@ -1,18 +1,16 @@
 # plotspace/tests/test_bandeja_actividad.py
-"""Barra lateral global (Agentes · Bandeja · Actividad):
+"""Barra lateral global (terminales · Bandeja):
 
   · core/bandeja.extraer_pregunta sobre panes reales de Claude Code, Codex,
     Gemini y prompts y/n de shell; plan_respuesta (qué teclas se mandan).
-  · core/actividad: mapeo de eventos, dedupe, persistencia con tope, mezcla
-    de commits (repo git temporal) y el listener.
+  · core/actividad: mapeo de eventos, un cierre = una entrada, persistencia
+    con tope, lo que guardaban versiones viejas y el listener.
   · GET /api/agentes, POST /api/agentes/{id}/responder y GET /api/actividad
     con fuentes y motor de terminales falsos."""
 import asyncio
 import json
 import os
-import subprocess
 import sys
-from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -324,52 +322,66 @@ CTX = {'project_id': 3, 'nombre': 'Backend', 'proyecto': 'demo'}
 # ─── actividad: mapeo de eventos ──────────────────────────────────────────────
 
 def test_mapeo_de_eventos():
-    e = actividad.entrada_desde_evento({'type': 'agente_termino', 'terminal_id': 7}, CTX, ahora=10.0)
-    assert e == {'ts': 10.0, 'tipo': 'termino', 'project_id': 3, 'terminal_id': 7,
-                 'nombre': 'Backend', 'proyecto': 'demo', 'texto': 'Terminó su turno'}
+    ctx = dict(CTX, titulo='Escribir tests del carrito', tarea='escribí los tests')
+    e = actividad.entrada_desde_evento({'type': 'agente_termino', 'terminal_id': 7}, ctx, ahora=10.0)
+    # Sin relleno: «terminó» lo dice la UI; acá va QUÉ estaba haciendo.
+    assert e == {'ts': 10.0, 'tipo': 'termino', 'project_id': 3, 'terminal_id': 7, 'nombre': 'Backend',
+                 'proyecto': 'demo', 'texto': '', 'titulo': 'Escribir tests del carrito', 'tarea': 'escribí los tests'}
     ev = lambda **k: actividad.entrada_desde_evento({'type': 'task_event', 'terminal_id': 7, **k}, CTX)
-    assert ev(event='TASK_ERROR', motivo='pytest rojo')['tipo'] == 'error'
-    assert 'pytest rojo' in ev(event='TASK_ERROR', motivo='pytest rojo')['texto']
-    b = ev(event='TASK_BLOCKED', motivo='falta la API key')
-    assert b['tipo'] == 'bloqueado' and 'falta la API key' in b['texto']
-    assert ev(event='TASK_DONE', motivo='tests verdes')['tipo'] == 'termino'
-    assert ev(event='TASK_DONE', motivo='tests verdes')['texto'] == 'tests verdes'
+    for evento, tipo in (('TASK_ERROR', 'error'), ('TASK_BLOCKED', 'bloqueado'), ('TASK_DONE', 'termino')):
+        x = ev(event=evento, motivo='falta la API key')
+        assert (x['tipo'], x['texto']) == (tipo, 'falta la API key')
     assert ev(event='SENT') is None
-    p = actividad.entrada_desde_evento({'type': 'agente_espera', 'terminal_id': '7'}, CTX,
-                                       pregunta='Do you want to proceed?')
-    assert p['tipo'] == 'pregunta' and p['texto'] == 'Do you want to proceed?' and p['terminal_id'] == 7
     c = actividad.entrada_desde_evento({'type': 'cuenta_rotada', 'terminal_id': 7, 'tipo_ia': 'claude',
                                         'de_label': 'Personal', 'a_label': 'Trabajo'}, CTX)
     assert c['tipo'] == 'cuenta' and 'Personal' in c['texto'] and 'Trabajo' in c['texto']
-    lim = actividad.entrada_desde_evento({'type': 'limite_sin_cuenta', 'terminal_id': 7,
-                                          'tipo_ia': 'codex'}, CTX)
-    assert lim['tipo'] == 'limite' and 'codex' in lim['texto']
+    assert actividad.entrada_desde_evento({'type': 'limite_sin_cuenta', 'terminal_id': 7}, CTX)['tipo'] == 'limite'
     # El nombre que trae el evento gana; sin contexto de DB igual sale algo.
     n = actividad.entrada_desde_evento({'type': 'agente_termino', 'terminal_id': 9,
                                         'terminal_nombre': 'Front'}, None)
     assert n['nombre'] == 'Front' and n['project_id'] is None and n['proyecto'] == ''
-    # Eventos ajenos o sin terminal: nada.
-    assert actividad.entrada_desde_evento({'type': 'agente_trabajando', 'terminal_id': 7}, CTX) is None
-    assert actividad.entrada_desde_evento({'type': 'agente_termino'}, CTX) is None
+    # Una pregunta no es historia (se contesta en «Para vos»); eventos ajenos o sin terminal, nada.
+    for data in ({'type': 'agente_espera', 'terminal_id': 7}, {'type': 'agente_trabajando', 'terminal_id': 7},
+                 {'type': 'agente_termino'}):
+        assert actividad.entrada_desde_evento(data, CTX) is None
 
 
-def _e(tipo, tid, ts):
+def test_primera_linea_de_la_tarea():
+    assert actividad.primera_linea('\n\n  Arreglá el login  \ny corré los tests') == 'Arreglá el login'
+    assert actividad.primera_linea(None) == ''
+    assert len(actividad.primera_linea('x' * 500)) == 140
+
+
+def _e(tipo, tid, ts, texto=''):
     return {'ts': ts, 'tipo': tipo, 'project_id': 1, 'terminal_id': tid,
-            'nombre': f'T{tid}', 'proyecto': 'demo', 'texto': tipo}
+            'nombre': f'T{tid}', 'proyecto': 'demo', 'texto': texto}
 
 
-def test_dedupe_termino_y_pregunta():
-    reg = actividad.registrar
+def test_un_cierre_una_entrada():
+    reg, ventana = actividad.registrar, actividad.DEDUP_CIERRE_S
     assert reg(_e('termino', 1, 1000.0)) is True
-    assert reg(_e('termino', 1, 1000.0 + actividad.DEDUP_TERMINO_S - 1)) is False
+    # El sentinel cierra el mismo turno que el hook: no se repite, pero aporta el motivo.
+    assert reg(_e('termino', 1, 1002.0, 'tests verdes')) is False
+    assert [x['texto'] for x in actividad.linea_de_tiempo()] == ['tests verdes']
     assert reg(_e('termino', 2, 1010.0)) is True                       # otra terminal
-    assert reg(_e('termino', 1, 1000.0 + actividad.DEDUP_TERMINO_S + 1)) is True
-    assert reg(_e('pregunta', 1, 2000.0)) is True
-    assert reg(_e('pregunta', 1, 2000.0 + actividad.DEDUP_PREGUNTA_S - 1)) is False
-    assert reg(_e('pregunta', 1, 2000.0 + actividad.DEDUP_PREGUNTA_S + 1)) is True
-    # error/bloqueado/cuenta/límite no se deduplican
-    assert reg(_e('error', 1, 3000.0)) is True
-    assert reg(_e('error', 1, 3001.0)) is True
+    assert reg(_e('termino', 1, 1000.0 + ventana + 1)) is True         # otro turno
+    # «Terminó con error» y, 4 s después, el aviso de pane quieto: es el mismo cierre.
+    assert reg(_e('error', 3, 2000.0, 'pytest rojo')) is True
+    assert reg(_e('termino', 3, 2004.0)) is False
+    # Un error DESPUÉS de un cierre sí es noticia.
+    assert reg(_e('error', 3, 2005.0, 'otra cosa')) is True
+    actividad.reset()                                                  # sobrevive al reinicio
+    assert reg(_e('termino', 3, 2010.0)) is False
+    assert 'tests verdes' in [x['texto'] for x in actividad.linea_de_tiempo()]
+
+
+def test_un_segundo_turno_rapido_mueve_la_entrada():
+    actividad.registrar(_e('termino', 1, 1000.0))
+    actividad.registrar(_e('termino', 1, 1016.0))        # the quiet-pane echo of the same turn
+    assert [x['ts'] for x in actividad.linea_de_tiempo()] == [1000.0]
+    actividad.registrar(_e('termino', 1, 1060.0))        # another short turn: same row, new time
+    actividad.reset()
+    assert [x['ts'] for x in actividad.linea_de_tiempo()] == [1060.0]
 
 
 def test_persistencia_con_tope_y_recarga(tmp_path, monkeypatch):
@@ -385,99 +397,33 @@ def test_persistencia_con_tope_y_recarga(tmp_path, monkeypatch):
     assert actividad.linea_de_tiempo(2)[0]['terminal_id'] == 7 and len(actividad.linea_de_tiempo(2)) == 2
 
 
-def test_carga_tolera_lineas_rotas_y_rearma_el_dedupe():
+def test_carga_lo_de_versiones_viejas():
+    """Líneas rotas, commits y preguntas afuera; los rellenos y prefijos viejos, limpios."""
     with open(actividad._ruta(), 'w', encoding='utf-8') as f:
-        f.write(json.dumps(_e('termino', 4, 5000.0)) + '\n')
+        f.write(json.dumps(_e('termino', 4, 5000.0, 'Terminó su turno')) + '\n')
         f.write('{esto no es json\n')
         f.write(json.dumps({'sin': 'tipo'}) + '\n')
-        f.write(json.dumps(_e('error', 5, 5001.0)) + '\n')
-    assert [i['terminal_id'] for i in actividad.linea_de_tiempo()] == [5, 4]
-    # El dedupe sobrevive al reinicio: el 'termino' de la T4 sigue fresco.
-    assert actividad.registrar(_e('termino', 4, 5010.0)) is False
-
-
-# ─── actividad: commits ───────────────────────────────────────────────────────
-
-def _git(cwd, *args, fecha=None):
-    env = dict(os.environ, GIT_AUTHOR_NAME='Ana', GIT_AUTHOR_EMAIL='ana@example.com',
-               GIT_COMMITTER_NAME='Ana', GIT_COMMITTER_EMAIL='ana@example.com')
-    if fecha:
-        env.update(GIT_AUTHOR_DATE=fecha, GIT_COMMITTER_DATE=fecha)
-    subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', *args],
-                   cwd=cwd, env=env, check=True, capture_output=True)
-
-
-def _repo(path):
-    path.mkdir()
-    _git(path, 'init', '-q')
-    (path / 'a.py').write_text('x = 1\n')
-    _git(path, 'add', 'a.py')
-    viejo = (datetime.now() - timedelta(days=10)).strftime('%Y-%m-%dT%H:%M:%S')
-    _git(path, 'commit', '-q', '-m', 'feat: commit viejo', fecha=viejo)
-    (path / 'a.py').write_text('x = 2\n')
-    _git(path, 'commit', '-q', '-am', 'fix(api): commit de hoy')
-    return path
-
-
-def test_commits_de_los_ultimos_7_dias_mezclados(tmp_path):
-    repo = _repo(tmp_path / 'repo')
-    pid = _proyecto('mi-app', str(repo))
-    _proyecto('mismo-repo', str(repo))                  # otro proyecto sobre el mismo repo
-    _proyecto('sin-git', str(tmp_path))
-    actividad.registrar(_e('error', 1, 1.0))           # un evento viejísimo
-    items = actividad.linea_de_tiempo()
-    commits = [i for i in items if i['tipo'] == 'commit']
-    assert len(commits) == 1                            # el de hace 10 días no; sin duplicar
-    c = commits[0]
-    assert c['texto'] == 'fix(api): commit de hoy' and c['autor'] == 'Ana' == c['nombre']
-    assert c['project_id'] == pid and c['proyecto'] == 'mi-app' and c['terminal_id'] is None
-    assert len(c['hash']) >= 7 and not any(k.startswith('_') for k in c)
-    assert items[0] == c and items[-1]['tipo'] == 'error'             # orden por ts
-
-    # Cache de 30 s: un commit nuevo no aparece hasta vencer o forzar.
-    (repo / 'b.py').write_text('y = 1\n')
-    _git(repo, 'add', 'b.py')
-    _git(repo, 'commit', '-q', '-m', 'feat: otro')
-    assert len([i for i in actividad.linea_de_tiempo() if i['tipo'] == 'commit']) == 1
-    assert len([i for i in actividad.linea_de_tiempo(forzar=True) if i['tipo'] == 'commit']) == 2
-
-
-def test_git_log_usa_flags_de_fondo(monkeypatch, tmp_path):
-    vistos = []
-
-    def _run(argv, **kw):
-        vistos.append((argv, kw))
-        return subprocess.CompletedProcess(argv, 0, stdout='', stderr='')
-    monkeypatch.setattr(actividad.subprocess, 'run', _run)
-    actividad._git_log(str(tmp_path))
-    argv, kw = vistos[0]
-    assert argv[:3] == ['git', '--no-optional-locks', 'log'] and '--since=7.days' in argv
-    assert kw['env']['GIT_TERMINAL_PROMPT'] == '0' and kw['timeout'] == actividad.GIT_TIMEOUT
-
-
-def test_parsear_log_ignora_basura():
-    sal = 'abc\x1fab\x1fAna\x1f1700000000\x1ffeat: x\nbasura\nabc\x1fab\x1fAna\x1fnope\x1fy'
-    out = actividad.parsear_log(sal, 1, 'p')
-    assert len(out) == 1 and out[0]['ts'] == 1700000000.0
+        f.write(json.dumps(_e('error', 5, 5001.0, 'Error: pytest rojo')) + '\n')
+        f.write(json.dumps(_e('pregunta', 6, 5002.0, '¿Sigo?')) + '\n')
+        f.write(json.dumps(_e('commit', None, 5003.0, 'feat: x')) + '\n')
+    assert [(i['terminal_id'], i['texto']) for i in actividad.linea_de_tiempo()] == [(5, 'pytest rojo'), (4, '')]
 
 
 # ─── actividad: listener ──────────────────────────────────────────────────────
 
-def test_listener_resuelve_nombres_y_lee_la_pregunta(monkeypatch):
+def test_listener_resuelve_nombre_titulo_y_tarea(monkeypatch):
+    from plotspace.core import orq_contexto
+    from plotspace.routers import terminals
     pid = _proyecto('jarvis')
-    tid = _terminal(pid, 'Backend')
-
-    async def _captura(t, ttl=1.2):
-        return CLAUDE_BASH
-    monkeypatch.setattr(pane_capture, 'capturar', _captura)
-    asyncio.run(actividad._on_evento({'type': 'agente_espera', 'terminal_id': tid}))
-    asyncio.run(actividad._on_evento({'type': 'agente_espera', 'terminal_id': tid}))   # dedupe
+    tid = _terminal(pid, 'Tests')
+    monkeypatch.setattr(terminals, '_titulos_vivos_tmux', lambda: {tid: 'Escribir tests del carrito'})
+    monkeypatch.setattr(orq_contexto, 'ultimo_envio', lambda t: (0, 'escribí los tests\ny corrélos'))
+    asyncio.run(actividad._on_evento({'type': 'agente_termino', 'terminal_id': tid}))
+    asyncio.run(actividad._on_evento({'type': 'agente_termino', 'terminal_id': tid}))   # el mismo cierre
     asyncio.run(actividad._on_evento({'type': 'live_update', 'terminal_id': tid}))      # ajeno
-    items = actividad.linea_de_tiempo()
-    assert len(items) == 1
-    e = items[0]
-    assert (e['tipo'], e['texto'], e['nombre'], e['proyecto'], e['project_id']) == \
-        ('pregunta', 'Do you want to proceed?', 'Backend', 'jarvis', pid)
+    (e,) = actividad.linea_de_tiempo()
+    assert (e['tipo'], e['nombre'], e['proyecto'], e['project_id'], e['titulo'], e['tarea'], e['texto']) == \
+        ('termino', 'Tests', 'jarvis', pid, 'Escribir tests del carrito', 'escribí los tests', '')
 
 
 def test_listener_registrado_una_vez(monkeypatch):
@@ -619,4 +565,4 @@ def test_endpoint_actividad():
     r = c.get('/api/actividad')
     assert r.status_code == 200
     assert [i['terminal_id'] for i in r.json()['items']] == [2, 1]
-    assert [i['terminal_id'] for i in c.get('/api/actividad?n=1&refrescar=1').json()['items']] == [2]
+    assert [i['terminal_id'] for i in c.get('/api/actividad?n=1').json()['items']] == [2]

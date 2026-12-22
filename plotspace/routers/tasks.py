@@ -221,13 +221,14 @@ def _titulos() -> dict:
         return {}
 
 
-# ═══ Barra lateral global: Agentes · Bandeja · Actividad (TODOS los proyectos) ═══
+# ═══ Barra lateral global: las terminales y la Bandeja de TODOS los proyectos ═══
 #   GET  /api/agentes                    cada terminal activa de cada proyecto, con
 #                                        su atención pendiente (core/atencion.py) y,
 #                                        si espera, la pregunta en pantalla
 #                                        (core/bandeja.py) — sin abrir su workspace.
 #   POST /api/agentes/{id}/responder     contesta esa pregunta tipeando en el pane.
-#   GET  /api/actividad                  la línea de tiempo (core/actividad.py).
+#   GET  /api/actividad                  lo que terminó (core/actividad.py): la
+#                                        historia de la Bandeja, debajo de «Para vos».
 
 _LINEAS_PREGUNTA = 40           # cola del pane que se le pasa al extractor
 PAUSA_ENTRE_TECLAS_S = 0.15     # entre el texto y su Enter: que la CLI no tome
@@ -399,7 +400,7 @@ async def responder_agente(terminal_id: int, body: dict = Body(default=None)):
 
 
 @router.get("/actividad")
-async def actividad_global(n: int = 100, refrescar: bool = False):
-    """Línea de tiempo del enjambre en todos los proyectos (la más nueva primero)."""
-    items = await asyncio.to_thread(_actividad.linea_de_tiempo, n, refrescar)
+async def actividad_global(n: int = 100):
+    """What the agents finished in every project, newest first (core/actividad.py)."""
+    items = await asyncio.to_thread(_actividad.linea_de_tiempo, n)
     return {'items': items}

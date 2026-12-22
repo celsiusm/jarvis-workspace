@@ -2,22 +2,10 @@
 'use strict';
 const assert = require('assert');
 require('../updater.js');
-const { debeMostrar, etiquetaBanner, lineaVersion, esHotfix, etiquetaVersionNueva,
-        mostrarVersion, debeAvisarCaida, textosCaida, estadoBanner, lineaAlDia,
+const { mostrarVersion, debeAvisarCaida, textosCaida, estadoBanner,
         debeAvisarLoop, planAplicar, decidirRecargaReady, novedadesDe, etiquetaFila,
         decidirOverlayPostReload, tilesOverlay, estadoVersion } = globalThis.JarvisUpdater._pure;
 const P = globalThis.JarvisUpdater._pure;
-
-// debeMostrar: solo con hay_update true
-assert.strictEqual(debeMostrar({ hay_update: true }), true);
-assert.strictEqual(debeMostrar({ hay_update: false }), false);
-assert.strictEqual(debeMostrar({}), false);
-assert.strictEqual(debeMostrar(null), false);
-
-// etiquetaBanner: texto fijo, simple, no depende de la versión (el banner es un
-// botón a todo el ancho: ícono de descarga + «Actualizar Jarvis», sin número)
-assert.strictEqual(etiquetaBanner('4.1.0'), 'Actualizar Jarvis');
-assert.strictEqual(etiquetaBanner(), 'Actualizar Jarvis');
 
 // estadoVersion: la línea de versión de ⚙ (JarvisUpdater.mostrarVersion(el)):
 // versión corriente lista para mostrar + si hay update; null sin info.
@@ -25,16 +13,6 @@ assert.deepStrictEqual(estadoVersion({ corriendo: '1.7.00', hay_update: false })
 assert.deepStrictEqual(estadoVersion({ corriendo: '1.7.03', hay_update: true, proxima: '1.7.04' }), { version: 'v1.7.03', update: true });
 assert.strictEqual(estadoVersion({ hay_update: true }), null, 'server viejo sin corriendo');
 assert.strictEqual(estadoVersion(null), null);
-
-// lineaVersion: con update pendiente muestra el salto "v1.5.08 → v1.5.09";
-// sin transición conocida cae a "Jarvis vX.Y.Z"; vacío si no hay versión
-assert.strictEqual(lineaVersion({ corriendo: '1.5.08', proxima: '1.5.09' }), 'v1.5.08 → v1.5.09');
-assert.strictEqual(lineaVersion({ corriendo: '1.5.1', proxima: '1.5.1.1' }), 'v1.5.1 → v1.5.1.1');
-assert.strictEqual(lineaVersion({ corriendo: '1.5.08', proxima: '1.5.08' }), 'Jarvis v1.5.08');
-assert.strictEqual(lineaVersion({ disponible: '1.5.1' }), 'Jarvis v1.5.1');   // server viejo sin 'proxima'
-assert.strictEqual(lineaVersion({ disponible: '' }), '');
-assert.strictEqual(lineaVersion({}), '');
-assert.strictEqual(lineaVersion(null), '');
 
 // mostrarVersion: una minor REDONDA (patch y hotfix en cero, 1.7.00 / 1.7.00.0)
 // se muestra corta como 1.7; apenas sube cualquier segmento, completa como viene
@@ -48,11 +26,6 @@ assert.strictEqual(mostrarVersion('1.6.97.3'), '1.6.97.3'); // hotfix normal →
 assert.strictEqual(mostrarVersion('1.5'), '1.5');           // ya corta → intacta
 assert.strictEqual(mostrarVersion(''), '');
 assert.strictEqual(mostrarVersion(null), '');
-// y se refleja en lo que se MUESTRA (chip, salto de versión, al-día, badge):
-assert.strictEqual(lineaVersion({ corriendo: '1.6.99', proxima: '1.7.00' }), 'v1.6.99 → v1.7');
-assert.strictEqual(lineaAlDia({ corriendo: '1.7.00' }), 'Jarvis v1.7');
-assert.strictEqual(etiquetaVersionNueva('1.7.00'), 'v1.7');
-
 // estadoBanner: 'update' (burbuja con glow) | 'aldia' (píldora con la versión
 // corriente) | 'oculto' (sin info, o server viejo sin 'corriendo')
 assert.strictEqual(estadoBanner({ hay_update: true,  corriendo: '1.5.1' }), 'update');
@@ -70,23 +43,6 @@ assert.strictEqual(estadoBanner({ hay_update: true, agentes_trabajando: true, co
 assert.strictEqual(estadoBanner({ hay_update: true, agentes_trabajando: false, corriendo: '1.5.1' }), 'update');
 assert.strictEqual(estadoBanner({ hay_update: false, agentes_trabajando: true, corriendo: '1.5.1' }), 'aldia');
 
-// lineaAlDia: la versión en la que estás, visible aun sin update pendiente
-assert.strictEqual(lineaAlDia({ corriendo: '1.5.1' }), 'Jarvis v1.5.1');
-assert.strictEqual(lineaAlDia({ corriendo: '' }), '');
-assert.strictEqual(lineaAlDia({}), '');
-assert.strictEqual(lineaAlDia(null), '');
-
-// esHotfix: 4º segmento = hotfix de esa versión
-assert.strictEqual(esHotfix('1.5.1.1'), true);
-assert.strictEqual(esHotfix('1.5.1'), false);
-assert.strictEqual(esHotfix(''), false);
-assert.strictEqual(esHotfix(undefined), false);
-
-// etiquetaVersionNueva: badge del modal — los hotfixes se anuncian como tales
-assert.strictEqual(etiquetaVersionNueva('1.5.1'), 'v1.5.1');
-assert.strictEqual(etiquetaVersionNueva('1.5.1.1'), 'v1.5.1.1 · hotfix');
-assert.strictEqual(etiquetaVersionNueva(''), '');
-
 // debeAvisarCaida: solo si el health falló Y no hay otro overlay encima
 // (el flujo de Actualizar del usuario tiene prioridad — no duplicar)
 assert.strictEqual(debeAvisarCaida(false, false), true);   // caído, sin overlay → avisar
@@ -97,7 +53,7 @@ assert.strictEqual(debeAvisarCaida(true,  true),  false);
 // textosCaida: mensaje neutro del aviso de reinicio (los agentes ya no
 // reinician el server — el reinicio lo dispara el usuario o Jarvis mismo)
 const t = textosCaida();
-assert.strictEqual(t.titulo, 'El servidor se está reiniciando');
+assert.strictEqual(t.titulo, 'Jarvis se está reiniciando');
 assert.ok(t.sub.includes('recarga sola'));
 
 // debeAvisarLoop: el server quedó en uvloop (stall del event loop → cortes de
@@ -131,7 +87,6 @@ assert.deepStrictEqual(novedadesDe({ hay_update: true, novedades: [{ area: 'Moto
 assert.deepStrictEqual(novedadesDe(null), []);
 assert.strictEqual(etiquetaFila(UP), 'Actualización disponible');
 assert.strictEqual(etiquetaFila({ hay_update: true }), 'Actualización lista');
-assert.strictEqual(lineaVersion(UP), 'v1.7.2 → v1.7.3');
 
 // planAplicar: qué hace falta para aplicar. Con update = restart del server;
 // sin update (o sin info) = nada. El botón nunca queda inerte.

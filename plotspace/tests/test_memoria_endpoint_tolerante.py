@@ -41,7 +41,6 @@ def test_listar_no_da_500_si_la_ruta_no_es_una_carpeta():
         assert r.status_code == 200, r.text
         d = r.json()
         assert 'memorias' in d and 'edges' in d
-        assert cl.get(f'/api/projects/{pid}/memory/salud').status_code == 200
     finally:
         _borrar(pid)
         os.unlink(f.name)

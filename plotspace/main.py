@@ -33,7 +33,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from plotspace.core import estaticos, idioma_ui
 from plotspace.core.database import init_db
 from plotspace.core.events import broadcaster
-from plotspace.routers import agentes, browser, cuentas, fs, live, memory, review, orchestrator, plugins, projects, projects_files, rutinas, system, tasks, terminals, voice, workspace
+from plotspace.routers import agentes, browser, cuentas, fs, live, memory, review, orchestrator, projects, projects_files, rutinas, system, tasks, terminals, voice, workspace
 
 # Referencias a los background tasks del startup: asyncio solo guarda weakrefs
 # a las tasks, así que sin esto el GC podía recogerlas a mitad de ejecución.
@@ -355,7 +355,6 @@ app.include_router(live.router)
 app.include_router(projects.router)
 app.include_router(projects_files.router)
 app.include_router(fs.router)        # /api/fs: explorador de carpetas (picker de proyecto)
-app.include_router(plugins.router)
 app.include_router(terminals.router)
 app.include_router(workspace.router)
 app.include_router(orchestrator.router)
