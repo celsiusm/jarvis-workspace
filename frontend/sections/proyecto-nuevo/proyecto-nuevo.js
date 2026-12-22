@@ -1,17 +1,18 @@
-// JARVIS — «Nuevo proyecto» (window.JarvisProyectoNuevo). Three ways, one screen each:
+// JARVIS — «Abrir proyecto» (window.JarvisProyectoNuevo). Three ways, one screen each,
+// always under the same title:
 //   · Abrir una carpeta: the system's folder dialog (GET /api/fs/nativo + POST
 //     /api/fs/elegir) or, without one, the browser here (/api/fs/list).
 //   · Traer de GitHub: paste the link (any git host): POST /api/projects/clonar
 //     downloads it into ~/projects/<repo> and registers it.
 //   · Empezar de cero: a name → POST /api/projects creates the empty folder.
-// Then it enters the project and opens «Nueva terminal» (JarvisIrAProyecto).
+// Then it enters the project (JarvisIrAProyecto), which asks what to do in it.
 // The pure part (repo of a link, folder of a name, duplicates) is tested in Node.
 (function (global) {
   'use strict';
 
-  // ── Lógica pura ───────────────────────────────────────────────────
+  // ── Pure ───────────────────────────────────────────────────
   const _SEG = /^[A-Za-z0-9._-]+$/;
-  /** Nombre del repo de un link pegado (https, sin esquema o SSH); null si no es un repo. */
+  /** Name of the repo of a pasted link (https, no scheme, or SSH); null if it isn't one. */
   function repoDeLink(link) {
     let s = String(link == null ? '' : link).trim();
     if (!s || /\s/.test(s)) return null;
@@ -20,36 +21,36 @@
     if (ssh) ruta = ssh[2];
     else {
       if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
-        if (!/^https?:\/\//i.test(s)) return null;           // file://, ssh://… no
+        if (!/^https?:\/\//i.test(s)) return null;           // not file://, ssh://…
         s = s.replace(/^https?:\/\//i, '');
       }
       const i = s.indexOf('/');
-      if (i <= 0 || !/^[\w-]+(\.[\w-]+)+(:\d+)?$/.test(s.slice(0, i))) return null;   // tiene que empezar con un host
+      if (i <= 0 || !/^[\w-]+(\.[\w-]+)+(:\d+)?$/.test(s.slice(0, i))) return null;   // has to start with a host
       ruta = s.slice(i + 1);
     }
     const partes = ruta.split(/[?#]/)[0].split('/').filter(Boolean);
-    if (partes.length < 2) return null;                      // github.com/usuario (sin repo)
+    if (partes.length < 2) return null;                      // github.com/user (no repo)
     const repo = partes[1].replace(/\.git$/i, '');
     if (!repo || repo === '.' || repo === '..' || !_SEG.test(repo) || !_SEG.test(partes[0])) return null;
     return repo;
   }
 
-  /** Último segmento de una ruta (el nombre del proyecto). */
+  /** Last segment of a path (the project's name). */
   function nombreDeCarpeta(ruta) {
     const s = String(ruta || '').trim();
     return s.replace(/\/+$/, '').split('/').pop() || s;
   }
 
   const _norm = (r) => String(r || '').replace(/\/+$/, '');
-  /** El proyecto ya registrado en esa ruta (para no duplicarlo), o null. */
+  /** The project already registered at that path (not to repeat it), or null. */
   function proyectoConRuta(lista, ruta) {
     if (!Array.isArray(lista)) return null;
     const r = _norm(ruta);
     return lista.find((p) => _norm(p.ruta) === r) || null;
   }
 
-  /** Ruta de una carpeta de esta PC pegada en el campo del link («/home/…»,
-   *  «~/…» con el home conocido, «file:///…»); null si no lo es. */
+  /** A folder of this computer pasted in the link field («/home/…», «~/…» with a known
+   *  home, «file:///…»); null if it isn't one. */
   function rutaLocalDe(texto, home) {
     let s = String(texto == null ? '' : texto).trim();
     if (!s) return null;
@@ -76,7 +77,7 @@
 
   // ── DOM ───────────────────────────────────────────────────────────
   const t = (s) => (global.JarvisI18n && global.JarvisI18n.t ? global.JarvisI18n.t(s) : s);
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const esc = global.ui.esc;
   const ic = (n, px = 16) => (global.icon ? global.icon(n, px) : '');
   const ATRAS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>';
   const ARRIBA = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
@@ -85,7 +86,6 @@
     wsl: 'Se abre en Windows: si no lo ves, buscalo en la barra de tareas.',
     macos: 'Si no lo ves, puede haber quedado detrás del navegador.',
   };
-  const TITULOS = { inicio: 'Nuevo proyecto', github: 'Traer de GitHub', cero: 'Empezar de cero', explorar: 'Elegí la carpeta' };
 
   let _el = null, _base = '', _cap = null, _fsRuta = '', _fsPadre = null, _ocupado = false;
   let _vista = 'inicio', _alElegir = null, _foco = null;
@@ -104,7 +104,7 @@
       <div class="dialog pn" role="dialog" aria-modal="true" aria-labelledby="pn-tit" tabindex="-1">
         <div class="dialog__header pn-h">
           <button class="btn-icon btn-icon--sm pn-atras" type="button" data-pn="volver" aria-label="Volver" data-tip="Volver" hidden>${ATRAS}</button>
-          <h2 class="dialog__title" id="pn-tit"></h2>
+          <h2 class="dialog__title" id="pn-tit">Abrir proyecto</h2>
         </div>
         <button class="btn-icon btn-icon--sm dialog__close" type="button" data-pn="cerrar" aria-label="Cerrar" data-tip="Cerrar" data-tip-kbd="Esc">${ic('x', 14)}</button>
 
@@ -120,7 +120,7 @@
               <input id="pn-link" class="input input--mono" type="text" spellcheck="false" autocomplete="off" placeholder="https://github.com/usuario/proyecto"></label>
             <p class="pn-dest" id="pn-dest-link" hidden></p>
           </div>
-          <div class="dialog__footer"><button class="btn btn--primary btn--lg" type="button" data-pn="clonar" disabled>Descargar</button></div>
+          <div class="dialog__footer"><button class="btn btn--primary btn--lg" type="button" data-pn="clonar" disabled>Descargar y abrir</button></div>
         </div>
 
         <div data-vista="cero" hidden>
@@ -129,7 +129,7 @@
               <input id="pn-nombre" class="input" type="text" spellcheck="false" autocomplete="off" maxlength="80" placeholder="Mi proyecto"></label>
             <p class="pn-dest" id="pn-dest-cero" hidden></p>
           </div>
-          <div class="dialog__footer"><button class="btn btn--primary btn--lg" type="button" data-pn="crear" disabled>Crear</button></div>
+          <div class="dialog__footer"><button class="btn btn--primary btn--lg" type="button" data-pn="crear" disabled>Crear y abrir</button></div>
         </div>
 
         <div data-vista="explorar" hidden>
@@ -140,7 +140,7 @@
             </div>
             <div class="pn-fs-list" data-i18n-skip></div>
           </div>
-          <div class="dialog__footer"><button class="btn btn--primary btn--lg" type="button" data-pn="elegir">Usar esta carpeta</button></div>
+          <div class="dialog__footer"><button class="btn btn--primary btn--lg" type="button" data-pn="elegir">Abrir esta carpeta</button></div>
         </div>
 
         <p class="pn-err" role="alert" hidden></p>
@@ -162,7 +162,7 @@
       else if (a === 'subir') { if (_fsPadre) _listar(_fsPadre); }
       else if (a === 'elegir') _alElegir?.(_fsRuta);
       else if (a === 'cambiar-base') _cambiarBase();
-      else if (a === 'fs-dir') _listar(b.dataset.ruta, b.dataset.git === '1');
+      else if (a === 'fs-dir') _listar(b.dataset.ruta);
     });
     const alEscribir = (id, hacer) => {
       $(id).addEventListener('input', () => { _error(''); _sincronizar(); });
@@ -199,7 +199,6 @@
     _error('');
     _el.querySelectorAll('[data-vista]').forEach((b) => { b.hidden = b.dataset.vista !== v; });
     $('.pn-atras').hidden = v === 'inicio';
-    $('#pn-tit').textContent = TITULOS[v];
     _sincronizar();
     ({ inicio: $('.pn-op'), github: $('#pn-link'), cero: $('#pn-nombre') }[v] || $('.pn')).focus();
   }
@@ -233,7 +232,7 @@
     const local = repo ? null : rutaLocalDe(link, _hogar && _hogar.home);
     const btn = $('[data-pn="clonar"]');
     btn.disabled = !repo && !local;
-    btn.textContent = local ? 'Abrir' : 'Descargar';
+    btn.textContent = local ? 'Abrir' : 'Descargar y abrir';
     destino('#pn-dest-link', repo);
     if (local) { const d = $('#pn-dest-link'); d.hidden = false; d.textContent = 'Es una carpeta de esta computadora: se abre donde está.'; }
     const carpeta = carpetaDe($('#pn-nombre').value);
@@ -256,7 +255,7 @@
 
   async function _json(url, body) {
     const r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
-    if (r.ok) return { d: await r.json(), status: r.status };
+    if (r.ok) return { d: await r.json() };
     const e = await r.json().catch(() => ({}));
     throw Object.assign(new Error((typeof e.detail === 'string' && e.detail) || `HTTP ${r.status}`),
       { status: r.status, motivo: r.headers.get('X-Jarvis-Motivo') || '' });
@@ -269,8 +268,9 @@
     return _cap;
   }
   let _avisado = false;
-  /** Asks for a folder and calls `usar(ruta)`; nothing happens if the person cancels. */
-  async function _elegirCarpeta(titulo, inicio, usar) {
+  /** Asks for a folder and calls `usar(ruta)`; nothing happens if the person cancels.
+   *  `boton`: what choosing it does, when the browser here is the one that asks. */
+  async function _elegirCarpeta(titulo, inicio, usar, boton = 'Abrir esta carpeta') {
     _error('');
     const cap = await _capacidad();
     const LS = global.JarvisLauncherState;
@@ -292,6 +292,7 @@
     }
     _antes = _vista;
     _alElegir = usar;
+    $('[data-pn="elegir"]').textContent = boton;
     _ir('explorar');
     _listar(inicio || '');
   }
@@ -300,12 +301,10 @@
     _elegirCarpeta('Elegí la carpeta del proyecto', h.home, _abrirRuta);
   }
   function _cambiarBase() {
-    _elegirCarpeta('¿Dónde lo guardo?', _base, (ruta) => { _base = ruta; if (_vista === 'explorar') _volver(); else _sincronizar(); });
+    _elegirCarpeta('¿Dónde lo guardo?', _base, (ruta) => { _base = ruta; if (_vista === 'explorar') _volver(); else _sincronizar(); }, 'Guardarlo acá');
   }
 
-  // `esGit`: the folder we stepped into is a project (its row had the git tag).
-  // Inside one the browser lists no subfolders (they aren't projects).
-  async function _listar(ruta, esGit = false) {
+  async function _listar(ruta) {
     const lista = $('.pn-fs-list');
     const vacio = (msg) => { lista.innerHTML = `<p class="pn-fs-vacio">${esc(msg)}</p>`; };
     vacio(t('Cargando…'));
@@ -318,10 +317,10 @@
       $('[data-pn="subir"]').disabled = !d.parent;
       usar.disabled = false;
       if (!d.dirs.length) {
-        vacio(t(esGit ? 'Esta carpeta ya es un proyecto: tocá «Usar esta carpeta».' : 'No hay proyectos adentro. Podés usar esta carpeta o subir un nivel.'));
+        vacio(t('No hay más carpetas adentro.'));
         return;
       }
-      lista.innerHTML = d.dirs.map((x) => `<button class="row" type="button" data-pn="fs-dir" data-ruta="${esc(x.path)}"${x.git ? ' data-git="1"' : ''}>${ic('folder')}<span class="row__title">${esc(x.name)}</span></button>`).join('');
+      lista.innerHTML = d.dirs.map((x) => `<button class="row" type="button" data-pn="fs-dir" data-ruta="${esc(x.path)}">${ic('folder')}<span class="row__title">${esc(x.name)}</span></button>`).join('');
     } catch (e) { vacio(t(e.message)); }
   }
 
@@ -331,11 +330,18 @@
     try {
       const { d } = await _json('/api/projects').catch(() => ({ d: [] }));
       const ya = proyectoConRuta(d, ruta);
-      if (ya) { _listo(ya, false); return; }
-      _listo((await _json('/api/projects', { nombre: nombreDeCarpeta(ruta), ruta })).d, true);
+      if (ya) { await _desarchivar(ya); _listo(ya); return; }
+      _listo((await _json('/api/projects', { nombre: nombreDeCarpeta(ruta), ruta })).d);
     } catch (e) {
       _espera(''); _error(t('No se pudo abrir la carpeta: {m}').replace('{m}', e.message));
     }
+  }
+
+  /** Opening an archived project again brings it back to the list. */
+  async function _desarchivar(p) {
+    if (p.seccion !== 'archived') return;
+    await fetch(`/api/projects/${encodeURIComponent(p.id)}/section`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seccion: 'active' }) });
+    await global.JarvisLista?.cargar?.();
   }
 
   // ── Traer de GitHub ───────────────────────────────────────────────
@@ -358,8 +364,9 @@
     _error('');
     _espera(t('Descargando {r}…').replace('{r}', repo), 'Puede tardar si es grande.');
     try {
-      const { d, status } = await _json('/api/projects/clonar', { url, base: _base || null });
-      _listo(d, status === 201);
+      const { d } = await _json('/api/projects/clonar', { url, base: _base || null });
+      await _desarchivar(d);           // it may be one that was already here
+      _listo(d);
     } catch (e) {
       _espera(''); _error(MOTIVOS[e.motivo] || t(e.message));
     }
@@ -375,16 +382,14 @@
       // an existing folder is somebody's work: never adopt it by accident
       const existe = await _json('/api/fs/list?path=' + encodeURIComponent(ruta)).then(() => true, (e) => { if (e.status === 404) return false; throw e; });
       if (existe) { _espera(''); _error('Ya hay una carpeta con ese nombre ahí. Probá con otro nombre.'); return; }
-      _listo((await _json('/api/projects', { nombre, ruta })).d, true);
+      _listo((await _json('/api/projects', { nombre, ruta })).d);
     } catch (e) { _espera(''); _error(t(e.message)); }
   }
 
-  function _listo(proyecto, nuevo) {
+  function _listo(proyecto) {
     _espera('');
     cerrar();
-    if (nuevo) global.toast?.(t('Proyecto «{n}» listo').replace('{n}', proyecto.nombre), 'success');
-    if (global.JarvisIrAProyecto) global.JarvisIrAProyecto(proyecto.id, { nuevo: true });
-    else location.href = `/workspace?id=${encodeURIComponent(proyecto.id)}`;
+    global.JarvisIrAProyecto(proyecto.id);
   }
 
   // ── API ───────────────────────────────────────────────────────────

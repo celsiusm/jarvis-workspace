@@ -1,12 +1,9 @@
-"""Explorador de carpetas del disco — alimenta el picker de "Agregar proyecto".
+"""Folders of this computer, for «Abrir proyecto»: the system's own dialog when there is
+one, or the browser in the page (GET /list) when there isn't.
 
-NO es un file browser genérico: es un SELECTOR DE PROYECTOS. Solo lista nombres de
-directorios (nunca contenido) y filtra para que se vean SOLO carpetas relevantes:
-- oculta ruido (dotfolders, node_modules, venv, dist/build, caches…),
-- oculta los proyectos YA agregados al workspace (no se re-agregan),
-- muestra únicamente carpetas que SON un proyecto (tienen marcador) o que CONTIENEN
-  proyectos (para poder navegar hacia ellos).
-Token-gated como todo /api. Herramienta local, single-user.
+Only names of folders, never what is inside a file. What nobody would open as a project
+(dotfolders, node_modules, virtual environments, build output) is left out; everything else
+is shown: a hidden folder is one the person thinks they lost.
 """
 import os
 import asyncio
@@ -14,114 +11,43 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from plotspace.core import auth, selector_nativo
-from plotspace.core.database import get_db
 
 router = APIRouter(prefix="/api/fs", tags=["fs"])
 
-# Pseudo-FS del kernel: no navegar.
+# The kernel's own: nothing to look for there.
 _BLOQUEADAS = {'/proc', '/sys', '/dev'}
 
-# Ruido que NO es un proyecto (se oculta del picker).
 _OCULTAR = {
     'node_modules', '__pycache__', '.git', '.venv', 'venv', 'env', 'dist', 'build',
     'out', 'target', '.next', '.nuxt', '.svelte-kit', '.cache', '.idea', '.vscode',
     '.pytest_cache', '.mypy_cache', '.ruff_cache', 'coverage', '.turbo',
     '.parcel-cache', 'vendor', 'bower_components', '.gradle', 'Pods',
 }
-# Marcadores de que una carpeta ES un proyecto.
-_MARCADORES = (
-    '.git', 'package.json', 'pyproject.toml', 'requirements.txt', 'setup.py',
-    'Cargo.toml', 'go.mod', 'tsconfig.json', 'pom.xml', 'build.gradle',
-    'composer.json', 'Gemfile', 'CMakeLists.txt', '.jarvis', 'CLAUDE.md',
-)
 
 
 def _bloqueada(ruta: str) -> bool:
     return any(ruta == b or ruta.startswith(b + os.sep) for b in _BLOQUEADAS)
 
 
-def _es_proyecto(path: str) -> bool:
-    """La carpeta tiene algún marcador de proyecto en su raíz."""
-    for m in _MARCADORES:
-        try:
-            if os.path.exists(os.path.join(path, m)):
-                return True
-        except OSError:
-            pass
-    return False
-
-
-def _tiene_git(path: str) -> bool:
-    return os.path.isdir(os.path.join(path, '.git'))
-
-
-def _contiene_proyecto(path: str) -> bool:
-    """Shallow: algún subdirectorio DIRECTO (no-ruido) es un proyecto. Sirve para
-    que las carpetas contenedoras (proyectos/, repos/…) se vean y se pueda navegar."""
-    try:
-        with os.scandir(path) as it:
-            for e in it:
-                if e.name.startswith('.') or e.name in _OCULTAR:
-                    continue
-                try:
-                    if e.is_dir(follow_symlinks=False) and _es_proyecto(os.path.join(path, e.name)):
-                        return True
-                except OSError:
-                    continue
-    except OSError:
-        return False
-    return False
-
-
-def _rutas_agregadas() -> set:
-    """Rutas absolutas de los proyectos YA agregados al workspace (para excluirlos)."""
-    try:
-        conn = get_db()
-        try:
-            filas = conn.execute('SELECT ruta FROM projects').fetchall()
-        finally:
-            conn.close()
-        out = set()
-        for f in filas:
-            try:
-                out.add(os.path.abspath(os.path.expanduser(f[0])).rstrip('/'))
-            except Exception:
-                pass
-        return out
-    except Exception:
-        return set()
-
-
 def _listar(base: str) -> dict:
-    """Parte bloqueante (scandir + stats + DB) — se corre en un thread."""
-    agregadas = _rutas_agregadas()
+    """The folders inside `base`, by name (sync: call in a thread)."""
     dirs = []
     with os.scandir(base) as it:
         for e in it:
             if e.name.startswith('.') or e.name in _OCULTAR:
-                continue                         # ruido / dotfolders (.bs, .cache…)
+                continue
             try:
-                if not e.is_dir(follow_symlinks=False):
-                    continue
+                if e.is_dir():
+                    dirs.append({'name': e.name, 'path': os.path.join(base, e.name)})
             except OSError:
                 continue
-            full = os.path.join(base, e.name)
-            if full.rstrip('/') in agregadas:
-                continue                         # ya es un proyecto agregado
-            proj = _es_proyecto(full)
-            if not (proj or _contiene_proyecto(full)):
-                continue                         # solo carpetas que SON o CONTIENEN proyectos
-            dirs.append({'name': e.name, 'path': full, 'git': _tiene_git(full), 'proyecto': proj})
     dirs.sort(key=lambda d: d['name'].lower())
-    parent = os.path.dirname(base.rstrip('/')) or '/'
-    return {'path': base, 'parent': None if base == '/' else parent, 'dirs': dirs}
+    return {'path': base, 'parent': None if base == '/' else os.path.dirname(base.rstrip('/')) or '/', 'dirs': dirs}
 
 
 @router.get("/list")
 async def listar_dir(path: str = Query('')):
-    """Subdirectorios navegables de `path` (default HOME): solo proyectos o carpetas
-    que contienen proyectos, sin ruido ni proyectos ya agregados. `{path, parent,
-    dirs:[{name, path, git, proyecto}]}`."""
+    """The folders inside `path` (the home by default): {path, parent, dirs: [{name, path}]}."""
     base = os.path.abspath(os.path.expanduser((path or '').strip() or '~'))
     if _bloqueada(base):
         raise HTTPException(status_code=403, detail="Ruta no navegable")

@@ -1,4 +1,4 @@
-/* «Nuevo proyecto»: the shared dialog (controls.css) + its three options, the
+/* «Abrir proyecto»: the shared dialog (controls.css) + its three options, the
    folder browser and the waiting cover. */
 .pn-veil[hidden], .pn [hidden] { display: none; }
 .pn { max-width: 480px; }
