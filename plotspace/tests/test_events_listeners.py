@@ -1,4 +1,4 @@
-"""Tests del hook de listeners internos del EventBroadcaster (fase 2 Telegram)."""
+"""Tests del hook de listeners internos del EventBroadcaster."""
 import asyncio
 
 from plotspace.core.events import EventBroadcaster

@@ -215,10 +215,7 @@ def init_db():
     # aporta y sí puede llevarse datos si alguien reintroduce el nombre—.
     # Ver [[web-builder-eliminado]].)
 
-    # (project_notes — las notas del lienzo de Mobile Studio — ya no se crea:
-    # la sección se eliminó en 2026-12. Una DB vieja la conserva intacta.)
-
-    # Agentes persistentes (sección «Agentes», estilo OpenBot/Grok Bot): cada uno
+    # Agentes persistentes (sección «Agentes»): cada uno
     # con su identidad (nombre, avatar, color), sus instrucciones, el CLI que lo
     # mueve (`claude -p --resume <sesion>`), la carpeta donde trabaja y qué le
     # deja hacer la persona sin preguntar (`permisos`, JSON por categoría).
@@ -274,7 +271,7 @@ def init_db():
         except sqlite3.OperationalError:
             pass   # ya existe
 
-    # Rutinas de los Agentes (core/rutinas.py, como las routines de OpenBot):
+    # Rutinas de los Agentes (core/rutinas.py):
     # algo que el agente hace solo cuando toca — un horario (cron + zona IANA),
     # una sola vez (`en`), una URL secreta (webhook: se guarda SOLO el hash del
     # token) o una vigilancia sin tokens (correo / página, core/vigilancias.py).
@@ -308,7 +305,7 @@ def init_db():
         )
     ''')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_agente_rutinas_ag ON agente_rutinas(agente_id)')
-    # Las últimas 20 corridas de cada rutina (Grok): en_cola · corriendo · ok ·
+    # Las últimas 20 corridas de cada rutina: en_cola · corriendo · ok ·
     # error · parada · omitida (la anterior seguía, o el tope por hora) · saltada
     # (Jarvis estaba apagado). `entrada_id` = el marcador en el chat,
     # `mensaje_id` = la respuesta del agente.

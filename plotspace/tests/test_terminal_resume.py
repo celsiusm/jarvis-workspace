@@ -183,7 +183,7 @@ def test_programa_del_pane_queda_en_primer_plano_tmux_real():
 
 def test_terminal_sin_cli_queda_shell_pelado():
     """Terminal manual/shell (sin CLI): new-session sin comando extra — shell
-    pelado, comportamiento de siempre (la Command Room le tipea después)."""
+    pelado, comportamiento de siempre (el comando inicial se le tipea después)."""
     ns = _argv_new_session(999, launch_auto=None)
     assert not any("exec bash" in str(a) for a in ns), f"no debía lanzar CLI. Argv: {ns}"
 

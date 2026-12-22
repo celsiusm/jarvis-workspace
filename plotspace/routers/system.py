@@ -673,8 +673,7 @@ def ready():
 @router.post("/idioma")
 async def reportar_idioma(payload: dict):
     """El frontend reporta el idioma de la UI (al arrancar y en cada cambio):
-    lo usan los textos que nacen en el server (core/idioma_ui.L). Antes viajaba
-    en el latido de la Rich Presence de Discord, que se eliminó con Jarvis.exe.
+    lo usan los textos que nacen en el server (core/idioma_ui.L).
     Nunca falla: un valor raro se normaliza."""
     from plotspace.core import idioma_ui
     return {'ok': True, 'lang': idioma_ui.fijar((payload or {}).get('lang'))}

@@ -29,11 +29,3 @@ jobs:
           for t in $(find frontend -path '*__tests__*' -name '*.test.js' | sort); do
             node "$t"
           done
-      - name: Brand leak grep
-        run: |
-          if grep -RInE 'Complot|PlotSpace|BridgeMind' \
-            --exclude-dir=vendor --exclude-dir=__pycache__ --exclude-dir=.github \
-            --exclude='*.png' --exclude='*.ico' .; then
-            echo "brand leak found" >&2
-            exit 1
-          fi

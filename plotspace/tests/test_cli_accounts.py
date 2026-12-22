@@ -186,7 +186,7 @@ def test_codex_home_siembra_config_toml(monkeypatch):
 
 
 def test_codex_snapshot_solo_auth_no_dir_completo(monkeypatch):
-    # ~/.codex comparte dir con sqlite de OTRO producto: el snapshot NO debe
+    # ~/.codex tiene además un sqlite: el snapshot NO debe
     # llevarse goals.sqlite etc, SOLO auth.json.
     home, snaps = _entorno(monkeypatch)
     _escribir(os.path.join(home, ".codex", "auth.json"), {"tokens": {"account_id": "x"}})
