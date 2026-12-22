@@ -134,6 +134,10 @@
         adjuntos: adj.filter((a) => a.estado === 'listo' && a.guardable).map((a) => ({ nombre: a.nombre, tipo: a.tipo, datos: a.datos })) });
     }
 
+    // Going away saves only what changed here: the same box may be open in another window, with
+    // newer text than this one.
+    const _guardarPendiente = () => { if (_tGuardar) _guardarYa(); };
+
     // ── What the button does and says ───────────────────────────
     const _accion = () => P.accion({ texto: ta.value, adjuntos: adj.length, puedeVacio: !!op.boton?.vacio, ...est });
     function _pintarBoton() {
@@ -329,7 +333,7 @@
     // ── Keys ────────────────────────────────────────────────────
     ta.addEventListener('input', () => { hist = null; _cambio(); _sugerir(); });
     ta.addEventListener('click', () => { if (sug) _sugerir(); });
-    ta.addEventListener('blur', () => { if (sug) _cerrarSug(); if (_tGuardar) _guardarYa(); });
+    ta.addEventListener('blur', () => { if (sug) _cerrarSug(); _guardarPendiente(); });
     ta.addEventListener('keydown', (e) => {
       _ultimaTecla = performance.now();
       if (e.isComposing || e.keyCode === 229) return;          // the IME owns the keys
@@ -525,7 +529,7 @@
     }
     const _idioma = () => { _rotulos(); _pintarControles(); _pintarBoton(); _pintarAdj(); _pintarNota(); };
     global.addEventListener('jarvis:lang', _idioma);
-    global.addEventListener('pagehide', _guardarYa);
+    global.addEventListener('pagehide', _guardarPendiente);
     // The box is measured when it gets a size: born hidden, or narrower than before.
     let _ancho = 0;
     const ro = new ResizeObserver(() => { const w = ta.clientWidth; if (w && w !== _ancho) { _ancho = w; _alto(); } });
@@ -557,10 +561,10 @@
       nota(texto, o) { nota = texto ? { texto, ...o } : null; _pintarNota(); },
       destruir() {
         if (!vivo) return;
-        _guardarYa(); vivo = false; _cerrarSug(); ro.disconnect();
+        _guardarPendiente(); vivo = false; _cerrarSug(); ro.disconnect();
         adj.forEach(_soltarMini);
         zona.removeEventListener('dragover', _arrastre); zona.removeEventListener('dragleave', _salir); zona.removeEventListener('drop', _soltar);
-        global.removeEventListener('jw-voz', _voz); global.removeEventListener('jarvis:lang', _idioma); global.removeEventListener('pagehide', _guardarYa);
+        global.removeEventListener('jw-voz', _voz); global.removeEventListener('jarvis:lang', _idioma); global.removeEventListener('pagehide', _guardarPendiente);
         el.remove();
       },
     };
