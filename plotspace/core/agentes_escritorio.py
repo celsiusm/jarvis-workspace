@@ -167,7 +167,9 @@ def cerrar_para_reexec():
     hijos = [p for p in psutil.Process().children() if any('playwright' in a for a in _argv_de(p))]
     for p in hijos:
         p.terminate()
-    psutil.wait_procs(hijos, timeout=2)
+    for p in psutil.wait_procs(hijos, timeout=2)[1]:
+        p.kill()
+    psutil.wait_procs(hijos, timeout=1)
     for e in escritorios.items.values():
         for p in (*e.apps, e.wm, e.xvfb):
             if p is not None:
