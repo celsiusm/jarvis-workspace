@@ -9,7 +9,7 @@ assert.deepStrictEqual(txt(), siempre);
 assert.deepStrictEqual(txt([{ ...T('dev', 'espera'), servicio: 1 }, { ...T('bash', 'error'), tipo_ia: 'manual' }]), siempre, 'a server or a shell is not an AI');
 // What needs you first, always three
 assert.deepStrictEqual(txt([T('Frontend', 'trabajando'), T('Tests', 'espera'), T('Back', 'error')]),
-  ['¿Qué está preguntando Tests?', '¿Por qué falló Back?', '¿Cómo van las terminales?']);
+  ['¿Qué está preguntando «Tests»?', '¿Por qué falló «Back»?', '¿Cómo van las terminales?']);
 
 // Every failure offers a way out
 assert.deepStrictEqual(['login', 'limite', 'no_cli', 'sobrecarga', undefined].map((c) => C.remedio(c).hacer),

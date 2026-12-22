@@ -467,6 +467,7 @@
     "Proyecto no encontrado": "Project not found",
     "El proyecto no es un repo git": "The project is not a git repo",
     // ── Textos dinámicos (plantillas con {x}) y huecos del modo inglés ──
+    "Jarvis no responde": "Jarvis isn't responding",
     "No se pudo crear la terminal: {m}": "Couldn't create the terminal: {m}",
     // ── Mensajes de error del backend (detail / error) que la UI muestra tal cual ──
     "Tipo de CLI desconocido": "Unknown CLI type",
@@ -1344,8 +1345,8 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "No se pudo guardar: {m}": "Couldn't save: {m}",
   "Guardada. Se parece a «{x}»: quizás convenga juntarlas.": "Saved. It looks like “{x}”: you may want to merge them.",
   // Jarvis chat
-  "¿Qué está preguntando {x}?": "What is {x} asking?",
-  "¿Por qué falló {x}?": "Why did {x} fail?",
+  "¿Qué está preguntando «{x}»?": "What is “{x}” asking?",
+  "¿Por qué falló «{x}»?": "Why did “{x}” fail?",
   "¿Cómo van las terminales?": "How are the terminals doing?",
   "Contame de qué se trata este proyecto": "Tell me what this project is about",
   "Buscá errores y arreglalos en una terminal nueva": "Look for bugs and fix them in a new terminal",

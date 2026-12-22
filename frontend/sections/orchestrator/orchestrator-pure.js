@@ -15,8 +15,8 @@
     const ias = (terminales || []).filter((a) => a && !a.servicio && !SHELL.has(String(a.tipo_ia || '')));
     const con = (marca, plantilla) => { const a = ias.find((f) => f.marca === marca); return a ? [{ plantilla, x: a.nombre }] : []; };
     return [
-      ...con('espera', '¿Qué está preguntando {x}?'),
-      ...con('error', '¿Por qué falló {x}?'),
+      ...con('espera', '¿Qué está preguntando «{x}»?'),
+      ...con('error', '¿Por qué falló «{x}»?'),
       ...(ias.some((a) => a.marca === 'trabajando') ? [{ plantilla: '¿Cómo van las terminales?' }] : []),
       { plantilla: 'Contame de qué se trata este proyecto' },
       { plantilla: 'Buscá errores y arreglalos en una terminal nueva' },

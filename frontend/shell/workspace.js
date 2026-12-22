@@ -258,7 +258,7 @@ async function abrirTerminal(tipo, tarea, op = {}) {
     if (op.adjuntos?.length) nueva.adjuntos = op.adjuntos;
     const res = await fetch(`/api/projects/${pid}/terminals/batch`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ terminales: [nueva] }),
-    });
+    }).catch(() => { throw new Error('Jarvis no responde'); });
     const d = await res.json();
     if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${res.status}`);
     if (op.vista) for (const x of d) try { localStorage.setItem(`jarvis.terminal.vista.${x.id}`, op.vista); } catch { /* the default view */ }
