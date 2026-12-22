@@ -10,5 +10,12 @@
 .nt-dlg .cmp-nota { margin: 0; padding: 0 var(--sp-4); }
 .nt-dlg .cmp-nota:not(:empty) { padding-bottom: var(--sp-3); }
 .nt-dlg .cmp-nota:empty { display: none; }
+/* Past conversations of the project */
+.nt-ant { display: flex; flex-direction: column; align-items: flex-start; }
+.nt-ant .row > :is(img, .cli-logo) { flex: none; width: 16px; height: 16px; }
+.nt-ant .btn > svg { width: 12px; height: 12px; color: var(--muted); }
+.nt-dlg .nt-ant { padding: var(--sp-1) var(--sp-2) var(--sp-2); border-top: 1px solid var(--line); }
+.nt-vacio .nt-ant { margin-top: var(--sp-5); }
+.nt-vacio .nt-ant > .section-title { margin: 0 0 var(--sp-1); padding: 0 var(--sp-2); }
 .nt-vacio { width: min(640px, 100%); margin-bottom: calc(var(--jw-vh, 100vh) * .08); }
 .nt-vacio > .es-title { margin-bottom: var(--sp-4); text-align: center; }

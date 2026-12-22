@@ -239,14 +239,14 @@ window.JarvisIrATerminal = async (pid, tid) => {
 // ─── A new terminal ──────────────────────────────────────────────
 /** Opens the CLI `tipo` in this project, with the task it is born with if there is one (the
  *  server hands it over when the CLI is ready). `op`: vista ('chat' | 'terminal') ·
- *  reanudar (a past conversation) · adjuntos (paths) · propia (the caller keeps the text if
+ *  reanudar (a past conversation) · nombre · adjuntos (paths) · propia (the caller keeps the text if
  *  it fails). Resolves to true if it was opened. */
 async function abrirTerminal(tipo, tarea, op = {}) {
   if (!projectId) { window.JarvisProyectoNuevo.abrir(); return false; }
   if (_lleno()) return false;
   try {
     if (window.JarvisShell.modo() === 'agente') await window.JarvisShell.abrirProyecto();
-    const nueva = { nombre: await window.QuickPicker.nombreInicial(tipo, tarea), tipo_ia: tipo, tarea: tarea || null };
+    const nueva = { nombre: op.nombre || await window.QuickPicker.nombreInicial(tipo, tarea), tipo_ia: tipo, tarea: tarea || null };
     if (op.reanudar) nueva.reanudar = op.reanudar;
     if (op.adjuntos?.length) nueva.adjuntos = op.adjuntos;
     const res = await fetch(`/api/projects/${projectId}/terminals/batch`, {

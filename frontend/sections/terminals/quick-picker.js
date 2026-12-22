@@ -60,11 +60,26 @@
     return [String(texto || '').trim(), rutas.join('\n')].filter(Boolean).join('\n\n');
   }
 
-  const pure = { OPCIONES, nombreInicial, separar, preferido, tareaCon };
+  /** «hace 5 min» as [template, n]: the caller translates it. */
+  function hace(ts, ahora) {
+    const min = Math.max(0, Math.round((ahora - Date.parse(ts)) / 60000));
+    if (Number.isNaN(min)) return ['', 0];
+    if (min < 60) return ['hace {n} min', Math.max(1, min)];
+    return min < 48 * 60 ? ['hace {n} h', Math.round(min / 60)] : ['hace {n} d', Math.round(min / 1440)];
+  }
+
+  /** The past conversations worth offering: not the ones a terminal has open, nor of an AI that isn't here. */
+  const seguibles = (sesiones, clis) => {
+    const listas = new Set(separar(clis).listas.map((o) => o.tipo));
+    return (Array.isArray(sesiones) ? sesiones : []).filter((s) => s && s.id && !s.abierta && listas.has(s.cli));
+  };
+
+  const pure = { OPCIONES, nombreInicial, separar, preferido, tareaCon, hace, seguibles };
   global.QuickPicker = { _pure: pure, ...pure };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (typeof document === 'undefined') return;
 
+  const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
   const t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
   const _I = () => global.JarvisCliInstalar;
   const _leer = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -141,6 +156,36 @@
       destruir() { for (const ev of ['clis-estado', 'jw-vista-nueva', 'jarvis:lang']) global.removeEventListener(ev, _alCambiar); c.destruir(); } };
   }
 
+  /** «Seguir una conversación»: the last ones of this project. In a page, a few rows; in the
+   *  dialog, one link that opens the list. Nothing to offer = nothing is shown. */
+  async function anteriores(host, { filas = 0, alAbrir } = {}) {
+    const proyecto = _I()?.proyecto?.();
+    let lista = [];
+    try { const r = await fetch(`/api/projects/${proyecto}/sesiones`); if (r.ok) lista = seguibles(await r.json(), _clis()); } catch { /* nothing to offer */ }
+    if (!lista.length || !host.isConnected) return;
+    const titulo = (s) => s.titulo || de(s.cli).label;
+    const cuando = (s) => { const [f, n] = hace(s.ts, Date.now()); return f && t(f).replace('{n}', n); };
+    const seguir = async (s) => {
+      const vista = _chat(s.cli) && _leer(LS_VISTA) === 'chat' ? 'chat' : 'terminal';
+      if (await global.JarvisCrearTerminal(s.cli, '', { reanudar: s.id, nombre: nombreInicial(s.cli, s.titulo), vista })) alAbrir?.();
+    };
+    const caja = document.createElement('div');
+    caja.className = 'nt-ant';
+    const boton = (clase, html, alClick) => { const b = document.createElement('button'); b.type = 'button'; b.className = clase; b.innerHTML = html; b.addEventListener('click', alClick); caja.append(b); };
+    const menu = (e) => global.ui.menu(e.currentTarget, lista.slice(0, 30).map((s) => ({ label: titulo(s), icon: global.cliLogo(s.cli, 16), hint: cuando(s), onSelect: () => seguir(s) })),
+      { lado: 'bottom', alinear: 'start', teclado: e.detail === 0 });
+    if (filas) {
+      const h = document.createElement('h3'); h.className = 'section-title'; h.textContent = 'Seguir una conversación'; caja.append(h);
+      for (const s of lista.slice(0, filas)) {
+        boton('row', `${global.cliLogo(s.cli, 16)}<span class="row__title"></span><span class="row__meta"></span>`, () => seguir(s));
+        const b = caja.lastChild;
+        b.setAttribute('data-i18n-skip', ''); b.querySelector('.row__title').textContent = titulo(s); b.querySelector('.row__meta').textContent = cuando(s);
+      }
+      if (lista.length > filas) boton('btn btn--ghost btn--sm', 'Ver más', menu);
+    } else boton('btn btn--ghost btn--sm', `Seguir una conversación anterior${CHEV}`, menu);
+    host.append(caja);
+  }
+
   let _abierto = null;
   function abrir({ tarea } = {}) {
     if (_abierto || global.JarvisArranque?.recibir?.(tarea)) return;      // the empty project already shows this box
@@ -152,6 +197,7 @@
       alMontar(terminar) {
         _abierto = terminar;
         c = caja(cuerpo, { tarea, placeholder: 'Qué tiene que hacer. Podés dejarlo vacío', zona: cuerpo.closest('.dialog'), alAbrir: () => terminar(true) });
+        anteriores(cuerpo, { alAbrir: () => terminar(true) });
         // The same key again: another AI, without the mouse.
         cuerpo.addEventListener('keydown', (e) => {
           if (!global.JarvisControls?.esAtajo?.('quick-terminal', e)) return;
@@ -172,5 +218,5 @@
     }
   }
 
-  Object.assign(global.QuickPicker, { abrir, cerrar, caja, avisoTarea, estaAbierto: () => !!_abierto });
+  Object.assign(global.QuickPicker, { abrir, cerrar, caja, anteriores, avisoTarea, estaAbierto: () => !!_abierto });
 })(typeof window !== 'undefined' ? window : globalThis);

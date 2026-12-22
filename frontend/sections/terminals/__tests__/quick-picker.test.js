@@ -37,4 +37,12 @@ assert.strictEqual(Q.tareaCon('mirá', [{ ruta: '/tmp/a.png' }, { ruta: '/tmp/b.
 assert.strictEqual(Q.tareaCon('', [{ ruta: '/tmp/a.png' }]), '/tmp/a.png');
 assert.strictEqual(Q.tareaCon('', null), '');
 
+// hace, seguibles
+const H = (min) => Q.hace(new Date(1e12 - min * 60000).toISOString(), 1e12);
+assert.deepStrictEqual([H(0), H(59), H(60), H(47 * 60), H(72 * 60)], [['hace {n} min', 1], ['hace {n} min', 59], ['hace {n} h', 1], ['hace {n} h', 47], ['hace {n} d', 3]]);
+assert.deepStrictEqual(Q.hace('roto', 1e12), ['', 0]);
+assert.deepStrictEqual(Q.seguibles([{ id: 'a', cli: 'codex' }, { id: 'b', cli: 'codex', abierta: 7 }, { id: 'c', cli: 'claude' }, null], clis).map((s) => s.id), ['a'],
+  'not the open one, nor one of an AI that is not installed');
+assert.deepStrictEqual(Q.seguibles({ detail: 'x' }, clis), []);
+
 console.log('quick-picker.test.js OK');

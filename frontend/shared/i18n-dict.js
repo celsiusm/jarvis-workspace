@@ -2474,6 +2474,9 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Terminal sola": "Plain terminal",
   "Un comando, si querés. Queda escrito, sin ejecutarse": "A command, if you want. It is typed, not run",
   "{x} no está instalado en esta computadora. Lo que escribiste queda acá.": "{x} isn't installed on this computer. What you wrote stays here.",
+  "Seguir una conversación": "Pick up a conversation",
+  "Seguir una conversación anterior": "Pick up an earlier conversation",
+  "Ver más": "See more",
 });
 
 // ── Ajustes · Memoria del proyecto · voz · avisos · actualizador · chat de Jarvis ──

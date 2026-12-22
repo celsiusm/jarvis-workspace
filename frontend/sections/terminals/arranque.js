@@ -13,6 +13,7 @@
       de = proyecto;
       host.innerHTML = '<div class="nt-vacio"><h2 class="es-title es-title--xl">¿Qué querés hacer?</h2></div>';
       c = global.QuickPicker.caja(host.firstChild, { placeholder: 'Contalo con tus palabras', zona: host });
+      global.QuickPicker.anteriores(host.firstChild, { filas: 4 });
     }
     if (!document.activeElement || document.activeElement === document.body) c.foco();
   }
