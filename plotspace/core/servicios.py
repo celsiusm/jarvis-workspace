@@ -328,6 +328,9 @@ def listar(project_id: int) -> list:
     return out
 
 
+_ESTATICA = 'python3 -m http.server '
+
+
 def comandos(project_id: int, activos: Optional[list] = None) -> list:
     """What «Ejecutar» offers: detected commands + the ones the person typed
     before, the last one used first; what is already running isn't repeated."""
@@ -345,16 +348,19 @@ def comandos(project_id: int, activos: Optional[list] = None) -> list:
     for u in reversed(recientes):
         c = claves.get((u['comando'], u['carpeta']))
         if c is None:
-            if u['comando'].startswith('python3 -m http.server ') and any(d['clave'] == 'estatica' for d in detectados):
+            if u['comando'].startswith(_ESTATICA) and any(d['clave'] == 'estatica' for d in detectados):
                 continue                      # yesterday's free port of the same page
             c = {'comando': u['comando'], 'carpeta': u['carpeta'], 'etiqueta': u['comando'],
                  'origen': '', 'propio': True}
         else:
             out.remove(c)
         out.insert(0, c)
-    corriendo = {(s['comando'], s['carpeta']) for s in (activos or [])
+    def clave(c):
+        fija = c['comando'].startswith(_ESTATICA)       # same page, whatever port it got
+        return (_ESTATICA if fija else c['comando'], c['carpeta'])
+    corriendo = {clave(s) for s in (activos or [])
                  if s['clase'] == 'servicio' and s['estado'] in ('corriendo', 'arrancando')}
-    return [c for c in out if (c['comando'], c['carpeta']) not in corriendo]
+    return [c for c in out if clave(c) not in corriendo]
 
 
 # ─── Acting ──────────────────────────────────────────────────────────────────

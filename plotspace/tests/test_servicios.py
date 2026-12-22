@@ -264,3 +264,11 @@ def test_a_typo_leaves_a_readable_crash_not_a_dead_pane(tmp_path, tmux):
         assert sv.backend().existe(tid)
         await sv.detener(tid)
     asyncio.run(ciclo())
+
+
+def test_a_page_already_being_served_is_not_offered_again_on_the_next_port(tmp_path):
+    (tmp_path / 'index.html').write_text('<h1>hola</h1>')
+    pid = _proyecto(tmp_path)
+    assert sv.comandos(pid)[0]['comando'].startswith('python3 -m http.server ')
+    activa = {'comando': 'python3 -m http.server 5599 --bind 127.0.0.1', 'carpeta': '', 'clase': 'servicio', 'estado': 'corriendo'}
+    assert sv.comandos(pid, [activa]) == []
