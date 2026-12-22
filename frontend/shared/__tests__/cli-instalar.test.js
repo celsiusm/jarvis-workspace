@@ -54,6 +54,15 @@ assert.deepStrictEqual(I.recienInstalados(antes, ahora, new Set()), []);
 assert.deepStrictEqual(I.recienInstalados([], ahora, new Set(['claude'])), ['claude'], 'sin estado previo cuenta como cambio');
 assert.deepStrictEqual(I.recienInstalados(antes, [], new Set(['claude'])), []);
 
+// ── its terminal stopped and the CLI isn't there: it failed, and the button has to say so ──
+// (twice in a row: between two steps of the installer nothing runs for an instant)
+let q = 0;
+for (const [corre, dicho] of [[true, false], [false, false], [true, false], [false, false], [false, true]]) {
+  q = I.quietas(q, corre);
+  assert.strictEqual(q >= I.QUIETAS_FALLO, dicho);
+}
+assert.strictEqual(I.quietas(1, undefined), 0, 'a server that does not say: keep waiting');
+
 // ── polling: rápido al principio, después más espaciado ──
 assert.strictEqual(I.esperaPoll(0), 3000);
 assert.strictEqual(I.esperaPoll(11), 3000);

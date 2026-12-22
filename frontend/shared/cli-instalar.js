@@ -71,7 +71,11 @@
     return [...orden.filter(id => !falta(id)), ...orden.filter(id => falta(id))];
   }
 
-  const pure = { planInstalacion, estadoFila, nombreTerminal, recienInstalados, esperaPoll, ordenarClis, POLL_MAX_MS };
+  /** Readings in a row in which the terminal of the installation runs nothing. */
+  const QUIETAS_FALLO = 2;
+  const quietas = (n, corre) => (corre === false ? n + 1 : 0);
+
+  const pure = { quietas, QUIETAS_FALLO, planInstalacion, estadoFila, nombreTerminal, recienInstalados, esperaPoll, ordenarClis, POLL_MAX_MS };
   global.JarvisCliInstalar = Object.assign(global.JarvisCliInstalar || {}, { _pure: pure, ...pure });
   if (typeof module !== 'undefined' && module.exports) { module.exports = pure; return; }
   if (typeof document === 'undefined') return;
@@ -83,6 +87,7 @@
   const _abrir = () => ({ accion: { texto: _t('Abrir'), alHacer: () => global.JarvisNuevoAgente?.() } });   // what you had written waits there
   let _proyectoId = () => null;
   const _enCurso = new Set();
+  const _terminal = new Map();           // CLI → {tid, quietas}: where it is being installed
   let _poll = null;
 
   function init(o) { if (o && typeof o.proyectoId === 'function') _proyectoId = o.proyectoId; }
@@ -100,9 +105,9 @@
   }
   const _avisarCambio = () => aplicarEstado(global.JarvisClisEstado);
 
-  async function refrescar() {
+  async function refrescar(tid) {
     try {
-      const r = await fetch('/api/clis?refrescar=1');
+      const r = await fetch('/api/clis?refrescar=1' + (tid ? `&terminal=${encodeURIComponent(tid)}` : ''));
       if (!r.ok) return null;
       const d = await r.json();
       aplicarEstado(d);
@@ -110,24 +115,48 @@
     } catch (_) { return null; }
   }
 
-  function _vigilar(id) {
+  /** Installed: its terminal has nothing else to say. In a project with no other, what
+   *  the person had written is back on screen with «Empezar». */
+  function _soltarTerminal(id) {
+    const x = _terminal.get(id);
+    _terminal.delete(id);
+    if (x) fetch(`/api/terminals/${encodeURIComponent(x.tid)}`, { method: 'DELETE' }).catch(() => { /* it stays open: harmless */ });
+  }
+
+  /** The terminal went quiet without the CLI: free the button and say where to look. */
+  function _mirarFallo(id, corre) {
+    const x = _terminal.get(id);
+    if (!x || !_enCurso.has(id)) return;
+    x.quietas = quietas(x.quietas, corre);
+    if (x.quietas < QUIETAS_FALLO) return;
+    _enCurso.delete(id); _terminal.delete(id);
+    _aviso(_t('{cli} no se instaló. En su terminal dice por qué.').replace('{cli}', () => cliPorId(id)?.nombre || id), 'error', 15000,
+      { accion: { texto: _t('Ver'), alHacer: () => global.JarvisIrATerminal?.(null, x.tid) } });
+    _avisarCambio();
+  }
+
+  function _vigilar(id, tid) {
     _enCurso.add(id);
+    if (tid) _terminal.set(id, { tid, quietas: 0 });
     _avisarCambio();
     if (_poll) return;
     const inicio = Date.now();
     let intento = 0;
     const tick = async () => {
       const antes = _estado();
-      const d = await refrescar();
+      const [mirada] = _terminal.keys();
+      const d = await refrescar(_terminal.get(mirada)?.tid);
       if (d) {
         for (const listo of recienInstalados(antes, d.clis, _enCurso)) {
           _enCurso.delete(listo);
+          _soltarTerminal(listo);
           const cli = d.clis.find(c => c.id === listo);
-          _aviso(_t('{cli} quedó instalado: ya lo podés lanzar').replace('{cli}', (cli && cli.nombre) || listo), 'success', 12000, _abrir());
+          _aviso(_t('{cli} ya está instalado').replace('{cli}', (cli && cli.nombre) || listo), 'success', 12000, _abrir());
         }
+        if (mirada) _mirarFallo(mirada, d.instalando);
       }
       if (!_enCurso.size || Date.now() - inicio > POLL_MAX_MS) {
-        _enCurso.clear(); _poll = null; _avisarCambio(); return;
+        _enCurso.clear(); _terminal.clear(); _poll = null; _avisarCambio(); return;
       }
       _poll = setTimeout(tick, esperaPoll(++intento));
     };
@@ -154,8 +183,7 @@
     const creadas = await res.json();
     (creadas || []).forEach(t => { try { global.agregarTarjetaTerminal?.(t); } catch (_) {} });
     try { global.actualizarVista?.(); } catch (_) {}
-    _aviso(_t('Instalando {cli} en una terminal nueva…').replace('{cli}', cli.nombre), 'info', 6000);
-    _vigilar(cli.id);
+    _vigilar(cli.id, creadas?.[0]?.id);
     return { ok: true, via: 'terminal' };
   }
 
@@ -170,7 +198,7 @@
     } catch (e) { r = { ok: false, salida: e.message }; }
     _enCurso.delete(cli.id);
     if (r && r.ok) {
-      _aviso(_t('{cli} quedó instalado: ya lo podés lanzar').replace('{cli}', cli.nombre), 'success', 12000, _abrir());
+      _aviso(_t('{cli} ya está instalado').replace('{cli}', cli.nombre), 'success', 12000, _abrir());
     } else {
       _aviso(_t('{cli} no se pudo instalar: {m}').replace('{cli}', cli.nombre).replace('{m}', (r && (r.salida || r.detail)) || ''), 'error', 9000);
     }

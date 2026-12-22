@@ -617,8 +617,8 @@
     // ── uso de la suscripción (⚙ → Cuentas) ──
     "Semana": "Week",
     // ── selector de carpetas del sistema (Agregar proyecto) ──
-    "{cli} quedó instalado: ya lo podés lanzar": "{cli} is installed: you can launch it now",
-    "Instalando {cli} en una terminal nueva…": "Installing {cli} in a new terminal…",
+    "{cli} ya está instalado": "{cli} is installed",
+    "{cli} no se instaló. En su terminal dice por qué.": "{cli} wasn't installed. Its terminal says why.",
     "Instalando {cli}… puede tardar unos minutos": "Installing {cli}… it may take a few minutes",
     "No se pudo abrir la terminal de instalación: {m}": "Couldn't open the install terminal: {m}",
     "{cli} no se pudo instalar: {m}": "{cli} couldn't be installed: {m}",

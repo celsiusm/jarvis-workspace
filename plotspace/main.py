@@ -83,6 +83,9 @@ async def _startup():
 
     jarvis_auth.imprimir_banner()
 
+    from plotspace.core.clis import completar_path
+    completar_path()        # before a routine or a terminal looks for its CLI
+
     # 0.7 Salud del event loop. Si el server arrancó SIN `--loop asyncio` quedó en
     #     uvloop, que en este entorno (WSL2 + Py3.14) traba el loop ~0.4-1s de
     #     forma periódica bajo el workload subprocess/PTY → corta el eco de TODAS

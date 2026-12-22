@@ -1663,13 +1663,17 @@ async def _clis_estado_cacheado():
 
 
 @router.get("/api/clis")
-async def listar_clis(refrescar: bool = False):
-    """Qué CLIs de agente hay instalados en esta máquina, y cuáles se pueden
-    instalar desde acá. `?refrescar=1` se salta el cache (la UI lo usa mientras
-    una instalación está en curso, para enterarse apenas termina)."""
+async def listar_clis(refrescar: bool = False, terminal: Optional[int] = None):
+    """Which CLIs this machine has and which can be installed from here. `?refrescar=1`
+    skips the cache: the page asks while one is being installed, with the `terminal`
+    where it runs, to know as soon as it ends, well or not (`instalando`)."""
     if refrescar:
         _CLIS_CACHE['data'] = None
-    return await _clis_estado_cacheado()
+    estado = await _clis_estado_cacheado()
+    if terminal is None:
+        return estado
+    from plotspace.core import clis as _clis
+    return {**estado, 'instalando': await asyncio.to_thread(_clis.sigue_instalando, terminal)}
 
 
 @router.post("/api/clis/{cli_id}/instalar")
