@@ -95,3 +95,16 @@ def test_categoria_elegida_en_la_ui_gana_a_la_inferida():
     assert r.status_code == 201, r.text
     front = _FRONT_RE.match(_leer(d, r.json()['slug'])).group(1)
     assert 'categoria: frontend' in front and 'inventada' not in front
+
+
+def test_saving_over_somebody_elses_change_is_refused():
+    client, pid, d = _cliente()
+    slug = client.post(f"/api/projects/{pid}/memory", json={'titulo': 'Precios', 'contenido': 'mine'}).json()['slug']
+    url = f"/api/projects/{pid}/memory/{slug}"
+    leida = client.get(url).json()['contenido']
+    with open(os.path.join(d, '.jarvis', 'memory', slug + '.md'), 'a', encoding='utf-8') as f:
+        f.write('added by an AI\n')
+    assert client.put(url, json={'contenido': 'later', 'sobre': leida}).status_code == 409
+    assert 'added by an AI' in _leer(d, slug)
+    assert client.put(url, json={'contenido': 'later', 'sobre': _leer(d, slug)}).status_code == 200
+    assert client.put(url, json={'contenido': 'anyway'}).status_code == 200

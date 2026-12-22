@@ -24,6 +24,7 @@ from pydantic import BaseModel
 
 from plotspace.core.database import get_db
 from plotspace.core import memoria_categorias as mcat
+from plotspace.core.idioma_ui import L
 from plotspace.core.memoria_lint import titulo_del_cuerpo
 
 router = APIRouter(prefix="/api", tags=["memory"])
@@ -261,6 +262,7 @@ class MemoriaCreate(BaseModel):
 
 class MemoriaUpdate(BaseModel):
     contenido: str
+    sobre: Optional[str] = None      # the note as it was read: with another one on disk, 409
 
 
 def _listar_tolerante(path: str) -> list:
@@ -417,7 +419,10 @@ async def actualizar_memoria(project_id: int, slug: str, datos: MemoriaUpdate):
     if not os.path.exists(archivo):
         raise HTTPException(status_code=404, detail="Memoria no encontrada")
     with open(archivo, encoding='utf-8') as f:
-        contenido = _renovar_resumen(f.read(), datos.contenido)
+        actual = f.read()
+    if datos.sobre is not None and datos.sobre != actual:
+        raise HTTPException(status_code=409, detail=L('La nota cambió mientras la editabas', 'The note changed while you were editing it'))
+    contenido = _renovar_resumen(actual, datos.contenido)
     contenido = _bumpear_actualizado(contenido, datetime.now().strftime('%Y-%m-%d'))
     with open(archivo, 'w', encoding='utf-8') as f:
         f.write(contenido)

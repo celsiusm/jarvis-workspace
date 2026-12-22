@@ -35,7 +35,7 @@
   async function _pedir(url, method, body) {
     const r = await fetch(url, body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const d = await r.json().catch(() => null);
-    if (!r.ok) throw new Error((d && d.detail) || `HTTP ${r.status}`);
+    if (!r.ok) throw Object.assign(new Error((d && d.detail) || `HTTP ${r.status}`), { status: r.status });
     return d;
   }
   async function _cargar() {
@@ -229,9 +229,16 @@
     b?.setAttribute('aria-busy', 'true');
     const nueva = _modo === 'nueva';
     let r;
+    const editada = (sobre) => _pedir(_url(_slug), 'PUT', { contenido: M.armar(M.partir(_fuente).front, titulo, cuerpo), sobre });
     try {
-      r = nueva ? await _pedir(_url(), 'POST', { titulo, contenido: cuerpo })
-        : await _pedir(_url(_slug), 'PUT', { contenido: M.armar(M.partir(_fuente).front, titulo, cuerpo) });
+      r = nueva ? await _pedir(_url(), 'POST', { titulo, contenido: cuerpo }) : await editada(_fuente).catch(async (e) => {
+        if (e.status !== 409) throw e;
+        // The AIs write here too: what one of them added meanwhile isn't lost without asking.
+        const ok = await window.confirmar(_t('La cambió una IA. Si guardás la tuya, lo que agregó se pierde.'),
+          { titulo: _t('La nota cambió mientras la editabas'), confirmText: _t('Guardar la mía'), peligro: true });
+        return ok ? editada() : null;
+      });
+      if (!r) { b?.removeAttribute('aria-busy'); return; }
     } catch (e) { b?.removeAttribute('aria-busy'); window.toast?.(_t('No se pudo guardar: {m}').replace('{m}', () => _t(e.message)), 'error'); return; }
     if (nueva) { _slug = r.slug; _query = ''; const q = $('#mem-q'); if (q) q.value = ''; }
     _modo = 'ver'; _borrador = null;
