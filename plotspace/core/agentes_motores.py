@@ -1,29 +1,25 @@
-"""JARVIS — Agentes: los MOTORES que pueden mover a un agente.
+"""JARVIS — Agents: the ENGINES an agent can run on.
 
-Un agente no está atado a Claude: cada uno elige su motor y su modelo.
-  · claude    `claude -p --resume … --output-format stream-json` (la suscripción de Claude)
-  · opencode  `opencode run --format json --session … -m <proveedor/modelo>` — cualquier
-              modelo de OpenCode: los GRATIS de OpenCode Zen (DeepSeek Flash, …), OpenRouter,
-              DeepSeek, Gemini, modelos locales (Ollama/LM Studio) y lo que la persona
-              tenga configurado.
+Each agent chooses its engine and its model:
+  · claude    `claude -p --resume … --output-format stream-json` (the Claude subscription)
+  · opencode  `opencode run --format json --session … -m <proveedor/modelo>`: any OpenCode model — the free
+    ones of OpenCode Zen, OpenRouter, DeepSeek, Gemini, local ones (Ollama, LM Studio) and what the person has
+    set up.
 
-Así un agente con un modelo barato/gratis puede ORQUESTAR a otros más fuertes
-(`pedir_a_agente`), y cada uno corre con lo que mejor le sirve.
+So an agent with a cheap model can lead stronger ones (`pedir_a_agente`).
 
-Lo de OpenCode está verificado contra el CLI 1.19 (su código embebido):
-  · `run --format json` escribe una línea por evento: {type, timestamp, sessionID, part}
-    — `text` (part.text, bloque completo), `tool_use` (part.tool, part.callID,
-    part.state = {status: completed|error, input, output|error, time}), `step_start`,
-    `step_finish`, `reasoning` y `error` (error.data.message). No hay evento final:
-    el turno termina cuando termina el proceso.
-  · el mensaje entra por stdin; la config va inline en OPENCODE_CONFIG_CONTENT
-    (mcp local = {type: local, command: [...], environment}, plugin = [file://…],
-    instructions = [archivos], permission).
-  · en `run`, un permiso «ask» se RECHAZA solo salvo con `--auto`: por eso se lanza
-    con `--auto` y el que decide es el plugin de Jarvis (`agentes_opencode_plugin.js`,
-    `tool.execute.before` → la misma tarjeta «Permitir / Denegar» que los de Claude).
+Checked against OpenCode 1.19:
+  · `run --format json` writes one line per event: {type, timestamp, sessionID, part}: `text` (part.text, a
+    whole block), `tool_use` (part.tool, part.callID, part.state = {status: completed|error, input,
+    output|error, time}), `step_start`, `step_finish`, `reasoning` and `error` (error.data.message). There is no
+    final event: the turn ends when the process ends.
+  · the message goes in by stdin; the config, inline in OPENCODE_CONFIG_CONTENT (mcp local = {type: local,
+    command: [...], environment}, plugin = [file://…], instructions = [files], permission).
+  · in `run`, an «ask» permission is REJECTED on its own unless `--auto`: so it runs with `--auto` and Jarvis'
+    plugin decides (`agentes_opencode_plugin.js`, `tool.execute.before` → the same question in the chat as
+    Claude's).
 
-Capa pura (sin E/S): argv, env, config, normalizar herramientas y `LectorOpenCode`.
+Pure layer (no I/O): argv, env, config, tool names and `LectorOpenCode`.
 """
 import json
 import os
@@ -42,12 +38,12 @@ MODELOS_CLAUDE = [
     {'id': 'sonnet', 'nombre': 'Sonnet', 'nota': 'Rápido y capaz'},
     {'id': 'haiku', 'nombre': 'Haiku', 'nota': 'El más rápido'},
 ]
-# El modelo de OpenCode es «proveedor/modelo» (o vacío = el predeterminado de OpenCode).
+# OpenCode's model is «proveedor/modelo» (or empty = its default).
 _RE_MODELO = re.compile(r'[A-Za-z0-9._\-\[\]:@+]{1,80}(?:/[A-Za-z0-9._\-\[\]:@+/]{1,120})?')
 
 
 def binario(cli: str) -> str:
-    """El ejecutable de cada motor (los tests/QA lo cambian por uno falso)."""
+    """Each engine's executable (tests and QA swap it for a fake one)."""
     if cli == 'opencode':
         return os.environ.get('JARVIS_AGENTES_OPENCODE') or 'opencode'
     return os.environ.get('JARVIS_AGENTES_CLAUDE') or 'claude'
@@ -61,9 +57,8 @@ _ayudas: dict = {}              # (ruta, mtime) -> texto de `--help`
 
 
 def soporta(binario_: str, opcion: str) -> bool:
-    """¿El CLI instalado entiende `opcion`? Lee su `--help` una vez por versión
-    (ruta + mtime del ejecutable): un CLI viejo se NIEGA a arrancar con una opción
-    que no conoce, así que lo nuevo se pasa sólo si está."""
+    """Does the installed CLI know `opcion`? Reads its `--help` once per version (path + mtime): an old CLI
+    REFUSES to start with an option it doesn't know, so new ones are passed only if they exist."""
     ruta = shutil.which(binario_)
     if not ruta:
         return False
@@ -92,20 +87,19 @@ def modelo_por_defecto(cli: str) -> str:
 
 
 def es_gratis(modelo: str) -> bool:
-    """OpenCode marca sus modelos gratis con «free» en el id (…-flash-free, …:free)."""
+    """OpenCode marks its free models with «free» in the id (…-flash-free, …:free)."""
     m = str(modelo or '').lower()
     return bool(re.search(r'(^|[-:/_.])free($|[-:/_.])', m))
 
 
 def nombre_modelo(modelo: str) -> str:
-    """'opencode/deepseek-v4.1-flash-free' → 'deepseek-v4.1-flash-free' (para la UI)."""
+    """'opencode/deepseek-v4.1-flash-free' → 'deepseek-v4.1-flash-free' (for the UI)."""
     m = str(modelo or '')
     return m.split('/', 1)[1] if '/' in m else m
 
 
 def modelos_de_texto(salida: str) -> list:
-    """Salida de `opencode models` (un «proveedor/modelo» por línea) → lista para la UI,
-    los gratis primero."""
+    """Output of `opencode models` (one «proveedor/modelo» per line) → list for the UI, the free ones first."""
     vistos, out = set(), []
     for linea in (salida or '').splitlines():
         m = linea.strip()
@@ -121,8 +115,8 @@ PV.al_cambiar(_cache_modelos.clear)
 
 
 def env_listado(base=None) -> dict:
-    """El entorno con el que OpenCode lista (y corre): el de Jarvis sin la API paga de
-    Anthropic, más las claves y los proveedores locales que la persona conectó."""
+    """The environment OpenCode lists (and runs) with: Jarvis' without the paid Anthropic API, plus the keys
+    and local providers the person connected."""
     env = dict(os.environ if base is None else base)
     for k in PV._ENV_IGNORADAS:
         env.pop(k, None)
@@ -134,15 +128,14 @@ def env_listado(base=None) -> dict:
     return env
 
 
-# `opencode models` tarda unos segundos y la PRIMERA vez en una máquina instala las
-# dependencias de sus plugins (más de un minuto): corre en un hilo propio con tope
-# largo — cortarlo a los 40 s la dejaba fría para siempre — y quien pide la lista
-# espera sólo ESPERA_LISTADO_S; si no llegó, recibe error 'cargando' y vuelve a pedir.
-VALE_LISTADO_S = 600            # una lista buena vale 10 min (o hasta que cambie la conexión)
-VALE_ERROR_S = 60               # un error se reintenta al minuto, no a los 10
+# `opencode models` takes seconds, and the FIRST time on a machine it installs its plugins' dependencies (more
+# than a minute): it runs in its own thread with a long limit (cutting it short left it cold forever), and
+# whoever asks waits only ESPERA_LISTADO_S; if it didn't arrive they get the error 'cargando' and ask again.
+VALE_LISTADO_S = 600  # a good list lasts 10 min (or until the connection changes)
+VALE_ERROR_S = 60  # an error is retried after a minute, not 10
 ESPERA_LISTADO_S = 8.0
 TOPE_LISTADO_S = 240
-_listando: dict = {}            # cli -> threading.Thread que está listando
+_listando: dict = {}  # cli -> threading.Thread that is listing
 
 
 def _listar(cli: str, huella: str) -> None:
@@ -159,10 +152,9 @@ def _listar(cli: str, huella: str) -> None:
 
 
 def modelos(cli: str, refrescar: bool = False, esperar: float = None) -> dict:
-    """{'modelos': [...], 'error': str|None}. OpenCode consulta su catálogo con las
-    compañías conectadas (puede tardar): se cachea 10 min (un error, 1 min) o hasta
-    que cambie la conexión. Si la lista no llega en `esperar` s, error 'cargando'
-    (el listado sigue en su hilo y la próxima llamada la encuentra)."""
+    """{'modelos': [...], 'error': str|None}. OpenCode checks its catalogue with the connected companies (it
+    can take a while): cached 10 min (an error, 1 min) or until the connection changes. If the list doesn't
+    arrive in `esperar` s, error 'cargando' (it goes on in its thread and the next call finds it)."""
     import threading
     if cli == 'claude':
         return {'modelos': [dict(m, gratis=False) for m in MODELOS_CLAUDE], 'error': None}
@@ -181,7 +173,7 @@ def modelos(cli: str, refrescar: bool = False, esperar: float = None) -> dict:
         hilo = threading.Thread(target=_listar, args=(cli, huella), name=f'modelos-{cli}', daemon=True)
         _listando[cli] = hilo
         hilo.start()
-        pedido = 0                     # este hilo es nuevo: su resultado sirve aunque `refrescar`
+        pedido = 0  # this thread is new: its result is good even with `refrescar`
     hilo.join(ESPERA_LISTADO_S if esperar is None else esperar)
     c = _cache_modelos.get(cli)
     if c and c[2] == huella and c[0] >= pedido:
@@ -195,9 +187,9 @@ def _orden_proveedor(pid: str) -> tuple:
 
 
 def modelos_agrupados(refrescar: bool = False) -> dict:
-    """Los modelos que la persona PUEDE usar, por compañía: su suscripción de Claude
-    (motor Claude Code) y todo lo que OpenCode ve con lo conectado (los gratis primero).
-    Cada grupo dice con qué motor corre (`cli`)."""
+    """The models the person CAN use, by company: their Claude subscription (Claude Code engine) and all
+    that OpenCode sees with what is connected (free ones first). Each group says which engine runs it
+    (`cli`)."""
     grupos = []
     if instalado('claude'):
         grupos.append({'id': 'claude', 'nombre': 'Claude', 'via': 'suscripcion', 'cli': 'claude',
@@ -211,16 +203,17 @@ def modelos_agrupados(refrescar: bool = False) -> dict:
     for pid in sorted(por, key=_orden_proveedor):
         lista = sorted(por[pid], key=lambda m: (not m['gratis'], m['id']))
         cat = PV.POR_ID.get(pid) or {}
-        # lo que no está en el catálogo ni lo conectó Jarvis lo trae la config/entorno de OpenCode
+        # what isn't in the catalogue nor connected by Jarvis comes from OpenCode's own config or
+        # environment
         via = 'gratis' if pid == 'opencode' else (cat.get('tipo') or ('compatible' if pid in guardado else 'opencode'))
         grupos.append({'id': pid, 'nombre': nombres.get(pid) or (guardado.get(pid) or {}).get('nombre') or pid,
                        'via': via, 'cli': 'opencode', 'modelos': lista})
     return {'grupos': grupos, 'error': oc.get('error'), 'opencode': instalado('opencode')}
 
 
-# ─── OpenCode: herramientas → los nombres de siempre ──────────────────────────
-# El chat, las categorías de permiso y los pasos hablan en «nombres de Claude»
-# (Bash, Edit, Read, mcp__jarvis__…): así se traduce lo de OpenCode.
+# ─── OpenCode: tools → the usual names ────────────────────────────────────────
+# The chat, the permission categories and the steps speak in Claude's names (Bash, Edit, Read,
+# mcp__jarvis__…): OpenCode's are translated here.
 _OC_NOMBRES = {
     'bash': 'Bash', 'read': 'Read', 'write': 'Write', 'edit': 'Edit', 'patch': 'Edit',
     'multiedit': 'MultiEdit', 'apply_patch': 'Edit', 'glob': 'Glob', 'grep': 'Grep',
@@ -246,8 +239,8 @@ def entrada_opencode(args) -> dict:
 # ─── argv / env / config ──────────────────────────────────────────────────────
 
 def argv_opencode(agente: dict, binario_: str = 'opencode', directorio: str = '') -> list:
-    """OpenCode NO usa el cwd del proceso para su carpeta de trabajo (hereda PWD):
-    sin `--dir` corría los comandos en la carpeta desde la que se lanzó Jarvis."""
+    """OpenCode does NOT use the process' cwd as its folder (it inherits PWD): without `--dir` it ran the
+    commands in the folder Jarvis was started from."""
     argv = [binario_, 'run', '--format', 'json', '--auto']
     if directorio:
         argv += ['--dir', directorio]
@@ -260,20 +253,19 @@ def argv_opencode(agente: dict, binario_: str = 'opencode', directorio: str = ''
 
 def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: str, proveedores: dict = None,
                     donde: list = None) -> dict:
-    """La config inline del turno: el puente MCP de Jarvis, el plugin de permisos,
-    las instrucciones del agente y los proveedores locales/compatibles conectados.
-    OpenCode ya no pregunta nada por su cuenta (el plugin lo hace con las tarjetas de Jarvis).
-    `donde` = las carpetas de un agente encerrado: con `external_directory` OpenCode niega
-    las rutas de afuera que nombran sus herramientas (verificado con 1.19.6). No es un
-    sandbox: por eso sus comandos además preguntan (agentes.Motor.permiso)."""
+    """The turn's inline config: Jarvis' MCP bridge, the permission plugin, the agent's instructions and the
+    local/compatible providers that are connected. OpenCode no longer asks on its own (the plugin does, in
+    the chat). `donde` = the folders of a confined agent: with `external_directory` OpenCode refuses the
+    outside paths its tools name (checked with 1.19.6). It isn't a sandbox: that is why its commands ask too
+    (agentes.Motor.permiso)."""
     cfg = {
         '$schema': 'https://opencode.ai/config.json',
         'mcp': {'jarvis': {'type': 'local', 'command': list(mcp_cmd), 'environment': dict(mcp_env), 'enabled': True}},
         'plugin': [f'file://{plugin}'],
         'instructions': [instrucciones],
         'permission': {'edit': 'allow', 'bash': 'allow', 'webfetch': 'allow'},
-        # El permiso lo pide el plugin directo por HTTP (/mcp/llamar): como herramienta del
-        # modelo sólo servía para que inventara tarjetas de aprobación sueltas.
+        # The plugin asks for permission straight by HTTP (/mcp/llamar): as a tool of the model it
+        # only served to invent loose approvals.
         'tools': {'jarvis_permiso': False},
     }
     if donde is not None:
@@ -283,22 +275,21 @@ def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: st
     return cfg
 
 
-# ─── Consulta breve (el filtro «solo si importa») ─────────────────────────────
-# Una pregunta de una línea, SIN herramientas, sin MCP, sin sesión que retomar ni
-# los plugins/CLAUDE.md de la persona: decidir si un correo o un cambio de página
-# importa no necesita un turno entero del agente. Claude va con un modelo chico.
+# ─── A short question (the «solo si importa» filter) ──────────────────────────
+# One line, WITHOUT tools, MCP, a session to resume or the person's plugins and CLAUDE.md: deciding whether a
+# mail or a change of a page matters doesn't need a whole turn. Claude goes with a small model.
 MODELO_TRIAJE_CLAUDE = 'haiku'
 
 
 def argv_breve_claude(binario_: str, sistema: str, modelo: str = MODELO_TRIAJE_CLAUDE) -> list:
-    """La misma receta verificada del chat de Jarvis (core/orq_cli): --safe-mode
-    (sin plugins, MCPs, hooks ni CLAUDE.md) y --tools '' (ninguna herramienta)."""
+    """The same recipe as Jarvis' chat (core/orq_cli): --safe-mode (no plugins, MCPs, hooks or CLAUDE.md)
+    and --tools '' (no tools)."""
     return [binario_, '-p', '--model', modelo, '--safe-mode', '--verbose', '--output-format', 'stream-json',
             '--system-prompt', sistema, '--tools', '']
 
 
 def argv_breve_opencode(agente: dict, binario_: str = 'opencode', directorio: str = '') -> list:
-    """Con el modelo del agente, sin `--session` ni `--auto` (no hay nada que aprobar)."""
+    """With the agent's model, without `--session` or `--auto` (there is nothing to approve)."""
     argv = [binario_, 'run', '--format', 'json']
     if directorio:
         argv += ['--dir', directorio]
@@ -308,7 +299,7 @@ def argv_breve_opencode(agente: dict, binario_: str = 'opencode', directorio: st
 
 
 def config_breve_opencode(instrucciones: str, proveedores: dict = None) -> dict:
-    """Sin el MCP de Jarvis ni el plugin y con TODAS las herramientas apagadas."""
+    """Without Jarvis' MCP or the plugin, and with ALL tools off."""
     cfg = {
         '$schema': 'https://opencode.ai/config.json',
         'instructions': [instrucciones],
@@ -325,7 +316,7 @@ def env_opencode(base: dict, config: dict, mcp_env: dict, directorio: str = '') 
     if directorio:
         env['PWD'] = directorio
     env.update(mcp_env)                       # el plugin lee JARVIS_URL / _AGENTE_ID / _AGENTE_TOKEN
-    env.update(PV.env_turno())                # las claves que la persona conectó (Anthropic, OpenAI…)
+    env.update(PV.env_turno())  # the keys the person connected (Anthropic, OpenAI…)
     env['OPENCODE_CONFIG_CONTENT'] = json.dumps(config, ensure_ascii=False)
     env['OPENCODE_DISABLE_AUTOUPDATE'] = '1'
     return env
@@ -334,10 +325,9 @@ def env_opencode(base: dict, config: dict, mcp_env: dict, directorio: str = '') 
 # ─── Lector de `opencode run --format json` ──────────────────────────────────
 
 class LectorOpenCode:
-    """Convierte las líneas de OpenCode en los eventos del chat de siempre
-    (los mismos que `agentes_flujo.eventos` saca de Claude). Lleva estado: la
-    sesión se anuncia una vez, el texto se acumula y, como OpenCode no manda un
-    «resultado», `cerrar()` arma el fin con el código de salida."""
+    """Turns OpenCode's lines into the chat's usual events (the same ones `agentes_flujo.eventos` gets from
+    Claude). It keeps state: the session is announced once, the text piles up and, as OpenCode sends no
+    «result», `cerrar()` builds the end from the exit code."""
 
     def __init__(self):
         self.sesion = ''
@@ -392,7 +382,7 @@ class LectorOpenCode:
 
 
 class LectorClaude:
-    """El de Claude es sin estado (su stream ya trae el `result`)."""
+    """Claude's has no state (its stream already brings the `result`)."""
 
     def eventos(self, linea: str) -> list:
         return list(F.eventos(linea))

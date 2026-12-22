@@ -1,21 +1,18 @@
-"""JARVIS — el navegador de cada Agente (la parte precisa de su computadora).
+"""JARVIS — each Agent's browser (the precise part of its computer).
 
-Cada agente tiene un Chromium con PERFIL PERSISTENTE en data/agentes/<id>/navegador:
-lo que inicia sesión queda iniciado. Donde hay escritorio (core/agentes_escritorio)
-es una ventana de verdad ADENTRO de ese escritorio, así la persona y el agente ven
-la misma pantalla; donde no se puede (macOS, falta Xvfb) corre sin ventana y la
-vista en vivo es el screencast de la página.
+Each agent has a Chromium with a PERSISTENT PROFILE in data/agentes/<id>/navegador: what it signs in to stays
+signed in. Where there is a desktop (core/agentes_escritorio) it is a real window INSIDE it, so the person and
+the agent see the same screen; where there can't be one (macOS, no Xvfb) it runs with no window and the live
+view is the page's screencast.
 
-El agente lo maneja con `navegador_abrir/ver/click/escribir/tecla/scroll/atras/
-pestanas/dialogo`: `ver` devuelve una captura (≤1024 px) + la lista numerada de
-elementos (≤60) y ≤2000 caracteres de texto; cada ACCIÓN devuelve dónde quedó y ≤30
-elementos renumerados (`texto_estado`), así no hace falta un `ver` por clic.
+The agent drives it with `navegador_abrir/ver/click/escribir/tecla/scroll/atras/pestanas/dialogo`: `ver` returns
+a capture (≤1024 px), the numbered list of elements (≤60) and ≤2000 characters of text; each ACTION returns
+where it ended up and ≤30 renumbered elements (`texto_estado`), so a click doesn't need a `ver`.
 
-Nunca abre en blanco: arranca en su página de inicio (core/agentes_paginas) o con las
-pestañas que tenía cuando se durmió (`pestanas.json`). Detecta lo que NECESITA a la
-persona (un diálogo de la página, un captcha, un muro de login, una pestaña caída) y
-lo avisa (`computadoras.avisar` → tarjeta «Acción necesaria»). Quién maneja — el
-agente o la persona — es de toda la computadora: core/agentes_vista.Control.
+It never opens blank: it starts on its home page (core/agentes_paginas) or with the tabs it had when it went to
+sleep (`pestanas.json`). It notices what NEEDS the person (a dialog of the page, a captcha, a login wall, a
+crashed tab) and says so (`computadoras.avisar` → a card in the chat). Who drives, the agent or the person,
+belongs to the whole computer: core/agentes_vista.Control.
 """
 import asyncio
 import base64
@@ -34,15 +31,14 @@ from plotspace.core.datadir import ruta_data
 
 ANCHO, ALTO = 1280, 800
 MAX_NAVEGADORES = 4
-OCIOSO_S = 15 * 60            # se cierra el navegador tras 15 min sin uso ni espectadores
+OCIOSO_S = 15 * 60  # the browser closes after 15 min without use or viewers
 CALIDAD = 70
-DIALOGO_VENCE_S = 10 * 60     # un diálogo de página que nadie responde se cancela solo
-PAGINA_TIMEOUT_S = 20         # una página que no responde en esto queda «detenida»
+DIALOGO_VENCE_S = 10 * 60  # a page dialog nobody answers is cancelled on its own
+PAGINA_TIMEOUT_S = 20  # a page that doesn't answer in this time counts as stopped
 
-# Lo que el agente lee de la página, con DIETA (cada token de un `ver` se re-lee en
-# todo el resto del turno): ≤MAX_ELEMENTOS elementos visibles — primero los campos,
-# después botones y lo que tiene nombre, al final lo que no — en el orden de la
-# página, y ≤MAX_TEXTO_VER caracteres de texto. `total` = cuántos había visibles.
+# What the agent reads of the page, on a DIET (each token of a `ver` is read again for the rest of the turn):
+# ≤MAX_ELEMENTOS visible elements (chosen fields first, then buttons and what has a name, the rest last) in
+# the page's order, and ≤MAX_TEXTO_VER characters of text. `total` = how many were visible.
 _SNAPSHOT_JS = r"""
 (o) => {
   const vis = (el) => {
@@ -80,22 +76,22 @@ _SNAPSHOT_JS = r"""
   return { titulo: document.title, url: location.href, elementos: out, total: cands.length, texto, password };
 }
 """
-MAX_ELEMENTOS = 60            # en un navegador_ver
-MAX_TEXTO_VER = 2000          # caracteres del texto visible en un navegador_ver
-MAX_ELEMENTOS_ACCION = 30     # en el estado que devuelve una acción (click, escribir, …)
-MAX_ANCHO_VER = 1024          # la captura de navegador_ver (JPEG): ≤ este ancho
+MAX_ELEMENTOS = 60  # in a navegador_ver
+MAX_TEXTO_VER = 2000  # characters of visible text in a navegador_ver
+MAX_ELEMENTOS_ACCION = 30  # in the state an action returns (click, escribir, …)
+MAX_ANCHO_VER = 1024  # navegador_ver's capture (JPEG): ≤ this width
 CALIDAD_VER = 55
 _OPC_VER = {'max': MAX_ELEMENTOS, 'texto': MAX_TEXTO_VER, 'nombre': 80}
 _OPC_ACCION = {'max': MAX_ELEMENTOS_ACCION, 'texto': 0, 'nombre': 60}
 
-# Lo mínimo para saber si la página necesita a la persona (al cargar).
+# The minimum to know whether the page needs the person (on load).
 _NECESIDAD_JS = r"""
 () => ({ texto: (document.body ? document.body.innerText : '').slice(0, 2000),
          password: !!document.querySelector('input[type=password]') })
 """
 
-# Referencias FUERTES a las tareas sueltas (el loop sólo guarda débiles: una
-# tarea sin dueño puede desaparecer antes de terminar).
+# STRONG references to loose tasks (the loop only keeps weak ones: a task without an owner can vanish before
+# it ends).
 _tareas: set = set()
 
 
@@ -124,7 +120,7 @@ def _cuantos(snap: dict) -> str:
 
 
 def texto_snapshot(snap: dict) -> str:
-    """La página como la lee el agente: título, url, elementos numerados, texto."""
+    """The page as the agent reads it: title, url, numbered elements, text."""
     lineas = [f'Página: {snap.get("titulo") or "(sin título)"} — {snap.get("url") or ""}', '']
     els = _lineas_elementos(snap)
     if els:
@@ -140,10 +136,9 @@ def texto_snapshot(snap: dict) -> str:
 
 
 def texto_estado(snap: dict, hecho: str) -> str:
-    """Lo que devuelve una ACCIÓN (abrir, click, escribir, tecla, scroll, atrás): qué
-    pasó + dónde quedó + los elementos (pocos, sin texto ni captura). Así el agente
-    no necesita un navegador_ver después de cada acción; los números válidos son
-    siempre los de la ÚLTIMA lista."""
+    """What an ACTION returns (abrir, click, escribir, tecla, scroll, atrás): what happened, where it ended
+    up and the elements (few, no text or capture), so the agent doesn't need a navegador_ver after each one.
+    The valid numbers are always those of the LAST list."""
     lineas = [f'{hecho} Ahora: {snap.get("url") or ""} — «{snap.get("titulo") or "(sin título)"}».']
     els = _lineas_elementos(snap)
     if els:
@@ -155,7 +150,7 @@ def texto_estado(snap: dict, hecho: str) -> str:
 
 
 def escala_ver(ancho: float) -> float:
-    """La escala de la captura de navegador_ver para que no pase de MAX_ANCHO_VER."""
+    """The scale that keeps navegador_ver's capture within MAX_ANCHO_VER."""
     return round(min(1.0, MAX_ANCHO_VER / max(1.0, float(ancho or 1))), 4)
 
 
@@ -191,10 +186,9 @@ def tecla_playwright(combo: str) -> str:
     return '+'.join(out)
 
 
-# ─── «Necesita a la persona» (heurísticas puras) ─────────────────────────────
-# Lo que frena en silencio una tarea en el navegador: un captcha / «¿sos
-# humano?», o un muro de login (el agente no tiene tus contraseñas). Se mira
-# la url, el título y el comienzo del texto visible.
+# ─── «It needs the person» (pure heuristics) ──────────────────────────────────
+# What silently stops a task in the browser: a captcha / «are you human?», or a login wall (the agent doesn't
+# have the person's passwords). It looks at the url, the title and the start of the visible text.
 _VERIF_URL = ('captcha', '/sorry/index', 'challenges.cloudflare.com', '/cdn-cgi/challenge-platform',
               '__cf_chl', 'hcaptcha.com', 'arkoselabs', 'funcaptcha', 'perimeterx',
               '/checkpoint/challenge', 'captcha-delivery.com')
@@ -216,10 +210,9 @@ _LOGIN_TITULO = ('sign in', 'log in', 'login', 'iniciar sesión', 'inicia sesió
 
 
 def detectar_necesidad(url: str, titulo: str = '', texto: str = '', password: bool = False):
-    """None, o {tipo: 'verificacion'|'login', motivo} si la página parece
-    necesitar a la persona. PURA. Un muro de login necesita un campo de
-    contraseña visible, o ser un proveedor de identidad conocido (el primer
-    paso de Google pide sólo el mail)."""
+    """None, or {tipo: 'verificacion'|'login', motivo} if the page seems to need the person. PURE. A login
+    wall needs a visible password field, or a known identity provider (Google's first step only asks for the
+    mail)."""
     u = str(url or '').lower()
     t = str(titulo or '').strip().lower()
     x = str(texto or '')[:2000].lower()
@@ -239,9 +232,8 @@ def detectar_necesidad(url: str, titulo: str = '', texto: str = '', password: bo
 
 
 def procesos_con_perfil(perfil: str, procesos) -> list:
-    """PIDs cuyo argv usa EXACTAMENTE ese --user-data-dir (puro: `procesos` es
-    [(pid, [argv…])]). Sólo Chromium de un agente de Jarvis: el perfil vive en
-    data/agentes/<id>/navegador, nadie más lo usa."""
+    """PIDs whose argv uses EXACTLY that --user-data-dir (pure: `procesos` is [(pid, [argv…])]). Only a
+    Jarvis agent's Chromium: nobody else uses a profile in data/agentes/<id>/navegador."""
     flag = f'--user-data-dir={os.path.realpath(perfil)}'
     alt = f'--user-data-dir={perfil}'
     return [pid for pid, argv in procesos if any(a in (flag, alt) for a in argv)]
@@ -269,8 +261,8 @@ def _procesos() -> list:
 
 
 def limpiar_perfil(perfil: str):
-    """Sin candados viejos, con el perfil «cerrado bien» (nada de «Restaurar
-    páginas») y sin el cartel que ofrece traducir cada página."""
+    """No stale locks, the profile «closed well» (no «Restore pages») and no bar offering to translate each
+    page."""
     for n in ('SingletonLock', 'SingletonCookie', 'SingletonSocket'):
         try:
             os.unlink(os.path.join(perfil, n))
@@ -293,9 +285,8 @@ def limpiar_perfil(perfil: str):
 
 
 def args_ventana(idioma: str) -> list:
-    """Chromium con ventana, adentro del escritorio del agente (ya aislado por
-    bubblewrap cuando se puede: ahí su propio sandbox no arranca). `--test-type`
-    saca la barra «marca de línea de comandos no admitida»."""
+    """Chromium with a window, inside the agent's desktop (already confined by bubblewrap when possible: its
+    own sandbox doesn't start there). `--test-type` removes the «unsupported command-line flag» bar."""
     return ['--no-sandbox', '--test-type', '--disable-gpu', '--disable-dev-shm-usage', '--start-maximized',
             f'--window-size={ANCHO},{ALTO}', '--window-position=0,0', f'--lang={idioma}', '--no-default-browser-check',
             '--hide-crash-restore-bubble', '--disable-session-crashed-bubble', '--force-device-scale-factor=1',
@@ -304,8 +295,7 @@ def args_ventana(idioma: str) -> list:
 
 
 def matar_huerfanos(perfil: str) -> int:
-    """Mata los Chromium que retienen ese perfil (huérfanos de un Jarvis
-    anterior). Devuelve cuántos mató."""
+    """Kills the Chromium processes that hold that profile (orphans of an earlier Jarvis). Returns how many."""
     import signal
     n = 0
     for pid in procesos_con_perfil(perfil, _procesos()):
@@ -328,21 +318,21 @@ class NavegadorAgente:
         self.ctx = None
         self.page = None
         self.cdp = None
-        self.escritorio = None              # el EscritorioAgente donde vive (None = sin ventana)
+        self.escritorio = None  # the EscritorioAgente it lives in (None = no window)
         self.lock = asyncio.Lock()
         self.ultimo_uso = time.time()
         self._screencast = False
-        self._cuadro: Optional[bytes] = None    # el último del screencast (sin ventana)
-        self.dialogo: Optional[dict] = None  # diálogo de página abierto (alert/confirm/prompt)
-        self.caida = False                  # la pestaña se colgó o crasheó
-        self.necesita: Optional[dict] = None  # {tipo: verificacion|login, motivo} de la página actual
-        self._enganchadas: set = set()      # id() de las páginas con sus eventos ya puestos
-        self._elementos: dict = {}          # número → «botón «Enviar»», de la última lista
-        self._escala = escala_ver(ANCHO)    # la de la última captura de navegador_ver (x, y del modelo)
+        self._cuadro: Optional[bytes] = None  # the last one of the screencast (no window)
+        self.dialogo: Optional[dict] = None  # open page dialog (alert/confirm/prompt)
+        self.caida = False  # the tab hung or crashed
+        self.necesita: Optional[dict] = None  # {tipo: verificacion|login, motivo} of the current page
+        self._enganchadas: set = set()  # id() of the pages that already have their events
+        self._elementos: dict = {}  # number → «botón «Enviar»», from the last list
+        self._escala = escala_ver(ANCHO)  # the one of navegador_ver's last capture (the model's x, y)
         self._guardar_t: Optional[asyncio.TimerHandle] = None
         self._quien: dict = {'nombre': '', 'raices': []}
 
-    # Quién maneja y quién mira son de toda la computadora (agentes_vista).
+    # Who drives and who watches belong to the whole computer (agentes_vista).
     @property
     def control(self) -> str:
         return self.ctl.quien
@@ -371,16 +361,16 @@ class NavegadorAgente:
             if self.abierto and not self.caida:
                 return
             if self.ctx is not None:
-                # El Chromium sigue vivo: se cerró la pestaña del agente o se colgó.
-                # Se sigue en otra (o en una nueva) — relanzar chocaría con su propio perfil.
+                # Chromium is still alive: the agent's tab was closed or hung. Go on in
+                # another one (or a new one): relaunching would clash with its own profile.
                 try:
                     await self._recuperar_pestana()
                     return
                 except Exception:
                     await self._cerrar_ctx()
             await computadoras.reservar(self.aid)
-            # Un Chromium HUÉRFANO de un Jarvis anterior (re-exec de «Actualizar», un kill)
-            # sigue con el perfil tomado, y su candado nombra un pid que ya no dice nada.
+            # An ORPHAN Chromium of an earlier Jarvis (an update's re-exec, a kill) still holds
+            # the profile, and its lock names a pid that no longer says anything.
             await asyncio.to_thread(matar_huerfanos, self.dir_perfil)
             await asyncio.to_thread(limpiar_perfil, self.dir_perfil)
             await self._lanzar()
@@ -416,7 +406,7 @@ class NavegadorAgente:
         self.escritorio = await escritorios.para_navegador(self.aid)
         pw = await rb._pool.playwright()
         idioma = 'en-US' if actual() == 'en' else 'es-AR'
-        exe = os.environ.get('JARVIS_CHROMIUM') or None      # un Chromium propio (otra versión de Playwright)
+        exe = os.environ.get('JARVIS_CHROMIUM') or None  # our own Chromium (another version of Playwright)
         if self.escritorio:
             exe = await asyncio.to_thread(self.escritorio.lanzador_navegador, exe or pw.chromium.executable_path, self.dir_perfil)
             self.ctx = await pw.chromium.launch_persistent_context(
@@ -453,14 +443,14 @@ class NavegadorAgente:
         ctx.on('close', lambda *_a: self._al_cerrarse(ctx))
 
     def _al_cerrarse(self, ctx):
-        """La persona cerró la ventana (o murió): la próxima acción la abre de nuevo."""
+        """The person closed the window (or it died): the next action opens it again."""
         if self.ctx is ctx:
             self.ctx = self.page = self.cdp = None
             self._screencast = False
 
     async def _guardia(self, route):
-        """Las dos páginas de Jarvis salen de memoria; todo lo demás pasa por el
-        guard anti-SSRF del browser remoto."""
+        """Jarvis' two pages come from memory; everything else goes through the remote browser's anti-
+        SSRF guard."""
         from plotspace.core import remote_browser as rb
         req = route.request
         if not PAG.es_propia(req.url):
@@ -480,7 +470,7 @@ class NavegadorAgente:
         except Exception:
             await self._seguro(route.abort())
 
-    # ── pestañas que sobreviven a dormirse ──
+    # ── tabs that survive going to sleep ──
     def _leer_pestanas(self) -> dict:
         try:
             with open(self._archivo_pestanas, encoding='utf-8') as f:
@@ -523,7 +513,7 @@ class NavegadorAgente:
         await self._seguro(page.goto(PAG.INICIO, wait_until='commit', timeout=8000))
 
     async def ver_archivos(self):
-        """«Archivos»: la pestaña de sus carpetas (una sola, se reusa)."""
+        """«Archivos»: the tab of its folders (only one, reused)."""
         for p in self.ctx.pages:
             if p.url.startswith(PAG.ARCHIVOS):
                 await self._adoptar(p)
@@ -536,7 +526,7 @@ class NavegadorAgente:
         await self._seguro(self.page.bring_to_front())
 
     async def _bajada(self, d):
-        """Lo que se descarga queda en «Descargas», en la carpeta del agente."""
+        """Downloads stay in «Descargas», in the agent's folder."""
         try:
             base = os.path.join(self._quien['raices'][0], 'Descargas')
             os.makedirs(base, exist_ok=True)
@@ -552,7 +542,7 @@ class NavegadorAgente:
             print(f'[agentes] descarga: {e}')
 
     async def _adoptar(self, page):
-        """El agente sigue a la página más nueva (un link que abre pestaña)."""
+        """The agent follows the newest page (a link that opens a tab)."""
         if page is self.page and self.cdp is not None:
             return
         vieja_cdp, era_cast = self.cdp, self._screencast
@@ -588,8 +578,8 @@ class NavegadorAgente:
             pass
 
     async def seguir_visible(self):
-        """La persona cambió de pestaña en la ventana: el agente sigue en la que quedó
-        a la vista (el título de la ventana dice cuál es)."""
+        """The person changed tab in the window: the agent goes on in the visible one (the window's
+        title says which)."""
         if not self.escritorio or not self.abierto or len(self.ctx.pages) < 2:
             return
         titulo = await asyncio.to_thread(self.escritorio.titulo_navegador)
@@ -603,12 +593,12 @@ class NavegadorAgente:
                     await self._adoptar(p)
                 return
 
-    # ── lo que necesita a la persona ──
+    # ── what needs the person ──
     def _on_dialogo(self, d, page):
-        if getattr(d, 'type', '') == 'beforeunload':     # «¿salir de la página?»: sí
+        if getattr(d, 'type', '') == 'beforeunload':  # «leave the page?»: yes
             _fondo(self._seguro(d.accept()))
             return
-        if page is not self.page:                         # otra pestaña: no frena al agente
+        if page is not self.page:  # another tab: it doesn't stop the agent
             _fondo(self._seguro(d.dismiss()))
             return
         self.dialogo = {'tipo': getattr(d, 'type', 'alert'), 'mensaje': str(getattr(d, 'message', '') or '')[:500],
@@ -668,7 +658,7 @@ class NavegadorAgente:
             'sitio': self.sitio()})
 
     async def _revisar_pagina(self, page=None):
-        """Al cargar: ¿la página necesita a la persona? (captcha, login)."""
+        """On load: does the page need the person? (captcha, login)."""
         if page is not None and page is not self.page:
             return
         if self.page is None or self.dialogo or self.caida:
@@ -698,7 +688,7 @@ class NavegadorAgente:
         except Exception:
             return ''
 
-    # ── pestañas ──
+    # ── tabs ──
     async def pestanas(self) -> list:
         if not self.abierto:
             return []
@@ -743,7 +733,7 @@ class NavegadorAgente:
         return f'Cerré la pestaña {n}. Ahora: {self.page.url}.'
 
     async def cerrar(self):
-        """Se duerme: las pestañas quedan anotadas y vuelven al despertar."""
+        """It goes to sleep: the tabs are written down and come back on waking."""
         if self._guardar_t:
             self._guardar_t.cancel()
             self._guardar_t = None
@@ -771,7 +761,7 @@ class NavegadorAgente:
         self.vista.push(item)
 
     async def contar_estado(self, e=None):
-        """Dónde está y qué necesita, para quien recién abre la vista (`e`) o para todos."""
+        """Where it is and what it needs, for whoever just opened the view (`e`) or for everyone."""
         poner = e.poner if e else self._push
         try:
             poner({'t': 'nav', 'url': self.page.url, 'titulo': await asyncio.wait_for(self.page.title(), 3)})
@@ -784,14 +774,14 @@ class NavegadorAgente:
             pass
 
     async def _iniciar_screencast(self):
-        """Sólo sin escritorio: con escritorio la vista es la pantalla entera."""
+        """Only without a desktop: with one, the view is the whole screen."""
         if self._screencast or not self.cdp or self.escritorio:
             return
         cdp = self.cdp
 
         def on_frame(params):
             _fondo(self._seguro(cdp.send('Page.screencastFrameAck', {'sessionId': params['sessionId']})))
-            if cdp is self.cdp:              # frames de una pestaña que ya no es la activa: no
+            if cdp is self.cdp:  # frames of a tab that is no longer the active one: no
                 self._cuadro = base64.b64decode(params.get('data', ''))
                 for e in list(self.espectadores):
                     e.nuevo = True
@@ -815,7 +805,7 @@ class NavegadorAgente:
                 e.cuadro(datos)
 
     async def mirar(self, e):
-        """Una vista en vivo sin escritorio (`e` = agentes_vista.Espectador)."""
+        """A live view without a desktop (`e` = agentes_vista.Espectador)."""
         self.espectadores.add(e)
         await self.asegurar()
         e.poner({'t': 'estado', 'modo': 'navegador', 'ancho': ANCHO, 'alto': ALTO})
@@ -823,7 +813,7 @@ class NavegadorAgente:
         await self.contar_estado(e)
         await self._iniciar_screencast()
         if not self.dialogo:
-            try:                     # un cuadro de arranque aunque la página esté quieta
+            try:  # a first frame even if the page is still
                 self._cuadro = await asyncio.wait_for(self.page.screenshot(type='jpeg', quality=CALIDAD), 10)
                 e.nuevo = True
                 self._despachar()
@@ -848,7 +838,7 @@ class NavegadorAgente:
         self.ctl.devolver()
 
     async def input_persona(self, msg: dict):
-        """Mouse/teclado de la persona sobre la página (sin escritorio, con el control tomado)."""
+        """The person's mouse and keyboard over the page (no desktop, control taken)."""
         if self.control != 'persona' or not self.cdp:
             return
         self.ctl.ts = self.ultimo_uso = time.time()
@@ -874,7 +864,7 @@ class NavegadorAgente:
                 for tipo in ('keyDown', 'keyUp'):
                     ev = rb._evento_tecla(tipo, msg.get('key'), msg.get('code'), int(msg.get('mods') or 0))
                     if ev.get('text') and int(msg.get('mods') or 0) & 6:
-                        ev.pop('text'), ev.pop('unmodifiedText', None)      # ctrl+a es un atajo, no una «a»
+                        ev.pop('text'), ev.pop('unmodifiedText', None)  # ctrl+a is a shortcut, not an «a»
                     if ev['type'] == 'keyDown' and msg.get('key') == 'Enter':
                         ev['text'] = '\r'
                     await self.cdp.send('Input.dispatchKeyEvent', ev)
@@ -885,16 +875,15 @@ class NavegadorAgente:
         except Exception as e:
             self._push({'t': 'err', 'msg': str(e)[:200]})
 
-    # ── acciones del agente ──
+    # ── the agent's actions ──
     def texto_dialogo(self) -> str:
         d = self.dialogo or {}
         return (f'La página abrió un diálogo ({d.get("tipo")}: «{d.get("mensaje")}»). Respondelo con '
                 'navegador_dialogo (aceptar o cancelar) antes de seguir.')
 
     async def _accion(self, coro):
-        """Corre una acción de Playwright; si la página abre un diálogo en el
-        medio (la acción queda colgada hasta que alguien lo responda), vuelve
-        enseguida con None: el que llama le cuenta al agente del diálogo."""
+        """Runs a Playwright action; if the page opens a dialog in the middle (the action hangs until
+        someone answers it), it returns None at once: the caller tells the agent about the dialog."""
         tarea = asyncio.ensure_future(coro)
         while not tarea.done():
             if self.dialogo:
@@ -938,8 +927,8 @@ class NavegadorAgente:
                 'persona en el chat para que tome el control e inicie sesión. No inventes datos.')
 
     async def _estado(self, hecho: str) -> str:
-        """El estado corto tras una acción (texto_estado): url, título y ≤30
-        elementos renumerados. Si la página no contesta, sólo lo hecho."""
+        """The short state after an action (texto_estado): url, title and ≤30 renumbered elements. If
+        the page doesn't answer, only what was done."""
         if self.dialogo:
             return self.texto_dialogo()
         try:
@@ -956,16 +945,16 @@ class NavegadorAgente:
                            for e in snap.get('elementos') or []}
 
     def elemento(self, ref) -> str:
-        """Cómo se llama lo que el agente quiere tocar (para la tarjeta de permiso)."""
+        """The name of what the agent wants to touch (for the approval)."""
         try:
             return self._elementos.get(int(ref), '')
         except (TypeError, ValueError):
             return ''
 
     async def _captura_ver(self) -> tuple:
-        """(jpeg base64, ancho, alto) de lo visible, achicado a ≤MAX_ANCHO_VER de ancho
-        (CDP con `clip.scale`; el clip va en coordenadas del documento). Las x, y
-        que mande el modelo se re-escalan con `self._escala` en click."""
+        """(base64 jpeg, width, height) of what is visible, scaled to ≤MAX_ANCHO_VER wide (CDP with
+        `clip.scale`; the clip is in document coordinates). The model's x, y are scaled back with
+        `self._escala` in click."""
         cdp = await self.page.context.new_cdp_session(self.page)
         try:
             vv = (await cdp.send('Page.getLayoutMetrics'))['cssVisualViewport']
@@ -983,8 +972,8 @@ class NavegadorAgente:
         return r['data'], round(w * esc), round(h * esc)
 
     async def ver(self) -> tuple:
-        """(jpeg_b64 | None, texto). Con un diálogo abierto no se puede mirar
-        la página: devuelve sólo el texto del diálogo."""
+        """(jpeg_b64 | None, text). With a dialog open the page can't be looked at: only the dialog's
+        text."""
         await self.asegurar()
         if self.dialogo:
             return None, self.texto_dialogo()
@@ -1004,7 +993,7 @@ class NavegadorAgente:
                      'esta captura.' + self._nota_necesidad())
 
     async def captura(self) -> Optional[bytes]:
-        """Una captura rápida para los recibos (None si no se puede ahora)."""
+        """A quick capture for the receipts (None if it can't be taken now)."""
         if not self.abierto or self.dialogo or self.caida:
             return None
         try:
@@ -1016,7 +1005,7 @@ class NavegadorAgente:
         return self.page.locator(f'[data-jarvis-ref="{int(ref)}"]').first
 
     async def _apuntar(self, loc):
-        """El puntero del escritorio va al elemento: quien mira ve qué está por tocar."""
+        """The desktop's pointer goes to the element: whoever watches sees what it is about to touch."""
         if not self.escritorio:
             return
         try:
@@ -1037,7 +1026,7 @@ class NavegadorAgente:
             await self._apuntar(loc)
             hecho = await self._accion((loc.dblclick if doble else loc.click)(timeout=8000))
         elif x is not None and y is not None:
-            k = self._escala or 1.0                 # de la captura (achicada) a la página
+            k = self._escala or 1.0  # from the (scaled) capture to the page
             hecho = await self._accion(self.page.mouse.click(float(x) / k, float(y) / k,
                                                               click_count=2 if doble else 1))
         else:
@@ -1098,13 +1087,13 @@ class NavegadorAgente:
 
 
 class Computadoras:
-    """Los navegadores de todos los agentes (el escritorio de cada uno: agentes_escritorio)."""
+    """The browsers of all the agents (each one's desktop: agentes_escritorio)."""
 
     def __init__(self):
         self.navs: dict = {}
         self._janitor = None
-        # async (aid, fuente, grupo, necesidad|None): lo pone agentes_computadora
-        # (tarjeta «Acción necesaria» en el chat; None = ya se resolvió).
+        # async (aid, fuente, grupo, necesidad|None): set by agentes_computadora (a card in the chat;
+        # None = already solved).
         self.on_aviso = None
 
     def avisar(self, aid, fuente: str, grupo: str, necesidad: Optional[dict]):
@@ -1130,7 +1119,7 @@ class Computadoras:
         return n
 
     async def dormir(self, aid):
-        """Apaga la computadora de un agente; al usarla de nuevo vuelve con sus pestañas."""
+        """Turns an agent's computer off; the next use brings it back with its tabs."""
         from plotspace.core.agentes_escritorio import escritorios
         n = self.navs.get(int(aid))
         if n:
@@ -1140,12 +1129,12 @@ class Computadoras:
             await e.detener()
 
     def en_uso(self, aid) -> bool:
-        """¿Hay alguien mirando o un turno en curso? (no se duerme)."""
+        """Is anyone watching, or a turn running? (then it doesn't sleep)."""
         from plotspace.core import agentes as A
         return bool(VI.de(aid)[0].espectadores) or A.motor.trabajando(aid)
 
     async def reservar(self, aid):
-        """Antes de prender una computadora: si hay demasiadas, duerme la más ociosa."""
+        """Before turning a computer on: if there are too many, the idlest one sleeps."""
         abiertos = [n for n in self.navs.values() if n.abierto and n.aid != int(aid)]
         if len(abiertos) >= MAX_NAVEGADORES:
             libres = sorted((n for n in abiertos if not self.en_uso(n.aid)), key=lambda n: n.ultimo_uso)

@@ -1,24 +1,20 @@
-"""JARVIS — Agentes: capa PURA del flujo de un turno.
+"""JARVIS — Agents: the PURE layer of a turn. It turns what the headless CLI prints (`claude -p --output-format
+stream-json`) into the events the chat paints, and decides what asks for permission. No I/O: all of it is tested
+with recorded lines of the real CLI.
 
-Traduce lo que emite el CLI headless (`claude -p --output-format stream-json`)
-a los eventos que pinta el chat del agente, y decide qué pide permiso:
-
-  · `eventos(linea)`        una línea de stream-json → eventos del chat
-  · `paso_de(nombre, ent)`  una herramienta → {tipo, titulo, detalle} legible
-  · `categoria(nombre)`     a qué permiso del agente pertenece una herramienta
-  · `decidir(permisos, cat)` 'permitir' | 'preguntar' según lo que eligió la persona
-
-Sin E/S: todo testeable con líneas grabadas del CLI real.
+  eventos(linea)           a line of stream-json → chat events
+  paso_de(nombre, ent)     a tool → {tipo, titulo, detalle} people can read
+  categoria(nombre)        which permission a tool belongs to
+  decidir(permisos, cat)   'permitir' | 'preguntar'
 """
 import json
 import re
 
 from plotspace.core.idioma_ui import L
 
-# ─── Permisos ─────────────────────────────────────────────────────────────────
-# Lo que la persona elige por agente: «Preguntar» o «Permitir». Mirar no pregunta
-# nunca. DÓNDE puede tocar es otra cosa (core/agentes_aislado, «Qué puede tocar»):
-# un agente nuevo está encerrado en su carpeta y ahí adentro no pregunta.
+# ─── Permissions ──────────────────────────────────────────────────────────────
+# What the person chooses per agent: 'preguntar' or 'permitir'. Looking never asks. WHERE it can touch is
+# another thing (agentes_aislado): a new agent is confined to its folder and doesn't ask in there.
 CATEGORIAS = ('comandos', 'archivos', 'navegador', 'web')
 PERMISOS_DEFECTO = {
     'comandos': 'preguntar',
@@ -27,14 +23,13 @@ PERMISOS_DEFECTO = {
     'web': 'permitir',
 }
 PERMISOS_AISLADO = {**PERMISOS_DEFECTO, 'comandos': 'permitir', 'archivos': 'permitir'}
-# Del navegador, sólo lo que ACTÚA sobre la página pide permiso (por sitio).
+# Of the browser, only what ACTS on the page asks (per site).
 _NAV_ACTUA = {'navegador_click', 'navegador_escribir', 'navegador_tecla', 'navegador_dialogo'}
-# Herramientas de Jarvis que corren un programa o lanzan un agente: como Bash.
+# Jarvis tools that run a program or start an agent: like Bash.
 _COMO_COMANDO = {'terminal_tarea', 'escritorio_abrir_app'}
-# Lo que AGRANDA el trabajo automático del agente (rutinas nuevas o cambiadas,
-# pedidos a otro agente): no pregunta en los turnos de la persona, pero sí en los
-# que disparó un tercero no confiable (core/agentes.Motor.permiso) — un correo no
-# puede dejar programada una rutina «cada 5 minutos» ni despertar a otros agentes.
+# What GROWS the agent's automatic work (new or changed automations, requests to another agent): it doesn't
+# ask in the person's turns, it does in the ones an untrusted third party started. A mail can't leave an
+# automation «every 5 minutes» nor wake other agents.
 AUTOMATIZACION = 'automatizacion'
 _AUTOMATIZA = {'rutina_crear', 'rutina_editar', 'rutina_borrar', 'pedir_a_agente'}
 
@@ -68,7 +63,7 @@ def categoria(nombre: str) -> str:
         return 'comandos'
     if corta == 'escritorio_ver':
         return 'lectura'
-    if corta.startswith('escritorio_'):   # sobre una terminal es un comando: lo ve Motor.permiso
+    if corta.startswith('escritorio_'):  # over a terminal it is a command: Motor.permiso sees to it
         return 'navegador'
     if corta in ('proyectos_ver', 'terminal_estado', 'pull_requests'):
         return 'lectura'
@@ -76,15 +71,14 @@ def categoria(nombre: str) -> str:
         return AUTOMATIZACION
     if n in _LECTURA or corta in ('recordar', 'olvidar'):
         return 'lectura'
-    if corta.startswith(('rutina_', 'correo_')):      # listar/pausar rutinas y leer su correo: sin aprobación
+    if corta.startswith(('rutina_', 'correo_')):  # listing/pausing automations and reading its mail: no approval
         return 'lectura'
     return 'otro'
 
 
 def categoria_de(nombre: str, entrada=None) -> str:
-    """Como `categoria`, mirando también la entrada: REANUDAR una rutina
-    (`rutina_pausar` con pausada=false) vuelve a encender trabajo automático, así
-    que en un turno que disparó un tercero pide aprobación como crearla. Pausar no."""
+    """Like `categoria`, looking at the input too: RESUMING an automation turns automatic work on again, so
+    in a third party's turn it asks as creating one does. Pausing doesn't."""
     if herramienta_corta(nombre) == 'rutina_pausar' and isinstance(entrada, dict) \
             and entrada.get('pausada') is False:
         return AUTOMATIZACION
@@ -92,9 +86,8 @@ def categoria_de(nombre: str, entrada=None) -> str:
 
 
 def permisos_normalizados(p) -> dict:
-    """Mezcla lo guardado con los valores por defecto; valores raros → defecto.
-    `sitios` = hosts donde el navegador puede actuar sin preguntar («Siempre en
-    github.com»)."""
+    """What is stored over the defaults; odd values → the default. `sitios` = hosts where the browser may
+    act without asking."""
     base = dict(PERMISOS_DEFECTO)
     base['sitios'] = []
     if isinstance(p, str):
@@ -114,9 +107,7 @@ def permisos_normalizados(p) -> dict:
 
 
 def decidir(permisos, cat: str, sitio: str = '') -> str:
-    """'permitir' o 'preguntar'. Lectura y herramientas sin categoría no
-    molestan a la persona (son de solo mirar o internas del CLI). En el
-    navegador, un sitio permitido siempre no pregunta."""
+    """'permitir' or 'preguntar'. Reading and tools without a category don't bother the person."""
     if cat not in CATEGORIAS:
         return 'permitir'
     p = permisos_normalizados(permisos)
@@ -133,15 +124,13 @@ def _corto(v, n=160) -> str:
 
 
 def motivo_de(entrada: dict) -> str:
-    """El «por qué» que el agente dejó en la llamada (Bash trae `description`;
-    las herramientas de Jarvis, `motivo`). Va bajo el título de la tarjeta."""
+    """The reason the agent gave in the call (`description` in Bash, `motivo` in Jarvis' tools)."""
     e = entrada if isinstance(entrada, dict) else {}
     return _corto(e.get('motivo') or e.get('description') or '', 200)
 
 
 def paso_de(nombre: str, entrada: dict) -> dict:
-    """{tipo, titulo, detalle} de una herramienta, para la fila del paso.
-    `tipo` elige el ícono en la UI; `titulo` va traducido por el front."""
+    """{tipo, titulo, detalle} of a tool, for its line in the chat. The front translates `titulo`."""
     e = entrada if isinstance(entrada, dict) else {}
     corta = herramienta_corta(nombre)
     if nombre == 'Bash':
@@ -232,7 +221,7 @@ def _texto_resultado(contenido) -> str:
     return ''
 
 
-# ─── Parser del stream-json ───────────────────────────────────────────────────
+# ─── The stream-json parser ───────────────────────────────────────────────────
 
 def eventos(linea: str):
     """Eventos del chat a partir de UNA línea del CLI:
@@ -257,7 +246,7 @@ def eventos(linea: str):
     elif t == 'stream_event':
         ev = d.get('event') or {}
         if d.get('parent_tool_use_id'):
-            return                      # texto de un subagente: no es la respuesta
+            return  # a subagent's text isn't the answer
         if ev.get('type') == 'content_block_delta':
             delta = ev.get('delta') or {}
             if delta.get('type') == 'text_delta' and delta.get('text'):
@@ -293,16 +282,15 @@ def eventos(linea: str):
                'subtipo': d.get('subtype') or '', 'ms': d.get('duration_ms') or 0}
 
 
-# ─── El mensaje del agente, acumulado ─────────────────────────────────────────
+# ─── The agent's message, as it grows ─────────────────────────────────────────
 
 def nuevo_turno() -> dict:
     return {'texto': '', 'pasos': [], 'vivo': ''}
 
 
 def aplicar(turno: dict, ev: dict, ahora: float) -> dict:
-    """Acumula un evento en el estado del mensaje del agente (in place).
-    `texto` = lo dicho entre pasos se va juntando por bloques (párrafos);
-    `vivo` = el texto que está llegando ahora (deltas), se limpia al cerrar el bloque."""
+    """Adds an event to the turn, in place. `texto` = what was said, by blocks; `vivo` = the text arriving
+    now, cleared when its block closes."""
     t = ev.get('t')
     if t == 'delta':
         turno['vivo'] += ev['texto']
@@ -320,7 +308,7 @@ def aplicar(turno: dict, ev: dict, ahora: float) -> dict:
         for p in turno['pasos']:
             if p['id'] == ev['id']:
                 p['estado'] = 'ok' if ev['ok'] else 'error'
-                # La persona lo denegó (Motor.permiso anota la herramienta): no «falló».
+                # The person didn't allow it (Motor.permiso notes the tool): it didn't «fail».
                 neg = turno.get('denegados') or []
                 if not ev['ok'] and p.get('herramienta') in neg:
                     neg.remove(p['herramienta'])

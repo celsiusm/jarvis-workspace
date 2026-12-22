@@ -1,18 +1,18 @@
-"""JARVIS — API de las Rutinas y Vigilancias de los Agentes.
+"""JARVIS — API of the Agents' automations and watches.
 
-  /api/bots/{aid}/rutinas          lista · crear (horario, una_vez, webhook, correo, pagina)
-  /api/rutinas/{rid}               ver · editar (el disparador no cambia) · borrar
-  /api/rutinas/{rid}/ejecuciones   «Ejecutar ahora» / Probar (202) · las últimas 20
-  /api/rutinas/{rid}/webhook       URL nueva (el token se ve UNA vez)
-  /api/rutinas/{rid}/hallazgos     lo último que encontró una vigilancia
-  /api/rutinas/vista-previa        un cron o una fecha → palabras + las próximas 5
-  /api/rutinas/zona                PUT: la zona horaria de la persona (la manda el navegador)
-  /api/correo/proveedores          Gmail, iCloud, … con la ayuda de cada uno
-  /api/correo/conexiones[/{cid}]   bandejas IMAP: crear (con contraseña de aplicación,
-                                   que nunca vuelve), editar, borrar, probar
-  POST /hooks/{token}              el disparador webhook (sin sesión: el token ES el secreto)
+  /api/bots/{aid}/rutinas          list · create (horario, una_vez, webhook, correo, pagina)
+  /api/rutinas/{rid}               read · edit (the trigger doesn't change) · delete
+  /api/rutinas/{rid}/ejecuciones   «Probar ahora» (202) · the last 20
+  /api/rutinas/{rid}/webhook       a new URL (the token is seen ONCE)
+  /api/rutinas/{rid}/hallazgos     the last things a watch found
+  /api/rutinas/vista-previa        a cron or a date → words + the next 5
+  /api/rutinas/zona                PUT the person's time zone (their browser sends it)
+  /api/correo/proveedores          Gmail, iCloud, … with each one's help
+  /api/correo/conexiones[/{cid}]   IMAP inboxes: create (with an app password, which never comes back), edit,
+    delete, test
+  POST /hooks/{token}              the webhook trigger (no session: the token IS the secret)
 
-El motor vive en core/rutinas.py, core/vigilancias.py y core/correo.py.
+The engine lives in core/rutinas.py, core/vigilancias.py and core/correo.py.
 """
 import asyncio
 
@@ -53,11 +53,11 @@ def _url_hook(request: Request, token: str) -> str:
 def _con_url(request: Request, r: dict, token) -> dict:
     d = R.dto(r)
     if token:
-        d['webhook_url'] = _url_hook(request, token)     # sólo en esta respuesta
+        d['webhook_url'] = _url_hook(request, token)  # only in this answer
     return d
 
 
-# ─── Rutinas de un agente ─────────────────────────────────────────────────────
+# ─── An agent's automations ───────────────────────────────────────────────────
 
 @router.get('/api/bots/{aid}/rutinas')
 async def listar(aid: int):
@@ -79,8 +79,8 @@ async def crear(aid: int, request: Request, datos: dict = Body(...)):
     return _con_url(request, r, token)
 
 
-# ─── Una rutina ───────────────────────────────────────────────────────────────
-# (Las rutas fijas van ANTES de /api/rutinas/{rid}.)
+# ─── One automation ───────────────────────────────────────────────────────────
+# (The fixed routes go BEFORE /api/rutinas/{rid}.)
 
 @router.put('/api/rutinas/zona')
 async def fijar_zona(datos: dict = Body(...)):
@@ -92,7 +92,7 @@ async def fijar_zona(datos: dict = Body(...)):
 
 @router.post('/api/rutinas/vista-previa')
 async def vista_previa(datos: dict = Body(...)):
-    """Para el editor: «Próximas: mar 08:00 · mié 08:00 …» mientras se escribe."""
+    """For the editor: the next runs, while they write."""
     zona = str(datos.get('zona') or '') or R.zona_persona()
     if not C.zona_valida(zona):
         return {'valido': False, 'error': L('Zona horaria desconocida.', 'Unknown time zone.')}
@@ -144,7 +144,7 @@ async def editar(rid: str, datos: dict = Body(...)):
 
 @router.post('/api/rutinas/{rid}/silenciar')
 async def silenciar(rid: str, datos: dict = Body(default={})):
-    """«Silenciar 1 h»: pausa la vigilancia y el server la reanuda sola al vencer."""
+    """«Silenciar 1 h»: pauses the watch, and the server resumes it when the hour ends."""
     r = _rutina(rid)
     try:
         r = R.silenciar(rid, (datos or {}).get('minutos', 60))
@@ -167,9 +167,8 @@ async def borrar(rid: str):
 
 @router.post('/api/rutinas/{rid}/ejecuciones', status_code=202)
 async def ejecutar_ahora(rid: str):
-    """«Ejecutar ahora» / «Probar»: hace el trabajo de verdad, aunque
-    la rutina esté pausada. Una vigilancia revisa YA y, si no hay nada nuevo,
-    trabaja con lo último que hay."""
+    """«Probar ahora»: does the real job, even if the automation is paused. A watch checks NOW and, if there
+    is nothing new, works with the latest there is."""
     r = _rutina(rid)
     if r['disparador'] in R.VIGILANCIAS:
         try:
@@ -205,7 +204,7 @@ async def hallazgos(rid: str, n: int = 20):
     return {'hallazgos': V.hallazgos(rid=rid, n=n)}
 
 
-# ─── Correo: proveedores y conexiones ─────────────────────────────────────────
+# ─── Mail: providers and connections ──────────────────────────────────────────
 
 @router.get('/api/correo/proveedores')
 async def proveedores():
@@ -241,7 +240,7 @@ async def crear_conexion(datos: dict = Body(...)):
 
 @router.post('/api/correo/conexiones/probar')
 async def probar_sin_guardar(datos: dict = Body(...)):
-    """«Probar conexión» del asistente, antes de guardar (la contraseña no se guarda)."""
+    """The wizard's «Probar conexión», before saving (the password isn't stored)."""
     try:
         v = CO.validar_conexion(datos)
     except ValueError as e:
@@ -265,7 +264,7 @@ async def editar_conexion(cid: str, datos: dict = Body(...)):
         raise HTTPException(404, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
-    V._prox_correo.pop(cid, None)          # que se revise en el próximo tick
+    V._prox_correo.pop(cid, None)  # checked on the next tick
     await A.motor._emit({'type': 'conexion_estado', 'id': cid, 'estado': c['estado'], 'detalle': c['detalle']})
     return CO.dto_conexion(c)
 
@@ -297,7 +296,7 @@ async def probar_conexion(cid: str):
         raise HTTPException(404, L('No existe esa conexión.', 'No such connection.'))
     res = await asyncio.to_thread(CO.probar, c)
     if res['ok'] and c['estado'] != 'ok':
-        # «Probar» después de arreglar la contraseña: se reanuda.
+        # «Probar» after fixing the password: it resumes.
         CO.set_conexion(cid, estado='ok', detalle='', fallas=0)
         V._prox_correo.pop(cid, None)
         await A.motor._emit({'type': 'conexion_estado', 'id': cid, 'estado': 'ok', 'detalle': ''})
@@ -305,11 +304,10 @@ async def probar_conexion(cid: str):
     return res
 
 
-# ─── El disparador webhook ────────────────────────────────────────────────────
-# Sin sesión ni token de acceso a propósito (core/auth.es_ruta_webhook): quien
-# llama es un script, n8n o un hook de git, y el token de 256 bits en la URL ES
-# la credencial. Sólo encola una corrida con el cuerpo como DATOS y no devuelve
-# nada del agente. Desconocido → 404, pausada → 409, 60/min, cuerpo ≤ 100 KB.
+# ─── The webhook trigger ──────────────────────────────────────────────────────
+# No session or access token on purpose (core/auth.es_ruta_webhook): the caller is a script or a git hook, and
+# the 256-bit token in the URL IS the credential. It only queues a run with the body as DATA and returns
+# nothing of the agent. Unknown → 404, paused → 409, 60/min, body ≤ 100 KB.
 
 @router.post('/hooks/{token}', status_code=202)
 async def hook(token: str, request: Request):

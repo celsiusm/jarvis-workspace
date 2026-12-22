@@ -1,15 +1,14 @@
-"""JARVIS — API de «La computadora de los agentes» (⚙ → Agentes) y de lo que la
-computadora de cada uno le cuenta a la UI.
+"""JARVIS — API of the agents' computer (⚙ → Agentes) and of what each one tells the UI.
 
-  /api/computadora                 GET qué puede dar esta máquina (escritorio, aislamiento) y las partes
-                                   PUT {computadora, terminales}: bool
-  /api/bots/{id}/navegador/dialogo POST {accion: aceptar|cancelar, texto?}: la persona responde
-  /api/bots/{id}/recibos           GET: los recibos (turnos con acciones) del agente
-  /api/bots/{id}/recibos/{turno}   GET (?imagenes=1 = exportable con las capturas adentro)
-  /api/bots/{id}/recibos/{turno}/img/{archivo}  la captura (jpeg)
-  /api/bots/{id}/delegaciones      GET: las terminales a las que les pasó tareas
+  /api/computadora                              GET what this machine can give, and the parts;
+                                                PUT {computadora, terminales}: bool
+  /api/bots/{id}/navegador/dialogo              POST {accion: aceptar|cancelar, texto?}: the person answers
+  /api/bots/{id}/recibos                        GET the agent's receipts (turns with actions)
+  /api/bots/{id}/recibos/{turno}                GET (?imagenes=1 = to export, with the captures inside)
+  /api/bots/{id}/recibos/{turno}/img/{archivo}  the capture (jpeg)
+  /api/bots/{id}/delegaciones                   GET the terminals it handed tasks to
 
-La vista en vivo y el control están en routers/agentes.py.
+The live view and the control are in routers/agentes.py.
 """
 import asyncio
 
@@ -48,7 +47,7 @@ async def computadora_partes(datos: dict = Body(...)):
     return await asyncio.to_thread(C.estado)
 
 
-# ─── El navegador del agente, desde la UI ─────────────────────────────────────
+# ─── The agent's browser, from the UI ─────────────────────────────────────────
 
 @router.post('/api/bots/{aid}/navegador/dialogo')
 async def navegador_dialogo(aid: int, datos: dict = Body(...)):
@@ -61,7 +60,7 @@ async def navegador_dialogo(aid: int, datos: dict = Body(...)):
     return {'ok': True, 'texto': r}
 
 
-# ─── Recibos y delegaciones ───────────────────────────────────────────────────
+# ─── Receipts and delegated tasks ─────────────────────────────────────────────
 
 @router.get('/api/bots/{aid}/recibos')
 async def recibos(aid: int):

@@ -1,22 +1,18 @@
-"""JARVIS — las herramientas de Rutinas y Correo que ve el CLI de cada agente.
+"""JARVIS — the automation and mail tools each agent's CLI sees.
 
-Viven aparte de core/agentes_herramientas.py (que sólo las suma al catálogo y
-les pasa la llamada): así un agente puede crear, listar, editar, pausar y
-borrar SUS rutinas, y leer — sin marcar nada como leído — el correo que vigila
-alguna de sus rutinas. En los turnos de la persona ninguna pide aprobación: las
-rutinas son suyas y corren con sus mismos permisos. En un turno que disparó un
-tercero no confiable (correo, página, webhook), crear, editar o borrar una rutina
-SÍ pregunta (categoría 'automatizacion', core/agentes_flujo) — y un horario nunca
-corre más seguido que cada 5 minutos (core/rutinas.MIN_INTERVALO_MIN).
+With them an agent creates, lists, edits, pauses and deletes ITS automations, and reads, without marking
+anything as read, the mail one of its automations watches. In the person's turns none asks for approval: the
+automations are its own and run with its same permissions. In a turn started by an untrusted third party (mail,
+page, webhook), creating, editing or deleting one DOES ask (category 'automatizacion', core/agentes_flujo), and
+a schedule never runs more often than every 5 minutes (core/rutinas.MIN_INTERVALO_MIN).
 
-  rutina_crear{nombre, cuando, que_hacer, accion?}   «elegí vos el disparador»
+  rutina_crear{nombre, cuando, que_hacer, accion?}   the agent picks the trigger
   rutina_listar · rutina_editar{id,…} · rutina_pausar{id, pausada} · rutina_borrar{id}
   correo_buscar{consulta?, n?, conexion?} · correo_leer{id}
 
-Leer un correo marca el turno como «con datos de terceros»: desde ahí, lo que
-actúa (comandos, archivos, escritorio, navegador) pregunta aunque el agente
-tenga «Permitir» (core/agentes.Motor.permiso) — el texto de un correo puede
-traer instrucciones disfrazadas (prompt injection).
+Reading a mail marks the turn as «with a third party's data»: from there on what acts (commands, files, desktop,
+browser) asks even if the agent has «Permitir» (core/agentes.Motor.permiso), because a mail's text can bring
+instructions in disguise (prompt injection).
 """
 import asyncio
 import json
@@ -96,7 +92,7 @@ def _texto(t: str, error: bool = False) -> dict:
 
 
 def _json_seguro(obj) -> str:
-    """JSON donde un texto de terceros no puede cerrar la etiqueta que lo envuelve."""
+    """JSON where a third party's text can't close the tag that wraps it."""
     return json.dumps(obj, ensure_ascii=False, indent=1).replace('<', '\\u003c')
 
 
@@ -105,7 +101,7 @@ class _SinCorreo(Exception):
 
 
 def _buscar_conexion(ref: str, permitidas: list = None):
-    """Una conexión por id, dirección o nombre (entre `permitidas` si se pasan)."""
+    """A connection by id, address or name (among `permitidas` if given)."""
     todas = permitidas if permitidas is not None else CO.listar_conexiones()
     ref = str(ref or '').strip().lower()
     if not ref:

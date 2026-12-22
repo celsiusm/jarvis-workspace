@@ -1,19 +1,17 @@
-"""JARVIS — puente MCP de los Agentes (stdio ⇄ HTTP del server).
+"""JARVIS — the Agents' MCP bridge (stdio ⇄ the server's HTTP).
 
-Cada agente persistente corre su CLI en modo headless (`claude -p`, …) con
-este archivo como servidor MCP. No sabe hacer nada por sí mismo: le pregunta al
-server de Jarvis qué herramientas tiene ESTE agente (`GET …/mcp/herramientas`)
-y le reenvía cada llamada (`POST …/mcp/llamar`). Así el navegador propio del
-agente, la pantalla y las tarjetas de permiso viven en el server, donde la UI
-las ve y las puede tomar el usuario; este proceso es un cable.
+Each agent's CLI runs with this file as an MCP server. It can do nothing by itself: it asks Jarvis which tools
+THIS agent has (`GET …/mcp/herramientas`) and forwards each call (`POST …/mcp/llamar`). So the agent's browser,
+its screen and the approvals live in the server, where the UI sees them and the person can take over; this
+process is a wire.
 
-Se ejecuta por RUTA (no `-m plotspace…`): sólo stdlib, arranca en ~50 ms y no
-importa nada del paquete. Configuración por entorno, la pone el runtime:
-  JARVIS_URL            http://127.0.0.1:3000
-  JARVIS_AGENTE_ID      id del agente
-  JARVIS_AGENTE_TOKEN   token de un solo agente (header X-Jarvis-Agente)
+It is run by PATH (not `-m plotspace…`): only stdlib, starts in ~50 ms and imports nothing from the package. The
+runtime configures it by environment:
+  JARVIS_URL           http://127.0.0.1:3000
+  JARVIS_AGENTE_ID     the agent's id
+  JARVIS_AGENTE_TOKEN  a token for one agent only (header X-Jarvis-Agente)
 
-Protocolo: JSON-RPC 2.0 por líneas (MCP stdio). Capa pura: `Puente.procesar`.
+Protocol: JSON-RPC 2.0 by lines (MCP stdio). Pure layer: `Puente.procesar`.
 """
 import json
 import os
@@ -23,8 +21,7 @@ import urllib.error
 import urllib.request
 
 VERSION_PROTOCOLO = '2025-06-18'
-# Una llamada puede quedar esperando que la persona apriete «Permitir» en la
-# tarjeta del chat: el cable no corta antes que el server.
+# A call may be waiting for the person's «Permitir»: the wire doesn't cut before the server.
 TIMEOUT_LLAMADA_S = 60 * 60
 
 
@@ -36,7 +33,7 @@ class Puente:
         self.backend = backend
 
     def procesar(self, msg):
-        """Respuesta JSON-RPC para `msg`, o None si es una notificación."""
+        """JSON-RPC answer for `msg`, or None if it is a notification."""
         if not isinstance(msg, dict):
             return None
         mid = msg.get('id')
@@ -61,7 +58,7 @@ class Puente:
             else:
                 return {'jsonrpc': '2.0', 'id': mid,
                         'error': {'code': -32601, 'message': f'método desconocido: {metodo}'}}
-        except Exception as e:  # el cable nunca muere por una llamada
+        except Exception as e:  # the wire never dies because of a call
             if metodo == 'tools/call':
                 res = {'content': [{'type': 'text', 'text': f'Jarvis no respondió: {e}'}],
                        'isError': True}
@@ -72,7 +69,7 @@ class Puente:
 
 
 class BackendHttp:
-    """El server de Jarvis, por HTTP local."""
+    """Jarvis' server, by local HTTP."""
 
     def __init__(self, url: str, agente_id: str, token: str):
         self.base = f'{url.rstrip("/")}/api/bots/{agente_id}/mcp'
@@ -123,8 +120,8 @@ def main():
             msg = json.loads(linea)
         except ValueError:
             continue
-        # Una llamada puede quedar minutos esperando una aprobación: va en su
-        # hilo para que `ping` y las demás llamadas no queden detrás.
+        # A call may wait minutes for an approval: it goes in its own thread so that `ping` and the
+        # other calls don't stay behind it.
         if isinstance(msg, dict) and msg.get('method') == 'tools/call':
             threading.Thread(target=responder, args=(msg,), daemon=True).start()
         else:

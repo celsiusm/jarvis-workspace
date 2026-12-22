@@ -1,21 +1,15 @@
-// JARVIS — plugin de PERMISOS para los Agentes que corren con OpenCode.
+// JARVIS — PERMISSION plugin for the Agents that run on OpenCode.
 //
-// El par del `--permission-prompt-tool` de Claude: antes de cada herramienta
-// (`tool.execute.before`) le pregunta a Jarvis si la persona la permite. Si hay
-// que preguntar, Jarvis muestra la tarjeta «Permitir / Denegar» en el chat del
-// agente y esta llamada ESPERA la respuesta. Si la deniega, se lanza un error:
-// OpenCode no ejecuta la herramienta y el modelo lee el motivo.
+// The pair of Claude's `--permission-prompt-tool`: before each tool (`tool.execute.before`) it asks Jarvis
+// whether the person allows it. If it has to ask, Jarvis does it in the agent's chat and this call WAITS for
+// the answer. On a «no» it throws: OpenCode doesn't run the tool and the model reads the reason.
 //
-// Lo carga el runtime de Agentes (core/agentes.py) por OPENCODE_CONFIG_CONTENT
-// → plugin: ["file://…/agentes_opencode_plugin.js"], sólo en los turnos de un
-// agente; la identidad viene del entorno (JARVIS_URL, JARVIS_AGENTE_ID,
-// JARVIS_AGENTE_TOKEN). Fuera de un agente (sin esas variables) no hace nada.
+// The Agents' runtime loads it (OPENCODE_CONFIG_CONTENT → plugin: ["file://…"]) only in an agent's turns; who
+// it is comes from the environment. Without those variables it does nothing.
 //
-// Qué NO consulta: lo que sólo mira (read, glob, grep, list, todo…) y las
-// herramientas del propio Jarvis (jarvis_*): esas ya las controla el server.
-// La traducción de nombres y la decisión viven en Python (una sola fuente).
-// Un ÚNICO export (como scripts/opencode_jarvis_plugin.js): OpenCode trata cada
-// export del módulo como un plugin.
+// It doesn't ask about what only looks (read, glob, grep, list, todo…) nor Jarvis' own tools (jarvis_*): the
+// server already controls those. Names are translated and decided in Python, in one place.
+// ONE export only: OpenCode takes each export of the module for a plugin.
 
 const SOLO_MIRA = new Set(["read", "glob", "grep", "list", "ls", "todoread", "todowrite", "task", "skill"]);
 
@@ -26,7 +20,7 @@ function debePreguntar(tool) {
 
 async function pedirPermiso(tool, args, env = process.env, fetchFn = globalThis.fetch) {
   const url = env.JARVIS_URL, id = env.JARVIS_AGENTE_ID, tok = env.JARVIS_AGENTE_TOKEN;
-  if (!url || !id || !tok) return { behavior: "allow" };          // fuera de un agente
+  if (!url || !id || !tok) return { behavior: "allow" };          // not in an agent
   const r = await fetchFn(`${url}/api/bots/${id}/mcp/llamar`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-jarvis-agente": tok },
@@ -47,7 +41,7 @@ export const JarvisAgentePermisos = async () => {
       try {
         decision = await pedirPermiso(tool, output && output.args);
       } catch (e) {
-        // Si Jarvis no contesta, NO se ejecuta: mejor frenar que actuar sin permiso.
+        // If Jarvis does not answer, it does NOT run: better to stop than to act without permission.
         throw new Error(`Jarvis no respondió el permiso (${e && e.message ? e.message : e}).`);
       }
       if (!decision || decision.behavior !== "allow") {

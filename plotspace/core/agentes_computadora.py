@@ -1,20 +1,18 @@
-"""JARVIS — «La computadora de los agentes»: qué puede usar esta máquina y lo que
-esa computadora le cuenta al chat.
+"""JARVIS — the agents' computer: what this machine can give, and what that computer tells the chat.
 
-Dos partes que la persona prende o apaga en ⚙ → Agentes (data/agentes-computadora.json):
+Two parts the person turns on or off in ⚙ → Agentes (data/agentes-computadora.json):
 
-  computadora  la propia de cada agente (navegador_* y escritorio_*)
-  terminales   pasarle tareas a terminales de Jarvis (terminal_tarea …)
+  computadora   each agent's own (navegador_* and escritorio_*)
+  terminales    handing tasks to Jarvis terminals (terminal_tarea …)
 
-Apagada = ningún agente recibe esas herramientas (`agentes_herramientas.catalogo`).
-`estado()` dice si esta máquina puede dar un escritorio (Xvfb + openbox; si no, el
-navegador corre sin ventana) y si puede aislar comandos (core/agentes_aislado), con
-el comando exacto para instalar lo que falte.
+Off = no agent gets those tools (`agentes_herramientas.catalogo`). `estado()` says whether this machine can give
+a desktop (Xvfb + openbox; without them the browser runs with no window) and confine commands
+(core/agentes_aislado), with the exact command that installs what is missing.
 
-También vive acá:
-  · las tarjetas «Acción necesaria» (un diálogo de la página, un captcha, un muro de
-    login, una pestaña caída) — `on_aviso`, enganchado a `agentes_pc.computadoras`;
-  · los RECIBOS de cada turno: antes/después de cada acción, en data/agentes/<id>/recibos.
+Also here:
+  · the «needs you» cards (a dialog of the page, a captcha, a login wall, a crashed tab): `on_aviso`, hooked
+    to `agentes_pc.computadoras`;
+  · the RECEIPTS of each turn: before/after each action, in data/agentes/<id>/recibos.
 """
 import asyncio
 import base64
@@ -33,8 +31,8 @@ _cache: Optional[dict] = None
 
 INSTALAR_CHROMIUM = 'python -m playwright install chromium'
 
-RECIBOS_MAX_TURNOS = 20       # por agente: los más viejos se borran
-RECIBOS_MAX_ACCIONES = 80     # por turno
+RECIBOS_MAX_TURNOS = 20  # per agent: the oldest are deleted
+RECIBOS_MAX_ACCIONES = 80  # per turn
 
 
 def _L(es: str, en: str) -> str:
@@ -52,8 +50,8 @@ def _archivo() -> str:
 
 
 def partes() -> dict:
-    """{computadora, terminales} → bool. Un archivo de antes traía `navegador` y
-    `escritorio` por separado: la computadora queda prendida si lo estaba alguno."""
+    """{computadora, terminales} → bool. An older file kept `navegador` and `escritorio` apart: the computer
+    stays on if either was."""
     global _cache
     if _cache is None:
         d = dict(_DEFECTO)
@@ -94,7 +92,7 @@ def olvidar_cache():
     _cache = None
 
 
-# ─── Diagnóstico (capa pura + impura) ─────────────────────────────────────────
+# ─── What this machine can give (pure layer + probes) ─────────────────────────
 
 def _chromium_encontrado(entorno: dict, existe, which) -> Optional[str]:
     exe = (entorno.get('JARVIS_CHROMIUM') or '').strip()
@@ -115,10 +113,9 @@ def _chromium_encontrado(entorno: dict, existe, which) -> Optional[str]:
 
 
 def estado_de(plataforma: str, which, chromium: Optional[str], pillow: bool, aislamiento: dict, activas: dict) -> dict:
-    """Qué puede dar esta máquina, en dos respuestas: la computadora y el aislamiento.
-    PURA (el que llama trae las sondas).
-    → {computadora: {modo: escritorio|navegador|no, faltan, instalar}, aislamiento: {ok, faltan,
-       instalar, motivo}, terminales: {ok, instalar}, partes}"""
+    """Two answers: the computer and the confinement. PURE (the caller brings the probes). → {computadora:
+    {modo: escritorio|navegador|no, faltan, instalar}, aislamiento: {ok, faltan, instalar, motivo},
+    terminales: {ok, instalar}, partes}"""
     from plotspace.core import agentes_escritorio as E
     from plotspace.core.agentes_aislado import comando_instalar
     faltan = E.faltantes(which, lambda: pillow, plataforma)
@@ -129,7 +126,7 @@ def estado_de(plataforma: str, which, chromium: Optional[str], pillow: bool, ais
         if not which('xterm'):
             comp.update(faltan=['xterm'], instalar=comando_instalar('xterm', which=which))
     elif faltan == ['linux']:
-        comp = {'modo': 'navegador', 'faltan': [], 'instalar': None}      # macOS: no hay qué instalar
+        comp = {'modo': 'navegador', 'faltan': [], 'instalar': None}  # macOS: nothing to install
     else:
         comp = {'modo': 'navegador', 'faltan': faltan, 'instalar': E.PIP if faltan == ['Pillow'] else comando_instalar(*E.PAQUETES, which=which)}
     return {'computadora': comp, 'aislamiento': aislamiento,
@@ -147,7 +144,7 @@ def estado(refrescar: bool = False) -> dict:
 
 
 def disponible(parte: str) -> bool:
-    """¿La parte está prendida Y se puede usar en esta máquina?"""
+    """Is the part on AND can this machine give it?"""
     if not parte_activa(parte):
         return False
     if parte == 'terminales':
@@ -155,7 +152,7 @@ def disponible(parte: str) -> bool:
     return True
 
 
-# ─── Mensajes del chat (marcadores y tarjetas) ────────────────────────────────
+# ─── Messages in the chat (markers and cards) ─────────────────────────────────
 
 async def _emit(data: dict):
     from plotspace.core import agentes as A
@@ -163,7 +160,7 @@ async def _emit(data: dict):
 
 
 def actualizar_meta(mid: int, cambios: dict) -> Optional[dict]:
-    """Mezcla `cambios` en la meta de un mensaje; devuelve el mensaje entero."""
+    """Merges `cambios` into a message's meta; returns the whole message."""
     from plotspace.core import agentes as A
     conn = A.get_db()
     try:
@@ -187,7 +184,7 @@ async def mensaje_actualizado(aid: int, m: Optional[dict]):
         await _emit({'type': 'agente_mensaje_actualizado', 'agente_id': int(aid), 'mensaje': m})
 
 
-# ─── «Acción necesaria» ───────────────────────────────────────────────────────
+# ─── «Needs you» ──────────────────────────────────────────────────────────────
 
 _avisos: dict = {}       # (aid, fuente, grupo) -> {'clave', 'mensaje_id'}
 
@@ -211,8 +208,8 @@ def texto_necesidad(n: dict) -> str:
 
 
 async def on_aviso(aid: int, fuente: str, grupo: str, necesidad: Optional[dict]):
-    """Lo llama la computadora (navegador/escritorio): una necesidad nueva →
-    tarjeta «Acción necesaria» en el chat; None → la de ese grupo se resolvió."""
+    """The computer (browser or desktop) calls it: a new need → a card in the chat; None → the one of that
+    group is solved."""
     from plotspace.core import agentes as A
     clave_slot = (int(aid), fuente, grupo)
     previo = _avisos.get(clave_slot)
@@ -368,9 +365,9 @@ def _guardar_accion(aid, turno, herramienta, fuente, args, ok, resultado, antes,
 
 
 async def con_recibo(aid, herramienta: str, args: dict, fuente: str, captura, accion):
-    """Corre `accion()` (la herramienta) guardando una captura antes y otra
-    después en el recibo del turno en curso. `captura` es async → jpeg|None.
-    Sin turno (o con JARVIS_AGENTES_RECIBOS=off) corre la acción y listo."""
+    """Runs `accion()` (the tool) keeping one capture before and one after in the running turn's receipt.
+    `captura` is async → jpeg|None. Without a turn (or with JARVIS_AGENTES_RECIBOS=off) it just runs the
+    action."""
     turno = turno_actual(aid)
     if not turno or not recibos_activos():
         return await accion()
@@ -418,8 +415,8 @@ _ARCHIVO_IMG = re.compile(r'^\d{3}-(antes|despues)\.jpg$')
 
 
 def recibo(aid, turno, imagenes: bool = False) -> Optional[dict]:
-    """El recibo de un turno. Con `imagenes` las capturas van como data: URIs
-    (exportable en un solo JSON); si no, como URLs del endpoint de imágenes."""
+    """A turn's receipt. With `imagenes` the captures travel as data: URIs (one JSON to export); if not, as
+    URLs of the image endpoint."""
     carpeta = _dir_recibos(aid, turno)
     d = _leer_recibo(carpeta)
     if not d:
@@ -448,7 +445,7 @@ def ruta_imagen(aid, turno, archivo: str) -> Optional[str]:
 
 
 async def _vincular_respuesta(aid: int, mensaje: dict):
-    """El agente respondió: su mensaje apunta al recibo del turno (meta.recibo)."""
+    """The agent answered: its message points at the turn's receipt (meta.recibo)."""
     turno = turno_actual(aid)
     if not turno:
         return
@@ -467,7 +464,7 @@ async def _vincular_respuesta(aid: int, mensaje: dict):
                  'turno': turno, 'acciones': len(d.get('acciones') or [])})
 
 
-# ─── Lo que cada agente sabe de su computadora (system prompt) ───────────────
+# ─── What each agent knows about its computer (system prompt) ─────────────────
 
 def parrafos_sistema(agente: dict) -> list:
     from plotspace.core import agentes_aislado as I
@@ -496,7 +493,7 @@ def parrafos_sistema(agente: dict) -> list:
     return out
 
 
-# ─── Estado de la computadora de UN agente (GET /api/bots/{id}/computadora) ──
+# ─── ONE agent's computer (GET /api/bots/{id}/computadora) ────────────────────
 
 async def info_agente(agente: dict) -> dict:
     from plotspace.core import agentes_vista as VI
@@ -519,7 +516,7 @@ async def info_agente(agente: dict) -> dict:
             'partes': e['partes'], 'avisos': avisos_pendientes(aid)}
 
 
-# ─── Listener (eventos del broadcaster) ───────────────────────────────────────
+# ─── Listener (broadcaster events) ────────────────────────────────────────────
 
 async def _on_evento(data: dict):
     if data.get('type') == 'agente_mensaje':
@@ -532,8 +529,7 @@ _registrado = False
 
 
 def registrar():
-    """Engancha la computadora al chat (una vez): avisos, recibos y el cierre de
-    las delegaciones."""
+    """Hooks the computer to the chat, once: notices, receipts and the end of delegated tasks."""
     global _registrado
     if _registrado:
         return
@@ -545,5 +541,5 @@ def registrar():
         broadcaster.escuchar(_on_evento)
         broadcaster.escuchar(agentes_delegar.on_evento)
         _registrado = True
-    except Exception as e:      # nunca romper el import del router
+    except Exception as e:  # never break the router's import
         print(f'[agentes] no se pudo enganchar la computadora: {e}')
