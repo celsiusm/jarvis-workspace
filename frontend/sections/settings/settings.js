@@ -367,6 +367,8 @@
   const _FIJOS = [
     ['Buscar proyectos, terminales y acciones', 'Ctrl K'],
     ['Ir a un archivo', 'Ctrl Shift P'],
+    ['Una terminal en grande, o todas', 'Ctrl Shift F'],
+    ['Terminal anterior o siguiente', 'Ctrl Shift ←/→'],
     ['Nuevo proyecto', 'Ctrl T'],
     ['Ir al proyecto 1 a 9', 'Ctrl 1–9'],
     ['Del proyecto al último agente, y volver', 'Ctrl .'],

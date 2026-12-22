@@ -120,7 +120,7 @@
   const CONTROLES = [
     { id: 'mic-ptt', label: 'Hablar', mode: 'hold', fabrica: { type: 'key', value: 'AltLeft' },
       desc: 'Mantenela apretada y hablá. Dos toques dejan el dictado fijo; Esc lo cancela.' },
-    { id: 'quick-terminal', label: 'Nueva terminal rápida', mode: 'press', fabrica: { type: 'key', value: 'Backslash' },
+    { id: 'quick-terminal', label: 'Nueva terminal', mode: 'press', fabrica: { type: 'key', value: 'Backslash' },
       desc: 'Con Ctrl + esta tecla se abre el selector de terminales.' },
   ];
   const T = (s) => root.JarvisI18n?.t?.(s) ?? s;

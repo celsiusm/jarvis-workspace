@@ -1,9 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════
    JARVIS — Terminal mosaic + card chrome
    Terminals are SCREENS on the desk: the deepest surface of the app under
-   a flush 34 px header of panel slate. A hairline, nothing animated
-   or blurred next to xterm. Status is a 6 px dot / the spinner on the
-   CLI logo, and a static 2 px bar when a card needs you.
+   a flush 32 px header. Everything a card says is in that header: the CLI
+   logo with its state · your name for it · what it is doing · whether it
+   needs you, in words. A hairline, nothing animated or blurred next to xterm.
    The layout engine (terminal-layout.js) positions every card in px;
    this file only paints. Never transition width/height.
 ═══════════════════════════════════════════════════════════════ */
@@ -11,17 +11,14 @@
 :root { --terminal-gap: 8px; }   /* gutter + outer margin, read by terminal-layout.js */
 
 /* ── Grid ──────────────────────────────────────────────────────── */
-.terminals-grid {
-  position: absolute; inset: 0;
-  background: var(--ob-bg-0);
-  overflow: hidden;
-  scrollbar-width: none;
-}
-.terminals-grid::-webkit-scrollbar { display: none; }
-.terminals-grid.oculto { display: none; }
-/* The free engine leaves half a gutter around the cards; the other half goes
+/* The engine leaves half a gutter around every card; the other half goes
    here, so the desk margin equals the space between cards. */
-.terminals-grid.tl-libre { inset: calc(var(--terminal-gap) / 2); overflow: hidden; }
+.terminals-grid {
+  position: absolute; inset: calc(var(--terminal-gap) / 2);
+  overflow: hidden;
+}
+.terminals-grid.oculto { display: none; }
+.terminals-grid.en-foco { inset: 0; }
 
 /* ── Card ──────────────────────────────────────────────────────── */
 .terminal-card {
@@ -40,97 +37,128 @@
 .terminal-card.activa { border-color: var(--ob-accent); z-index: 3; }
 .terminal-card.dragging { z-index: 20; opacity: .94; cursor: grabbing; transition: none; box-shadow: var(--shadow-pop); }
 .terminal-card.resizing { z-index: 20; border-color: var(--ob-line-3); }
+/* Drag to swap: the card it would trade places with is the one that lights up. */
 .terminal-card.swap-target { border-color: var(--ob-accent); }
-.terminals-grid:has(.terminal-card.dragging) .terminal-card:not(.dragging):not(.swap-target) { opacity: .78; }
-.terminals-grid.tl-libre:has(.terminal-card.dragging) .terminal-card:not(.dragging) { opacity: 1; }
-.terminals-grid:has(> .terminal-card.maximizada) > .terminal-card:not(.maximizada) { display: none; }
-.t-nebula { display: none; }   /* legacy node, no longer rendered */
+.terminal-card.swap-target::after { content: ""; position: absolute; inset: 0; z-index: 7; pointer-events: none;
+  background: var(--ob-accent-08); }
+.terminals-grid:has(.tsnap-ghost.tsnap-ghost-on) .terminal-card:not(.dragging) { opacity: .7; }
+/* Foco: one card, edge to edge. Its header is the tab strip above. */
+.terminals-grid.en-foco .terminal-chrome { display: none; }
+.terminals-grid.en-foco > .terminal-card { border-width: 0; border-radius: 0; animation: none; }
 
 /* Flash when another view jumps to this card (JarvisIrATerminal). One shot. */
 .terminal-card.t-destello { animation: t-destello 600ms var(--ease-out) 1; }
 @keyframes t-destello { from { border-color: var(--ob-fg-2); } to { border-color: var(--ob-line-3); } }
 
-/* ── Header: flush bar, 34 px ─────────────────────────────────── */
+/* ── Header: flush bar, 32 px ─────────────────────────────────── */
 .terminal-chrome {
   position: relative; flex: none;
   display: flex; align-items: center; gap: var(--sp-2);
-  height: 34px; padding: 0 var(--sp-1) 0 var(--sp-3);
-  background: var(--ob-bg-1);
+  height: 32px; padding: 0 var(--sp-2) 0 var(--sp-3);
+  --t-sup: var(--ob-bg-1);
+  background: var(--t-sup);
   border-bottom: 1px solid var(--ob-line-1);
-  color: var(--ob-fg-2);
   cursor: grab;
   user-select: none;
 }
 .terminal-card.dragging .terminal-chrome { cursor: grabbing; }
-.terminal-card.activa .terminal-chrome { background: var(--ob-bg-2); }
-.terminal-card.activa .t-name { color: var(--ob-fg-0); }
+.terminal-card.activa .terminal-chrome { --t-sup: var(--ob-bg-2); }
 
 /* Light mode: the header joins the light frame; the body stays graphite
    (CLI dark themes paint truecolor white text — a light canvas would hide
    it; opt-in light canvas: html[data-terminal="clara"], see tokens.css). */
-:root[data-mode="light"] .terminal-chrome { background: var(--ob-bg-2); border-bottom-color: var(--ob-line-1); }
+:root[data-mode="light"] .terminal-chrome { --t-sup: var(--ob-bg-2); }
 :root[data-mode="light"] .terminal-card { border-color: var(--ob-line-2); }
-:root[data-mode="light"] .terminal-card.activa { border-color: var(--ob-accent); }
-:root[data-mode="light"] .terminal-card.activa .terminal-chrome { background: var(--ob-bg-2); }
+:root[data-mode="light"] .terminal-card.activa,
+:root[data-mode="light"] .terminal-card.swap-target { border-color: var(--ob-accent); }
 
-/* CLI logo = identity (its own colors) + state overlay at its bottom-right. */
+/* CLI logo = identity (its own colors) + the state at its bottom-right:
+   spinner working · amber needs you · red error · blue just finished. The
+   words are in .t-aviso and in the logo's tooltip: the color is never alone. */
 .t-logo {
   position: relative; flex: none;
   width: 16px; height: 16px;
   display: inline-grid; place-items: center;
 }
-.t-logo .cli-logo, .t-logo img, .t-logo svg { width: 16px; height: 16px; display: block; }
-.t-estado { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; border-radius: 50%;
-  display: none; box-shadow: 0 0 0 2px var(--ob-bg-1); }
-:root[data-mode="light"] .t-estado,
-.terminal-card.activa .t-estado { box-shadow: 0 0 0 2px var(--ob-bg-2); }
-/* working = the spinner (the only infinite animation) */
-.terminal-card.t-trabajando .t-estado {
-  display: block; background: var(--ob-bg-1);
-  border: 1.5px solid color-mix(in oklch, var(--ob-fg-2) 30%, transparent); border-top-color: var(--ob-fg-1);
+.t-logo img, .t-logo svg { width: 16px; height: 16px; display: block; }
+.t-estado { position: absolute; right: -4px; bottom: -4px; box-sizing: border-box; width: 8px; height: 8px;
+  border-radius: 50%; display: none; box-shadow: 0 0 0 2px var(--t-sup); }
+[data-estado="trabajando"] > .t-logo > .t-estado, [data-estado="trabajando"] > .terminal-chrome .t-estado {
+  display: block; width: 9px; height: 9px; background: var(--t-sup);
+  border: 1.5px solid color-mix(in oklch, var(--ob-fg-2) 30%, transparent); border-top-color: var(--ob-fg-0);
   animation: ob-spin .8s steps(8) infinite;
 }
-:root[data-mode="light"] .terminal-card.t-trabajando .t-estado { background: var(--ob-bg-2); }
-.terminal-card:has(.t-status-error) .t-estado { display: block; background: var(--ob-err); border: 0; animation: none; }
-.terminal-card.con-aura[data-aviso="espera"] .t-estado { display: block; background: var(--ob-work); border: 0; animation: none; }
-.terminal-card.con-aura[data-aviso="fin"] .t-estado { display: block; background: var(--ob-accent); border: 0; animation: none; }
+[data-estado="espera"] > .t-logo > .t-estado, [data-estado="espera"] > .terminal-chrome .t-estado { display: block; background: var(--ob-work); }
+[data-estado="error"] > .t-logo > .t-estado, [data-estado="error"] > .terminal-chrome .t-estado { display: block; background: var(--ob-err); }
+[data-estado="fin"] > .t-logo > .t-estado, [data-estado="fin"] > .terminal-chrome .t-estado { display: block; background: var(--ob-accent); }
 
-/* Needs you / error: a static 2 px bar on top of the header. No breathing. */
-.terminal-card.con-aura[data-aviso="espera"] .terminal-chrome { box-shadow: inset 0 2px 0 var(--ob-work); }
-.terminal-card.con-aura[data-aviso="error"] .terminal-chrome,
-.terminal-card:has(.t-status-error) .terminal-chrome { box-shadow: inset 0 2px 0 var(--ob-err); }
-.terminal-card.con-aura::after { content: none; }
-
-/* Title: the LIVE pane title (what the agent is doing). Not accent. */
+/* Your name for it, and next to it (quieter) what it is doing right now. The
+   detail gives way first, the name last; the logo never. */
 .t-name {
   flex: 0 1 auto; min-width: 0;
   font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui);
-  color: var(--ob-fg-2);
+  color: var(--ob-fg-0);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   cursor: default;
 }
-.t-drag { flex: 1 1 auto; align-self: stretch; min-width: 12px; cursor: grab; }
-.terminal-card.dragging .t-drag { cursor: grabbing; }
-.t-status { display: none; }   /* kept: its class drives the :has() state rules */
+.t-detalle {
+  flex: 0 9999 auto; min-width: 0;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui);
+  color: var(--ob-fg-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: default;
+}
+.t-detalle:empty { display: none; }
+.t-drag { flex: 1 1 0; align-self: stretch; min-width: 0; }
+/* The state in words, only when it is your turn. */
+.t-aviso { flex: none; font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-2); white-space: nowrap; }
+.t-aviso:empty { display: none; }
+[data-estado="espera"] .t-aviso { color: var(--ob-work); }
+[data-estado="error"] .t-aviso { color: var(--ob-err); }
+/* Renaming in place */
+.t-name:has(> input) { flex: 1 1 220px; overflow: visible; }
+.t-name-input {
+  box-sizing: border-box; width: 100%; max-width: 260px; height: 22px; padding: 0 var(--sp-1_5); margin-left: calc(var(--sp-1_5) * -1);
+  border: 1px solid var(--ob-accent); border-radius: var(--radius-xs); outline: none;
+  background: var(--ob-bg-void); color: var(--ob-fg-0); font: 500 var(--text-sm)/1 var(--font-ui);
+}
+.t-name:has(> input) ~ :is(.t-detalle, .t-aviso, .t-acciones) { display: none; }
 
-/* Actions: hidden until the card is hovered or holds focus, then fade in. */
-.t-acciones { flex: none; display: inline-flex; align-items: center; gap: 0;
-  opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
+/* Actions: they lie over the end of the header (so they never take room from the
+   name) and show up with the pointer or the keyboard. */
+.t-acciones { position: absolute; top: 0; bottom: 0; right: 0; display: flex; align-items: center;
+  padding: 0 var(--sp-1) 0 var(--sp-1); background: var(--t-sup);
+  opacity: 0; pointer-events: none; transition: opacity var(--dur-1) var(--ease-out); }
 .terminal-card:hover .t-acciones,
-.terminal-card:focus-within .t-acciones,
-.t-acciones:has(.t-btn-max.activa),
-.t-acciones:has([aria-expanded="true"]) { opacity: 1; }
-.t-btn { cursor: default; }
-.t-btn-max .t-icon-restore { display: none; }
-.t-btn-max.activa .t-icon-max { display: none; }
-.t-btn-max.activa .t-icon-restore { display: inline; }
-.t-btn-close:hover { color: var(--ob-err); background: var(--ob-err-08); }
+.t-acciones:focus-within,
+.t-acciones:has([aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
+.terminal-card.dragging .t-acciones { opacity: 0; }
+.terminals-grid:not(:has(> .terminal-card ~ .terminal-card)) .t-btn-max { display: none; }   /* alone: nothing to bring forward */
+.t-btn-close:hover:not(:disabled), .t-tab__x:hover:not(:disabled) { color: var(--ob-err); background: var(--ob-err-08); }
 
 /* Narrow cards (the engine sets these from the real width) */
 .terminal-card.t-narrow .terminal-chrome { gap: var(--sp-1_5); padding-left: var(--sp-2); }
-/* priority when shrinking: the logo NEVER hides; the name ellipsizes, then goes at < 150px */
-.terminal-card.t-narrow .t-name { min-width: 0; }
-.terminal-card.t-xnarrow .t-name, .terminal-card.t-xnarrow .t-btn-more { display: none; }
+.terminal-card.t-narrow .t-detalle { display: none; }
+.terminal-card.t-xnarrow :is(.t-aviso, [data-act="foco"]) { display: none; }
+
+/* ── The tabs of Foco (terminal-vista.js) ───────────────────────── */
+.t-tabs { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: 36px; padding: 0 var(--sp-2);
+  background: var(--ob-bg-0); border-bottom: 1px solid var(--ob-line-1); user-select: none; }
+.t-tabs[hidden] { display: none; }
+.t-tabs__l { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-0_5); overflow-x: auto; scrollbar-width: none; }
+.t-tabs__l::-webkit-scrollbar { display: none; }
+.t-tabs__f { flex: none; display: flex; align-items: center; }
+.t-tab { position: relative; flex: 0 1 auto; min-width: 84px; max-width: 200px; display: flex; align-items: center; gap: var(--sp-2);
+  height: var(--h-md); padding: 0 var(--sp-2_5, 10px); border-radius: var(--radius-sm); cursor: default; --t-sup: var(--ob-bg-0); }
+.t-tab .t-name { color: var(--ob-fg-2); font-weight: 400; }
+.t-tab:hover { --t-sup: var(--ob-bg-2); background: var(--t-sup); }
+.t-tab:hover .t-name { color: var(--ob-fg-0); }
+.t-tab:has(> .t-aviso) { min-width: 132px; }
+.t-tab[aria-selected="true"] { flex-shrink: 0; min-width: 0; max-width: min(420px, 60%); --t-sup: var(--ob-bg-3); background: var(--t-sup); }
+:root[data-mode="light"] .t-tab[aria-selected="true"] { --t-sup: var(--ob-bg-void); }
+.t-tab[aria-selected="true"] .t-name { color: var(--ob-fg-0); font-weight: 500; }
+.t-tab__x { position: absolute; right: 2px; top: 50%; translate: 0 -50%; background: var(--t-sup); opacity: 0; pointer-events: none; }
+.t-tab:hover .t-tab__x, .t-tab__x:focus-visible { opacity: 1; pointer-events: auto; }
 
 /* ── Body (the xterm canvas) ───────────────────────────────────── */
 .terminal-body {
@@ -154,8 +182,7 @@
 .term-conectando .skeleton:nth-child(2) { width: 70%; }
 .term-conectando .skeleton:nth-child(3) { width: 30%; }
 
-/* Reconnect overlay inside the card */
-/* It sits on the terminal canvas (graphite in BOTH modes; white with «Terminal
+/* Reconnect overlay inside the card. It sits on the terminal canvas (graphite in BOTH modes; white with «Terminal
    clara»): text and lines derive from --ob-term-fg, not the UI's --ob-fg-* —
    in light mode those are dark and the text vanished on graphite. */
 .term-reconnect { position: absolute; inset: 0; z-index: 4;
@@ -193,29 +220,7 @@
 .term-drop__tit { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); }
 .term-drop__hint { font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
 
-/* Right-click menu inside a terminal (terminal-ctxmenu.js) */
-.term-ctxmenu { position: fixed; z-index: var(--z-popover); min-width: 180px; padding: var(--sp-1);
-  display: flex; flex-direction: column; gap: 1px; user-select: none;
-  background: var(--ob-bg-2); border-radius: var(--radius); box-shadow: var(--shadow-pop);
-  animation: ob-pop-in var(--dur-2) var(--ease-out); }
-.term-ctxmenu-item { height: var(--h-md); padding: 0 var(--sp-2); border: 0; border-radius: var(--radius-xs);
-  background: transparent; color: var(--ob-fg-1); font: 400 var(--text-base)/1 var(--font-ui); text-align: left; cursor: default; }
-.term-ctxmenu-item:hover:not(:disabled) { background: var(--ob-bg-3); color: var(--ob-fg-0); }
-.term-ctxmenu-item:disabled { color: var(--ob-fg-4); }
-.term-ctxmenu-sep { margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--ob-line-1); }
-
 /* ── Resize affordances (positioned by the engine) ─────────────── */
-.t-divider { position: absolute; z-index: 6; background: transparent; touch-action: none; }
-.t-divider-v { cursor: ew-resize; }
-.t-divider-h { cursor: ns-resize; }
-.t-divider::before { content: ''; position: absolute; inset: 0; margin: auto; border-radius: 1px;
-  background: var(--ob-line-3); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
-.t-divider-v::before { width: 2px; height: 100%; }
-.t-divider-h::before { height: 2px; width: 100%; }
-.t-divider::after { content: ''; position: absolute; inset: 0; }
-.t-divider-v::after { left: -6px; right: -6px; }
-.t-divider-h::after { top: -6px; bottom: -6px; }
-.t-divider:hover::before, .t-divider:active::before { opacity: 1; }
 .t-edge { position: absolute; z-index: 6; background: transparent; touch-action: none; }
 .t-edge-v { cursor: ew-resize; }
 .t-edge-h { cursor: ns-resize; }
@@ -236,18 +241,9 @@
 }
 .tsnap-bar[hidden] { display: none; }
 .tsnap-bar.tsnap-open { opacity: 1; transform: translateX(-50%); }
-.tsnap-bar .tsnap-aura, .tsnap-bar::after { display: none; }
 .tsnap-hint { flex: none; display: flex; align-items: center; gap: var(--sp-2); align-self: center;
   padding-right: var(--sp-4); border-right: 1px solid var(--ob-line-1); }
-.tsnap-hint svg { width: 14px; height: 14px; color: var(--ob-fg-3); flex: none; }
 .tsnap-hint b { font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-1); white-space: nowrap; }
-.tsnap-count { display: inline-flex; align-items: center; gap: 2px; min-width: 18px; height: 18px; padding: 0 var(--sp-1);
-  border-radius: var(--radius-pill); background: var(--ob-active); color: var(--ob-fg-1);
-  font: 500 var(--text-xs)/1 var(--font-ui); font-variant-numeric: tabular-nums; }
-.tsnap-count em { font-style: normal; min-width: 14px; text-align: center; }
-.tsnap-count button { width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--radius-xs);
-  display: inline-grid; place-items: center; background: none; color: var(--ob-fg-2); font: 500 var(--text-xs)/1 var(--font-ui); cursor: default; }
-.tsnap-count button:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
 .tsnap-rail { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .tsnap-tile { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1_5);
   margin: 0; padding: var(--sp-1_5); border: 0; border-radius: var(--radius); background: transparent;
@@ -256,14 +252,13 @@
 .tsnap-frame { position: relative; width: 84px; height: 52px; border-radius: var(--radius-sm);
   background: var(--ob-bg-1); box-shadow: inset 0 0 0 1px var(--ob-line-2); }
 .tsnap-bar.tsnap-pick .tsnap-frame { width: 92px; height: 58px; }
-.tsnap-frame::after { content: none; }
 .tsnap-zone { position: absolute; }
 .tsnap-zone > i { position: absolute; inset: 2.5px; border-radius: 3px; background: var(--ob-active);
   transition: background var(--dur-1) var(--ease-out); }
 .tsnap-bar.tsnap-pick .tsnap-tile:hover .tsnap-zone > i { background: var(--ob-line-3); }
 .tsnap-tile.hot .tsnap-zone > i { background: transparent; box-shadow: inset 0 0 0 1px var(--ob-line-2); }
 .tsnap-tile.hot .tsnap-zone.on > i { background: var(--ob-accent); box-shadow: none; }
-.tsnap-label { width: 92px; text-align: center; font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3);
+.tsnap-label { width: 108px; text-align: center; font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tsnap-tile.hot .tsnap-label, .tsnap-bar.tsnap-pick .tsnap-tile:hover .tsnap-label { color: var(--ob-fg-0); }
 
@@ -276,11 +271,9 @@
 .tsnap-ghost > i::before { content: ""; position: absolute; inset: 3px; border-radius: var(--radius);
   box-shadow: inset 0 0 0 1px var(--ob-line-3); }
 .tsnap-ghost > i.tg-dest::before { background: var(--ob-accent-08); box-shadow: inset 0 0 0 1px var(--ob-accent); }
-.terminals-grid.tl-libre .terminal-card { transition: opacity var(--dur-2) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
-.terminals-grid.tl-libre:has(.tsnap-ghost.tsnap-ghost-on) .terminal-card:not(.dragging) { opacity: .7; }
 
 @media (prefers-reduced-motion: reduce) {
-  .terminal-card, .terminal-card.t-destello, .term-reconnect, .term-ctxmenu { animation: none; }
-  .terminal-card.t-trabajando .t-estado { animation: none; border-top-color: var(--ob-fg-1); }
+  .terminal-card, .terminal-card.t-destello, .term-reconnect { animation: none; }
+  .t-estado { animation: none !important; }
   .tsnap-bar, .tsnap-ghost { transition: none; }
 }

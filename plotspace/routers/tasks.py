@@ -192,6 +192,7 @@ def armar_agente(row: dict, info: dict, titulo: Optional[str], term: Optional[di
                      for f in (info.get('archivos') or [])[:_TOPE_ARCHIVOS] if f.get('path')],
         'ultimo_evento': ultimo,
         'dev_servers': list(info.get('dev_servers') or []),
+        'segundo_plano': bool(row.get('segundo_plano')),     # not in the grid nor in the sidebar's list
     }
 
 
@@ -247,7 +248,7 @@ def _terminales_todas() -> list:
     finally:
         conn.close()
     campos = ('id', 'project_id', 'nombre', 'tipo_ia', 'fecha_creacion', 'origen', 'tarea',
-              'orquestacion', 'orquestacion_ts', 'proyecto_nombre')
+              'orquestacion', 'orquestacion_ts', 'segundo_plano', 'proyecto_nombre')
     out = []
     for f in filas:
         keys = set(f.keys())

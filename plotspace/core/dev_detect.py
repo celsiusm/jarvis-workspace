@@ -6,16 +6,15 @@ uvicorn, Metro, etc.). Antes de anunciar verifica con un socket que el puerto
 realmente responde — una URL mencionada en texto no dispara nada.
 
 Rastrea VARIOS dev servers por proyecto (un agente puede levantar 3 localhost,
-o varios agentes uno cada uno): cada URL viva se anuncia y el Web Preview la
-abre en su propia pestaña.
+o varios agentes uno cada uno): cada puerto vivo es UNA entrada, con la terminal
+dueña del proceso (no la que solo mencionó la URL).
 
 Eventos WS por el broadcaster del proyecto:
   - dev_server_detectado {url, terminal_id, terminal_nombre}  (uno por URL nueva)
   - dev_server_caido     {url}                                (uno por URL muerta)
 
-El registro lo consulta orchestrator.detener_preview() (url_detectada, el más
-reciente) y servers_detectados() da todas con su terminal. El stop del pill
-descarta una URL puntual vía descartar().
+Lo consume core/servicios.py (el chip y el popover de «Servicios», GET
+/api/projects/{id}/servicios) y su watcher corre al final de cada ciclo.
 """
 
 import asyncio
@@ -31,7 +30,7 @@ from plotspace.core.database import get_db
 from plotspace.core.datadir import ruta_data
 from plotspace.core.events import broadcaster
 from plotspace.core import pane_capture
-from plotspace.core.terminal_backend import backend, TODO_EL_SCROLLBACK
+from plotspace.core.terminal_backend import backend
 
 # Puerto del propio Jarvis: las URLs a este puerto en los panes suelen ser
 # referencias al dashboard (curl a la API, instrucciones de tareas), no un dev
@@ -39,12 +38,12 @@ from plotspace.core.terminal_backend import backend, TODO_EL_SCROLLBACK
 # En modo app el shell lo elige dinámico vía JARVIS_PORT (default histórico 3000).
 # Se resuelve como uvicorn (core/escucha): con `uvicorn --port 5831` y sin
 # JARVIS_PORT, el viejo env-o-3000 dejaba al propio Jarvis anunciado como dev
-# server del proyecto que es su repo (menú de localhost, auto-preview y la
-# allowlist de loopback del Web Preview).
+# server del proyecto que es su repo (Servicios y la allowlist de loopback del
+# navegador).
 from plotspace.core.escucha import puerto_actual as _puerto_actual
 PUERTO_JARVIS = _puerto_actual()
 
-INTERVALO_S = 2   # 4→2s: detecta el dev server (y abre el preview) ~2s antes
+INTERVALO_S = 2
 
 _ANSI_RE = re.compile(r'\x1b\[[0-9;]*[mGKHFJA-Z]')
 
@@ -145,74 +144,6 @@ def _linea_de_login(texto: str, ini: int, fin: int) -> bool:
     return bool(_LOGIN_CONTEXT_RE.search(linea))
 
 
-# ─── Demos servidos por el PROPIO Jarvis (:3000/static/<dir>/…) ────────────────
-# Los agentes muestran mockups/galerías dejando HTML en frontend/<dir>/ y
-# sirviéndolo por Jarvis (WSL no reenvía puertos nuevos a Windows — patrón
-# "demos vía /static"). No son procesos: "viven" mientras sus archivos existan
-# y "cerrarlos" = ocultarlos del menú (JAMÁS se toca el 3000, es Jarvis mismo).
-
-# Carpetas de frontend/ que SON la app ('' = archivos sueltos como index.html).
-_APP_STATIC_DIRS = {'', 'sections', 'shared', 'shell', 'vendor'}
-
-_FRONTEND_DIR = os.path.normpath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'frontend'))
-
-
-def es_demo_jarvis(url: str) -> bool:
-    """¿La URL es un demo servido por el propio Jarvis? = :3000/static/<dir>/…
-    con <dir> fuera de la superficie de la app (sections/shared/shell/vendor)."""
-    try:
-        p = urlparse(url)
-        puerto = p.port      # lazy: la ValueError salta ACÁ, no en urlparse
-    except ValueError:
-        # Un pane que imprime `http://localhost:99999` (el regex acepta hasta 5
-        # dígitos) hacía explotar la detección ENTERA, no solo esa URL.
-        return False
-    if puerto != PUERTO_JARVIS:
-        return False
-    path = p.path or ''
-    if not path.startswith('/static/'):
-        return False
-    resto = path[len('/static/'):]
-    if '/' not in resto:
-        return False   # archivo suelto en la raíz (index.html) = app, no demo
-    return resto.split('/', 1)[0] not in _APP_STATIC_DIRS
-
-
-def extraer_demos_jarvis(texto: str) -> list:
-    """URLs de demos del propio Jarvis presentes en el texto de un pane, más
-    reciente primero (mismo pipeline que extraer_urls_locales, SOLO :3000)."""
-    limpio = _ANSI_RE.sub('', texto or '')
-    urls, vistas = [], set()
-    for m in reversed(list(_URL_LOCAL_RE.finditer(limpio))):
-        url = normalizar_url_local(m.group(0))
-        if not url or url in vistas:
-            continue
-        if not es_demo_jarvis(url):
-            continue
-        vistas.add(url)
-        urls.append(url)
-    return urls
-
-
-def demo_vivo(url: str, base: Optional[str] = None) -> bool:
-    """¿El demo sigue en disco? /static/X → frontend/X (archivo directo, o
-    carpeta con index.html). Un demo 'muere' cuando le borran los archivos.
-    Guard anti-traversal: el path resuelto queda SIEMPRE dentro de frontend/."""
-    base = os.path.normpath(base or _FRONTEND_DIR)
-    try:
-        p = urlparse(url)
-    except ValueError:
-        return False
-    rel = (p.path or '')[len('/static/'):].lstrip('/')
-    destino = os.path.normpath(os.path.join(base, rel))
-    if not destino.startswith(base + os.sep):
-        return False
-    if os.path.isfile(destino):
-        return True
-    return os.path.isfile(os.path.join(destino, 'index.html'))
-
-
 def extraer_urls_locales(texto: str) -> list:
     """URLs de dev servers locales presentes en el texto de un pane, limpias
     de ANSI, normalizadas y deduplicadas — ordenadas de la MÁS RECIENTE
@@ -233,34 +164,6 @@ def extraer_urls_locales(texto: str) -> list:
         vistas.add(url)
         urls.append(url)
     return urls
-
-
-def extraer_candidatos_pane(texto: str) -> list:
-    """Dev servers Y demos del propio Jarvis presentes en el texto de un pane,
-    MEZCLADOS y de la MÁS RECIENTE a la más vieja: [{'url', 'tipo'}]. Mismos
-    filtros que extraer_urls_locales (puertos excluidos, callbacks OAuth,
-    líneas de login) y extraer_demos_jarvis (solo /static/<dir> fuera de la
-    app). Alimenta la búsqueda on-demand del salto del preview, donde importa
-    el MÁS RECIENTE global sin distinguir de entrada server/demo."""
-    limpio = _ANSI_RE.sub('', texto or '')
-    out, vistas = [], set()
-    for m in reversed(list(_URL_LOCAL_RE.finditer(limpio))):
-        url = normalizar_url_local(m.group(0))
-        if not url or url in vistas:
-            continue
-        if es_demo_jarvis(url):
-            vistas.add(url)
-            out.append({'url': url, 'tipo': 'demo'})
-            continue
-        if puerto_excluido(puerto_de(url)):
-            continue
-        if es_callback_oauth(url):
-            continue
-        if _linea_de_login(limpio, m.start(), m.end()):
-            continue
-        vistas.add(url)
-        out.append({'url': url, 'tipo': 'server'})
-    return out
 
 
 # ─── Fuente 2: puertos TCP en LISTEN (ground-truth del SO) ───────────────────
@@ -320,15 +223,13 @@ def proyecto_de_cwd(cwd: Optional[str], proyectos: list) -> Optional[int]:
 
 # ─── Estado del poller ─────────────────────────────────────────────────────────
 
-# project_id → dict {url: {'terminal_id', 'terminal_nombre'}}. VARIOS dev
-# servers por proyecto: un agente puede levantar 3 localhost, o varios agentes
-# uno cada uno → TODOS se rastrean y el Web Preview los abre como pestañas.
-# El orden del dict = orden de detección (la más reciente queda al final).
+# project_id → dict {url: {'terminal_id', 'terminal_nombre'}}, una entrada por
+# PUERTO vivo. El orden del dict = orden de detección.
 _detectados: dict = {}
 
-# project_id → set de URLs que el usuario descartó (✕ del pill): no volver a
-# anunciarlas mientras el server siga vivo. Se limpia cuando el puerto muere,
-# así un server NUEVO en el mismo puerto sí re-anuncia.
+# project_id → set de URLs que la persona cerró: no volver a anunciarlas
+# mientras el server siga vivo. Se limpia cuando el puerto muere, así un server
+# NUEVO en el mismo puerto sí re-anuncia.
 _descartadas: dict = {}
 
 # ── Persistencia del estado (sobrevive reinicios del server) ───────────────────
@@ -337,7 +238,7 @@ _descartadas: dict = {}
 # recupera lo que sigue en el scrollback, pero un agente TUI (claude fullscreen,
 # alt-screen) NO retiene la URL en el history de tmux → irrecuperable. Por eso
 # el estado va a disco (best-effort) y se recarga al boot; el ciclo de liveness
-# purga en segundos lo que ya murió (TCP para servers, disco para demos).
+# purga en segundos lo que ya murió (chequeo TCP).
 _PERSIST_PATH = ruta_data('dev_servers.json')
 _persist_cargado = False
 _persist_ultimo = None   # último JSON escrito — evita reescrituras por tick
@@ -372,7 +273,9 @@ def _cargar_estado() -> None:
     try:
         for pid, urls in (data.get('detectados') or {}).items():
             if isinstance(urls, dict):
-                _detectados.setdefault(int(pid), {}).update(urls)
+                # (entries on Jarvis' own port = the retired «demos»)
+                _detectados.setdefault(int(pid), {}).update(
+                    {u: i for u, i in urls.items() if isinstance(i, dict) and not puerto_excluido(puerto_de(u))})
         for pid, urls in (data.get('descartadas') or {}).items():
             _descartadas.setdefault(int(pid), set()).update(urls)
     except (TypeError, ValueError):
@@ -397,49 +300,34 @@ def puertos_vivos() -> set:
     return puertos
 
 
-def servers_detectados(project_id: int) -> list:
-    """Detalle de cada entrada viva: [{url, terminal_id, terminal_nombre, tipo}],
-    en orden de detección. tipo = 'server' (dev server con proceso) o 'demo'
-    (página servida por el propio Jarvis). Lo consume el menú de localhost."""
+def detectados() -> dict:
+    """{project_id: {url: {terminal_id, terminal_nombre}}} de los servers vivos."""
     _asegurar_cargado()
+    return _detectados
+
+
+def servers_detectados(project_id: int) -> list:
+    """Detalle de cada server vivo: [{url, terminal_id, terminal_nombre}], en
+    orden de detección."""
     return [
         {'url': url, 'terminal_id': info.get('terminal_id'),
-         'terminal_nombre': info.get('terminal_nombre'),
-         'tipo': info.get('tipo') or 'server'}
-        for url, info in _detectados.get(project_id, {}).items()
+         'terminal_nombre': info.get('terminal_nombre')}
+        for url, info in detectados().get(project_id, {}).items()
     ]
 
 
 def terminales_con_server() -> set:
-    """Terminales a las que se les atribuyó un dev server VIVO (no demos): su
-    pantalla muestra el log de pedidos del server, que no es trabajo
-    (agent_watch, B11)."""
-    _asegurar_cargado()
-    return {info.get('terminal_id') for urls in _detectados.values()
-            for info in urls.values()
-            if info.get('terminal_id') and (info.get('tipo') or 'server') == 'server'}
+    """Terminales a las que se les atribuyó un dev server VIVO: su pantalla
+    muestra el log de pedidos del server, que no es trabajo (agent_watch, B11)."""
+    return {info.get('terminal_id') for urls in detectados().values()
+            for info in urls.values() if info.get('terminal_id')}
 
 
-def url_detectada(project_id: int) -> Optional[str]:
-    """URL más reciente del dev server detectado para el proyecto, o None.
-    El pill de la barra es single → muestra el último localhost que apareció."""
-    _asegurar_cargado()
-    urls = _detectados.get(project_id)
-    return next(reversed(urls)) if urls else None
-
-
-def descartar(project_id: int, url: Optional[str] = None) -> Optional[str]:
-    """El usuario cerró/paró un server: dejar de anunciar esa URL (el server
-    del agente puede seguir vivo en su tmux — no es nuestro, no lo matamos).
-    Sin url descarta la más reciente; con url descarta esa específica.
-    Devuelve la URL descartada o None."""
-    _asegurar_cargado()
-    urls = _detectados.get(project_id)
-    if not urls:
-        return None
-    if url is None:
-        url = next(reversed(urls))
-    if url not in urls:
+def descartar(project_id: int, url: str) -> Optional[str]:
+    """La persona cerró ese server: dejar de anunciar esa URL aunque el proceso
+    tarde en morir. Devuelve la URL descartada o None si no estaba."""
+    urls = detectados().get(project_id)
+    if not urls or url not in urls:
         return None
     urls.pop(url, None)
     if not urls:
@@ -474,78 +362,6 @@ async def _capture_pane(terminal_id: int) -> str:
     viejo `-S -120`; las URLs se TCP-chequean antes de anunciar, así que ver un poco más de scrollback
     es inocuo."""
     return await pane_capture.capturar(terminal_id)
-
-
-# ─── Búsqueda ON-DEMAND: el localhost de UNA terminal (salto del preview) ──────
-
-async def _scrollback_completo(terminal_id: int) -> str:
-    """TODO el buffer del pane (el poller solo ve las últimas LINEAS_PANE
-    líneas vía pane_capture) — mismo patrón que el rescate del watchdog."""
-    try:
-        return await backend().capturar_async(terminal_id, TODO_EL_SCROLLBACK)
-    except Exception:   # motor caído / sesión inexistente / timeout
-        return ''
-
-
-def _row_terminal(terminal_id: int) -> Optional[dict]:
-    conn = get_db()
-    try:
-        cursor = conn.cursor()
-        cursor.execute('''
-            SELECT t.nombre AS tnombre, t.project_id AS pid, p.ruta AS ruta
-            FROM terminals t JOIN projects p ON p.id = t.project_id
-            WHERE t.id = ?
-        ''', (terminal_id,))
-        r = cursor.fetchone()
-        return dict(r) if r else None
-    finally:
-        conn.close()
-
-
-async def buscar_url_de_terminal(project_id: int, terminal_id: int) -> Optional[dict]:
-    """El localhost MÁS RECIENTE que levantó ESA terminal (server o demo) —
-    fuente on-demand del salto del Web Preview al maximizar/seleccionar la
-    card del agente.
-
-    1. Snapshot vivo (_detectados) si ya tiene una entrada de esa terminal.
-    2. Si no: escanea el scrollback COMPLETO del pane — el poller solo ve las
-       últimas líneas, así que tras un reinicio del server (estado en memoria)
-       o mucho output la URL ya scrolleó y el snapshot quedó vacío — y valida
-       liveness (TCP para servers, disco para demos). Lo encontrado se
-       registra en _detectados SIN broadcast (la UI la maneja quien pidió el
-       salto; el menú de localhost lo levanta en su próximo fetch).
-    Respeta las URLs descartadas por el usuario (✕). Devuelve {'url', 'tipo'}
-    o None."""
-    _asegurar_cargado()
-    vivos = _detectados.get(project_id) or {}
-    for url in reversed(list(vivos.keys())):
-        info = vivos[url]
-        if info.get('terminal_id') == terminal_id:
-            return {'url': url, 'tipo': info.get('tipo') or 'server'}
-
-    row = await asyncio.to_thread(_row_terminal, terminal_id)
-    if not row or row['pid'] != project_id:
-        return None
-    texto = await _scrollback_completo(terminal_id)
-    if not texto:
-        return None
-    descartadas = _descartadas.get(project_id) or set()
-    for cand in extraer_candidatos_pane(texto):
-        if cand['url'] in descartadas:
-            continue
-        if cand['tipo'] == 'demo':
-            vivo = demo_vivo(cand['url'])
-        else:
-            vivo = await _puerto_vivo(cand['url'])
-        if not vivo:
-            continue
-        _detectados.setdefault(project_id, {})[cand['url']] = {
-            'terminal_id': terminal_id, 'terminal_nombre': row['tnombre'],
-            'tipo': cand['tipo'],
-        }
-        _persistir_estado()
-        return cand
-    return None
 
 
 # ─── Helpers de la fuente 2 (puertos LISTEN) — syscalls, no event loop ──────────
@@ -781,10 +597,13 @@ def _atribuir_puerto(pid: Optional[int], pane_pids: dict, proyectos: list) -> Op
 
 async def poller_dev_servers():
     """Background task: nunca crashea el servidor (patrón STATE.md)."""
+    from plotspace.core import servicios       # lazy: servicios importa este módulo
     while True:
         await asyncio.sleep(INTERVALO_S)
         try:
             await _ciclo()
+            await asyncio.to_thread(_persistir_estado)
+            await servicios.revisar()          # servicios que arrancaron, cayeron o terminaron
         except Exception as e:
             print(f'[dev-detect] Error en ciclo: {e}')
 
@@ -826,6 +645,51 @@ def _puertos_ya_conocidos() -> set:
     return ports
 
 
+def _puertos_del_proyecto(pid: int) -> set:
+    """Puertos rastreados o cerrados a mano de UN proyecto."""
+    return {puerto_de(u) for u in (*_detectados.get(pid, {}), *_descartadas.get(pid, ()))}
+
+
+# (project_id, puerto) → firma del listener: una terminal de este proyecto nombra
+# el server de OTRO. No se re-examina hasta que ese puerto cambie de dueño.
+_ajenos: dict = {}
+
+
+class _Duenos:
+    """De quién es cada puerto, dentro de UN ciclo. Todo perezoso: el recorrido de
+    procesos solo se paga cuando aparece un puerto nuevo (casi nunca)."""
+
+    def __init__(self, rows: list):
+        self._rows = rows
+        self._listeners = self._panes = self._proyectos = None
+
+    async def listeners(self) -> list:
+        if self._listeners is None:
+            self._listeners = await asyncio.to_thread(_ss_listeners)
+        return self._listeners
+
+    async def de_pid(self, pid: Optional[int]) -> Optional[dict]:
+        if self._panes is None:
+            self._panes = await asyncio.to_thread(_pane_pids_por_terminal, self._rows)
+            self._proyectos = await asyncio.to_thread(_proyectos_rows)
+        return _atribuir_puerto(pid, self._panes, self._proyectos)
+
+    async def de(self, port: Optional[int]) -> Optional[dict]:
+        for lst in await self.listeners():
+            if lst['port'] == port:
+                info = await self.de_pid(lst['pid'])
+                if info:
+                    return info
+        return None
+
+
+async def _anunciar(pid: int, url: str, de_quien: dict, firma, como: str) -> None:
+    info = {'terminal_id': de_quien['terminal_id'], 'terminal_nombre': de_quien['terminal_nombre']}
+    _detectados.setdefault(pid, {})[url] = {**info, 'firma': firma}
+    await broadcaster.broadcast(pid, {'type': 'dev_server_detectado', 'url': url, **info})
+    print(f'[dev-detect] {url} detectado {como} (proyecto {pid})')
+
+
 async def _ciclo():
     _asegurar_cargado()
     # DB síncrona fuera del event loop (to_thread) — ver nota en agent_watch._ciclo.
@@ -835,7 +699,7 @@ async def _ciclo():
     listen_ports = set(firmas)
 
     # 1. Liveness POR URL: cada dev server rastreado se chequea. Si su puerto
-    #    murió, se limpia y se avisa (la pestaña del preview queda — no la
+    #    murió, se limpia y se avisa (la pestaña del navegador queda — no la
     #    cerramos sola). Al morir se saca de descartadas: un server NUEVO en el
     #    mismo puerto vuelve a anunciarse.
     # Liveness EN PARALELO: antes era un await secuencial por URL → con K dev
@@ -846,15 +710,15 @@ async def _ciclo():
     pares = [(pid, url) for pid in list(_detectados.keys())
              for url in list(_detectados[pid].keys())]
 
-    async def _sigue_vivo(pid, url):
-        # Un demo del propio Jarvis vive mientras existan sus archivos (el
-        # puerto 3000 siempre responde — chequearlo no diría nada).
-        info = _detectados.get(pid, {}).get(url) or {}
-        if info.get('tipo') == 'demo':
-            return await asyncio.to_thread(demo_vivo, url)
+    async def _sigue(pid, url):
+        # Otro proceso tomó ese puerto (un reinicio, un server ajeno): la entrada
+        # vieja ya no dice de quién es — se cae y se vuelve a detectar abajo.
+        info = _detectados[pid][url]
+        if 'firma' in info and info['firma'] != firmas.get(puerto_de(url)):
+            return False
         return await _puerto_vivo(url)
 
-    vivos = await asyncio.gather(*[_sigue_vivo(pid, url) for pid, url in pares])
+    vivos = await asyncio.gather(*[_sigue(pid, url) for pid, url in pares])
     for (pid, url), vivo in zip(pares, vivos):
         if vivo:
             continue
@@ -876,66 +740,37 @@ async def _ciclo():
     #     de un server nuevo en ese mismo puerto. Acá lo resolvemos con el set de
     #     puertos vivos (barato, ya lo tenemos).
     for pid in list(_descartadas.keys()):
-        # Demos descartados: siguen bloqueados mientras sus archivos existan
-        # (el pane los sigue mostrando); si los borran, se libera el re-anuncio.
-        vivas = {u for u in _descartadas[pid]
-                 if (demo_vivo(u) if es_demo_jarvis(u) else puerto_de(u) in listen_ports)}
+        vivas = {u for u in _descartadas[pid] if puerto_de(u) in listen_ports}
         if vivas:
             _descartadas[pid] = vivas
         else:
             _descartadas.pop(pid, None)
 
-    # 2. Buscar servers NUEVOS en TODAS las terminales activas (no cortamos al
-    #    primero: un pane puede imprimir varios localhost y un proyecto puede
-    #    tener varias terminales sirviendo). Cada URL viva y no rastreada se
-    #    anuncia → el Web Preview la abre en su propia pestaña.
+    # 2. Buscar servers NUEVOS en el texto de TODAS las terminales activas (no
+    #    cortamos al primero: un pane puede imprimir varios localhost). Una
+    #    entrada por puerto; la dueña es la terminal cuyo proceso lo escucha —
+    #    un agente que solo NOMBRA la URL de un server ajeno no se lo queda.
+    duenos = _Duenos(rows)
     for row in rows:
         pid = row['pid']
         texto = await _capture_pane(row['tid'])
         if not texto:
             continue
-        # Demos del propio Jarvis (:3000/static/<dir>/…): un agente dejó un
-        # mockup para que el usuario lo vea y elija. tipo='demo' → el ✕ del
-        # menú solo los oculta, nunca toca el proceso del 3000.
-        for url in reversed(extraer_demos_jarvis(texto)):
-            if url in _detectados.get(pid, {}):
+        for url in reversed(extraer_urls_locales(texto)):   # de la más vieja a la más nueva
+            port = puerto_de(url)
+            if port in _puertos_del_proyecto(pid):
                 continue
-            if url in _descartadas.get(pid, set()):
-                continue
-            if not await asyncio.to_thread(demo_vivo, url):
-                continue
-            _detectados.setdefault(pid, {})[url] = {
-                'terminal_id': row['tid'], 'terminal_nombre': row['tnombre'],
-                'tipo': 'demo',
-            }
-            await broadcaster.broadcast(pid, {
-                'type': 'dev_server_detectado',
-                'url': url,
-                'terminal_id': row['tid'],
-                'terminal_nombre': row['tnombre'],
-                'tipo': 'demo',
-            })
-            print(f"[dev-detect] demo {url} detectado en terminal {row['tid']} (proyecto {pid})")
-        # extraer_urls_locales viene más-reciente-primero; anunciamos de la más
-        # vieja a la más nueva para que la pestaña recién abierta (la más
-        # reciente) quede activa en el preview.
-        for url in reversed(extraer_urls_locales(texto)):
-            if url in _detectados.get(pid, {}):
-                continue
-            if url in _descartadas.get(pid, set()):
+            if _ajenos.get((pid, port), object()) == firmas.get(port):
                 continue
             if not await _puerto_vivo(url):
                 continue
-            _detectados.setdefault(pid, {})[url] = {
-                'terminal_id': row['tid'], 'terminal_nombre': row['tnombre'],
-            }
-            await broadcaster.broadcast(pid, {
-                'type': 'dev_server_detectado',
-                'url': url,
-                'terminal_id': row['tid'],
-                'terminal_nombre': row['tnombre'],
-            })
-            print(f"[dev-detect] {url} detectado en terminal {row['tid']} (proyecto {pid})")
+            info = await duenos.de(port)
+            if info and info['project_id'] != pid:
+                _ajenos[(pid, port)] = firmas.get(port)
+                continue
+            de_quien = info if info and info['terminal_id'] else {
+                'terminal_id': row['tid'], 'terminal_nombre': row['tnombre']}
+            await _anunciar(pid, url, de_quien, firmas.get(port), 'en una terminal')
 
     # 3. Dev servers que NO imprimieron su URL en un pane rastreado (se
     #    levantaron detached/background: huérfanos bajo /init, subprocesos del
@@ -953,11 +788,8 @@ async def _ciclo():
     # escaneo de procesos cada 2 s.
     for port in candidatos:
         rechazar(port, firmas.get(port), ahora)
-    proyectos = await asyncio.to_thread(_proyectos_rows)
-    listeners = await asyncio.to_thread(_ss_listeners)
-    pane_pids = await asyncio.to_thread(_pane_pids_por_terminal, rows)
     yo = os.getpid()
-    for lst in listeners:
+    for lst in await duenos.listeners():
         port = lst['port']
         if port not in candidatos:
             continue
@@ -965,30 +797,16 @@ async def _ciclo():
             continue   # el propio Jarvis (sea cual sea su puerto) nunca es un dev server
         if _proceso_es_login_cli(lst['pid']):
             continue   # callback efímero de un login OAuth (gemini/codex), no un dev server
-        info = _atribuir_puerto(lst['pid'], pane_pids, proyectos)
+        info = await duenos.de_pid(lst['pid'])
         if not info:
             continue   # sin proyecto (resolver DNS, listener del sistema) → fuera
         pid = info['project_id']
-        if puerto_excluido(port):
+        # Un puerto = una entrada (el texto pudo registrar la misma URL con path).
+        if puerto_excluido(port) or port in _puertos_del_proyecto(pid):
             continue
         url = f'http://localhost:{port}'
-        # dedup por puerto dentro del proyecto: el pane-scan pudo registrar la
-        # misma URL con path (http://localhost:5173/app) — no duplicar.
-        if any(puerto_de(u) == port for u in _detectados.get(pid, {})):
-            continue
-        if url in _descartadas.get(pid, set()):
-            continue
         if not await _puerto_vivo(url):
             continue
         _rechazados.pop(port, None)          # anunciado: ahora es "conocido"
-        _detectados.setdefault(pid, {})[url] = {
-            'terminal_id': info['terminal_id'], 'terminal_nombre': info['terminal_nombre'],
-        }
-        await broadcaster.broadcast(pid, {
-            'type': 'dev_server_detectado',
-            'url': url,
-            'terminal_id': info['terminal_id'],
-            'terminal_nombre': info['terminal_nombre'],
-        })
-        print(f"[dev-detect] {url} detectado por puerto LISTEN "
-              f"(pid {lst['pid']}, proyecto {pid})")
+        await _anunciar(pid, url, info, firmas.get(port),
+                        f"por puerto LISTEN (pid {lst['pid']})")

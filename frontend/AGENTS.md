@@ -40,7 +40,7 @@ frontend/
     ├── orchestrator/   # the Jarvis chat — dock tab «jarvis» (orchestrator.js + .css)
     ├── settings/       # ⚙ full-screen page (Voz · Teclado · Apariencia · Cuentas y uso · Modelos · Computadora · Extensiones · Memoria)
     ├── memory/         # Memoria — rendered INSIDE Settings (no overlay)
-    └── review/ browser/ preview/   # Review · Web Preview · its «Live localhost» menu
+    └── review/ browser/ servicios/ # Review · Web Preview (one page at a time) · «Servicios» (run the project, top bar)
 ```
 
 ## Polling budget (an idle visible tab ≈ 23 requests/min)

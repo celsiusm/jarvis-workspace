@@ -3,7 +3,7 @@
 
    Drawn with WebAudio (no files, no network). On/off is localStorage
    `jarvis.sonidoTareas` ('off' = silent) and the volume
-   `jarvis.sonidoTareas.vol` (5–100 %), both in ⚙ → Voz.
+   `jarvis.sonidoTareas.vol` (5–100 %), both in ⚙ → Avisos.
 
      JarvisSonido.evento('TASK_DONE')     an agent's event, if sound is on
      JarvisSonido.termino(terminalId)     «finished», once per terminal

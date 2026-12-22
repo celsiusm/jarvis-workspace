@@ -193,6 +193,7 @@
       ['Ir a un archivo…', 'file', 'Ctrl Shift P', () => setTimeout(() => abrir('/'), 0), 'buscar archivo open file', hay],
       ['Abrir archivos y editor', 'edit', 'Ctrl E', async () => { await enProyecto(); global.JarvisAbrirEditor?.(); }, 'código code editor files', hay],
       ['Ver la Bandeja', 'message', '', () => global.JarvisSidebar?.abrir?.(), 'avisos preguntas pendientes inbox'],
+      [global.JarvisVista?.enFoco?.() ? 'Ver todas las terminales' : 'Ver una terminal en grande', 'maximize', 'Ctrl Shift F', async () => { await enProyecto(); global.JarvisVista?.alternar?.(); }, 'mosaico foco maximizar pantalla completa focus', hay && !!global.JarvisVista],
       ['Elegir la disposición de las terminales', SVG.grilla, '', async () => { await enProyecto(); T?.abrirDisposicion?.(document.getElementById('jw-layout-btn')); }, 'layout mosaico columnas grilla tamaño', hay && !!T?.abrirDisposicion],
       ['Reacomodar las terminales', 'refresh', '', async () => { await enProyecto(); global.JarvisDisposicion?.redistribuir?.(); }, 'redistribuir ordenar layout reset', hay && !!global.JarvisDisposicion],
       ['Ir del proyecto al último agente, y volver', SVG.toggle, 'Ctrl .', () => S?.alternar?.(), 'cambiar vista switch'],

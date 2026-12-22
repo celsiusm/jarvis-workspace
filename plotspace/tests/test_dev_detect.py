@@ -260,7 +260,6 @@ def _reset_estado():
 
 def test_estado_vacio():
     _reset_estado()
-    assert dd.url_detectada(1) is None
     assert _urls(1) == []
 
 
@@ -272,8 +271,6 @@ def test_varios_servers_por_proyecto():
     }
     # servers_detectados devuelve TODAS, en orden de detección
     assert _urls(1) == ['http://localhost:5173/', 'http://localhost:8000/']
-    # url_detectada (el pill es single) = la más reciente (la última insertada)
-    assert dd.url_detectada(1) == 'http://localhost:8000/'
 
 
 def test_descartar_una_especifica():
@@ -288,27 +285,15 @@ def test_descartar_una_especifica():
     assert 'http://localhost:5173/' in dd._descartadas.get(1, set())
 
 
-def test_descartar_sin_url_saca_la_mas_reciente():
-    _reset_estado()
-    dd._detectados[1] = {
-        'http://localhost:5173/': {'terminal_id': 1, 'terminal_nombre': 'A'},
-        'http://localhost:8000/': {'terminal_id': 1, 'terminal_nombre': 'A'},
-    }
-    assert dd.descartar(1) == 'http://localhost:8000/'
-    assert _urls(1) == ['http://localhost:5173/']
-
-
 def test_descartar_ultima_limpia_el_proyecto():
     _reset_estado()
     dd._detectados[1] = {'http://localhost:5173/': {'terminal_id': 1, 'terminal_nombre': 'A'}}
     assert dd.descartar(1, 'http://localhost:5173/') == 'http://localhost:5173/'
     assert 1 not in dd._detectados
-    assert dd.url_detectada(1) is None
 
 
 def test_descartar_proyecto_sin_nada():
     _reset_estado()
-    assert dd.descartar(1) is None
     assert dd.descartar(1, 'http://localhost:9999/') is None
 
 
@@ -319,8 +304,8 @@ def test_servers_detectados_detalle():
         'http://localhost:8000/': {'terminal_id': 11, 'terminal_nombre': 'API'},
     }
     assert dd.servers_detectados(1) == [
-        {'url': 'http://localhost:5173/', 'terminal_id': 10, 'terminal_nombre': 'Front', 'tipo': 'server'},
-        {'url': 'http://localhost:8000/', 'terminal_id': 11, 'terminal_nombre': 'API', 'tipo': 'server'},
+        {'url': 'http://localhost:5173/', 'terminal_id': 10, 'terminal_nombre': 'Front'},
+        {'url': 'http://localhost:8000/', 'terminal_id': 11, 'terminal_nombre': 'API'},
     ]
     assert dd.servers_detectados(2) == []
 
@@ -400,229 +385,6 @@ def test_puertos_ya_conocidos():
     assert dd._puertos_ya_conocidos() == set()
 
 
-# ─── Demos servidos por el PROPIO Jarvis (:3000/static/<dir>/…) ────────────────
-
-def test_es_demo_jarvis_solo_static_no_app():
-    from plotspace.core.dev_detect import es_demo_jarvis
-    # Demos reales: carpetas bajo /static que NO son de la app
-    assert es_demo_jarvis('http://localhost:3000/static/wb-redesigns/index.html')
-    assert es_demo_jarvis('http://localhost:3000/static/sidebar-redesign/v2.html')
-    assert es_demo_jarvis('http://localhost:3000/static/demo-landing/')
-    # Superficie de la app: NO son demos
-    assert not es_demo_jarvis('http://localhost:3000/static/shared/base.css')
-    assert not es_demo_jarvis('http://localhost:3000/static/sections/preview/preview.js')
-    assert not es_demo_jarvis('http://localhost:3000/static/shell/workspace.html')
-    assert not es_demo_jarvis('http://localhost:3000/static/vendor/xterm/xterm.js')
-    assert not es_demo_jarvis('http://localhost:3000/static/index.html')
-    # Fuera de /static o fuera del 3000: no
-    assert not es_demo_jarvis('http://localhost:3000/api/projects')
-    assert not es_demo_jarvis('http://localhost:3000/workspace?id=1')
-    assert not es_demo_jarvis('http://localhost:3000')
-    assert not es_demo_jarvis('http://localhost:5173/static/demo/')
-    assert not es_demo_jarvis('basura')
-
-
-def test_extraer_demos_jarvis_del_pane():
-    from plotspace.core.dev_detect import extraer_demos_jarvis
-    texto = (
-        'Servido el mockup en http://localhost:3000/static/wb-redesigns/index.html\n'
-        'la API está en http://localhost:3000/api/health\n'
-        'dev server: http://localhost:5173\n'
-        'otra galería: http://localhost:3000/static/strip-redesigns/index.html.\n'
-    )
-    # Solo los demos del 3000, más reciente primero, sin la puntuación final
-    assert extraer_demos_jarvis(texto) == [
-        'http://localhost:3000/static/strip-redesigns/index.html',
-        'http://localhost:3000/static/wb-redesigns/index.html',
-    ]
-    assert extraer_demos_jarvis('') == []
-
-
-def test_extraer_urls_locales_sigue_excluyendo_3000():
-    # Los demos NO se cuelan en la lista de dev servers (pipeline aparte).
-    texto = 'http://localhost:3000/static/wb-redesigns/index.html y http://localhost:5173'
-    assert extraer_urls_locales(texto) == ['http://localhost:5173']
-
-
-def test_demo_vivo_por_disco(tmp_path):
-    from plotspace.core.dev_detect import demo_vivo
-    base = str(tmp_path)
-    (tmp_path / 'galeria').mkdir()
-    (tmp_path / 'galeria' / 'index.html').write_text('<h1>demo</h1>')
-    # archivo directo
-    assert demo_vivo('http://localhost:3000/static/galeria/index.html', base=base)
-    # URL de carpeta (con y sin barra) → vale por su index.html
-    assert demo_vivo('http://localhost:3000/static/galeria/', base=base)
-    assert demo_vivo('http://localhost:3000/static/galeria', base=base)
-    # query string no molesta
-    assert demo_vivo('http://localhost:3000/static/galeria/index.html?v=3', base=base)
-    # borrado → muerto
-    assert not demo_vivo('http://localhost:3000/static/no-existe/index.html', base=base)
-    # traversal NUNCA sale de frontend/
-    assert not demo_vivo('http://localhost:3000/static/../../../etc/passwd', base=base)
-
-
-def test_servers_detectados_expone_tipo():
-    _reset_estado()
-    dd._detectados[7] = {
-        'http://localhost:5173': {'terminal_id': 1, 'terminal_nombre': 'A'},
-        'http://localhost:3000/static/wb-redesigns/index.html':
-            {'terminal_id': 2, 'terminal_nombre': 'B', 'tipo': 'demo'},
-    }
-    tipos = {s['url']: s['tipo'] for s in dd.servers_detectados(7)}
-    assert tipos['http://localhost:5173'] == 'server'
-    assert tipos['http://localhost:3000/static/wb-redesigns/index.html'] == 'demo'
-    _reset_estado()
-
-
-def test_ciclo_anuncia_y_oculta_demo(monkeypatch, tmp_path):
-    """Integración del poller con el pipeline de demos: anuncia con tipo=demo,
-    el descarte lo oculta mientras el archivo exista, y borrar el archivo
-    libera el descarte (un demo nuevo en la misma URL vuelve a anunciarse)."""
-    import asyncio
-
-    _reset_estado()
-    (tmp_path / 'mockup').mkdir()
-    (tmp_path / 'mockup' / 'index.html').write_text('<h1>v1</h1>')
-    url = 'http://localhost:3000/static/mockup/index.html'
-
-    monkeypatch.setattr(dd, '_FRONTEND_DIR', str(tmp_path))
-    monkeypatch.setattr(dd, '_rows_activas',
-                        lambda: [{'tid': 5, 'tnombre': 'Diseño', 'pid': 9, 'ruta': '/x'}])
-    monkeypatch.setattr(dd, '_listen_firmas', lambda: {})
-
-    async def _cap(tid):
-        return f'mirá el mockup en {url}'
-    monkeypatch.setattr(dd, '_capture_pane', _cap)
-
-    eventos = []
-
-    async def _bc(pid, msg):
-        eventos.append((pid, msg))
-    monkeypatch.setattr(dd.broadcaster, 'broadcast', _bc)
-
-    # 1. Aparece en el pane → se anuncia como demo
-    asyncio.run(dd._ciclo())
-    assert dd.servers_detectados(9) == [{
-        'url': url, 'terminal_id': 5, 'terminal_nombre': 'Diseño', 'tipo': 'demo'}]
-    assert eventos and eventos[0][1]['type'] == 'dev_server_detectado'
-    assert eventos[0][1]['tipo'] == 'demo'
-
-    # 2. El usuario lo oculta (✕): no se re-anuncia aunque el pane lo siga mostrando
-    dd.descartar(9, url)
-    eventos.clear()
-    asyncio.run(dd._ciclo())
-    assert dd.servers_detectados(9) == []
-    assert eventos == []
-
-    # 3. Borran los archivos del demo → el descarte se libera; un demo NUEVO
-    #    en la misma URL vuelve a anunciarse cuando reaparece en disco
-    (tmp_path / 'mockup' / 'index.html').unlink()
-    asyncio.run(dd._ciclo())
-    (tmp_path / 'mockup' / 'index.html').write_text('<h1>v2</h1>')
-    asyncio.run(dd._ciclo())
-    assert dd.servers_detectados(9) and dd.servers_detectados(9)[0]['tipo'] == 'demo'
-
-    # 4. Y si el demo desaparece de disco estando anunciado → dev_server_caido
-    eventos.clear()
-    (tmp_path / 'mockup' / 'index.html').unlink()
-    asyncio.run(dd._ciclo())
-    assert dd.servers_detectados(9) == []
-    assert any(m['type'] == 'dev_server_caido' for _, m in eventos)
-    _reset_estado()
-
-
-# ─── extraer_candidatos_pane + buscar_url_de_terminal (salto del preview) ──────
-
-def test_candidatos_mezcla_servers_y_demos_mas_reciente_primero():
-    texto = (
-        'vite corriendo en http://localhost:5173\n'
-        'y después el mockup: http://localhost:3000/static/mockup/index.html\n'
-    )
-    assert dd.extraer_candidatos_pane(texto) == [
-        {'url': 'http://localhost:3000/static/mockup/index.html', 'tipo': 'demo'},
-        {'url': 'http://localhost:5173', 'tipo': 'server'},
-    ]
-
-
-def test_candidatos_excluye_app_jarvis_y_oauth():
-    texto = (
-        'workspace: http://localhost:3000/workspace?id=7\n'
-        'Starting local login server on http://localhost:1455/auth/callback\n'
-    )
-    assert dd.extraer_candidatos_pane(texto) == []
-
-
-def test_buscar_url_de_terminal_snapshot():
-    """Con snapshot vivo devuelve el MÁS RECIENTE de ESA terminal, sin tmux."""
-    import asyncio
-    _reset_estado()
-    dd._detectados[9] = {
-        'http://localhost:5173': {'terminal_id': 4, 'terminal_nombre': 'A'},
-        'http://localhost:8000': {'terminal_id': 5, 'terminal_nombre': 'B'},
-        'http://localhost:8100': {'terminal_id': 5, 'terminal_nombre': 'B'},
-    }
-    r = asyncio.run(dd.buscar_url_de_terminal(9, 5))
-    assert r == {'url': 'http://localhost:8100', 'tipo': 'server'}
-    _reset_estado()
-
-
-def test_buscar_url_de_terminal_escanea_scrollback(monkeypatch, tmp_path):
-    """Sin snapshot (server reiniciado / URL scrolleada fuera de la ventana del
-    poller): escanea el scrollback COMPLETO, salta lo muerto, devuelve lo vivo
-    y lo re-registra en _detectados para el menú y el próximo salto."""
-    import asyncio
-    _reset_estado()
-    (tmp_path / 'mockup').mkdir()
-    (tmp_path / 'mockup' / 'index.html').write_text('<h1>demo</h1>')
-    demo = 'http://localhost:3000/static/mockup/'   # como la imprime el agente (sin index.html)
-
-    monkeypatch.setattr(dd, '_FRONTEND_DIR', str(tmp_path))
-    monkeypatch.setattr(dd, '_row_terminal',
-                        lambda tid: {'tnombre': 'Diseño', 'pid': 9, 'ruta': '/x'})
-
-    async def _scroll(tid):
-        return (f'mockup listo: {demo}\n'
-                f'y un server que ya murió: http://localhost:5199\n')
-    monkeypatch.setattr(dd, '_scrollback_completo', _scroll)
-
-    async def _muerto(url, timeout=0.6):
-        return False
-    monkeypatch.setattr(dd, '_puerto_vivo', _muerto)
-
-    r = asyncio.run(dd.buscar_url_de_terminal(9, 5))
-    assert r == {'url': demo, 'tipo': 'demo'}
-    assert dd.servers_detectados(9) == [{
-        'url': demo, 'terminal_id': 5, 'terminal_nombre': 'Diseño', 'tipo': 'demo'}]
-    _reset_estado()
-
-
-def test_buscar_url_de_terminal_respeta_descartadas_y_proyecto(monkeypatch, tmp_path):
-    import asyncio
-    _reset_estado()
-    (tmp_path / 'mockup').mkdir()
-    (tmp_path / 'mockup' / 'index.html').write_text('x')
-    demo = 'http://localhost:3000/static/mockup/'
-
-    monkeypatch.setattr(dd, '_FRONTEND_DIR', str(tmp_path))
-
-    async def _scroll(tid):
-        return f'demo: {demo}\n'
-    monkeypatch.setattr(dd, '_scrollback_completo', _scroll)
-
-    # La terminal es de OTRO proyecto → None (no se cruza atribución)
-    monkeypatch.setattr(dd, '_row_terminal',
-                        lambda tid: {'tnombre': 'X', 'pid': 8, 'ruta': '/x'})
-    assert asyncio.run(dd.buscar_url_de_terminal(9, 5)) is None
-
-    # El usuario ya descartó esa URL (✕) → no se la re-imponemos
-    monkeypatch.setattr(dd, '_row_terminal',
-                        lambda tid: {'tnombre': 'X', 'pid': 9, 'ruta': '/x'})
-    dd._descartadas[9] = {demo}
-    assert asyncio.run(dd.buscar_url_de_terminal(9, 5)) is None
-    _reset_estado()
-
-
 def test_persistencia_sobrevive_reinicio(monkeypatch, tmp_path):
     """Un reinicio del server (update in-app) NO pierde la atribución
     server→terminal: el estado va a disco y se recarga al boot (el ciclo de
@@ -632,8 +394,9 @@ def test_persistencia_sobrevive_reinicio(monkeypatch, tmp_path):
     monkeypatch.setattr(dd, '_PERSIST_PATH', str(tmp_path / 'dev_servers.json'))
     monkeypatch.setattr(dd, '_persist_ultimo', None)
     dd._detectados[9] = {
-        'http://localhost:5173': {'terminal_id': 5, 'terminal_nombre': 'A', 'tipo': 'server'},
-        'http://localhost:3000/static/mockup/': {'terminal_id': 6, 'terminal_nombre': 'B', 'tipo': 'demo'},
+        'http://localhost:5173': {'terminal_id': 5, 'terminal_nombre': 'A'},
+        # an old install may still have a «demo» served by Jarvis itself: it is dropped
+        f'http://localhost:{dd.PUERTO_JARVIS}/static/mockup/': {'terminal_id': 6, 'terminal_nombre': 'B', 'tipo': 'demo'},
     }
     dd._descartadas[9] = {'http://localhost:8000'}
     dd._persistir_estado()
@@ -641,8 +404,7 @@ def test_persistencia_sobrevive_reinicio(monkeypatch, tmp_path):
     _reset_estado()           # "reinicio": estado en memoria perdido
     dd._cargar_estado()
     urls = [s['url'] for s in dd.servers_detectados(9)]
-    assert urls == ['http://localhost:5173', 'http://localhost:3000/static/mockup/']
-    assert dd.servers_detectados(9)[1]['tipo'] == 'demo'
+    assert urls == ['http://localhost:5173']
     assert 'http://localhost:8000' in dd._descartadas[9]
 
     # archivo corrupto/ausente: carga silenciosa sin romper
@@ -801,8 +563,69 @@ def test_terminales_con_server_solo_servers_vivos():
     """Lo usa agent_watch (B11): el log de pedidos de un dev server no es trabajo."""
     _reset_estado()
     dd._detectados[1] = {'http://localhost:5173/': {'terminal_id': 10, 'terminal_nombre': 'A'},
-                         'http://localhost:3000/static/demo/': {'terminal_id': 11,
-                                                                'terminal_nombre': 'B',
-                                                                'tipo': 'demo'}}
+                         'http://localhost:8000/': {'terminal_id': None, 'terminal_nombre': None}}
     assert dd.terminales_con_server() == {10}
+    _reset_estado()
+
+
+# ─── Whose server is it: the process decides, not who prints the URL ───────────
+
+def _ciclo_con(monkeypatch, rows, panes, listeners, atribuir, firmas):
+    import asyncio
+    eventos = []
+
+    async def _cap(tid):
+        return panes.get(tid, '')
+
+    async def _vivo(url, timeout=0.6):
+        return dd.puerto_de(url) in firmas
+
+    async def _bc(pid, msg):
+        eventos.append((pid, msg['type'], msg['url']))
+    monkeypatch.setattr(dd, '_rows_activas', lambda: rows)
+    monkeypatch.setattr(dd, '_proyectos_rows', lambda: [])
+    monkeypatch.setattr(dd, '_listen_firmas', lambda: dict(firmas))
+    monkeypatch.setattr(dd, '_ss_listeners', lambda: listeners)
+    monkeypatch.setattr(dd, '_pane_pids_por_terminal', lambda r: {})
+    monkeypatch.setattr(dd, '_proceso_es_login_cli', lambda pid: False)
+    monkeypatch.setattr(dd, '_atribuir_puerto', lambda pid, panes_, proy: atribuir.get(pid))
+    monkeypatch.setattr(dd, '_capture_pane', _cap)
+    monkeypatch.setattr(dd, '_puerto_vivo', _vivo)
+    monkeypatch.setattr(dd.broadcaster, 'broadcast', _bc)
+    asyncio.run(dd._ciclo())
+    return eventos
+
+
+def test_the_owner_of_the_process_wins_over_whoever_prints_the_url(monkeypatch):
+    _reset_estado()
+    dd._ajenos.clear()
+    rows = [{'tid': 1, 'tnombre': 'Agente', 'pid': 7, 'ruta': '/p'},
+            {'tid': 2, 'tnombre': 'Servidor', 'pid': 7, 'ruta': '/p'}]
+    # the agent mentions the URL of the server that terminal 2 runs (and prints with a path)
+    panes = {1: 'mirá http://localhost:5173/productos', 2: 'Local: http://localhost:5173/app/'}
+    dueno = {'project_id': 7, 'terminal_id': 2, 'terminal_nombre': 'Servidor'}
+    ev = _ciclo_con(monkeypatch, rows, panes, [{'port': 5173, 'pid': 50}], {50: dueno}, {5173: 'i1'})
+    assert [(s['terminal_id']) for s in dd.servers_detectados(7)] == [2]      # one row per port
+    assert [t for _p, t, _u in ev] == ['dev_server_detectado']
+    # the same port with a new process (a restart): announced again, never twice
+    ev = _ciclo_con(monkeypatch, rows, panes, [{'port': 5173, 'pid': 51}], {51: dueno}, {5173: 'i2'})
+    assert [t for _p, t, _u in ev] == ['dev_server_caido', 'dev_server_detectado']
+    assert len(dd.servers_detectados(7)) == 1
+    _reset_estado()
+
+
+def test_a_url_of_another_projects_server_is_not_adopted(monkeypatch):
+    _reset_estado()
+    dd._ajenos.clear()
+    rows = [{'tid': 1, 'tnombre': 'Agente', 'pid': 7, 'ruta': '/p'}]
+    otro = {'project_id': 8, 'terminal_id': None, 'terminal_nombre': None}
+    panes, listeners = {1: 'api: http://localhost:4000'}, [{'port': 4000, 'pid': 60}]
+    for _ in range(3):
+        _ciclo_con(monkeypatch, rows, panes, listeners, {60: otro}, {4000: 'i1'})
+        assert dd.servers_detectados(7) == []
+        assert [s['url'] for s in dd.servers_detectados(8)] == ['http://localhost:4000']
+    # and it is examined once, not on every tick
+    monkeypatch.setattr(dd, '_ss_listeners', lambda: (_ for _ in ()).throw(AssertionError('scanned again')))
+    import asyncio
+    asyncio.run(dd._ciclo())
     _reset_estado()

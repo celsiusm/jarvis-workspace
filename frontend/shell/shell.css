@@ -55,6 +55,10 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 .jw-bar-host:not(:empty) + .jw-bar-tools::before { content: ""; width: 1px; height: 18px; margin: 0 var(--sp-1); background: var(--ob-line-2); }
 .jw-bar-tools { display: flex; align-items: center; gap: var(--sp-0_5); }
 .jw-bar [hidden] { display: none !important; }
+/* Mosaico | Foco: icons only */
+.jw-vista { height: var(--h-sm); }
+.jw-vista > [role="radio"] { width: 28px; height: calc(var(--h-sm) - 4px); padding: 0; }
+.jw-bar .oculto, body.jw-modo-agente .jw-vista { display: none; }
 .jw-bar .btn-icon[aria-pressed="true"] { background: var(--ob-active); color: var(--ob-fg-0); }
 
 /* Breadcrumb: left aligned. Project 13/500 · «/» · branch (mono). In agent
@@ -124,8 +128,26 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 .es-title--xl { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: -0.015em; }
 .es-desc { margin: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); max-width: 46ch; }
 .es-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); }
-.es-hint { margin: var(--sp-4) 0 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
-  display: inline-flex; align-items: center; gap: var(--sp-1_5); }
+/* A project without terminals: «¿Qué querés hacer?», who does it, «Empezar». */
+.arr { width: min(560px, 100%); max-width: 560px; gap: var(--sp-3); }
+.arr .es-mark { margin-bottom: 0; }
+.arr-caja { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-2) var(--sp-2) var(--sp-4); text-align: left;
+  border: 1px solid var(--ob-line-2); border-radius: var(--radius-lg); background: var(--ob-bg-1);
+  transition: border-color var(--dur-1) var(--ease-out); }
+.arr-caja:hover { border-color: var(--ob-line-3); }
+.arr-caja:focus-within { border-color: var(--ob-accent); }
+:root[data-mode="light"] .arr-caja { background: var(--ob-bg-void); }
+.arr-caja textarea { display: block; width: 100%; box-sizing: border-box; padding: 0 var(--sp-2) 0 0; border: 0; outline: 0; resize: none; background: transparent;
+  color: var(--ob-fg-0); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
+.arr-caja textarea::placeholder { color: var(--ob-fg-4); }
+.arr-pie { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-2); }
+.arr-ia { margin-left: calc(var(--sp-2) * -1); }
+.arr-ia .cli-logo, .arr-ia img, .arr-ia svg { width: 16px; height: 16px; }
+.arr-ia .arr-chev { width: 12px; height: 12px; color: var(--ob-fg-3); }
+.arr-links { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin: var(--sp-1) 0 0;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-4); }
+.arr-link { padding: 0; border: 0; background: none; color: var(--ob-fg-2); font: inherit; cursor: default; border-radius: var(--radius-xs); }
+.arr-link:hover { color: var(--ob-fg-0); text-decoration: underline; text-underline-offset: 3px; }
 
 /* ── Command palette (Ctrl+K, shell/paleta.js) — §7.15 ──────────── */
 .pal-scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--ob-overlay);

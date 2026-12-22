@@ -1084,7 +1084,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   _on(container, 'contextmenu', e => {
     if (e.ctrlKey) return;
     e.preventDefault();
-    _mostrarMenuContextual(e.clientX, e.clientY, term, ws);
+    _menuContextual({ x: e.clientX, y: e.clientY }, term, ws);
   });
 
   // (NO hay copy-on-select — pedido del usuario 2026-06-11: seleccionar con
@@ -1467,6 +1467,16 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // (definido abajo) ya existe cuando _abrirWS() corre. Ver [[tmux-size-clamping]].
   (function _fitYAbrir(intentos) {
     requestAnimationFrame(() => {
+      // Card oculta (Foco muestra otra): no hay nada que medir. Nace con el tamaño
+      // de la que se ve — al mostrarla no hace falta ni un resize.
+      if (_modoChico(container)) {
+        const m = window.JarvisVista?.medida?.();
+        if (m || intentos <= 0) {
+          if (m) { try { term.resize(m.cols, m.rows); } catch (_) {} }
+          _abrirEnCola();
+        } else setTimeout(() => _fitYAbrir(intentos - 1), 50);
+        return;
+      }
       let dims = null;
       try { dims = fitAddon.proposeDimensions(); } catch (_) {}
       if (dims && dims.cols >= 20 && dims.rows >= 5) {
@@ -1668,14 +1678,14 @@ function _mostrarOverlayTerminada(container, terminalId) {
 }
 
 /**
- * Sana TODAS las terminales vivas con el contrato de refresh (2026-07-02):
+ * Sana las terminales vivas (o solo `id`) con el contrato de refresh:
  * term.reset() (pantalla + parser + scrollback local limpios) + {'type':'refresh'}
  * → el backend re-captura el pane y manda un SEED completo (pantalla + scrollback
- * de tmux + cursor + modos). Es el "F5 sin F5" real: lo usa el botón de reset de
- * terminales (workspace.js) para que resetear ARREGLE la vista, no solo el layout.
+ * de tmux + cursor + modos). Es el "F5 sin F5" real: «Reconectar» del menú ⋯.
  */
-function sanearTerminales() {
-  for (const inst of terminales.values()) {
+function sanearTerminales(id) {
+  for (const [tid, inst] of terminales) {
+    if (id !== undefined && String(tid) !== String(id)) continue;
     const s = inst.ws;
     if (!s || s.readyState !== WebSocket.OPEN) continue;
     try { inst.term.reset(); } catch (_) {}
@@ -1888,6 +1898,8 @@ function refitTerminal(terminalId, force = false) {
   // al final mandamos UN solo resize idempotente. La fuente es FIJA — un solo fit,
   // sin doble-fit ni escalado (ver el comentario de política arriba de _modoChico).
   inst._suppressResize = true;
+  const buf = inst.term.buffer.active, vista = cont.querySelector('.xterm-viewport');
+  const alFinal = buf.viewportY >= buf.baseY || (vista && vista.scrollTop + vista.clientHeight >= vista.scrollHeight - 2);
   try {
     _fitReal(inst.term, cont, inst.fitAddon);
     inst._lastFitW = W; inst._lastFitH = H;   // contabilidad del dedupe (solo con fit OK)
@@ -1895,6 +1907,14 @@ function refitTerminal(terminalId, force = false) {
   } finally {
     inst._suppressResize = false;
   }
+  // Estaba al final → sigue al final. Cuando la card crece, el navegador recorta el
+  // scroll ANTES de este fit y xterm lo lee como «la persona subió a leer»: la vista
+  // quedaba clavada a mitad del historial (por eso se mira también el scroll del DOM).
+  if (alFinal) for (const ms of [40, 160]) setTimeout(() => {
+    if (inst._cerrando) return;
+    try { inst.term._core._bufferService.isUserScrolling = false; } catch (_) {}
+    inst.term.scrollToBottom();
+  }, ms);
 
   // UN solo resize final, IDEMPOTENTE (no re-mandar si cols/rows no cambiaron → colapsa
   // refits redundantes) e INMEDIATO. El throttle de 150ms que vivía acá se ELIMINÓ
@@ -2147,53 +2167,28 @@ async function _pasteDesdeClipboard(ws, term) {
   }
 }
 
-function _cerrarMenuContextual() {
-  document.querySelectorAll('.term-ctxmenu').forEach(m => {
-    if (m._desarmarCierre) m._desarmarCierre();
-    m.remove();
-  });
+// Click derecho: el menú de siempre (shared/ui.js). Al cerrarse devuelve el foco a
+// la terminal, y recién ahí corre la acción.
+function _menuContextual(punto, term, ws) {
+  window.ui?.menu?.(punto, [
+    { label: _termT('Copiar'), icon: 'copy', kbd: 'Ctrl C', disabled: !term.hasSelection(), onSelect: () => _copiarSeleccion(term) },
+    { label: _termT('Pegar'), icon: 'download', kbd: 'Ctrl V', onSelect: () => _pasteDesdeClipboard(ws, term) },
+    { label: _termT('Seleccionar todo'), icon: 'list-checks', onSelect: () => term.selectAll() },
+    '-',
+    { label: _termT('Limpiar pantalla'), icon: 'trash', onSelect: () => term.clear() },
+  ]);
 }
 
-function _mostrarMenuContextual(x, y, term, ws, copiar) {
-  _cerrarMenuContextual();
-  const tieneSeleccion = term.hasSelection();
-  const menu = document.createElement('div');
-  menu.className = 'term-ctxmenu';
-  menu.innerHTML = `
-    <button class="term-ctxmenu-item" data-action="copy" ${tieneSeleccion ? '' : 'disabled'}>Copiar</button>
-    <button class="term-ctxmenu-item" data-action="paste">Pegar</button>
-    <button class="term-ctxmenu-item" data-action="select-all">Seleccionar todo</button>
-    <button class="term-ctxmenu-item term-ctxmenu-sep" data-action="clear">Limpiar</button>
-  `;
-  document.body.appendChild(menu);
-
-  // Posicionar evitando que se salga del viewport. x/y llegan del evento (píxeles
-  // de PANTALLA) y left/top se escriben en píxeles CSS, que la Escala vuelve a
-  // multiplicar: sin traducir, a 125% el menú aparecía 25% más abajo y a la derecha
-  // del click. El viewport útil también se mide en px CSS.
-  const z = window.JarvisEscala?.zoom?.() || 1;
-  const { offsetWidth: mw, offsetHeight: mh } = menu;
-  const px = Math.min(x / z, (window.innerWidth  / z) - mw - 4);
-  const py = Math.min(y / z, (window.innerHeight / z) - mh - 4);
-  menu.style.left = `${px}px`;
-  menu.style.top  = `${py}px`;
-
-  menu.addEventListener('click', async ev => {
-    const btn = ev.target.closest('.term-ctxmenu-item');
-    if (!btn || btn.disabled) return;
-    const action = btn.dataset.action;
-    if (action === 'copy')       (copiar ? copiar() : _copiarSeleccion(term));
-    if (action === 'paste')      await _pasteDesdeClipboard(ws, term);
-    if (action === 'select-all') term.selectAll();
-    if (action === 'clear')      term.clear();
-    _cerrarMenuContextual();
-  });
-
-  // Cerrar al mousedown afuera o Escape — listeners PERSISTENTES hasta que
-  // el menú muera ({once:true} se consumía con un mousedown que no cerraba y
-  // el menú quedaba clavado; ver terminal-ctxmenu.js). Armar acá es seguro:
-  // el mousedown del click derecho que abre ya pasó (contextmenu llega después).
-  if (window.TerminalCtxmenu) {
-    menu._desarmarCierre = window.TerminalCtxmenu.armarCierre(document, menu, _cerrarMenuContextual);
-  }
+/**
+ * Pega un texto en el prompt de una terminal SIN enviarlo (lo usa «Mandar al
+ * agente» del navegador). Mismo camino que Ctrl+V. false = no está conectada.
+ */
+function pegarEnTerminal(terminalId, texto) {
+  const inst = terminales.get(Number(terminalId));
+  if (!inst || !inst.ws || inst.ws.readyState !== WebSocket.OPEN) return false;
+  _enviarTextoConBracketedPaste(texto, inst.ws, inst.term);
+  inst.term.scrollToBottom();
+  return true;
 }
+window.pegarEnTerminal = pegarEnTerminal;
+window.subirImagenTerminal = _subirImagenTerminal;

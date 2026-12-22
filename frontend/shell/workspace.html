@@ -41,7 +41,7 @@
   <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css">
   <link rel="stylesheet" href="/static/sections/agentes/agentes.css">
   <link rel="stylesheet" href="/static/sections/proyecto-nuevo/proyecto-nuevo.css">
-  <link rel="stylesheet" href="/static/sections/preview/dev-servers.css">
+  <link rel="stylesheet" href="/static/sections/servicios/servicios.css">
   <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
        del CDN): las terminales no dependen de internet para renderizar. -->
   <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
@@ -173,8 +173,16 @@
         <div class="jw-bar-host" id="jw-servicios"></div>
         <div class="jw-bar-host" id="jw-publicar"></div>
         <div class="jw-bar-tools">
-        <button class="btn-icon btn-icon--sm" id="jw-layout-btn" type="button" aria-label="Disposición" data-tip="Disposición de terminales" aria-haspopup="menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+        <div class="seg jw-vista" id="jw-vista" role="radiogroup" aria-label="Cómo ver las terminales" hidden>
+          <button type="button" role="radio" data-vista="mosaico" aria-checked="true" aria-label="Mosaico" data-tip="Mosaico: todas a la vista" data-tip-kbd="Ctrl Shift F">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="7.5" height="16" rx="1.5"/><rect x="14" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="14" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>
+          </button>
+          <button type="button" role="radio" data-vista="foco" aria-checked="false" aria-label="Foco" data-tip="Foco: una a la vez, en grande" data-tip-kbd="Ctrl Shift F">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="1.5"/><path d="M3.5 9h17M8.5 4v5"/></svg>
+          </button>
+        </div>
+        <button class="btn-icon btn-icon--sm" id="jw-layout-btn" type="button" aria-label="Disposición" data-tip="Disposición de las terminales" aria-haspopup="menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--ob-bg-0)"/><circle cx="15" cy="12" r="2" fill="var(--ob-bg-0)"/><circle cx="8" cy="18" r="2" fill="var(--ob-bg-0)"/></svg>
         </button>
         <button class="btn-icon btn-icon--sm" id="jw-dock-toggle" type="button" aria-label="Panel" data-tip="Panel" data-tip-kbd="Ctrl P">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
@@ -198,17 +206,24 @@
       <!-- Terminals (terminal-layout.js) + empty states -->
       <main class="panel-terminales">
         <div class="panel-terminales-content">
-          <div class="terminals-empty" id="terminals-empty">
-            <div class="es">
+          <!-- A project without terminals (sections/terminals/arranque.js) -->
+          <div class="terminals-empty oculto" id="terminals-empty">
+            <form class="es arr" id="arr-form">
               <img class="es-mark" src="/static/shared/icons/jarvis-mark.png" alt="" aria-hidden="true">
-              <h2 class="es-title">Este proyecto no tiene terminales todavía</h2>
-              <p class="es-desc">En cada terminal trabaja un agente: abrí una, contale qué hacer y seguí con otra cosa. O pedíselo a Jarvis y él las abre.</p>
-              <div class="es-actions">
-                <button class="btn btn--primary" id="terminals-empty-cta" type="button">Nueva terminal <span class="kbd" id="tea-kbd-term" data-i18n-skip>Ctrl \</span></button>
-                <button class="btn btn--ghost" id="tea-card-jarvis" type="button">Hablar con Jarvis <span class="kbd" data-i18n-skip>Ctrl J</span></button>
+              <h2 class="es-title es-title--xl">¿Qué querés hacer?</h2>
+              <div class="arr-caja">
+                <textarea id="arr-tarea" rows="2" maxlength="20000" spellcheck="false" autocomplete="off" aria-label="¿Qué querés hacer?" placeholder="Contalo con tus palabras"></textarea>
+                <div class="arr-pie">
+                  <button class="btn btn--ghost btn--sm arr-ia" id="arr-ia" type="button" aria-haspopup="menu" aria-label="Quién lo hace" data-tip="Quién lo hace"></button>
+                  <button class="btn btn--primary btn--sm" id="arr-empezar" type="submit">Empezar</button>
+                </div>
               </div>
-              <p class="es-hint"><span>Mantené</span> <span class="kbd" id="tea-ptt-key" data-i18n-skip>Alt</span> <span>para dictar</span></p>
-            </div>
+              <p class="arr-links">
+                <button class="arr-link" id="arr-vacia" type="button">Abrir una terminal vacía</button>
+                <span aria-hidden="true">·</span>
+                <button class="arr-link" id="arr-correr" type="button">Ejecutar el proyecto</button>
+              </p>
+            </form>
           </div>
           <!-- Welcome without a workspace (bootstrap ?launcher=nuevo with no project) -->
           <div class="jw-welcome oculto" id="jw-welcome">
@@ -344,7 +359,6 @@
   <script src="/static/sections/terminals/terminal-render.js"></script>
   <script src="/static/sections/terminals/terminal-nudge.js"></script>
   <script src="/static/sections/terminals/terminal-eco-local.js"></script>
-  <script src="/static/sections/terminals/terminal-ctxmenu.js"></script>
   <script src="/static/sections/terminals/terminal-paste.js"></script>
   <script src="/static/sections/terminals/terminal-drop.js"></script>
   <script src="/static/sections/terminals/terminal-links.js"></script>
@@ -352,12 +366,14 @@
   <script src="/static/sections/terminals/terminal.js"></script>
   <script src="/static/sections/terminals/terminal-layout.js"></script>
   <script src="/static/sections/terminals/terminal-aura.js"></script>
-  <script src="/static/sections/terminals/agent-semaphore.js"></script>
+  <script src="/static/sections/terminals/terminal-tarjeta.js"></script>
+  <script src="/static/sections/terminals/terminal-vista.js"></script>
   <script src="/static/sections/panel/strip.js"></script>
   <script src="/static/sections/panel/panel.js"></script>
   <script src="/static/sections/panel/launcher-state.js"></script>
   <script src="/static/sections/panel/updater.js"></script>
   <script src="/static/sections/terminals/quick-picker.js"></script>
+  <script src="/static/sections/terminals/arranque.js"></script>
   <script src="/static/sections/sidebar/sidebar-pure.js"></script>
   <script src="/static/sections/sidebar/sidebar.js"></script>
   <script src="/static/sections/agentes/agentes-avatar.js"></script>
@@ -368,7 +384,8 @@
   <script src="/static/sections/agentes/agentes.js"></script>
   <script src="/static/sections/proyecto-nuevo/proyecto-nuevo.js"></script>
   <script src="/static/sections/browser/browser.js"></script>
-  <script src="/static/sections/preview/dev-servers.js"></script>
+  <script src="/static/sections/servicios/servicios-pure.js"></script>
+  <script src="/static/sections/servicios/servicios.js"></script>
   <script src="/static/sections/settings/secciones.js"></script>
   <script src="/static/sections/settings/uso-cuentas.js"></script>
   <script src="/static/sections/settings/cuentas.js"></script>
