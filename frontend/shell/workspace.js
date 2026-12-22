@@ -682,10 +682,6 @@ function conectarEventosWs() {
       // sutil en su card, sin sonido (es un "tenés mensaje", no una alarma).
       _marcarAviso(data.terminal_id, 'fin');
       window.TerminalAura?.notificar?.('mailbox_aviso', data.terminal_id);
-    } else if (data.type === 'live_update' || data.type === 'permiso_pedido'
-               || data.type === 'permiso_resuelto' || data.type === 'conflicto_archivo') {
-      // Agents Live → pestaña Live del modal de Memoria (si está abierto)
-      window.JarvisMemory?.onLiveEvent?.(data);
     } else if (data.type === 'sistema_huerfanos') {
       // Janitor (post-mortem segfault tmux 2026-07-02): procesos huérfanos
       // pesados de los proyectos quemando CPU sin terminal. No se matan solos

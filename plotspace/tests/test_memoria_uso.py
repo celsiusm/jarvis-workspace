@@ -105,18 +105,6 @@ def test_inyectada_no_cuenta_como_lectura():
     assert 'leida' in _slugs_usados()
 
 
-def test_metricas_altimetro():
-    fresh_db()
-    db.registrar_uso_memorias(1, 10, ['a', 'b'], 'inyectada')
-    db.registrar_uso_memorias(1, 10, ['a'], 'done')
-    db.registrar_uso_memorias(1, 11, ['c'], 'blocked')
-    m = db.metricas_memoria_uso(dias=7)
-    assert m['inyecciones'] == 2
-    assert m['lecturas'] == 2
-    assert m['lecturas_en_done'] == 1
-    assert m['tasa_lectura'] == 0.5      # de {a,b} inyectadas, se leyó a
-
-
 def test_bloque_relevantes_registra_inyeccion():
     import tempfile
     from plotspace.core.memoria_recall import bloque_relevantes

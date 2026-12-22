@@ -570,5 +570,22 @@ button.row { width: 100%; }
 .dialog__footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 16px 24px 24px; }
 .dialog__header + .dialog__footer { padding-top: 20px; }
 
+/* ── Rendered Markdown (shared/markdown.js): chat answers, memory notes ── */
+.md { font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-1); overflow-wrap: anywhere; }
+.md > :last-child { margin-bottom: 0; }
+.md :is(p, ul, ol, blockquote, pre) { margin: 0 0 var(--sp-3); }
+.md :is(h1, h2, h3) { margin: var(--sp-4) 0 var(--sp-1_5); font: 600 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-0); }
+.md > :first-child { margin-top: 0; }
+.md :is(ul, ol) { padding-left: 1.4em; }
+.md li + li { margin-top: var(--sp-0_5); }
+.md b { font-weight: 600; color: var(--ob-fg-0); }
+.md a { color: var(--ob-accent-fg); text-decoration: none; }
+.md a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.md code { padding: 1px 4px; border-radius: var(--radius-xs); background: var(--ob-hover); font: 400 .9em/1 var(--font-mono); color: var(--ob-fg-0); }
+.md pre { padding: var(--sp-2) var(--sp-3); overflow-x: auto; border-radius: var(--radius-sm); background: var(--ob-hover); }
+.md pre code { padding: 0; background: none; font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); color: var(--ob-fg-1); white-space: pre; }
+.md blockquote { padding-left: var(--sp-3); border-left: 2px solid var(--ob-line-2); color: var(--ob-fg-2); }
+.md hr { border: 0; height: 1px; margin: var(--sp-4) 0; background: var(--ob-line-1); }
+
 /* ── Shared float entrance (menus, popovers) ── */
 @keyframes ob-float-in { from { opacity: 0; transform: translateY(var(--float-dy, -2px)); } to { opacity: 1; transform: none; } }
