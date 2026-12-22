@@ -1,17 +1,13 @@
-"""El ÚNICO bloque que Jarvis escribe en el CLAUDE.md/AGENTS.md de cada proyecto
-(core/protocolo_proyecto.py + protocolos/jarvis.md).
-
-Reemplaza a los seis bloques de antes (skills/plugins, memoria, mailbox,
-puertos, LIVE/jv, lecciones): la próxima pasada sobre un proyecto viejo los
-quita y deja uno solo, sin tocar lo que el usuario escribió fuera de markers.
-"""
+"""The only text Jarvis writes in a project's instructions (core/protocolo_proyecto.py
++ protocolos/jarvis.md): where it goes, that it never hides the project's own rules, and
+that nothing else in those files changes, line endings included."""
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from plotspace import protocolos
-from plotspace.core import memoria_categorias as mcat
+import pytest
+
 from plotspace.core import protocolo_proyecto as pp
 
 VIEJO = (
@@ -26,8 +22,12 @@ VIEJO = (
 
 
 def _leer(d, nombre):
-    with open(os.path.join(d, nombre), encoding='utf-8') as f:
+    with open(os.path.join(d, nombre), encoding='utf-8', newline='') as f:
         return f.read()
+
+
+def _hay(d):
+    return sorted(n for n in ('AGENTS.md', 'CLAUDE.md') if os.path.lexists(os.path.join(d, n)))
 
 
 # ─── El texto ────────────────────────────────────────────────────────────────
@@ -35,65 +35,83 @@ def _leer(d, nombre):
 def test_el_bloque_es_corto_y_trae_lo_esencial():
     b = pp.bloque()
     assert b.startswith(pp.MARKER_START) and b.endswith(pp.MARKER_END)
-    assert len(b.splitlines()) <= 24, 'el bloque se carga en CADA sesión: corto'
-    assert len(b.encode()) <= 2000
-    # memoria compartida: grep del INDEX, no leerlo entero
-    assert '.jarvis/memory/INDEX.md' in b and 'grep' in b and "don't read it whole" in b
-    # coordinación: jv y lo que despierta / no despierta
-    for cmd in ('jv estado', 'jv claim', 'jv msg', 'jv ask', 'jv inbox', 'jv commit'):
+    assert len(b) <= 1250, 'it is loaded in EVERY session: about 330 tokens at most'
+    assert '$JARVIS_TERMINAL_ID' in b, 'a teammate without Jarvis must be able to skip it'
+    assert '$JARVIS_PORT' in b and '3000' not in b
+    assert '.jarvis/memory/' in b and 'INDEX.md' in b and '`# Title`' in b
+    for cmd in ('jv status', 'jv claim', 'jv ask', 'jv msg', 'jv commit'):
         assert cmd in b, cmd
-    assert 'HANDOFF' in b and 'does NOT wake' in b
-    assert 'git add -A' in b
-    # puertos
-    assert '3000' in b and 'ss -tlnp' in b
+    for afuera in ('.jarvis/signals', 'jv done', 'ss -tlnp', 'estado: vigente'):
+        assert afuera not in b, afuera
 
 
-def test_el_cierre_de_tarea_no_va_en_el_bloque():
-    """Una tarea pegada a mano no paga el sentinel: el cierre viaja SOLO en
-    las tareas que lanza Jarvis (orchestrator._cierre_prompt_directo)."""
-    b = pp.bloque()
-    assert '.jarvis/signals' not in b and 'memorias_usadas' not in b
-    assert 'Close the task' not in b
-    from plotspace.routers.orchestrator import _tarea_para_agente
-    assert '.jarvis/signals/terminal_7.json' in _tarea_para_agente('hacé X', [], 7)
+def test_solo_un_agente_no_lee_nada_falso():
+    """The block can't know how many agents are open: what is about the others comes
+    after «if there are others», and committing is only on request."""
+    antes, despues = pp.bloque().split('If there are others')
+    assert 'Commit and push only when asked' in antes
+    assert 'same files' in despues and 'Stay on this branch' in despues
+    assert 'other agents' not in antes.lower()
 
 
-def test_lo_que_se_fue_no_vuelve():
-    b = pp.bloque()
-    assert 'INSTRUCCIÓN OBLIGATORIA' not in b
-    assert 'MAILBOX.md' not in b, 'los mensajes van por jv, no a mano en el archivo'
-    assert 'lecciones' not in b.lower()
+# ─── Where it goes ───────────────────────────────────────────────────────────
+
+REGLAS = '# App\n\nUse tabs.\n'
 
 
-def test_las_categorias_salen_de_memoria_categorias():
-    crudo = protocolos.leer('jarvis')
-    assert '{CATEGORIAS}' in crudo, 'la lista no se escribe a mano en el texto'
-    b = pp.bloque()
-    assert '{CATEGORIAS}' not in b
-    for cid in mcat.ids():
-        assert f"`{cid}`" in b
-    assert '`terminales`' not in b, 'las de Jarvis no se imponen en otros proyectos'
-
-
-def test_el_bloque_usa_las_categorias_del_proyecto(tmp_path):
-    import json
-    (tmp_path / '.jarvis').mkdir()
-    (tmp_path / '.jarvis' / 'categorias.json').write_text(
-        json.dumps([{'id': 'pagos'}, {'id': 'auth'}]), encoding='utf-8')
-    b = pp.bloque(str(tmp_path))
-    assert 'one of `pagos`, `auth`' in b
+@pytest.mark.parametrize('hay, quedan, con', [
+    ({}, ['AGENTS.md'], ['AGENTS.md']),
+    ({'CLAUDE.md': REGLAS}, ['CLAUDE.md'], ['CLAUDE.md']),
+    ({'AGENTS.md': REGLAS}, ['AGENTS.md'], ['AGENTS.md']),
+    ({'AGENTS.md': REGLAS, 'CLAUDE.md': '@AGENTS.md\n'}, ['AGENTS.md', 'CLAUDE.md'], ['AGENTS.md']),
+    ({'AGENTS.md': REGLAS, 'CLAUDE.md': REGLAS}, ['AGENTS.md', 'CLAUDE.md'], ['AGENTS.md', 'CLAUDE.md']),
+])
+def test_va_en_el_archivo_que_ya_hay_y_no_crea_ninguno_que_lo_tape(tmp_path, hay, quedan, con):
+    """OpenCode and Pi read only the first name they find: an AGENTS.md next to a
+    CLAUDE.md would hide the project's rules from them."""
+    for n, txt in hay.items():
+        (tmp_path / n).write_text(txt, encoding='utf-8')
     pp.asegurar(str(tmp_path))
-    assert '`pagos`' in _leer(tmp_path, 'AGENTS.md')
+    assert _hay(tmp_path) == quedan
+    assert [n for n in quedan if pp.MARKER_START in _leer(tmp_path, n)] == con
+    for n, txt in hay.items():
+        assert _leer(tmp_path, n).startswith(txt)
+    assert pp.asegurar(str(tmp_path)) == [], 'the second pass changes nothing'
 
 
-# ─── La inyección ────────────────────────────────────────────────────────────
+def test_en_una_carpeta_de_un_repo_no_tapa_las_reglas_de_arriba(tmp_path):
+    _git(tmp_path, 'init', '-q')
+    web = tmp_path / 'packages' / 'web'
+    web.mkdir(parents=True)
+    (tmp_path / 'CLAUDE.md').write_text(REGLAS, encoding='utf-8')
+    assert pp.asegurar(str(web)) == [] and _hay(web) == []
+    assert _leer(tmp_path, 'CLAUDE.md') == REGLAS, 'outside the project nothing is written'
+    (tmp_path / 'AGENTS.md').write_text(REGLAS, encoding='utf-8')
+    assert pp.asegurar(str(web)) == ['AGENTS.md']
 
-def test_proyecto_nuevo_crea_claude_md_y_agents_md(tmp_path):
-    cambiados = pp.asegurar(str(tmp_path))
-    assert sorted(cambiados) == ['AGENTS.md', 'CLAUDE.md']
-    assert _leer(tmp_path, 'AGENTS.md') == pp.bloque() + '\n'
-    assert _leer(tmp_path, 'CLAUDE.md') == '@AGENTS.md\n'   # one source, read by every CLI
-    assert pp.asegurar(str(tmp_path)) == []
+
+def test_deshace_el_archivo_de_mas_que_creaban_versiones_viejas(tmp_path):
+    _git(tmp_path, 'init', '-q')
+    (tmp_path / 'CLAUDE.md').write_text(pp.con_bloque(REGLAS), encoding='utf-8')
+    (tmp_path / 'AGENTS.md').write_text(pp.con_bloque('', '<!-- JARVIS_START -->\nold\n<!-- JARVIS_END -->'))
+    assert pp.asegurar(str(tmp_path)) == ['AGENTS.md'] and _hay(tmp_path) == ['CLAUDE.md']
+    # The other way round, and one that is in git by now: that one is the person's.
+    (tmp_path / 'AGENTS.md').write_text(REGLAS, encoding='utf-8')
+    (tmp_path / 'CLAUDE.md').write_text(pp.con_bloque(''), encoding='utf-8')
+    _git(tmp_path, 'add', 'CLAUDE.md')
+    pp.asegurar(str(tmp_path))
+    assert _hay(tmp_path) == ['AGENTS.md', 'CLAUDE.md']
+    _git(tmp_path, 'rm', '-q', '--cached', 'CLAUDE.md')
+    pp.asegurar(str(tmp_path))
+    assert _hay(tmp_path) == ['AGENTS.md']
+
+
+def test_un_archivo_vacio_de_la_persona_no_se_borra(tmp_path):
+    _git(tmp_path, 'init', '-q')
+    (tmp_path / 'AGENTS.md').write_text(REGLAS, encoding='utf-8')
+    (tmp_path / 'CLAUDE.md').write_text('', encoding='utf-8')
+    pp.asegurar(str(tmp_path))
+    assert _hay(tmp_path) == ['AGENTS.md', 'CLAUDE.md']
 
 
 def test_claude_md_que_importa_agents_md_no_repite_el_bloque(tmp_path):
@@ -110,19 +128,67 @@ def test_claude_md_que_importa_agents_md_no_repite_el_bloque(tmp_path):
     assert _leer(tmp_path, 'CLAUDE.md') == '@AGENTS.md\n\nMine\n'
 
 
-def test_mencionar_agents_md_no_es_importarlo(tmp_path):
+def test_mencionar_agents_md_no_es_importarlo():
     for texto in ('Read AGENTS.md first\n', '`@AGENTS.md` is the syntax\n', '```\n@AGENTS.md\n```\n', 'mail me@AGENTS.md\n'):
-        (tmp_path / 'CLAUDE.md').write_text(texto, encoding='utf-8')
-        pp.asegurar(str(tmp_path))
-        assert pp.MARKER_START in _leer(tmp_path, 'CLAUDE.md'), texto
+        assert not pp.importa_agents(texto), texto
 
 
-def test_claude_md_enlazado_a_agents_md_lleva_un_solo_bloque(tmp_path):
-    (tmp_path / 'AGENTS.md').write_text('# Rules\n', encoding='utf-8')
-    os.symlink('AGENTS.md', tmp_path / 'CLAUDE.md')
+def test_un_archivo_enlazado_al_otro_lleva_un_solo_bloque_y_no_se_rompe(tmp_path):
+    for real, enlace in (('AGENTS.md', 'CLAUDE.md'), ('CLAUDE.md', 'AGENTS.md')):
+        for contenido in ('# Rules\n', pp.con_bloque('')):
+            d = tmp_path / f'{real}-{len(contenido)}'
+            d.mkdir()
+            _git(d, 'init', '-q')
+            (d / real).write_text(contenido, encoding='utf-8')
+            os.symlink(real, d / enlace)
+            pp.asegurar(str(d))
+            assert _leer(d, real).count(pp.MARKER_START) == 1 and os.path.islink(d / enlace)
+            assert pp.asegurar(str(d)) == []
+
+
+# ─── What it does to the file ────────────────────────────────────────────────
+
+def test_un_archivo_crlf_solo_suma_el_bloque(tmp_path):
+    """Rewritten with other line endings, every line of the person shows as changed."""
+    _git(tmp_path, 'init', '-q')
+    _git(tmp_path, 'config', 'core.autocrlf', 'false')
+    crlf = REGLAS.replace('\n', '\r\n') + 'una sola\n'          # and one line that wasn't
+    (tmp_path / 'AGENTS.md').write_bytes(crlf.encode())
+    _git(tmp_path, 'add', '.')
     pp.asegurar(str(tmp_path))
-    assert _leer(tmp_path, 'AGENTS.md').count(pp.MARKER_START) == 1
-    assert os.path.islink(tmp_path / 'CLAUDE.md')
+    n = len(pp.bloque().splitlines()) + 1
+    assert _git(tmp_path, 'diff', '--numstat').split() == [str(n), '0', 'AGENTS.md']
+    txt = _leer(tmp_path, 'AGENTS.md')
+    assert '\n' not in txt[len(crlf):].replace('\r\n', '') and pp.asegurar(str(tmp_path)) == []
+    # refreshing an old block in it is just as careful
+    (tmp_path / 'AGENTS.md').write_bytes(('A\r\n\r\n' + pp.MARKER_START + '\r\nold\r\n' + pp.MARKER_END + '\r\nB\r\n').encode())
+    pp.asegurar(str(tmp_path))
+    assert _leer(tmp_path, 'AGENTS.md') == 'A\r\n\r\n' + pp.bloque().replace('\n', '\r\n') + '\r\nB\r\n'
+
+
+def test_un_archivo_que_no_es_utf8_no_se_toca(tmp_path):
+    (tmp_path / 'AGENTS.md').write_bytes('Convención\n'.encode('latin-1'))
+    assert pp.asegurar(str(tmp_path)) == []
+    assert (tmp_path / 'AGENTS.md').read_bytes() == 'Convención\n'.encode('latin-1')
+
+
+def test_es_de_jarvis(tmp_path):
+    """What tells «Jarvis added its block» from «the person changed their rules»."""
+    _git(tmp_path, 'init', '-q')
+    (tmp_path / 'AGENTS.md').write_text(REGLAS, encoding='utf-8')
+    _git(tmp_path, 'add', '.')
+    _git(tmp_path, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'i')
+    pp.asegurar(str(tmp_path))
+    d = str(tmp_path)
+    assert pp.es_de_jarvis(d, 'AGENTS.md') and not pp.es_de_jarvis(d, 'app.py')
+    (tmp_path / 'AGENTS.md').write_text(pp.con_bloque(REGLAS + 'New rule.\n'), encoding='utf-8')
+    assert not pp.es_de_jarvis(d, 'AGENTS.md')
+    (tmp_path / 'AGENTS.md').unlink()
+    assert not pp.es_de_jarvis(d, 'AGENTS.md')
+    (tmp_path / 'CLAUDE.md').write_text(pp.con_bloque(''), encoding='utf-8')
+    assert pp.es_de_jarvis(d, 'CLAUDE.md')
+    (tmp_path / 'CLAUDE.md').write_text('', encoding='utf-8')
+    assert not pp.es_de_jarvis(d, 'CLAUDE.md')
 
 
 def test_quita_los_seis_bloques_viejos_y_deja_uno(tmp_path):
@@ -183,10 +249,9 @@ def _git(d, *args):
     return subprocess.run(['git', *args], cwd=d, capture_output=True, text=True, check=True).stdout
 
 
-def test_abrir_un_repo_solo_muestra_claude_md_y_agents_md(tmp_path):
-    """Antes Review arrancaba con 4 cambios antes de que corriera ningún
-    agente (CLAUDE.md, AGENTS.md, .gitignore, .jarvis/). El runtime de Jarvis
-    va al .git/info/exclude; el .gitignore de la persona no se toca."""
+def test_abrir_un_repo_solo_muestra_agents_md(tmp_path):
+    """El runtime de Jarvis va al .git/info/exclude; el .gitignore de la persona
+    no se toca."""
     from plotspace.routers import terminals as term
     _git(tmp_path, 'init', '-q')
     (tmp_path / 'app.py').write_text('print(1)\n')
@@ -197,7 +262,7 @@ def test_abrir_un_repo_solo_muestra_claude_md_y_agents_md(tmp_path):
     term._preparar_proyecto_sync(str(tmp_path))
     estado = sorted(l[3:] for l in _git(tmp_path, 'status', '--porcelain',
                                         '--untracked-files=all').splitlines())
-    assert estado == ['AGENTS.md', 'CLAUDE.md'], estado
+    assert estado == ['AGENTS.md'], estado
     assert (tmp_path / '.gitignore').read_text() == 'node_modules/\n'
     assert not (tmp_path / '.jarvis' / 'jv.cmd').exists()
     assert (tmp_path / '.jarvis' / 'jv').exists()
