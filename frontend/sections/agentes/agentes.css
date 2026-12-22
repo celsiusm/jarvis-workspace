@@ -1,7 +1,6 @@
 /* The Agents section (window.JarvisAgentes). It paints only inside the shell's hosts and its floats.
    The entry box and the conversation's look are shared (sections/composer/). */
 .agv-host [hidden], .agd-host [hidden], .agr-dlg [hidden] { display: none !important; }
-:where(.agv-host, .agd-host, .dialog, .agm) :where(button.link) { padding: 0; border: 0; background: none; font: inherit; }
 .agv-host .mono, .agd-host .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 
 /* ── Main column ───────────────────────────────────────────────── */

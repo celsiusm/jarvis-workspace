@@ -34,7 +34,6 @@ html[data-kbd] :is(.cnv, .cnv-salida):focus-visible { box-shadow: var(--focus-ri
 .cnv-persona .link { font: 400 var(--text-sm)/var(--leading-md) var(--font-ui); }
 
 .cnv-ia { position: relative; min-width: 0; }
-.cnv .link { padding: 0; border: 0; background: none; font: inherit; }
 .cnv-ia code[data-ruta]:hover { text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .cnv-cod { position: relative; margin: 0 0 var(--sp-3); }
 .cnv-cod > pre { margin: 0; }

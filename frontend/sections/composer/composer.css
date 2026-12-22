@@ -63,7 +63,6 @@ button.cmp-ad-t:hover { text-decoration: underline; text-underline-offset: 3px; 
 /* One line under the box; it keeps its place so nothing jumps when it speaks */
 .cmp-nota { min-height: var(--leading-sm); margin: var(--sp-1) 0 0; padding: 0 var(--sp-1); color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
 .cmp-nota--err { color: var(--err); }
-.cmp-nota .link { padding: 0; border: 0; background: none; font: inherit; }
 
 /* «@» and «/» */
 .cmp-sug-pop { min-width: 240px; max-width: min(520px, calc(var(--jw-vw, 100vw) - 16px)); }

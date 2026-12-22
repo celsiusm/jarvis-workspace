@@ -113,7 +113,6 @@
 
   --text:     #ebedef;
   --muted:    #aeb3b9;       /* secondary text, placeholders: 4.5:1 on every surface */
-  --disabled: #7a8086;       /* only what can't be used */
 
   --accent:       #0075bb;
   --accent-hover: #0068a8;
@@ -155,7 +154,6 @@
 
   --text:     #171c21;
   --muted:    #515960;
-  --disabled: #7f868c;
 
   --accent:       #0069ae;
   --accent-hover: #005a96;
@@ -201,8 +199,8 @@
 :root[data-mode="light"][data-accent="ink"]  { --accent: #20262b; --accent-hover: #000000; --on-accent: #ffffff; --accent-line: #4c555c; --link: #2b333a; }
 
 /* ── High contrast ── */
-:root[data-contrast="high"], :root[data-contrast="high"] .tone-dark { --muted: #cdd2d7; --line: #4a5157; --edge: #6d767d; --control: #98a1a8; --control-hover: #c3c9ce; --disabled: #949ba1; }
-:root[data-mode="light"][data-contrast="high"] { --muted: #333a40; --line: #a9b1b7; --edge: #828a91; --control: #5f676e; --control-hover: #333a40; --disabled: #636b72; }
+:root[data-contrast="high"], :root[data-contrast="high"] .tone-dark { --muted: #cdd2d7; --line: #4a5157; --edge: #6d767d; --control: #98a1a8; --control-hover: #c3c9ce; }
+:root[data-mode="light"][data-contrast="high"] { --muted: #333a40; --line: #a9b1b7; --edge: #828a91; --control: #5f676e; --control-hover: #333a40; }
 
 /* The accents as Settings shows them, whatever is chosen. */
 :root { --swatch-blue: #0075bb; --swatch-teal: #0c7f78; --swatch-ink: #e4e7e9; }

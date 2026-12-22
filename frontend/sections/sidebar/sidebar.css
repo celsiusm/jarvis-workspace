@@ -19,7 +19,6 @@
 .sb-sec[data-plegada] .sb-list { display: none; }
 .sb-list { display: flex; flex-direction: column; }
 .sb-nada { margin: 0; padding: var(--sp-1) var(--sp-2); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
-.sb-nada .link { padding: 0; border: 0; background: none; font: inherit; }
 
 /* ── A row: what it is · its name · one mark ───────────────────── */
 .sb-fila { position: relative; display: flex; border-radius: var(--radius-xs); user-select: none; }

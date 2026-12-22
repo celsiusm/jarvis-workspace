@@ -18,7 +18,7 @@ A workbench: regions that touch, separated by one line. The terminals are the su
 - **One filled button per view.** The rest are `.btn` (edge) or `.btn--ghost`. If you see two filled, one of them isn't the thing to do.
 - **Say it in words.** A bare icon needs `data-tip`, and only for actions people already know (close, more, copy). Anything new or important carries its name.
 - **Fewer things.** A control that one good default covers is not added. Secondary actions go in «⋯». What can't be used now isn't shown (or is disabled, with the reason in its tooltip).
-- **Text**: Hanken Grotesk for the interface, JetBrains Mono for code, paths and branches. Weights 400, 500, 600. Sentence case. Hierarchy comes from `--text` / `--muted`, not from size. `--disabled` only for what can't be used; placeholders are `--muted`.
+- **Text**: Hanken Grotesk for the interface, JetBrains Mono for code, paths and branches. Weights 400, 500, 600. Sentence case. Hierarchy comes from `--text` / `--muted`, not from size. What can't be used now goes at half opacity (the controls do it); placeholders are `--muted`.
 - **Contrast**: text 4.5:1 on every surface it can sit on, edges that carry meaning (`--control`) 3:1. State is never colour alone.
 - **Next to a terminal** nothing animates its width or height and nothing blurs. Motion is ≤ 160 ms and explains a change; the spinner is the only loop.
 - **Focus**: fields show it with their edge; the rest gets `--focus-ring` only while the keyboard is driving (`html[data-kbd]`). Never a ring after a mouse press.
@@ -30,7 +30,7 @@ A workbench: regions that touch, separated by one line. The terminals are the su
 | Surfaces | `--content` what you work on · `--chrome` what surrounds it · `--raised` floats and the composer (`--raised-hover`) · `--field` inside a text field · `--screen` terminal canvas |
 | Overlays | `--hover` · `--selected` · `--scrim` |
 | Lines | `--line` between regions and rows · `--edge` secondary buttons and floats · `--control` (`--control-hover`) fields, checkboxes |
-| Text | `--text` · `--muted` · `--disabled` · `--link` |
+| Text | `--text` · `--muted` · `--link` |
 | Accent | `--accent` (`--accent-hover`) fill · `--on-accent` · `--accent-line` focus, dot · `--accent-bg` (`-strong`) |
 | State | `--wait` `--err` `--ok`, each with `-bg` · `--err-solid` / `--on-err` destructive button |
 | Type | `--text-sm` 12/16 · `--text-base` 13/18 **the interface** · `--text-md` 14/21 reading · `--text-lg` 16/22 titles · `--text-xl` 20/26 · each with `--leading-*` · `--font-ui` `--font-mono` |

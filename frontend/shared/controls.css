@@ -298,7 +298,6 @@
   transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
 button.row { width: 100%; }
-.row--lg { height: var(--h-lg); }
 .row--2l { height: 44px; }
 .row > svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
 .row__text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
@@ -309,8 +308,6 @@ button.row { width: 100%; }
   color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm);
   font-variant-numeric: tabular-nums; flex: none;
 }
-.row__actions { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex: none; opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
-.row:hover .row__actions, .row:focus-within .row__actions { opacity: 1; }
 .row:hover { background: var(--hover); }
 .row:is([aria-selected="true"], [aria-current="true"], [aria-current="page"], .activo, .on) { background: var(--selected); color: var(--text); }
 .row:is([aria-selected="true"], [aria-current="true"], [aria-current="page"], .activo, .on) .row__title { font-weight: 500; }
@@ -336,8 +333,6 @@ button.row { width: 100%; }
   font-variant-numeric: tabular-nums;
   flex: none;
 }
-.badge--attn { background: var(--wait-bg); color: var(--wait); }
-.badge--err  { background: var(--err-bg);  color: var(--err); }
 
 .tag {
   display: inline-flex; align-items: center; gap: 4px;
@@ -374,6 +369,8 @@ button.row { width: 100%; }
 /* Links (the one place the accent colors text). */
 .link { color: var(--link); text-decoration: none; cursor: pointer; }
 .link:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* A link that does something here: a button that reads as part of the text. */
+:where(button).link { padding: 0; border: 0; background: none; font: inherit; }
 
 /* Empty state (one recipe). */
 .empty-state {
