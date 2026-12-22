@@ -58,7 +58,7 @@ async def modelos_todos(refrescar: bool = False):
     return await asyncio.to_thread(M.modelos_agrupados, refrescar)
 
 
-# ─── Model companies (⚙ → Modelos) ────────────────────────────────────────────
+# ─── Model companies (Ajustes → Cuentas y modelos) ────────────────────────────────────────────
 
 @router.get('/api/bots/proveedores')
 async def proveedores(detectar: bool = False):

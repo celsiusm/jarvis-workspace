@@ -1,7 +1,7 @@
 'use strict';
 /* ═══════════════════════════════════════════════════════════════
-   JARVIS — how a terminal is named everywhere (cards, sidebar, inbox,
-   palette). The person's name for it goes FIRST («Frontend»); what it is
+   JARVIS — how a terminal is named everywhere (headers, list,
+   search). The person's name for it goes FIRST («Frontend»); what it is
    doing right now is the detail next to it. The CLI's own window title is
    only used as the detail, and only when it says something: «Claude Code»,
    the shell prompt or the folder path say nothing.

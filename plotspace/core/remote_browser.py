@@ -53,7 +53,7 @@ _UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
 
 
 def comando_instalar_chromium(sin_paquete: bool = False) -> str:
-    """The command that installs Chromium, the same one ⚙ → Computadora shows, with this
+    """The command that installs Chromium, the same one Ajustes → Agentes shows, with this
     server's interpreter so it lands in the right venv."""
     try:
         from plotspace.core.agentes_computadora import INSTALAR_CHROMIUM as base

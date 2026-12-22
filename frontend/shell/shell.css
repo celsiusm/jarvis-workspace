@@ -4,7 +4,7 @@
 
 :root {
   --jw-strip-w: 248px;   /* list on the left */
-  --jw-rail-w:  44px;    /* the same, folded (Ctrl+B) */
+  --jw-rail-w:  44px;    /* the same, folded (Ctrl+Shift+B) */
 }
 
 /* ── Title bar: where you are · search · what you do with the project ── */

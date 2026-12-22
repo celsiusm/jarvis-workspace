@@ -93,7 +93,7 @@ async def _startup():
     if _loop == 'uvloop':
         print('[startup] ⚠️  EVENT LOOP = uvloop — el tipeo de las terminales se '
               'cortará ~0.4-1s cada tanto. Reiniciá con `python -m plotspace` (o '
-              '`--loop asyncio`, o el botón "Actualizar ahora" de la UI).')
+              '`--loop asyncio`, o «Reiniciar Jarvis» en la lista de la app).')
     else:
         print(f'[startup] event loop = {_loop} ✓ (sin stall)')
 

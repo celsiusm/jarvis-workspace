@@ -231,7 +231,7 @@ def _worker_habilitado() -> bool:
 
 async def _al_terminar_carga(error: dict | None):
     """The worker finished loading the model (or failed). If the person had asked
-    for the download (⚙ → Voz → «Usar el motor de esta PC»), tell them: it takes
+    for the download (Ajustes → Avisos y voz → «Bajar»), tell them: it takes
     minutes and they are doing something else."""
     global _descarga_pedida
     if not _descarga_pedida:
@@ -279,9 +279,9 @@ def mensaje_error_carga(codigo: str, detalle: str = '') -> str:
         return L(MSG_SIN_WHISPER_ES, MSG_SIN_WHISPER_EN)
     if codigo == 'sin_motor_local':
         return L("Falta el motor de voz local. Instalalo con: pip install 'onnx-asr[cpu,hub]' "
-                 "— o usá Groq en ⚙ → Voz.",
+                 "— o usá Groq en Ajustes → Avisos y voz.",
                  "The local speech engine isn't installed. Install it with: "
-                 "pip install 'onnx-asr[cpu,hub]' — or use Groq in ⚙ → Voice.")
+                 "pip install 'onnx-asr[cpu,hub]' — or use Groq in Settings → Alerts and voice.")
     if codigo == 'descarga':
         return L("No se pudo descargar el modelo de voz (huggingface.co no responde). "
                  "Revisá la conexión o usá Groq; se reintenta en unos minutos.",

@@ -8,8 +8,8 @@
 # Windows: use install.ps1 (it runs this script inside WSL).
 #
 # Installs the app (plotspace/requirements.txt): terminals, local voice, the
-# Web Preview's Chromium, the lot. It does not ship third-party agent CLIs
-# (Claude, Codex, Grok, …) — those you install and link in ⚙ → Accounts.
+# built-in browser's Chromium, the lot. It does not ship third-party agent CLIs
+# (Claude, Codex, Grok, …) — those you install from Jarvis, with your accounts.
 # Re-running it on an existing clone updates it (git pull --ff-only, only with
 # a clean tree).
 set -euo pipefail
@@ -224,7 +224,7 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   log "[dry-run] pip install -U pip"
   log "[dry-run] pip install -r plotspace/requirements.txt"
   log "[dry-run] pip install -e ."
-  log "[dry-run] python -m playwright install chromium (the Web Preview's browser)"
+  log "[dry-run] python -m playwright install chromium (the built-in browser)"
 else
   "$PYTHON" -m venv "$DEST/venv"
   # shellcheck disable=SC1091
@@ -232,16 +232,16 @@ else
   pip install -U pip
   pip install -r "$DEST/plotspace/requirements.txt"
   pip install -e "$DEST"
-  # The Web Preview is a server-side Chromium (Playwright). Without it the
-  # preview can't open any page. On apt systems --with-deps also brings its
+  # The built-in browser is a server-side Chromium (Playwright). Without it, it
+  # can't open any page. On apt systems --with-deps also brings its
   # system libraries (sudo was already used above for the packages).
-  log "Installing Chromium for the Web Preview (playwright install chromium)…"
+  log "Installing Chromium for the built-in browser (playwright install chromium)…"
   _pw_args=(install chromium)
   if command -v apt-get >/dev/null 2>&1 && command -v sudo >/dev/null 2>&1; then
     _pw_args=(install --with-deps chromium)
   fi
   if ! "$DEST/venv/bin/python" -m playwright "${_pw_args[@]}"; then
-    log "warning: Chromium for the Web Preview didn't install. Later, run:"
+    log "warning: Chromium for the built-in browser didn't install. Later, run:"
     log "  $DEST/venv/bin/python -m playwright install chromium"
   fi
 fi
@@ -326,6 +326,6 @@ else
 fi
 
 log ""
-log "Next: ⚙ → Accounts — install your agent CLIs (Claude, Codex, Grok, …) and link them."
-log "Voice: the first-run dialog asks for a free Groq key (or local STT works without one)."
+log "Next: open a project and choose who does the work: Claude Code, Codex, Grok… Jarvis installs the ones you don't have."
+log "To dictate with your voice: Settings → Alerts and voice."
 exit 0

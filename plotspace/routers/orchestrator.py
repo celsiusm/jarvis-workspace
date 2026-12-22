@@ -959,7 +959,7 @@ def _registrar_origen(terminal_id: int, tarea: str, orquestacion: str,
 
 async def _avisar_agentes(project_id: int) -> None:
     """WS `agentes_update`: Jarvis le escribió origen/tarea a una terminal → la
-    barra lateral (Recientes/Bandeja) se refresca al instante."""
+    lista de la izquierda se refresca al instante."""
     try:
         from plotspace.core.events import broadcaster
         await broadcaster.broadcast(project_id, {"type": "agentes_update"})

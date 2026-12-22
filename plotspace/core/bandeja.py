@@ -1,7 +1,6 @@
-"""Bandeja: la pregunta que un agente tiene en pantalla y cómo contestarla.
-
-La Bandeja de la barra lateral muestra, de TODOS los proyectos, los agentes que
-esperan una respuesta — y deja contestarles sin ir a su terminal. Este módulo es la parte PURA (sin tmux, DB ni asyncio):
+"""What question a CLI has on its screen, and which keys answer it. PURE (no tmux, DB or
+asyncio): core/estado_terminal.py marks the terminal with it and core/conversacion/envio.py
+never types over one.
 
   · `extraer_pregunta(texto)`: de la cola del pane de una CLI de IA (Claude
     Code, Codex, Gemini/Qwen, prompts y/n de shell) saca

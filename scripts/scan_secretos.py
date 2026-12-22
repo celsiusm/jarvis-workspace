@@ -161,7 +161,7 @@ def valores_locales(raiz):
                 vals.append(('conexion-correo', v))
     except OSError:
         pass
-    # API keys of the AI companies connected in ⚙ → Modelos (data/proveedores.json,
+    # API keys of the AI companies connected in Ajustes → Cuentas y modelos (data/proveedores.json,
     # plotspace/core/proveedores.py): {"<company>": {"clave": "...", ...}}.
     try:
         prov = json.load(open(os.path.join(raiz, 'data', 'proveedores.json'), encoding='utf-8'))

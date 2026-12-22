@@ -37,7 +37,7 @@ services:
         required: false
     volumes:
       # 1) Container HOME → the agent CLIs' logins (~/.claude, ~/.codex, …),
-      #    linked from the UI (⚙ → Accounts). They survive updates.
+      #    connected in Settings → Accounts and models. They survive updates.
       - jarvis_home:/home/jarvis
       # 2) App state: SQLite DB, access token, account secrets, voice key,
       #    remote browser profile. Bound to ./data so you can see/back it up.

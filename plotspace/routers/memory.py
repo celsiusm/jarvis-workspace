@@ -10,7 +10,7 @@
 # Los agentes escriben ARCHIVOS directamente (no esta API); el INDEX se
 # regenera acá en cada lectura, así nunca queda stale.
 #
-# Cómo lo usa el USUARIO: ⚙ → Memoria del proyecto (sections/memory) lista las
+# Cómo lo usa el USUARIO: «Memoria del proyecto», en el menú del proyecto (sections/memory), lista las
 # notas, las muestra y deja escribirlas, corregirlas y borrarlas.
 
 import asyncio
