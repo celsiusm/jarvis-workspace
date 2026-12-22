@@ -74,7 +74,7 @@
   --ob-fg-0:        #f4f5f7;  /* titles, active        15:1  */
   --ob-fg-1:        #d8dbdf;  /* body                  11.6:1 */
   --ob-fg-2:        #b3b8be;  /* secondary             8:1   */
-  --ob-fg-3:        #99a0a7;  /* muted — FLOOR for text 6:1  */
+  --ob-fg-3:        #a3aab1;  /* muted — FLOOR for text 6.5:1, 4.6 on a selected row */
   --ob-fg-4:        #747b83;  /* placeholder / disabled ONLY */
 
   /* ═══ ACCENT — "this is the thing to press / this is on" ═══

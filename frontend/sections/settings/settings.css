@@ -60,7 +60,7 @@
 .sx-ver[hidden] { display: none; }
 .sx-ver .jw-ver-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .sx-ver .jw-ver-act {
-  padding: 0; border: 0; background: none;
+  padding: 4px 0; border: 0; background: none;
   font: inherit; color: var(--ob-accent-fg); cursor: pointer;
 }
 .sx-ver .jw-ver-act:hover { text-decoration: underline; text-underline-offset: 2px; }

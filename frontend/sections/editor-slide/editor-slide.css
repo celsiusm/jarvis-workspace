@@ -106,7 +106,7 @@
 .jw-ed .ce-input::selection{ background: var(--ob-accent-24); -webkit-text-fill-color: transparent; }
 .jw-ed .ce-gutter{ position: absolute; left: 0; top: 0; bottom: 0; width: var(--ce-gut); z-index: 3;
   overflow: hidden; pointer-events: none; padding: var(--ce-pt) 0 40px;
-  font: 400 13px/1.7 var(--ed-mono); color: var(--ob-fg-4); text-align: right;
+  font: 400 13px/1.7 var(--ed-mono); color: var(--ob-fg-3); text-align: right;
   background: var(--ob-bg-1); }
 .jw-ed .ce-gutter i{ position: relative; display: block; padding-right: 14px; font-style: normal; }
 .jw-ed .ce-gutter i.on{ color: var(--ob-fg-1); }

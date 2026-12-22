@@ -2399,3 +2399,11 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Qué pueden usar los agentes": "What agents may use",
   "Qué carpetas toca cada uno y cuándo pregunta se elige en los ajustes de cada agente.": "Which folders each one touches and when it asks is set in each agent's settings.",
 });
+
+// Terminals: palette and shortcuts list
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  "Ver todas las terminales": "See all terminals",
+  "Ver una terminal en grande": "See one terminal in full size",
+  "Una terminal en grande, o todas": "One terminal in full size, or all of them",
+  "Terminal anterior o siguiente": "Previous or next terminal",
+});

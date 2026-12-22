@@ -86,7 +86,7 @@
   animation: ob-spin .8s steps(8) infinite; }
 .sb-row .sb-mas { display: none; margin: 0 -2px; }
 .sb-row:is(:hover, :focus-within) .sb-mas, .sb-row .sb-mas[aria-expanded="true"] { display: inline-grid; }
-.sb-row .sb-chev { flex: none; width: 20px; height: 20px; margin-right: -4px; display: none; place-items: center;
+.sb-row .sb-chev { flex: none; width: 24px; height: 24px; margin-right: -4px; display: none; place-items: center;
   border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--ob-fg-3); cursor: default; }
 .sb-row.tiene-terms .sb-chev { display: grid; }
 .sb-row .sb-chev:hover { color: var(--ob-fg-0); background: var(--ob-hover); }
@@ -100,7 +100,7 @@
   display: grid; place-items: center;
   font: 600 var(--text-2xs)/1 var(--font-ui);
   background: color-mix(in oklch, var(--tono) 22%, transparent);
-  color: color-mix(in oklch, var(--tono), white 32%);
+  color: color-mix(in oklch, var(--tono), white 45%);
 }
 :root[data-mode="light"] .sb-tile { color: color-mix(in oklch, var(--tono), black 38%); background: color-mix(in oklch, var(--tono) 18%, transparent); }
 .sb-tile[data-tono="azul"]     { --tono: var(--ag-azul); }
