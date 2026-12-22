@@ -20,6 +20,7 @@ SOLO_LA_PERSONA = ('setup', 'seleccion', 'continuar')       # screens no model a
 OTRA_PANTALLA = 'pantalla'         # stands for the `firma` of a screen we can't read: it can only be closed
 ESPERA_CAJA_S = 1.5                # for the paste to show up
 ESPERA_ACUSE_S = 3.0
+ESPERA_CAMBIO_S = 1.0              # for an answered question to leave the screen
 FILAS_JUSTAS, FILAS_COMODAS = 14, 24
 PAUSA_TECLAS_S = 0.15              # between a key and the next, or the CLI takes the Enter as part of a paste
 _MAX_TROZOS = 400                  # beyond this the folding is fine: it is a file, not a sentence
@@ -266,6 +267,17 @@ async def pregunta_en_pantalla(terminal_id: int):
     return {**p, 'firma': _caja.firma(p)} if p else None
 
 
+async def _que_se_vaya(terminal_id: int, firma: str) -> None:
+    """Waits for an answered question to leave the screen. Until then a second answer (a double click, another window)
+    would find it there, and its key would land on whatever opens next."""
+    fin = time.monotonic() + ESPERA_CAMBIO_S
+    while time.monotonic() < fin:
+        await asyncio.sleep(0.05)
+        q = await pregunta_en_pantalla(terminal_id)
+        if not q or q['firma'] != firma:
+            return
+
+
 async def responder(terminal_id: int, tecla=None, texto=None, firma=None) -> dict:
     """Answers the question on screen, if it is still the one the person read: `tecla` chooses, `texto` is a free
     answer. → {ok, estado}: `cambio` when it is another one (or none), `invalida` when the answer makes no sense."""
@@ -286,6 +298,7 @@ async def responder(terminal_id: int, tecla=None, texto=None, firma=None) -> dic
                 if i:
                     await asyncio.sleep(PAUSA_TECLAS_S)
                 await asyncio.to_thread(motor.enviar_texto if clase == 'texto' else motor.enviar_tecla, terminal_id, valor)
+            await _que_se_vaya(terminal_id, p['firma'])
             return {'ok': True, 'estado': 'recibido'}
         if p and p.get('opciones'):          # text typed into a menu would end up choosing the marked option
             return {'ok': False, 'estado': 'invalida'}

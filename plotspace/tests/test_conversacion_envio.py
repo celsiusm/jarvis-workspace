@@ -72,6 +72,7 @@ def cli(monkeypatch):
         monkeypatch.setattr(envio, '_ficha', lambda tid: {'nombre': 'API', 'tipo_ia': tipo, 'project_id': 1, 'ruta': '/p'})
         monkeypatch.setattr(envio, 'cayo_al_shell', lambda tid, t: False)
         monkeypatch.setattr(envio, 'ESPERA_ACUSE_S', 1.6)
+        monkeypatch.setattr(envio, 'ESPERA_CAMBIO_S', 0.4)
         from plotspace.core.conversacion import vinculo
         monkeypatch.setattr(vinculo, 'testigo', lambda tid, t: (lambda: recibe and bool(c.enviados)))
         return c
@@ -181,6 +182,24 @@ def test_contestar_otra_pregunta_que_la_que_se_leyo_no_hace_nada(cli):
     assert asyncio.run(envio.responder(7, tecla='1', firma=leida['firma']))['ok'] and c.teclas == ['1']
     c.menu = None
     assert asyncio.run(envio.responder(7, tecla='1'))['estado'] == 'cambio'        # nothing is asked any more
+
+
+def test_dos_respuestas_a_la_vez_son_una(cli):
+    """A double click, or the list and the Chat: the CLI takes a moment to repaint, and the second key would answer
+    whatever it asks next."""
+    import threading
+    c = cli()
+    c.menu = MENU
+
+    def escribe(tid, t):
+        c.teclas.append(t)
+        threading.Timer(0.2, lambda: setattr(c, 'menu', MENU.replace('Switch model?', 'Delete everything?'))).start()
+    c.enviar_texto = escribe
+
+    async def dos():
+        f = (await envio.pregunta_en_pantalla(7))['firma']
+        return await asyncio.gather(*[envio.responder(7, tecla='1', firma=f) for _ in range(2)])
+    assert [r['estado'] for r in asyncio.run(dos())] == ['recibido', 'cambio'] and c.teclas == ['1']
 
 
 def test_si_alguien_movio_el_cursor_la_respuesta_no_cae_en_otra_opcion(cli):
