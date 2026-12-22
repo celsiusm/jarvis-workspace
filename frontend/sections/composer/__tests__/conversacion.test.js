@@ -79,6 +79,10 @@ for (const [ms, s] of [[400, ''], [null, ''], [48000, '48 s'], [60000, '1 min'],
 // ── Model, mode, commands ──
 for (const [id, s] of [['claude-opus-4-5-20251101', 'Opus 4.5'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-3-5-haiku-20241022', 'Haiku 3.5'], ['claude-opus-4-20250514', 'Opus 4'],
   ['claude-opus-5-6[1m]', 'Opus 5.6'], ['gpt-6-sol', 'GPT-6-sol'], ['<synthetic>', ''], [null, '']]) assert.strictEqual(P.modelo(id), s, id);
+const mo = (salida, texto = '/model x') => P.modeloDicho({ tipo: 'comando', texto, salida });
+assert.strictEqual(mo('Set model to `Haiku 5.5` and saved as your default for new sessions'), 'Haiku 5.5');
+assert.strictEqual(mo('Kept model as `Sonnet 5.6 (default)`'), 'Sonnet 5.6');
+assert.strictEqual(mo('Set model to `Haiku 5.5`', '/compact'), ''); assert.strictEqual(mo('Unknown model'), '');
 assert.strictEqual(P.modo('plan'), 'Solo planea'); assert.strictEqual(P.modo('otro'), '');
 for (const s of ['/compact', '/model opus', '! ls', '/mi:comando x']) assert.ok(P.esComando(s), s);
 for (const s of ['/home/ana/x.js mirá esto', '/ x', 'hola /compact', '!']) assert.ok(!P.esComando(s), s);

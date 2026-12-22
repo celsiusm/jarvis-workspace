@@ -93,7 +93,7 @@
   }
   const _falta = (tipo) => separar(_clis()).faltan.some((o) => o.tipo === tipo);
   const _chat = (tipo) => !!global.JarvisConversacion?.soporte?.(tipo);
-  const _cuenta = (tipo) => { const c = (global.JarvisSidebar?.cuentas?.() || []).find((x) => x?.activa && x.tipo === tipo); return c ? (c.label || c.email || '') : ''; };
+  const _cuenta = (tipo) => { const c = (global.JarvisCuenta?.cuentas?.() || []).find((x) => x?.activa && x.tipo === tipo); return c ? (c.label || c.email || '') : ''; };
 
   /** The box. `alAbrir` = a terminal was opened. */
   function caja(host, { placeholder, tarea, zona, alAbrir } = {}) {

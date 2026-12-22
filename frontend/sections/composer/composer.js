@@ -497,6 +497,9 @@
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const i = q.escribe; q.escribe = null; enLibre.hidden = true; _ops().forEach((b) => b.classList.remove('es-esta')); if (!q.varias) preg.querySelector('[data-q="listo"]').hidden = true; _ops()[i]?.focus(); }
         return;
       }
+      // Letters are a sentence that started somewhere else: its spaces and its Enter must not answer.
+      if (e.key.length === 1 && !/[1-9 ]/.test(e.key)) { e.preventDefault(); q.desde = ahora + 500; return; }
+      if (e.key === ' ' && !q.varias) { e.preventDefault(); return; }
       const n = P.numero(e.key, q.opciones.length);
       if (n != null) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) _opcion(n); return; }
       const bs = _ops(), i = bs.indexOf(document.activeElement);

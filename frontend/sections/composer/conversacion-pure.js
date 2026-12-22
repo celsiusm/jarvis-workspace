@@ -168,6 +168,8 @@
     if (c) { const [a, b, d] = /^\d/.test(c[1]) ? [c[3], c[1], c[2]] : [c[1], c[2], c[3]]; return `${a[0].toUpperCase()}${a.slice(1)} ${b}${d ? '.' + d : ''}`; }
     return s.startsWith('<') ? '' : s.replace(/^gpt-/, 'GPT-');
   }
+  /** The model a «/model x» of yours left chosen, in its own words; '' = it says nothing of that. */
+  const modeloDicho = (x) => (x.tipo === 'comando' && /^\/model\b/.test(x.texto) && (/\bmodel (?:to|as) `?([A-Za-z]+ [\d.]+)/.exec(x.salida || '') || [])[1]) || '';
   const MODOS = [
     { valor: 'default', texto: 'Pide permiso', detalle: 'Pregunta antes de editar o correr algo' },
     { valor: 'acceptEdits', texto: 'Edita sin preguntar', detalle: 'Los comandos los sigue preguntando' },
@@ -222,7 +224,7 @@
       opciones: (p.opciones || []).map((o) => ({ valor: o.tecla, texto: o.texto })) }];
   }
 
-  const pure = { crear, bloques, archivos, resumen, ahora, paso, tiempo, duracion, esNarracion, modelo, modo, MODOS, esComando, filtrarComandos, cambio, lineasDiff, preguntas, nombre, llano };
+  const pure = { crear, bloques, archivos, resumen, ahora, paso, tiempo, duracion, esNarracion, modelo, modo, MODOS, esComando, filtrarComandos, cambio, lineasDiff, preguntas, modeloDicho, nombre, llano };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   else global.JarvisConversacionPure = pure;
 })(typeof window !== 'undefined' ? window : globalThis);

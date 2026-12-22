@@ -2846,4 +2846,5 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "¿Corre este comando?": "Run this command?",
   "¿Edita {x}?": "Edit {x}?",
   "¿Usa {x}?": "Use {x}?",
+  "en la terminal": "in the terminal",
 });

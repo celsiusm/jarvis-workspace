@@ -135,19 +135,28 @@
         }
         try {
           const r = await _post('mensaje', { texto, comando, adjuntos: adjuntos.map((a) => a.ruta).filter(Boolean) });
-          if (r.ok || r.estado === 'pide') { c.nota(''); return; }
+          if (r.ok || r.estado === 'pide') {
+            c.nota('');
+            if (comando && await _soloTerminal(texto)) aTerminal();       // it opened a screen of the CLI
+            return;
+          }
           throw new Error(r.motivo || t('No le llegó'));
         } catch (e) { local = null; _pintar(); throw Object.assign(e, { accion: enlace() }); }
       },
     });
 
     let _cmds = null;
+    const _soloTerminal = async (texto) => (await _listaComandos().catch(() => [])).some((x) => x.terminal && x.nombre === texto.split(/\s/)[0]);
     async function _comandos(q) {
+      return P.filtrarComandos(await _listaComandos(), q).map((x) => (
+        { valor: x.nombre, titulo: x.nombre, detalle: x.terminal ? `${x.detalle} · ${t('en la terminal')}` : x.detalle || '', directo: !x.argumento }));
+    }
+    function _listaComandos() {
       if (!_cmds) {
         _cmds = fetch(`${url}/comandos`).then((r) => (r.ok ? r.json() : { comandos: [] })).then((d) => d.comandos || []);
         _cmds.catch(() => { _cmds = null; });
       }
-      return P.filtrarComandos(await _cmds, q).map((x) => ({ valor: x.nombre, titulo: x.nombre, detalle: x.detalle || '', directo: !x.argumento }));
+      return _cmds;
     }
 
     // Model and permissions: only what this CLI told about itself.
@@ -161,7 +170,7 @@
     const _menu = (b, k, items) => global.ui.menu(b, items, { lado: 'top', alinear: 'start', teclado: k });
     function _elegirModelo(b, k) {
       if (tipo !== 'claude') { _cambiar('mensaje', { texto: '/model', comando: true }); return; }      // its own menu comes as a question
-      const hoy = P.modelo(est.modelo).toLowerCase();
+      const hoy = (est.dicho || P.modelo(est.modelo)).toLowerCase();
       _menu(b, k, [
         ...[['opus', 'Opus', 'El más capaz'], ['sonnet', 'Sonnet', 'Equilibrado'], ['haiku', 'Haiku', 'El más rápido']].map(([v, l, h]) => (
           { label: l, hint: t(h), checked: hoy.startsWith(v), onSelect: () => _cambiar('modelo', { modelo: v }) })),
@@ -176,7 +185,7 @@
       const { usados, ventana } = est.contexto || {};
       const lleno = usados && ventana ? Math.round((usados / ventana) * 100) : 0;
       c.controles([
-        { id: 'modelo', etiqueta: 'Modelo', valor: P.modelo(est.modelo), abrir: _elegirModelo },
+        { id: 'modelo', etiqueta: 'Modelo', valor: est.dicho || P.modelo(est.modelo), abrir: _elegirModelo },
         { id: 'modo', etiqueta: 'Permisos', valor: t(P.modo(est.modo)), abrir: tipo === 'claude' && est.modo !== 'bypassPermissions' ? _elegirModo : undefined },
         { id: 'contexto', etiqueta: 'Cuando se llena, resume la conversación y sigue', valor: lleno >= 60 ? con('Memoria al {n} %', { n: lleno }) : null },
       ]);
@@ -394,6 +403,7 @@
           m.poner(o.item);
           if (o.item.tipo === 'texto') vivo = '';
           if (o.item.tipo === 'persona') local = null;
+          est.dicho = P.modeloDicho(o.item) || est.dicho;
         } else if (o.op === 'quitar') m.quitar(o.ids);
         else if (o.op === 'estado') _estado(o.estado);
       }
@@ -403,6 +413,7 @@
         if (k === 'turno') est.turno = v && v.activo && est.turno?.activo ? { ...est.turno, ...v, desde: est.turno.desde || v.desde } : v;
         else est[k] = v && typeof v === 'object' && !Array.isArray(v) ? { ...est[k], ...v } : v;
       }
+      if (e?.modelo) est.dicho = '';                    // it answered with one: that is the one
       if (e?.turno && !e.turno.activo) vivo = '';
     }
     let _avisado = false;
