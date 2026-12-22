@@ -25,7 +25,7 @@ import re
 # _TOKEN_RE/_STOP viven en memoria_lint (tokenización compartida del
 # subsistema); se importan de ahí
 # — BM25 usa tokens 3+ chars sin palabras-función.
-from plotspace.core.memoria_lint import _PATH_RE, _FRONT_RE, _TOKEN_RE, _STOP
+from plotspace.core.memoria_lint import _PATH_RE, _FRONT_RE, _TOKEN_RE, _STOP, titulo_del_cuerpo
 from plotspace.core import memoria_categorias as mcat
 
 _TAGS_RE   = re.compile(r'^tags:\s*\[([^\]]*)\]', re.MULTILINE)
@@ -94,8 +94,9 @@ def indexar(project_path: str) -> list:
         m = _FRONT_RE.match(src)
         if m:
             front = m.group(1)
+        cuerpo = src[m.end():] if m else src
         mt = _TITULO_RE.search(front)
-        titulo = (mt.group(1).strip().strip('"\'') if mt else nombre[:-3])
+        titulo = (mt.group(1).strip().strip('"\'') if mt else titulo_del_cuerpo(cuerpo) or nombre[:-3])
         mtags = _TAGS_RE.search(front)
         tags = [t.strip().lower() for t in mtags.group(1).split(',') if t.strip()] if mtags else []
         me = _ESTADO_RE.search(front)
@@ -104,8 +105,7 @@ def indexar(project_path: str) -> list:
         cat_raw = mc.group(1).strip().lower() if mc else ''
         categoria = (cat_raw if cat_raw and mcat.es_valida(cat_raw, project_path)
                      else mcat.clasificar(tags, nombre[:-3], project_path))
-        cuerpo = src[m.end():] if m else src
-        # resumen: del frontmatter (contrato nuevo) o primera línea del cuerpo
+        # resumen: del frontmatter o la primera línea del cuerpo
         # — es lo que el bloque inyecta al prompt (el hecho, no solo el puntero)
         mr = _RESUMEN_RE.search(front)
         resumen = (mr.group(1).strip() if mr else next(
@@ -265,7 +265,7 @@ def bloque_relevantes(project_path: str, archivos: list, tarea: str, k: int = 5,
     lineas = ["\n\nProject memories that may be relevant (the summaries are usually "
               "enough; open a note only if you need it):"]
     for m in rel:
-        marca = ' [LAPIDA: something here was removed — do not reintroduce it]' \
+        marca = ' [REMOVED: do not bring it back]' \
             if m['estado'] == 'lapida' else ''
         lineas.append(f"  • .jarvis/memory/{m['slug']}.md — {m['titulo']}{marca}")
         # el hecho en una línea, no solo el puntero: hasta el agente que no

@@ -53,7 +53,7 @@ def test_un_proyecto_sin_override_usa_las_genericas(tmp_path):
 def test_este_repo_tiene_sus_categorias():
     ids = cat.ids(RAIZ)
     for esperada in ('terminales', 'ui', 'swarm', 'diseno', 'preview',
-                     'cuentas', 'voz', 'desktop', 'entorno', 'producto'):
+                     'cuentas', 'voz', 'entorno', 'producto'):
         assert esperada in ids
     assert cat.nombre('terminales', RAIZ) == 'Terminales & tmux'
     assert cat.clasificar(['terminales', 'tmux'], 'x', RAIZ) == 'terminales'

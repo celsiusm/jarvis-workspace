@@ -46,6 +46,12 @@ _PATH_RE = re.compile(
     r'(?:py|js|mjs|ts|css|html|md|sh|rs|json|yml|yaml|toml))\b')
 
 
+def titulo_del_cuerpo(cuerpo: str) -> str:
+    """The `# Title` of a note without frontmatter ('' if there is none)."""
+    m = re.search(r'^#\s+(.+?)\s*#*$', cuerpo or '', re.MULTILINE)
+    return m.group(1) if m else ''
+
+
 def _meta_de(src: str) -> dict:
     """Lo que hace falta del frontmatter: estado, título y la fecha más nueva."""
     m = _FRONT_RE.match(src)
@@ -53,11 +59,12 @@ def _meta_de(src: str) -> dict:
     me = _ESTADO_RE.search(front)
     mti = _TITULO_RE.search(front)
     fechas = _FECHA_RE.findall(front)
+    cuerpo = src[m.end():] if m else src
     return {
         'estado': (me.group(1).strip().lower() if me else 'vigente'),
-        'titulo': (mti.group(1).strip().strip('"\'') if mti else ''),
+        'titulo': (mti.group(1).strip().strip('"\'') if mti else titulo_del_cuerpo(cuerpo)),
         'fecha': max(fechas) if fechas else '',
-        'cuerpo': src[m.end():] if m else src,
+        'cuerpo': cuerpo,
     }
 
 

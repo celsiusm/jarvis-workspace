@@ -3,7 +3,7 @@ Test: higiene del sistema de memoria compartida (.jarvis/memory/).
 
 El router de memoria no tenía NINGÚN test. Esta suite cubre la capa Higiene:
   - _parsear: comillas YAML fuera del título + campos actualizado/estado
-  - INDEX.md enriquecido (tags · fecha) con marca [OBSOLETA]/[LAPIDA]
+  - INDEX.md enriquecido (tags · fecha) con marca [OUTDATED]/[REMOVED]
   - _regenerar_index compara antes de escribir (cero churn de mtime/git)
   - PUT bumpea `actualizado:` en el frontmatter
 """
@@ -73,7 +73,7 @@ def test_index_marca_obsoletas_y_prefiere_actualizado():
         mem._regenerar_index(d)
         idx = open(os.path.join(d, '.jarvis', 'memory', 'INDEX.md')).read()
         linea = next(l for l in idx.splitlines() if 'vieja' in l)
-        assert '[OBSOLETA]' in linea
+        assert '[OUTDATED]' in linea
         assert '2026-07-08' in linea      # gana actualizado sobre creado
 
 
@@ -193,7 +193,7 @@ def test_index_con_las_categorias_del_proyecto():
 
 def test_asegurar_memoria_no_siembra_la_memoria_global_y_el_index_no_miente(tmp_path):
     """Las notas del dueño (en castellano, de WSL) ya no se escriben en los
-    proyectos de nadie; y el INDEX se rehace en el momento: decía «Vacía
+    proyectos de nadie; y el INDEX se rehace en el momento: decía «vacía
     todavía» con el scan ya escrito hasta que pasaba el janitor (B8)."""
     (tmp_path / 'package.json').write_text('{"scripts": {"dev": "vite"}, '
                                            '"devDependencies": {"vite": "5"}}')
@@ -202,7 +202,26 @@ def test_asegurar_memoria_no_siembra_la_memoria_global_y_el_index_no_miente(tmp_
     notas = sorted(p.name for p in mdir.iterdir())
     assert notas == ['INDEX.md', 'stack-y-comandos.md'], notas
     idx = (mdir / 'INDEX.md').read_text()
-    assert 'stack-y-comandos' in idx and 'Vacía' not in idx
+    assert 'stack-y-comandos' in idx and 'No notes yet' not in idx
+
+
+# ─── Una nota de un agente: `# Título`, una frase, detalle ───────────────────
+
+def test_una_nota_sin_frontmatter_vale(tmp_path):
+    """What the block asks for. The title comes from `# Title`, not from the file name."""
+    from plotspace.core import memoria_recall
+    mdir = tmp_path / '.jarvis' / 'memory'
+    mdir.mkdir(parents=True)
+    (mdir / 'pagos-webhook.md').write_text(
+        '# The payments webhook retries\n\nIt calls twice: use the event id.\n\nDetails.\n', encoding='utf-8')
+    n = mem._listar(str(tmp_path))[0]
+    assert (n['titulo'], n['resumen'], n['estado']) == \
+        ('The payments webhook retries', 'It calls twice: use the event id.', 'vigente')
+    mem._regenerar_index(str(tmp_path))
+    idx = (mdir / 'INDEX.md').read_text(encoding='utf-8')
+    assert idx.startswith('# Project notes\n') and '[[pagos-webhook]] — The payments webhook retries' in idx
+    r = memoria_recall.indexar(str(tmp_path))[0]
+    assert (r['titulo'], r['resumen']) == ('The payments webhook retries', 'It calls twice: use the event id.')
 
 
 # ─── Estado `archivo`: fuera del INDEX y del recall, sin borrar ──────────────
@@ -216,7 +235,7 @@ def test_archivadas_fuera_del_index_con_conteo():
         idx = open(os.path.join(d, '.jarvis', 'memory', 'INDEX.md')).read()
         assert '[[viva]]' in idx
         assert '[[cronica-vieja]]' not in idx, "las archivadas no ensucian el INDEX"
-        assert '1 archivada' in idx            # el conteo queda visible al pie
+        assert '1 archived' in idx            # el conteo queda visible al pie
 
 
 def test_archivadas_fuera_del_recall():

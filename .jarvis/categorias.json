@@ -31,24 +31,16 @@
       "dock",
       "editor",
       "foco",
-      "franja",
       "frontend",
-      "glass",
       "header",
-      "home",
       "i18n",
       "idioma",
-      "launcher",
       "layout",
-      "monaco",
       "oklch",
       "panel",
       "popover",
-      "pwa",
-      "seam",
       "sidebar",
       "strip",
-      "temas",
       "ui",
       "workspace"
     ]
@@ -68,16 +60,12 @@
       "orquestador",
       "poller",
       "protocolo",
-      "quality-gate",
       "reconciliar",
-      "reviewer",
-      "roles",
       "sentinel",
       "sqlite",
       "swarm",
       "watchdog",
-      "websocket",
-      "workflow"
+      "websocket"
     ]
   },
   {
@@ -115,7 +103,6 @@
       "cli",
       "codex",
       "cuentas",
-      "gemini",
       "grok",
       "login",
       "oauth",
@@ -140,21 +127,6 @@
       "tts",
       "voz",
       "whisper"
-    ]
-  },
-  {
-    "id": "desktop",
-    "nombre": "Desktop",
-    "keywords": [
-      "desktop",
-      "discord",
-      "fullscreen",
-      "instalador",
-      "renderer",
-      "shell",
-      "tauri",
-      "updater",
-      "webview2"
     ]
   },
   {
@@ -183,7 +155,6 @@
     "id": "producto",
     "nombre": "Producto & Roadmap",
     "keywords": [
-      "app-desktop",
       "backlog",
       "decision",
       "deuda",
@@ -191,7 +162,6 @@
       "feature",
       "lan",
       "movil",
-      "n8n",
       "negocio",
       "qr",
       "roadmap",

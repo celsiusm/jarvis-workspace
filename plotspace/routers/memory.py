@@ -4,7 +4,9 @@
 #
 # Cómo lo usan los AGENTES (Claude Code, Codex, Gemini): el bloque único que
 # Jarvis escribe en el CLAUDE.md/AGENTS.md del proyecto (core/protocolo_proyecto)
-# les dice que grepeen INDEX.md y escriban memorias al descubrir algo.
+# les dice que grepeen INDEX.md y dejen una nota (`# Título`, una frase, detalle)
+# al descubrir algo. El frontmatter es opcional: lo usan las notas hechas desde la
+# app y las viejas.
 # Los agentes escriben ARCHIVOS directamente (no esta API); el INDEX se
 # regenera acá en cada lectura, así nunca queda stale.
 #
@@ -22,6 +24,7 @@ from pydantic import BaseModel
 
 from plotspace.core.database import get_db
 from plotspace.core import memoria_categorias as mcat
+from plotspace.core.memoria_lint import titulo_del_cuerpo
 
 router = APIRouter(prefix="/api", tags=["memory"])
 
@@ -30,10 +33,6 @@ MEM_DIRNAME = os.path.join('.jarvis', 'memory')
 _WIKILINK_RE   = re.compile(r'\[\[([^\]\n]+)\]\]')
 _FRONT_RE      = re.compile(r'^---\s*\n(.*?)\n---\s*\n?', re.DOTALL)
 _SLUG_LIMPIO   = re.compile(r'[^a-z0-9]+')
-
-# (El protocolo de memoria que se inyectaba en CLAUDE.md/AGENTS.md ahora es una
-# parte del bloque único de core/protocolo_proyecto.py.)
-
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -90,7 +89,7 @@ def _primera_linea(cuerpo: str) -> str:
 def _parsear(slug: str, src: str, project_path: str = None) -> dict:
     """Extrae frontmatter laxo + resumen + wikilinks de una memoria. La
     categoría se valida contra las del PROYECTO (memoria_categorias)."""
-    meta = {'titulo': slug, 'tags': [], 'creado': '', 'autor': '',
+    meta = {'titulo': '', 'tags': [], 'creado': '', 'autor': '',
             'actualizado': '', 'estado': 'vigente'}
     categoria_raw = ''
     cuerpo = src
@@ -120,6 +119,7 @@ def _parsear(slug: str, src: str, project_path: str = None) -> dict:
                 meta['estado'] = v.lower()
             elif k == 'categoria' and v:
                 categoria_raw = v.lower()
+    meta['titulo'] = meta['titulo'] or titulo_del_cuerpo(cuerpo) or slug
     # categoría explícita del frontmatter, o inferida (fallback determinista)
     explicita = bool(categoria_raw) and mcat.es_valida(categoria_raw, project_path)
     meta['categoria'] = (categoria_raw if explicita
@@ -157,6 +157,9 @@ def _listar(project_path: str) -> list:
     return memorias
 
 
+_ESTADO_EN = {'obsoleta': 'outdated', 'lapida': 'removed'}
+
+
 def _linea_index(m: dict) -> str:
     """Línea enriquecida del INDEX: título + #tags + fecha. Le da al agente
     señales de relevancia y frescura sin tener que abrir el archivo (antes
@@ -164,7 +167,7 @@ def _linea_index(m: dict) -> str:
     titulo = m['titulo']
     estado = (m.get('estado') or 'vigente').lower()
     if estado != 'vigente':
-        titulo = f"[{estado.upper()}] {titulo}"
+        titulo = f"[{_ESTADO_EN.get(estado, estado).upper()}] {titulo}"
     linea = f"- [[{m['slug']}]] — {titulo}"
     extras = []
     if m.get('tags'):
@@ -186,15 +189,15 @@ def _regenerar_index(project_path: str, memorias: Optional[list] = None):
     if memorias is None:
         memorias = _listar(project_path)
     lineas = [
-        '# Memoria compartida del proyecto\n',
-        '<!-- Autogenerado por Jarvis: agrupado por categoría, una línea por memoria. -->\n',
+        '# Project notes\n',
+        '<!-- Written by Jarvis from the notes in this folder: one line each. Edit the notes, not this. -->\n',
     ]
     # estado: archivo = curada fuera de circulación (crónicas destiladas,
     # redundantes) — no ensucia el INDEX ni el recall, pero el archivo queda.
     activas = [m for m in memorias if (m.get('estado') or 'vigente') != 'archivo']
     archivadas = len(memorias) - len(activas)
     if not activas:
-        lineas.append('\n_Vacía todavía: la primera memoria la escribe el primer agente que descubra algo._\n')
+        lineas.append('\n_No notes yet._\n')
     else:
         # Agrupar por categoría: el agente escanea SU sección, no todo el índice.
         por_cat = {}
@@ -210,8 +213,7 @@ def _regenerar_index(project_path: str, memorias: Optional[list] = None):
             for m in sorted(grupo, key=lambda x: x['slug']):
                 lineas.append(_linea_index(m))
     if archivadas:
-        lineas.append(f'\n_+{archivadas} archivada{"s" if archivadas != 1 else ""} '
-                      f'(estado: archivo) — historia curada, no cargar salvo arqueología._\n')
+        lineas.append(f'\n_+{archivadas} archived (`estado: archivo`)._\n')
     nuevo = ''.join(lineas)
     path = os.path.join(d, 'INDEX.md')
     try:
@@ -344,11 +346,8 @@ async def crear_memoria(project_id: int, datos: MemoriaCreate):
     lista_tags = [t for t in (_una_linea(x).replace(',', ' ').replace('[', '')
                               .replace(']', '').strip() for x in datos.tags) if t]
     tags = ', '.join(lista_tags)
-    # Contrato de admisión (scripts/guard_memoria.py): categoria + resumen +
-    # actualizado + estado — sin eso el pre-commit bloquea la memoria.
     categoria = mcat.clasificar(lista_tags, slug, path)
-    # Sin tags el guard también la rechaza (`tags:` vacío): la categoría
-    # inferida sirve de tag mínimo.
+    # Sin tags, la categoría inferida sirve de tag mínimo.
     if not lista_tags and categoria:
         lista_tags = [categoria]
         tags = categoria

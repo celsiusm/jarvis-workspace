@@ -117,7 +117,7 @@ def test_tarea_del_agente_inyecta_memorias():
         tarea = _tarea_para_agente('Ajustá el preview.',
                                    ['frontend/sections/preview/preview.js'], 7, project_ruta=d)
         assert '.jarvis/memory/gotcha-preview.md' in tarea
-        assert '.jarvis/signals/terminal_7.json' in tarea     # el cierre sentinel sigue
+        assert '.jarvis/jv done' in tarea     # y cómo cerrarla
 
         # sin ruta de proyecto: degrada sin bloque, sin romper
         tarea2 = _tarea_para_agente('Ajustá el preview.',
