@@ -39,7 +39,7 @@
 .btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--selected); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .5; }
 .btn:disabled { cursor: not-allowed; }
-.btn .kbd { margin-left: 2px; margin-right: -2px; }
+.btn .kbd { margin-left: 2px; }
 
 /* Primary = accent fill. ONE per view: the thing to press. */
 .btn--primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
@@ -76,6 +76,11 @@
   animation: ob-spin .8s steps(8) infinite;
 }
 .btn-icon[aria-busy="true"] > svg { animation: ob-spin .8s steps(8) infinite; }
+
+/* Keyboard focus on a filled control: the accent line would vanish into the fill. */
+:root[data-kbd] .btn--primary:focus-visible { box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 3px var(--on-accent); }
+:root[data-kbd] .btn--danger.btn--primary:focus-visible { box-shadow: inset 0 0 0 1px var(--err-solid), inset 0 0 0 3px var(--on-err); }
+:root[data-kbd] :is(.switch, .check, .radio):focus-visible { box-shadow: 0 0 0 2px var(--content), 0 0 0 4px var(--accent-line); }
 
 /* ── 2 · Icon button (tooltip MANDATORY: data-tip + data-tip-kbd) ── */
 .btn-icon {

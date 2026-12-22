@@ -21,9 +21,6 @@ body {
   overflow: hidden;
 }
 
-/* Files dragged over the Jarvis chat. */
-.orch-panel.drag-over { box-shadow: inset 0 0 0 2px var(--accent-line); background-color: var(--accent-bg); }
-
 /* Main panels. NEVER animate width/flex-basis: it reflows the xterm canvas on
    every frame. */
 .panel-terminales,
