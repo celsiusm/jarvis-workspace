@@ -26,6 +26,7 @@ import subprocess
 
 from plotspace import protocolos
 from plotspace.core import gitutil
+from plotspace.core.escritura import escribir_atomico
 
 MARKER_START = '<!-- JARVIS_START -->'
 MARKER_END = '<!-- JARVIS_END -->'
@@ -176,8 +177,7 @@ def asegurar(project_path: str) -> list:
                 continue
             nuevo = sin_bloque(actual) if lleva is False else con_bloque(actual or '')
             if nuevo != actual:
-                with open(ruta, 'w', encoding='utf-8', newline='') as f:
-                    f.write(nuevo)
+                escribir_atomico(ruta, nuevo.encode('utf-8'))
                 cambiados.append(nombre)
         except Exception as e:
             print(f'[protocolo] No pude actualizar {ruta}: {e}')
@@ -275,7 +275,5 @@ def asegurar_exclusiones(project_path: str) -> bool:
     nuevo = con_exclusiones(actual, gitutil.ubicar(project_path)[1])
     if nuevo == actual:
         return False
-    os.makedirs(os.path.dirname(ruta), exist_ok=True)
-    with open(ruta, 'w', encoding='utf-8', newline='') as f:
-        f.write(nuevo)
+    escribir_atomico(ruta, nuevo.encode('utf-8'))
     return True

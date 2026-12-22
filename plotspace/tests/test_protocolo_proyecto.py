@@ -321,3 +321,14 @@ def test_jv_cmd_viejo_se_borra_solo_si_es_el_nuestro_y_no_esta_en_git(tmp_path):
 if __name__ == '__main__':
     import pytest
     raise SystemExit(pytest.main([__file__, '-q']))
+
+
+def test_con_el_disco_lleno_las_instrucciones_quedan_como_estaban(tmp_path, monkeypatch):
+    """Opening a project must not be able to empty somebody's CLAUDE.md."""
+    from plotspace.core import escritura
+    d = tmp_path / 'p'
+    d.mkdir()
+    (d / 'CLAUDE.md').write_text('# Mis reglas\n', encoding='utf-8')
+    monkeypatch.setattr(escritura.os, 'fsync', lambda fd: (_ for _ in ()).throw(OSError(28, 'No space left on device')))
+    assert pp.asegurar(str(d)) == []
+    assert (d / 'CLAUDE.md').read_text(encoding='utf-8') == '# Mis reglas\n' and os.listdir(d) == ['CLAUDE.md']
