@@ -292,6 +292,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // Se resetea a 0 cuando llega el primer dato (conexión sana) para que una caída
   // posterior vuelva a tener sus 3 intentos. Ver onclose más abajo.
   let _autoIntento = intentoAuto;
+  window.TerminalAttach?.entrada?.admitir(terminalId);
 
   // Links clickeables: OSC 8 (hyperlinks explícitos de gh/eza/ls --hyperlink) por el
   // linkHandler, y URLs de texto plano (http://localhost:5xxx que escupen los agentes)
@@ -693,9 +694,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
         // Backspace sin soltar — Ctrl+Backspace armado también borra todo.
         e.preventDefault();
         term.clearSelection();
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'input', data: _SEQ_BORRAR_INPUT }));
-        }
+        _mandarEntrada(terminalId, ws, _SEQ_BORRAR_INPUT);
         return false;
       } else {
         const esCopy  = e.ctrlKey && !e.altKey && !e.metaKey
@@ -721,7 +720,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
         return false;
       }
       if (e.code === 'KeyV' || e.key === 'V' || e.key === 'v') {
-        _pasteDesdeClipboard(ws, term);
+        _pasteDesdeClipboard(terminalId, term);
         e.preventDefault();
         return false;
       }
@@ -784,16 +783,11 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     if (isEnterKey && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       e.stopPropagation();
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        const tipo = document.getElementById(`ia-logo-${terminalId}`)?.dataset.tipo || tipoIa;
-        // bash en modo no-readline (algún heredoc raro) podría no respetar
-        // bracketed paste, mantenemos \x16\x0a (Ctrl+V + LF) que readline
-        // entiende como quoted-insert. Para TUIs, bracketed paste universal.
-        const seq = tipo === 'manual'
-          ? '\x16\x0a'
-          : '\x1b[200~\r\x1b[201~';
-        ws.send(JSON.stringify({ type: 'input', data: seq }));
-      }
+      const tipo = document.getElementById(`ia-logo-${terminalId}`)?.dataset.tipo || tipoIa;
+      // bash en modo no-readline (algún heredoc raro) podría no respetar
+      // bracketed paste, mantenemos \x16\x0a (Ctrl+V + LF) que readline
+      // entiende como quoted-insert. Para TUIs, bracketed paste universal.
+      _mandarEntrada(terminalId, ws, tipo === 'manual' ? '\x16\x0a' : '\x1b[200~\r\x1b[201~');
       return false;
     }
 
@@ -983,11 +977,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     e.preventDefault();
     _ocultarDrop();
 
-    const enviar = txt => {
-      if (txt && ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'input', data: txt }));
-      }
-    };
+    const enviar = txt => { if (txt) _mandarEntrada(terminalId, ws, txt); };
 
     // 1) Imagen o video: subir al backend → recibir ruta absoluta → pegar la ruta
     const TD = window.TerminalDrop;
@@ -1050,7 +1040,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     //    interpretes como comandos". Sin markers, Claude Code queda en
     //    "Pasting..." esperando un final que nunca llega.
     if (plan.accion === 'texto') {
-      _enviarTextoConBracketedPaste(texto, ws, term);
+      _enviarTextoConBracketedPaste(texto, terminalId, term);
       term.scrollToBottom();
       return;
     }
@@ -1064,7 +1054,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       if (!file) throw new Error('clipboard sin archivo');
       const filename = TP.nombreImagenPegada({ nombre: file.name, mime: file.type, ts: Date.now() });
       const path = await _subirImagenTerminal(file, terminalId, filename);
-      _enviarTextoConBracketedPaste(path, ws, term);
+      _enviarTextoConBracketedPaste(path, terminalId, term);
       term.scrollToBottom();
     } catch (err) {
       // Red de seguridad: en agentes la imagen sigue en el clipboard del OS
@@ -1084,7 +1074,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   _on(container, 'contextmenu', e => {
     if (e.ctrlKey) return;
     e.preventDefault();
-    _menuContextual({ x: e.clientX, y: e.clientY }, term, ws);
+    _menuContextual({ x: e.clientX, y: e.clientY }, term, terminalId);
   });
 
   // (NO hay copy-on-select — pedido del usuario 2026-06-11: seleccionar con
@@ -1145,6 +1135,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       // Estado inicial de visibilidad para el watermark adaptativo del flow
       // control (el backend arranca conservador/oculto hasta que se lo decimos).
       try { ws.send(JSON.stringify({ type: 'visible', v: document.visibilityState === 'visible' })); } catch (_) {}
+      for (const d of window.TerminalAttach?.entrada?.tomar(terminalId) || []) _mandarEntrada(terminalId, ws, d);
 
       // El CLI lo lanza el BACKEND al crear la sesión tmux, como PROGRAMA del pane
       // (sin eco — ver _crear_sesion_tmux). El front YA NO lo tipea: hacerlo (a)
@@ -1523,8 +1514,8 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
           if (n > 0) { try { term.write(`\x1b[${n}D\x1b[K`); } catch (_) {} }
         }
       }
-      ws.send(JSON.stringify({ type: 'input', data }));
     }
+    _mandarEntrada(terminalId, ws, data);
     term.scrollToBottom();
   });
 
@@ -1599,6 +1590,7 @@ function desconectarTerminal(terminalId) {
 // mensaje ANSI "⚠ Sesión desconectada". tmux sigue vivo: reconectar es
 // destruir la instancia xterm local y volver a crear el attach.
 function _mostrarOverlayReconexion(container, terminalId, tipoIa) {
+  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
   if (!container.isConnected) return; // la card ya no está en el DOM
   container.querySelector('.term-reconnect')?.remove();
   const ov = document.createElement('div');
@@ -1627,6 +1619,7 @@ function _mostrarOverlayReconexion(container, terminalId, tipoIa) {
 // un ping-pong de desplazamientos entre las dos vistas. "Retomar acá" reconecta
 // (y desplaza a la otra). Reusa el patrón/estilos del overlay de reconexión.
 function _mostrarOverlayDesplazado(container, terminalId, tipoIa) {
+  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
   if (!container.isConnected) return;
   container.querySelector('.term-reconnect')?.remove();
   const ov = document.createElement('div');
@@ -1654,6 +1647,7 @@ function _mostrarOverlayDesplazado(container, terminalId, tipoIa) {
 // overlay de reconexión promete "tu agente sigue trabajando", y acá sería
 // mentira: mandaba al usuario a apretar un botón que no podía funcionar nunca.
 function _mostrarOverlayTerminada(container, terminalId) {
+  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
   if (!container.isConnected) return;
   container.querySelector('.term-reconnect')?.remove();
   const ov = document.createElement('div');
@@ -2144,8 +2138,16 @@ async function _subirImagenTerminal(file, terminalId, filename) {
   return (await resp.json()).path;
 }
 
-function _enviarTextoConBracketedPaste(texto, ws, term) {
-  if (!texto || !ws || ws.readyState !== WebSocket.OPEN) return;
+// Lo que el usuario escribe o pega, hacia el pane. Con el socket todavía cerrado
+// (la card ya se ve, el attach no terminó, o una reconexión en curso) espera en
+// attach-queue.js y sale en orden al abrir: antes se perdía.
+function _mandarEntrada(terminalId, ws, data) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'input', data }));
+  else if (!ES_OBSERVADOR) window.TerminalAttach?.entrada?.guardar(terminalId, data);
+}
+
+function _enviarTextoConBracketedPaste(texto, terminalId, term) {
+  if (!texto) return;
   // Los marcadores solo si la app del pane los pidió (term._jvEnvolverPaste,
   // ver crearTerminal): sin eso, una contraseña pegada en sudo/ssh llegaba
   // como "^[[200~clave^[[201~". Saneo de marcadores embebidos y normalización
@@ -2154,13 +2156,13 @@ function _enviarTextoConBracketedPaste(texto, ws, term) {
   const data = window.TerminalPaste?.prepararPaste
     ? window.TerminalPaste.prepararPaste(texto, envolver)
     : '\x1b[200~' + texto.replace(/\r?\n/g, '\r').replace(/\x1b\[20[01]~/g, '') + '\x1b[201~';
-  ws.send(JSON.stringify({ type: 'input', data }));
+  _mandarEntrada(terminalId, terminales.get(terminalId)?.ws, data);
 }
 
-async function _pasteDesdeClipboard(ws, term) {
+async function _pasteDesdeClipboard(terminalId, term) {
   try {
     const texto = await navigator.clipboard.readText();
-    _enviarTextoConBracketedPaste(texto, ws, term);
+    _enviarTextoConBracketedPaste(texto, terminalId, term);
   } catch (_) {
     // El browser puede negar readText() si la pestaña no tiene foco;
     // silencioso, el usuario puede usar Ctrl+V tradicional como fallback.
@@ -2169,10 +2171,10 @@ async function _pasteDesdeClipboard(ws, term) {
 
 // Click derecho: el menú de siempre (shared/ui.js). Al cerrarse devuelve el foco a
 // la terminal, y recién ahí corre la acción.
-function _menuContextual(punto, term, ws) {
+function _menuContextual(punto, term, terminalId) {
   window.ui?.menu?.(punto, [
     { label: _termT('Copiar'), icon: 'copy', kbd: 'Ctrl C', disabled: !term.hasSelection(), onSelect: () => _copiarSeleccion(term) },
-    { label: _termT('Pegar'), icon: 'download', kbd: 'Ctrl V', onSelect: () => _pasteDesdeClipboard(ws, term) },
+    { label: _termT('Pegar'), icon: 'download', kbd: 'Ctrl V', onSelect: () => _pasteDesdeClipboard(terminalId, term) },
     { label: _termT('Seleccionar todo'), icon: 'list-checks', onSelect: () => term.selectAll() },
     '-',
     { label: _termT('Limpiar pantalla'), icon: 'trash', onSelect: () => term.clear() },
@@ -2186,7 +2188,7 @@ function _menuContextual(punto, term, ws) {
 function pegarEnTerminal(terminalId, texto) {
   const inst = terminales.get(Number(terminalId));
   if (!inst || !inst.ws || inst.ws.readyState !== WebSocket.OPEN) return false;
-  _enviarTextoConBracketedPaste(texto, inst.ws, inst.term);
+  _enviarTextoConBracketedPaste(texto, Number(terminalId), inst.term);
   inst.term.scrollToBottom();
   return true;
 }

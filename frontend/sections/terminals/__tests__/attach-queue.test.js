@@ -4,7 +4,7 @@
 // mismo instante en el main thread = freeze de 3-5s (bug del update).
 'use strict';
 const assert = require('assert');
-const { crearCola, CONCURRENCIA, TIMEOUT_SLOT_MS } = require('../attach-queue.js');
+const { crearCola, crearEntrada, CONCURRENCIA, TIMEOUT_SLOT_MS } = require('../attach-queue.js');
 
 // Defaults sanos
 assert.strictEqual(CONCURRENCIA, 2);
@@ -107,6 +107,31 @@ assert.ok(TIMEOUT_SLOT_MS >= 3000, 'failsafe de slot razonable');
   cola.pedir(2, () => corridos.push(2));
   cola.pedir(3, () => corridos.push(3));
   assert.deepStrictEqual(corridos, [2, 3], 'el fn roto no retiene su slot');
+}
+
+// ── Keys typed before the socket opens ──
+{
+  let t = 1000;
+  const e = crearEntrada({ ahora: () => t, venceMs: 100, max: 10 });
+  'ls\r'.split('').forEach((c) => e.guardar(7, c));
+  e.guardar(8, 'x');
+  assert.deepStrictEqual(e.tomar(7), ['l', 's', '\r'], 'in order, one entry per key');
+  assert.deepStrictEqual(e.tomar(7), [], 'only once');
+  assert.deepStrictEqual(e.tomar(8), ['x'], 'each terminal has its own');
+
+  e.guardar(7, 'old'); t += 90; e.guardar(7, 'new'); t += 20;
+  assert.deepStrictEqual(e.tomar(7), ['new'], 'a key older than the limit never runs by itself');
+
+  assert.strictEqual(e.guardar(7, '12345678'), true);
+  assert.strictEqual(e.guardar(7, '901'), false, 'over the size limit it is not kept');
+  assert.deepStrictEqual(e.tomar(7), ['12345678'], 'what was already waiting stays whole');
+
+  // The card says «disconnected» / «open in another window»: nothing typed there is for later.
+  e.guardar(7, 'a'); e.cortar(7);
+  assert.strictEqual(e.guardar(7, 'rm\r'), false);
+  assert.deepStrictEqual(e.tomar(7), []);
+  e.admitir(7); e.guardar(7, 'b');
+  assert.deepStrictEqual(e.tomar(7), ['b'], 'reconnecting accepts keys again');
 }
 
 // Failsafe por timeout: si el seed nunca llega (WS muerto sin onclose), el slot
