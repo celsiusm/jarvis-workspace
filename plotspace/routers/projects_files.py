@@ -7,15 +7,18 @@ import io
 import os
 import shutil
 import subprocess
+import threading
 import zipfile
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, UploadFile, File, Form
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
-from plotspace.core import datadir, git_estado
+from plotspace.core import datadir, escritura, git_estado, texto_archivo
+from plotspace.core.idioma_ui import L
 
 
 class _RutaQueInvalidaGit(APIRoute):
@@ -155,16 +158,23 @@ _JARVIS_ENV  = os.path.join(_JARVIS_ROOT, 'plotspace', '.env')   # (antes backen
 _DATA_ACTIVO = os.path.realpath(datadir.DATA_DIR)
 
 
+# Committed on purpose, without values: a file like any other.
+_ENV_DE_EJEMPLO = ('.example', '.sample', '.template', '.dist')
+
+
+def _nombre_secreto(nombre: str) -> bool:
+    return nombre in HIDDEN_FILES or (
+        nombre.startswith('.env') and not nombre.endswith(_ENV_DE_EJEMPLO))
+
+
 def _es_servible(full: str) -> bool:
     """False si el archivo es un secreto que NO debe leerse/servirse/buscarse."""
-    nombre = os.path.basename(full)
-    if nombre in HIDDEN_FILES or nombre.startswith('.env'):
+    if _nombre_secreto(os.path.basename(full)):
         return False
     real = os.path.realpath(full)
     # El nombre REAL también: un symlink `notas.txt -> ../otro/.env` pasaba el
     # chequeo por nombre (es `notas.txt`) y servía el .env de destino.
-    nombre_real = os.path.basename(real)
-    if nombre_real in HIDDEN_FILES or nombre_real.startswith('.env'):
+    if _nombre_secreto(os.path.basename(real)):
         return False
     if real == _JARVIS_ENV or real == _JARVIS_DATA or real.startswith(_JARVIS_DATA + os.sep):
         return False
@@ -177,19 +187,6 @@ def _guard_servible(full: str) -> None:
     """Aborta con 403 si la ruta no es servible (secreto protegido)."""
     if not _es_servible(full):
         raise HTTPException(status_code=403, detail="Archivo protegido")
-
-
-def _leer_texto(full: str) -> str:
-    """IO síncrona de lectura (se llama vía asyncio.to_thread)."""
-    with open(full, 'r', encoding='utf-8', errors='replace') as f:
-        return f.read()
-
-
-def _guardar_texto(full: str, content: str) -> None:
-    """IO síncrona de escritura (se llama vía asyncio.to_thread)."""
-    os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, 'w', encoding='utf-8') as f:
-        f.write(content)
 
 
 def _detectar_lenguaje(path: str) -> str:
@@ -215,9 +212,7 @@ def _construir_arbol(base: str, rel_path: str = '') -> list:
 
     dirs, files = [], []
     for entry in entries:
-        if entry in IGNORE_DIRS or entry in HIDDEN_FILES:
-            continue
-        if entry.startswith('.env'):
+        if entry in IGNORE_DIRS or _nombre_secreto(entry):
             continue
 
         full_path = os.path.join(abs_dir, entry)
@@ -228,11 +223,15 @@ def _construir_arbol(base: str, rel_path: str = '') -> list:
 
         try:
             if os.path.isdir(full_path):
+                # A linked folder is shown but never walked: it may leave the project,
+                # and two links to a parent folder make the walk exponential.
+                enlace = os.path.islink(full_path)
                 dirs.append({
                     'name':     entry,
                     'path':     rel,
                     'type':     'dir',
-                    'children': _construir_arbol(base, rel),
+                    'children': [] if enlace else _construir_arbol(base, rel),
+                    **({'enlace': True} if enlace else {}),
                 })
             elif os.path.isfile(full_path):
                 files.append({
@@ -364,94 +363,175 @@ async def git_status(project_id: int):
     return await loop.run_in_executor(None, _git_status_map, base)
 
 
+def _motivo(razon: str) -> str:
+    """Why a file opens read-only, for the person."""
+    return {
+        'binario': L('No es un archivo de texto: no se puede editar acá.',
+                     "It isn't a text file: it can't be edited here."),
+        'codificacion': L('Tiene partes que no son texto UTF-8: guardarlo desde acá las cambiaría.',
+                          "Parts of it are not UTF-8 text: saving it from here would change them."),
+        'permiso': L('No tenés permiso para escribir este archivo.',
+                     "You don't have permission to write this file."),
+        'grande': L('Es demasiado grande para editarlo acá.', "It's too big to edit here."),
+    }[razon]
+
+
+def _cabeza_binaria(full: str) -> bool:
+    """A NUL in the first bytes, before reading a file that may be huge."""
+    with open(full, 'rb') as f:
+        cabeza = f.read(1024)
+    return b'\x00' in cabeza and not cabeza.startswith((b'\xff\xfe', b'\xfe\xff'))
+
+
+def _describir(full: str, path: str, datos: bytes) -> dict:
+    """What the editor needs to show `datos`, the content of `full`."""
+    d = {'path': path, 'size': len(datos), 'mtime': os.path.getmtime(full),
+         'version': texto_archivo.version(datos)}
+    if len(datos) > HARD_MAX_FILE_SIZE:
+        return {**d, 'solo_lectura': True, 'razon': 'grande', 'motivo': _motivo('grande')}
+    t = texto_archivo.leer(datos)
+    if t is None:
+        return {**d, 'binary': True, 'kind': 'binary',
+                'solo_lectura': True, 'razon': 'binario', 'motivo': _motivo('binario')}
+    razon = t.motivo or ('' if os.access(full, os.W_OK) else 'permiso')
+    return {**d, 'content': t.texto, 'language': _detectar_lenguaje(full),
+            'encoding': t.codificacion, 'eol': t.eol,
+            'solo_lectura': bool(razon), 'razon': razon or None, 'motivo': _motivo(razon) if razon else None}
+
+
+def _leer_archivo(full: str, path: str, force: bool, version: Optional[str]) -> dict:
+    size = os.path.getsize(full)
+    es_imagen = os.path.splitext(full.lower())[1] in IMAGE_EXTS
+    if es_imagen or _cabeza_binaria(full):
+        return {'path': path, 'size': size, 'mtime': os.path.getmtime(full), 'binary': True,
+                'kind': 'image' if es_imagen else 'binary',
+                'solo_lectura': True, 'razon': 'binario', 'motivo': _motivo('binario')}
+    limite = HARD_MAX_FILE_SIZE if force else MAX_FILE_SIZE
+    if size > limite:
+        raise HTTPException(status_code=413, detail=f"Archivo demasiado grande (>{limite // 1024} KB)")
+    with open(full, 'rb') as f:
+        datos = f.read()
+    if version and version == texto_archivo.version(datos):
+        return {'path': path, 'size': size, 'mtime': os.path.getmtime(full), 'version': version, 'igual': True}
+    return _describir(full, path, datos)
+
+
 @router.get("/{project_id}/files/read")
-async def leer_archivo(project_id: int, path: str = Query(...), force: bool = Query(False)):
-    """Lee un archivo del proyecto. Devuelve contenido + lenguaje detectado."""
+async def leer_archivo(project_id: int, path: str = Query(...), force: bool = Query(False),
+                       version: Optional[str] = Query(None)):
+    """A file for the editor: content (always with `\\n`), language, encoding, line
+    endings and the `version` to send back when saving. Binary → no content;
+    `solo_lectura` + `motivo` when it can't be saved from here. With `version`, a file
+    that is still the same answers `igual` without its content."""
     base     = _get_project_path(project_id)
     full     = _safe_join(base, path)
     _guard_servible(full)
 
     if not os.path.isfile(full):
         raise HTTPException(status_code=404, detail="Archivo no encontrado")
-
     try:
-        size = os.path.getsize(full)
-    except OSError:
-        raise HTTPException(status_code=500, detail="No se pudo leer el archivo")
-
-    # Detectar imagen (por extensión) o binario (NUL en los primeros 1024 bytes).
-    # Estos no se mandan al editor: el front muestra un aviso en vez del contenido.
-    _, ext = os.path.splitext(os.path.basename(full).lower())
-    es_imagen = ext in IMAGE_EXTS
-    es_binario = False
-    if not es_imagen:
-        try:
-            with open(full, 'rb') as f:
-                if b'\x00' in f.read(1024):
-                    es_binario = True
-        except Exception as e:
-            # No filtrar el mensaje crudo al cliente: log server-side, detail genérico.
-            print(f'[files] Error sondeando binario {full}: {e}')
-            raise HTTPException(status_code=500, detail="No se pudo leer el archivo")
-
-    if es_imagen or es_binario:
-        return {
-            'path':   path,
-            'size':   size,
-            'binary': True,
-            'kind':   'image' if es_imagen else 'binary',
-        }
-
-    limite = HARD_MAX_FILE_SIZE if force else MAX_FILE_SIZE
-    if size > limite:
-        raise HTTPException(status_code=413, detail=f"Archivo demasiado grande (>{limite // 1024} KB)")
-
-    try:
-        content = await asyncio.to_thread(_leer_texto, full)   # IO fuera del loop
+        return await asyncio.to_thread(_leer_archivo, full, path, force, version)
+    except HTTPException:
+        raise
     except Exception as e:
-        # No filtrar el mensaje crudo al cliente: log server-side, detail genérico.
+        # The raw message (absolute paths, errno) stays in the log.
         print(f'[files] Error leyendo {full}: {e}')
         raise HTTPException(status_code=500, detail="No se pudo leer el archivo")
-
-    return {
-        'path':     path,
-        'content':  content,
-        'language': _detectar_lenguaje(full),
-        'size':     size,
-        'mtime':    os.path.getmtime(full),
-    }
 
 
 class FileSaveRequest(BaseModel):
     path:    str
     content: str
+    version: Optional[str] = None   # the one that was read; if the file changed since → 409
+    crear:   bool = False           # a new file: 409 if something is already there
+
+
+class _NoGuardado(Exception):
+    def __init__(self, status: int, codigo: str, detail: str, actual: Optional[dict] = None):
+        super().__init__(codigo)
+        self.status, self.cuerpo = status, {'codigo': codigo, 'detail': detail, 'actual': actual}
+
+
+# Compare and write are one step for the saves of this server.
+_GUARDANDO = threading.Lock()
+
+
+def _crear_archivo(full: str, datos: bytes) -> None:
+    padre = os.path.dirname(full)
+    try:
+        os.makedirs(padre, exist_ok=True)
+        with open(full, 'xb') as f:
+            f.write(datos)
+    except (FileExistsError, NotADirectoryError):
+        if os.path.lexists(full):
+            raise _NoGuardado(409, 'existe', L('Ya existe', 'It already exists')) from None
+        while not os.path.lexists(padre):
+            padre = os.path.dirname(padre)
+        nombre = os.path.basename(padre)
+        raise _NoGuardado(400, 'ruta', L(f'«{nombre}» es un archivo, no una carpeta.',
+                                         f'“{nombre}” is a file, not a folder.')) from None
+
+
+def _visible(c: str) -> str:
+    return c if c.isprintable() else f'U+{ord(c):04X}'
+
+
+def _guardar_archivo(full: str, path: str, content: str, version: Optional[str], crear: bool) -> dict:
+    with _GUARDANDO:
+        original = None
+        if not crear:
+            if os.path.exists(full) and not os.path.isfile(full):    # a folder, a pipe…
+                raise _NoGuardado(409, 'solo_lectura', _motivo('binario'))
+            try:
+                with open(full, 'rb') as f:
+                    original = f.read()
+            except (FileNotFoundError, NotADirectoryError):
+                if version:
+                    raise _NoGuardado(409, 'borrado', L('El archivo ya no está en el disco.',
+                                                        'The file is no longer on disk.')) from None
+        try:
+            datos = texto_archivo.escribir(content, original)
+        except texto_archivo.NoEsTexto as e:
+            raise _NoGuardado(409, 'solo_lectura', _motivo(str(e)), _describir(full, path, original)) from None
+        except texto_archivo.CaracterImposible as e:
+            raise _NoGuardado(422, 'caracter', L(
+                f'El archivo está en {e.codificacion}, que no tiene el carácter «{_visible(e.caracter)}».',
+                f'The file is in {e.codificacion}, which has no “{_visible(e.caracter)}” character.')) from None
+        if original is None:
+            _crear_archivo(full, datos)
+        elif datos != original:
+            if version and version != texto_archivo.version(original):
+                raise _NoGuardado(409, 'cambio', L('El archivo cambió en el disco desde que lo abriste.',
+                                                   'The file changed on disk since you opened it.'),
+                                  _describir(full, path, original))
+            if not os.access(full, os.W_OK):
+                raise _NoGuardado(409, 'solo_lectura', _motivo('permiso'), _describir(full, path, original))
+            escritura.escribir_atomico(full, datos)
+        return {'ok': True, 'path': path, 'size': len(datos), 'mtime': os.path.getmtime(full),
+                'version': texto_archivo.version(datos), 'nuevo': original is None}
 
 
 @router.post("/{project_id}/files/save")
 async def guardar_archivo(project_id: int, datos: FileSaveRequest):
-    """Guarda un archivo del proyecto. Crea directorios padre si no existen."""
+    """Saves a file in the format it had (encoding, BOM, line endings, permissions).
+    Refused saves answer {detail, codigo, actual}: `cambio`, `borrado`, `existe`,
+    `solo_lectura` (409), `caracter` (422), `ruta` (400); `actual` is what is on disk
+    now, as /files/read gives it."""
     base = _get_project_path(project_id)
     full = _safe_join(base, datos.path)
     # No permitir leer NI sobrescribir secretos (token/API key/db del propio Jarvis)
     _guard_servible(full)
-
-    era_nuevo = not os.path.isfile(full)   # crear un archivo nuevo (vs editar uno existente)
     try:
-        await asyncio.to_thread(_guardar_texto, full, datos.content)   # IO fuera del loop
+        r = await asyncio.to_thread(_guardar_archivo, full, datos.path, datos.content, datos.version, datos.crear)
+    except _NoGuardado as e:
+        return JSONResponse(status_code=e.status, content=e.cuerpo)
     except Exception as e:
-        # No filtrar el mensaje crudo (rutas absolutas, errno) al cliente: log
-        # server-side, detail genérico.
+        # The raw message (absolute paths, errno) stays in the log.
         print(f'[files] Error guardando {full}: {e}')
         raise HTTPException(status_code=500, detail="No se pudo guardar el archivo")
-    if era_nuevo:
+    if r.pop('nuevo'):
         _marcar_creado(project_id, datos.path)   # creado desde la UI → borrable en el editor aun en Jarvis
-
-    return {
-        'ok':    True,
-        'path':  datos.path,
-        'size':  len(datos.content),
-        'mtime': os.path.getmtime(full),
-    }
+    return r
 
 
 # ─── Upload (file picker + drag&drop desde el escritorio) ────────────────────
@@ -506,7 +586,7 @@ async def subir_archivos(
 
         nombre = segmentos[-1] if segmentos else basename
         # Bloquear sensibles (por nombre de archivo final)
-        if nombre in HIDDEN_FILES or nombre.startswith('.env'):
+        if _nombre_secreto(nombre):
             rechazados.append({'archivo': rel, 'motivo': 'archivo sensible'})
             continue
 
@@ -640,7 +720,7 @@ def _extraer_zip_bytes(project_id: int, base: str, full_target: str,
                     continue
 
                 final = segmentos[-1]
-                if final in HIDDEN_FILES or final.startswith('.env'):
+                if _nombre_secreto(final):
                     rechazados.append({'archivo': rel, 'motivo': 'archivo sensible'})
                     continue
 
