@@ -52,7 +52,7 @@ FAKE = textwrap.dedent('''\
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from plotspace.core import actividad, agentes_aislado, datadir, idioma_ui
+    from plotspace.core import agentes_aislado, datadir, idioma_ui
     # Without bubblewrap every command asks (test_agentes_aislado covers that): whether
     # the machine running the tests has it must not decide what these wait for.
     monkeypatch.setattr(agentes_aislado, 'disponible', lambda: True)
@@ -70,14 +70,12 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(R, '_disparos', {})
     monkeypatch.setattr(R, '_llamadas_hook', {})
     monkeypatch.setattr(R, '_triando', set())
-    actividad.reset()
     eventos = []
 
     async def emitir(d):
         eventos.append(d)
     A.motor.emitir = emitir
     yield {'log': log, 'tmp': tmp_path, 'eventos': eventos}
-    actividad.reset()
 
 
 def _llamadas(log):
@@ -212,9 +210,6 @@ def test_tick_encola_en_la_cola_del_agente_y_cierra_la_corrida(entorno):
     assert 'rutina_ejecucion' in tipos and 'rutinas_cambio' in tipos
     estados = [ev['estado'] for ev in entorno['eventos'] if ev['type'] == 'rutina_ejecucion']
     assert estados == ['en_cola', 'corriendo', 'ok']
-    from plotspace.core import actividad
-    (act,) = [x for x in actividad.linea_de_tiempo(10) if x['tipo'] == 'rutina']
-    assert act['agente_id'] == a['id'] and 'Resumen diario' in act['texto']
 
 
 def test_lo_perdido_se_saltea_sin_tanda(entorno):

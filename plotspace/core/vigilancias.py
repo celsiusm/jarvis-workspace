@@ -335,10 +335,6 @@ async def avisar_correos(r: dict, hs: list, prueba: bool = False) -> None:
     e = R.nueva_ejecucion(r, 'manual' if prueba else 'correo', 'ok', L(f'{n} correos · aviso', f'{n} emails · notice'))
     await R._emitir_ejecucion(r, r['id'], e['id'], 'ok')
     await _emitir_hallazgo(r, 'correo', n, items)
-    primero = items[0] if items else {}
-    await R.actividad(r['agente_id'], 'correo', L(
-        f'{n} correo(s) nuevo(s): {primero.get("de_nombre") or primero.get("de") or ""} — {primero.get("asunto") or ""}',
-        f'{n} new email(s): {primero.get("de_nombre") or primero.get("de") or ""} — {primero.get("asunto") or ""}'))
 
 
 async def avisar_pagina(r: dict, cambio: dict, prueba: bool = False) -> None:
@@ -348,8 +344,6 @@ async def avisar_pagina(r: dict, cambio: dict, prueba: bool = False) -> None:
     e = R.nueva_ejecucion(r, 'manual' if prueba else 'pagina', 'ok', L('Cambio · aviso', 'Change · notice'))
     await R._emitir_ejecucion(r, r['id'], e['id'], 'ok')
     await _emitir_hallazgo(r, 'pagina', 1, [cambio])
-    await R.actividad(r['agente_id'], 'pagina', L(f'Cambió la página de «{r["nombre"]}»',
-                                                  f'The page of “{r["nombre"]}” changed'))
 
 
 async def _accion_necesaria(aid, motivo: str, texto: str, **extra) -> None:

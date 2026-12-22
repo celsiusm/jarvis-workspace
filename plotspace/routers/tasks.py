@@ -4,7 +4,6 @@
                                      (`marca`, `porque`, `cerrada`, `pregunta`: core/estado_terminal.py)
   POST /api/agentes/{id}/responder   answers the question on its screen, typing in the terminal
   POST /api/agentes/{id}/visto       the person looked at it: «finished» stops being news
-  GET  /api/actividad                what finished in every project (core/actividad.py)
 """
 import asyncio
 import re
@@ -12,7 +11,6 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, HTTPException
 
-from plotspace.core import actividad as _actividad
 from plotspace.core import estado_terminal
 from plotspace.core.conversacion import caja
 from plotspace.core.database import get_db
@@ -192,10 +190,3 @@ async def responder_agente(terminal_id: int, body: dict = Body(default=None)):
     if not r['ok']:
         raise HTTPException(409, r['motivo'])
     return {'ok': True}
-
-
-@router.get("/actividad")
-async def actividad_global(n: int = 100):
-    """What the agents finished in every project, newest first (core/actividad.py)."""
-    items = await asyncio.to_thread(_actividad.linea_de_tiempo, n)
-    return {'items': items}

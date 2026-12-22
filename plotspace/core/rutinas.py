@@ -749,23 +749,6 @@ async def emitir_cambio(aid):
     await _emitir({'type': 'rutinas_cambio', 'agente_id': int(aid)})
 
 
-def _registrar_actividad(aid, tipo: str, texto: str) -> None:
-    """Una entrada en la línea de tiempo «Actividad» (core/actividad.py)."""
-    try:
-        from plotspace.core import actividad
-        a = A.obtener(aid) or {}
-        actividad.registrar({'ts': time.time(), 'tipo': tipo, 'project_id': a.get('project_id'),
-                             'terminal_id': None, 'agente_id': int(aid),
-                             'nombre': a.get('nombre') or f'#{aid}', 'proyecto': a.get('proyecto') or '',
-                             'texto': str(texto or '')[:300]})
-    except Exception as e:
-        print(f'[rutinas] actividad: {e}')
-
-
-async def actividad(aid, tipo: str, texto: str) -> None:
-    await asyncio.to_thread(_registrar_actividad, aid, tipo, texto)
-
-
 async def _omitida(r: dict, disparo: str, detalle: str, ejecucion: dict = None) -> dict:
     if ejecucion:
         set_ejecucion(ejecucion['id'], estado='omitida', fin=iso(ahora()), detalle=str(detalle)[:500])
@@ -863,7 +846,6 @@ async def _filtrar(r: dict, agente: dict, disparo: str, payload, n, e: dict) -> 
             await _emitir({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': m})
             await _emitir_ejecucion(r, r['id'], e['id'], 'ok')
             await emitir_cambio(aid)
-            await actividad(aid, 'rutina', L(f'«{r["nombre"]}»: nada importante', f'“{r["nombre"]}”: nothing important'))
             return
         if not res['ok']:
             print(f'[rutinas] el filtro de «{r["nombre"]}» no pudo correr ({res.get("error")}): decide el agente')
@@ -944,14 +926,6 @@ class _Observador:
                        detalle=detalle if estado == 'error' else '')
         await _emitir_ejecucion(aid, meta.get('rutina_id'), eid, estado)
         await emitir_cambio(aid)
-        nombre = meta.get('rutina') or ''
-        if estado == 'error':
-            texto = L(f'La automatización «{nombre}» falló', f'Automation “{nombre}” failed')
-        elif mmeta.get('tipo') == 'nada_importante':
-            texto = L(f'«{nombre}»: nada importante', f'“{nombre}”: nothing important')
-        else:
-            texto = L(f'Corrió la automatización «{nombre}»', f'Ran automation “{nombre}”')
-        await actividad(aid, 'rutina', texto)
 
     async def descartado(self, aid, entrada):
         eid, meta = self._ej(entrada)

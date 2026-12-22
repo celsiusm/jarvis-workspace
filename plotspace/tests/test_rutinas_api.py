@@ -24,7 +24,7 @@ from plotspace.tests.test_vigilancias import CLAVE, Buzon, FakeIMAP, correo_crud
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from plotspace.core import actividad, datadir, idioma_ui
+    from plotspace.core import datadir, idioma_ui
     monkeypatch.setenv('JARVIS_AGENTES_CLAUDE', str(tmp_path / 'no-existe-claude'))
     monkeypatch.setattr(datadir, 'DATA_DIR', str(tmp_path / 'data'))
     monkeypatch.setattr(idioma_ui, '_actual', 'es')
@@ -37,9 +37,7 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(V, '_prox_correo', {})
     buzon = Buzon()
     monkeypatch.setattr(CO, '_abrir_imap', lambda *a, **k: FakeIMAP(buzon))
-    actividad.reset()
     yield {'tmp': tmp_path, 'buzon': buzon}
-    actividad.reset()
 
 
 def _app():

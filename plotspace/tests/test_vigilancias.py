@@ -152,7 +152,7 @@ class FakeIMAP:
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from plotspace.core import actividad, datadir, idioma_ui
+    from plotspace.core import datadir, idioma_ui
     fake = tmp_path / 'claude-fake'
     fake.write_text(FAKE_CLI.format(py=sys.executable))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
@@ -171,14 +171,12 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(CO, '_sesiones', {})
     buzon = Buzon()
     monkeypatch.setattr(CO, '_abrir_imap', lambda servidor, puerto, seguridad, timeout: FakeIMAP(buzon))
-    actividad.reset()
     eventos = []
 
     async def emitir(d):
         eventos.append(d)
     A.motor.emitir = emitir
     yield {'tmp': tmp_path, 'buzon': buzon, 'eventos': eventos, 'log': tmp_path / 'llamadas.jsonl'}
-    actividad.reset()
 
 
 def _conexion(**kw):
@@ -365,8 +363,6 @@ def test_avisar_sin_modelo_sin_inundar_y_sin_marcar_leido(entorno):
     assert all(cm[0] != 'STORE' for cm in cmds)
     assert all('PEEK' in cm[3] for cm in cmds if cm[:2] == ('UID', 'FETCH'))
     assert sum(1 for cm in cmds if cm[0] == 'LOGIN') == 1             # UNA sesión persistente
-    from plotspace.core import actividad
-    assert [x['tipo'] for x in actividad.linea_de_tiempo(10)] == ['correo']
     assert len(V.hallazgos(rid=r['id'])) == 1
 
 
