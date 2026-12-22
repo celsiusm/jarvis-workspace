@@ -210,8 +210,9 @@ you open in the browser panel, and the mailboxes or pages you ask an Agent to wa
 Jarvis runs commands on your computer, so anyone who can reach it can too.
 
 - It listens on `127.0.0.1` only. `--host 0.0.0.0` opens it to your network, on purpose.
-- Requests from another machine need an access token (printed at startup, stored in
-  `data/acceso-token`). Requests from the same machine don't.
+- Whatever comes from outside this computer needs an access token (stored in
+  `data/acceso-token`): another device, a tunnel or a reverse proxy. This computer's own
+  browser doesn't. How to do it safely: [docs/env.md](docs/env.md#access-from-outside).
 - Requests that change something, and every WebSocket, must come from Jarvis's own page.
   Other sites, and pages on other local ports, can't drive it or read its API.
 - Agents that the Jarvis chat launches run Claude Code with

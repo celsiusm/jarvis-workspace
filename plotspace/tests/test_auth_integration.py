@@ -1,7 +1,6 @@
 """
-Host + CORS (no hay) + CSRF sobre la app real. No hay token de acceso: la API
-responde sin cookie. El candado que queda es Host (anti-rebinding) y Origin
-en mutaciones.
+Host, no CORS and CSRF on the real app, for this machine's own browser: no token,
+only the Host (DNS rebinding) and the Origin of what changes something.
 """
 import os
 import sys
@@ -24,10 +23,10 @@ def test_api_sin_cookie_ok():
     assert client.get('/api/projects').status_code == 200
 
 
-def test_host_externo_rechazado_400():
+def test_host_externo_no_entra_sin_token():
     client = _client()
     r = client.get('/api/projects', headers={'Host': 'evil.attacker.com'})
-    assert r.status_code == 400
+    assert r.status_code == 401
 
 
 def test_host_localhost_ok():

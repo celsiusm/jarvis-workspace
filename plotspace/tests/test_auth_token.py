@@ -1,12 +1,6 @@
-"""Acceso desde la red con token.
-
-En la PC propia (Jarvis escuchando en 127.0.0.1) no hay login: abrís
-http://localhost:3000 y entrás. Cuando Jarvis escucha en la RED (Docker,
-`--host 0.0.0.0` para el celular, un servidor tipo Unraid) cualquiera de esa red
-llegaba a una terminal. Ahora, en ese caso, el que entra desde OTRA máquina
-necesita el token (link que se imprime al arrancar); lo que corre en la misma
-máquina (los hooks de los agentes, el navegador local) sigue igual.
-"""
+"""Jarvis listening on the network (Docker, `--host 0.0.0.0`): another device needs
+the token; what runs on the same machine (the agents' hooks, its browser) does not.
+What arrives through a tunnel: test_acceso_remoto.py."""
 import os
 import stat
 

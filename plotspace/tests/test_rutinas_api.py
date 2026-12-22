@@ -239,7 +239,7 @@ def test_hooks_exentos_del_token_y_del_host(red):
     assert lan.post('/hooks/' + 'x' * 43).status_code == 404
     assert lan.post('/hooks/' + 'x' * 43, headers={'Host': 'abc.ngrok.app'}).status_code == 404
     local = TestClient(red, client=('127.0.0.1', 51000))
-    assert local.get('/api/bots', headers={'Host': 'abc.ngrok.app'}).status_code == 400
+    assert local.get('/api/bots', headers={'Host': 'abc.ngrok.app'}).status_code == 401
     # Sólo la ruta exacta: un subpath no se exime
     assert lan.post('/hooks/a/b').status_code == 401
 

@@ -40,10 +40,12 @@ browser on the same machine) do not need it.
 | `JARVIS_TOKEN` | Behaviour |
 | --- | --- |
 | empty (default) | a random token is generated and required from other machines |
-| `your-own-value` | that value is the token |
-| `off` | no token — anyone on your network reaches the terminals |
+| `your-own-value` | that value is the token (16 characters or more) |
+| `off` | no token for the devices of your network — any of them reaches the terminals. A tunnel, a reverse proxy or a public address still ask for it |
 
-Scripts can send it as a header: `X-Jarvis-Token: <token>`.
+Scripts can send it as a header: `X-Jarvis-Token: <token>`. To open Jarvis from
+outside your home through a tunnel or a reverse proxy, see
+[Access from outside](../env.md#access-from-outside).
 
 ## Users and permissions
 

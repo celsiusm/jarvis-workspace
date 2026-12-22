@@ -161,7 +161,8 @@ def _es_local(request: Request) -> bool:
     """¿La persona usa Jarvis desde ESTA máquina? Un diálogo del SO solo tiene sentido
     en la pantalla de quien lo pidió: por la LAN o un túnel se abriría en el escritorio
     del servidor, donde nadie lo ve."""
-    return auth._hostname_de(request.headers.get('host', '')) in _NOMBRES_LOCALES
+    return (auth._hostname_de(request.headers.get('host', '')) in _NOMBRES_LOCALES
+            and not auth.por_proxy(request.headers))
 
 
 @router.get("/nativo")

@@ -755,7 +755,6 @@
     "y": "and",
     // ── Mensajes del backend (errores, detalles, estados) (barrido i18n 2026-09) ──
     "Cuerpo demasiado grande": "Request body too large",
-    "Host no permitido": "Host not allowed",
     "Origin no permitido": "Origin not allowed",
     "Ruta fuera del proyecto: {ruta}": "Path outside the project: {ruta}",
     "git add falló": "git add failed",

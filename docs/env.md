@@ -6,14 +6,21 @@ Everything works without setting any of these. Put them in `plotspace/.env` or i
 | Variable | What it does |
 |---|---|
 | `JARVIS_HOST` / `JARVIS_PORT` (`127.0.0.1` / `3000`) | Where the `jarvis` command listens |
-| `JARVIS_TOKEN` (automatic) | Other machines need the token in `data/acceso-token`; this one never does. A value pins it, `off` disables it |
-| `JARVIS_ALLOWED_HOSTS` | Extra host names accepted, comma separated (a tunnel, a LAN name) |
+| `JARVIS_TOKEN` (automatic) | Whoever comes from outside this computer needs the token in `data/acceso-token`: another device, a tunnel, a reverse proxy. This computer's own browser never does. A value pins it (16 characters or more); `off` frees the devices of your own network, never the internet. See [Access from outside](#access-from-outside) |
+| `JARVIS_ALLOWED_HOSTS` | Names Jarvis is also opened by, comma separated (`x.example.com`, `tower`). Needed when a proxy rewrites the `Host`; they always ask for the token, except LAN names with `JARVIS_TOKEN=off` |
 | `JARVIS_DATA_DIR` (`data/`) | Where local state lives |
 | `JARVIS_BACKUP_ESPEJO` | A second folder for the database backups |
 | `JARVIS_MAX_BODY_MB` (256) / `JARVIS_MAX_VIDEO_MB` (200) | Upload limits |
 | `JARVIS_UPSTREAM_CHECK` (on) | Look for new versions of Jarvis |
 | `JARVIS_SELECTOR_NATIVO` | `off` = never open the system's folder dialog |
 | `AUTO_PUSH` (off) | The server pushes new commits and bumps `VERSION` (the maintainer's machine) |
+
+### Access from outside
+Jarvis has terminals, so anyone who gets in can run commands on this computer. A request is free only when it comes straight from this computer: from loopback, asking for `localhost` or `127.0.0.1`, and with no proxy headers (`X-Forwarded-*`, `Forwarded`, `Via`, `X-Real-IP`, `CF-Connecting-IP`…). The rest gets a page to type the token, once per browser; scripts send it as `X-Jarvis-Token: <token>`.
+
+- **A tunnel or a reverse proxy** (cloudflared, ngrok, Tailscale, Caddy, nginx, Traefik) in front of `127.0.0.1:3000` works without setting anything: open its address and type the token. It must pass WebSockets and either the original `Host` or an `X-Forwarded-For`; nginx passes neither unless you write `proxy_set_header Host $host;`. If your proxy already asks who you are, it can add the `X-Jarvis-Token` header itself.
+- **A raw TCP forward** (`ssh -R`, a TCP tunnel, a port opened in the router towards loopback) looks exactly like this computer: Jarvis can't tell it apart. Don't expose Jarvis that way.
+- **`JARVIS_TOKEN=off`** only counts for devices with a private address (LAN, Docker's bridge, a VPN) that talk to Jarvis directly by a private address or a LAN name in `JARVIS_ALLOWED_HOSTS` (`tower`, `jarvis.lan`). Through a proxy, by a public name or from a public address, the token is still required.
 
 ## Terminals and coordination
 | Variable | What it does |
