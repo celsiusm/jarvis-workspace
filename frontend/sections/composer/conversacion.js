@@ -94,7 +94,7 @@
     const completo = modo !== 'pie';
     const quien = () => nombre || t('la IA');
     const m = P.crear();
-    let est = {}, act = { fase: 'libre', texto: '' }, antes = 0, soporte = null, sesion = null;
+    let est = {}, act = { fase: null, texto: '' }, antes = 0, soporte = null, sesion = null;
     let pend = null, qi = 0, resp = {};             // the open question, which of its parts, what was answered
     const nace = !!tarea && Math.abs(Date.now() - Date.parse(creada)) < NACE_MS;
     let local = nace ? { id: 'local', tipo: 'persona', texto: tarea, nace } : null;        // what you just sent, until the CLI has it
@@ -220,7 +220,8 @@
     }
 
     // ── Paint ───────────────────────────────────────────────────
-    const activo = () => act.fase !== 'cerrado' && (!!est.turno?.activo || act.fase === 'trabajando');
+    // The server knows if the CLI is really at it; a transcript cut in the middle says «active» for ever.
+    const activo = () => (act.fase === null ? !!est.turno?.activo : act.fase === 'trabajando' || act.fase === 'esperando');
     const _pintar = () => { if (completo && !cuadro && !destruido) cuadro = requestAnimationFrame(_pintarYa); };
     function _pintarYa() {
       cancelAnimationFrame(cuadro); cuadro = 0;
