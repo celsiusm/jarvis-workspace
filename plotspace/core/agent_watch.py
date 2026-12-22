@@ -54,7 +54,6 @@ _ultimo_hook: dict = {}
 _turno: dict = {}           # tid → when the current turn started, if somebody told us
 _tecleo: dict = {}          # tid → {'ts', 'linea', 'comando'}
 _reabierta: dict = {}       # tid → when its CLI was asked to open again
-_proyecto_trabajo_last: dict = {}
 
 
 def _ahora() -> float:
@@ -63,7 +62,7 @@ def _ahora() -> float:
 
 def reiniciar() -> None:
     for d in (_estados, _fin_pendiente, _ultimo_resize, _ultimo_keyword, _ultimo_hook, _turno, _tecleo,
-              _reabierta, _proyecto_trabajo_last):
+              _reabierta):
         d.clear()
 
 
@@ -467,8 +466,6 @@ async def _avanzar(row, texto: str, comando, con_server: bool) -> None:
         if (not esperaba or otra) and not joven:
             await _emitir(row, 'agente_espera')
         return
-    if esperaba:
-        atencion.resolver_pregunta(tid)
     if evento == 'trabajando':
         _fin_pendiente.pop(tid, None)
         await _emitir(row, 'agente_trabajando')
@@ -525,16 +522,6 @@ def olvidar(tid: int) -> None:
     estado_terminal.olvidar(tid)
 
 
-async def _emitir_trabajo_proyecto(pid) -> None:
-    """Working ⇄ quiet of a whole project, once per change, to every window."""
-    trabajando = any(p['pid'] == pid and p['marca'] == 'trabajando' and tid not in cierre.en_gracia()
-                     for tid, p in estado_terminal._publicado.items())
-    if _proyecto_trabajo_last.get(pid, False) == trabajando:
-        return
-    _proyecto_trabajo_last[pid] = trabajando
-    await broadcaster.broadcast_global({'type': 'proyecto_trabajo', 'project_id': pid, 'trabajando': trabajando})
-
-
 async def _sin_pantalla(tid: int, comandos) -> None:
     """No screen to read: it keeps what it had. If its session is gone for good while the others
     live, somebody left it with `exit` and no window was looking."""
@@ -549,8 +536,6 @@ async def _sin_pantalla(tid: int, comandos) -> None:
 async def _ciclo():
     rows = await asyncio.to_thread(_rows_activas)
     _purgar({r['tid'] for r in rows} | cierre.en_gracia())     # a closed one may come back
-    for pid in set(_proyecto_trabajo_last) - {r['pid'] for r in rows}:
-        _proyecto_trabajo_last.pop(pid, None)
     if not rows:
         return
     textos = await asyncio.gather(*[_capture_pane(r['tid']) for r in rows])
@@ -563,8 +548,6 @@ async def _ciclo():
         await rotacion_cuentas._quizas_rotar(row, texto)
         await _avanzar(row, texto, comandos.get(tid) if comandos is not None else None, tid in con_server)
         await publicar(tid, row['pid'], row['tnombre'])
-    for pid in {r['pid'] for r in rows}:
-        await _emitir_trabajo_proyecto(pid)
 
 
 broadcaster.escuchar(_on_evento)

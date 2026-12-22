@@ -116,9 +116,8 @@ def test_a_quick_question_after_a_finished_turn_is_reported(corrida):
 
 def test_answering_a_question_clears_it_everywhere(corrida):
     c = corrida().ver(LISTO).ver(PREGUNTA, 3)
-    assert atencion.pendientes(activas={c.tid})
     c.teclear('1').ver(LISTO, 2)
-    assert c.marca == '' and not atencion.pendientes(activas={c.tid})
+    assert c.marca == ''
 
 
 def test_the_next_question_of_an_unattended_terminal_is_another_notice(corrida):
@@ -183,13 +182,13 @@ def test_a_cli_without_a_known_status_line_still_works_by_its_changes(corrida):
 
 def test_a_shell_is_born_quiet_and_only_a_program_works(corrida):
     c = corrida(tipo='manual', fg='bash', edad=0).ver(lambda i: '$ ' * (i % 3 + 1), 8)
-    assert c.marca == '' and not c.oyo('terminal_estado') and not c.oyo('proyecto_trabajo')
+    assert c.marca == '' and not c.oyo('terminal_estado')
     c.fg = 'npm'
     c.ver(lambda i: f'test {i}', 6)
-    assert c.marca == 'trabajando' and c.oyo('proyecto_trabajo')[-1]['trabajando'] is True
+    assert c.marca == 'trabajando'
     c.fg = 'bash'
     c.ver('test 6\n$ ', 10)
-    assert c.marca == 'fin' and c.oyo('proyecto_trabajo')[-1]['trabajando'] is False
+    assert c.marca == 'fin'
 
 
 def test_a_cli_starting_up_is_not_work(corrida):

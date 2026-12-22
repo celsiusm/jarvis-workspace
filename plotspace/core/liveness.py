@@ -40,7 +40,7 @@ TTL_S = 6                  # no forkear tmux más seguido que esto
 # terminal de tipo shell/manual ES un bash legítimamente, y marcarla caída sería
 # un falso positivo permanente.
 _TIPOS_CLI_IA = {'claude', 'codex', 'gemini', 'qwen', 'opencode', 'antigravity',
-                 'grok'}
+                 'grok', 'cursor', 'pi'}
 _SHELLS = {'bash', 'sh', 'zsh', 'fish', 'dash', 'ash'}
 
 MUERTOS = ('caido', 'sin_sesion')

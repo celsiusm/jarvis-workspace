@@ -608,7 +608,6 @@ def _ciclos_de_shell(monkeypatch, aw, comando, con_server, polls=8, tipo='manual
     monkeypatch.setattr(aw.broadcaster, 'broadcast_global', broadcast_global)
     monkeypatch.setattr(aw.rotacion_cuentas, '_quizas_rotar', norotar)
     monkeypatch.setattr(aw, '_contexto', contexto)
-    aw._proyecto_trabajo_last.clear()
     for _ in range(polls):
         asyncio.run(aw._ciclo())
     return emitidos
@@ -618,7 +617,6 @@ def test_shell_con_dev_server_que_loguea_no_prende_el_proyecto(monkeypatch):
     from plotspace.core import agent_watch as aw
     emitidos = _ciclos_de_shell(monkeypatch, aw, 'python3', con_server=True)
     assert 'agente_trabajando' not in emitidos
-    assert 'proyecto_trabajo' not in emitidos or aw._proyecto_trabajo_last.get(9) is False
     assert aw.terminales_trabajando() == []
     aw._estados.clear()
 

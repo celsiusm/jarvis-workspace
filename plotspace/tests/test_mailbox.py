@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from plotspace.core.mailbox import (
-    construir_avisos, leer_lineas_nuevas, resolver_destinos,
+    leer_lineas_nuevas, resolver_destinos,
     clase_de_mensaje, debe_despertar,
 )
 
@@ -107,30 +107,6 @@ def test_exacto_duplicado_no_entrega_a_nadie():
 
 def test_sin_match_no_entrega():
     assert resolver_destinos(TERMINALES, 'Inexistente') == []
-
-
-# ─── construir_avisos: aura NO intrusiva en la card del destinatario ──────────
-# Reemplaza la entrega in-terminal (OFF, interrumpía): por cada destinatario
-# CONCRETO se emite un WS 'mailbox_aviso' que enciende el aura de su card. Un
-# broadcast/ambiguo resuelve a [] (resolver_destinos) → no enciende nada.
-
-def test_construir_avisos_un_evento_por_destinatario():
-    avisos = construir_avisos(
-        [{'id': 7, 'nombre': 'Claude Code #1'}], 'Claude Code #2', '  hola che  ')
-    assert avisos == [{
-        'type': 'mailbox_aviso', 'terminal_id': 7,
-        'de': 'Claude Code #2', 'resumen': 'hola che',
-    }]
-
-
-def test_construir_avisos_sin_destino_no_enciende_nada():
-    # broadcast/ambiguo → resolver_destinos da [] → cero auras (no se molesta a nadie)
-    assert construir_avisos([], 'Claude Code #2', 'cualquier cosa') == []
-
-
-def test_construir_avisos_resumen_acotado():
-    avisos = construir_avisos([{'id': 1, 'nombre': 'X'}], 'A', 'z' * 500)
-    assert len(avisos[0]['resumen']) <= 140
 
 
 # ─── leer_lineas_nuevas (lectura incremental robusta del MAILBOX) ─────────────

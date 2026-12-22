@@ -288,25 +288,8 @@ def armar_digest(msgs: list) -> str:
     return '\n'.join(lineas)
 
 
-_AVISO_RESUMEN_MAX = 140
-
-
-def construir_avisos(destinos: list, de: str, msg: str) -> list:
-    """Eventos WS 'mailbox_aviso' (uno por destinatario CONCRETO) para encender
-    el aura de su card — el reemplazo NO intrusivo de la entrega in-terminal
-    (que se apagó porque interrumpía a los agentes). `destinos` ya viene
-    resuelto 1-a-1 por resolver_destinos: un broadcast/ambiguo es [] → no
-    enciende nada. Puro y testeable (sin tmux ni WS)."""
-    resumen = msg.strip()[:_AVISO_RESUMEN_MAX]
-    return [{'type': 'mailbox_aviso', 'terminal_id': t['id'],
-             'de': de.strip(), 'resumen': resumen} for t in destinos]
-
-
 async def _entregar(project_id: int, de: str, para: str, msg: str):
-    """Registra el mensaje con estado + avisa por aura; la entrega real la
-    hace el ciclo idle (o el engine al despachar tarea)."""
-    from plotspace.core.events import broadcaster
-
+    """Records the message; the idle loop delivers it."""
     # CANDADO CONTRA LA RE-ENTREGA DEL HISTORIAL. El offset en bytes era el
     # único guard, y el 2026-07-25 quedó desfasado tras un reinicio: el watcher
     # re-registró ~108 líneas viejas como nuevas y las resolvió contra las
@@ -336,15 +319,6 @@ async def _entregar(project_id: int, de: str, para: str, msg: str):
     except Exception as e:
         print(f'[mailbox] no pude persistir el mensaje: {e}')
 
-    # Aviso NO intrusivo: un WS por destinatario
-    # concreto enciende el aura de su card — sabe que tiene mensaje sin que se
-    # le tipee nada en el pane (lo consume el frontend con TerminalAura).
-    for ev in construir_avisos(destinos, de, msg):
-        try:
-            await broadcaster.broadcast(project_id, ev)
-        except Exception:
-            pass
-
     # Convención PERMISO/OK/NO → estado de permisos de Agents Live
     try:
         from plotspace.core import agent_live
@@ -352,12 +326,8 @@ async def _entregar(project_id: int, de: str, para: str, msg: str):
     except Exception as e:
         print(f'[mailbox] agent_live no pudo procesar: {e}')
 
-    # NO se refleja cada mensaje en el chat del orquestador (se quitó 2026-07-19,
-    # pedido del usuario: el chat es SU canal con Jarvis y el tráfico de
-    # coordinación entre agentes lo inundaba — 20+ mensajes por saga). El
-    # destinatario se entera por el aura de su card; al chat solo llegan
-    # EXCEPCIONES que necesitan al usuario (permisos vencidos — ver mailbox v2).
-
+    # What agents tell each other doesn't go to the Jarvis chat, which is the person's: only
+    # what needs them does (permissions that expired).
     if not destinos:
         print(f'[mailbox] Sin entrega para "@{para}" en proyecto {project_id} '
               f'(broadcast deshabilitado, o destinatario ambiguo/inexistente)')

@@ -15,11 +15,11 @@ from plotspace.core import estado_terminal
 from plotspace.core.conversacion import caja
 from plotspace.core.database import get_db
 from plotspace.core.idioma_ui import L
+from plotspace.core.orq_contexto import ultimo_envio
 
 router = APIRouter(prefix="/api", tags=["tasks"])
 
 _TOPE_TAREA = 600
-_TOPE_ARCHIVOS = 8
 
 
 # ─── Pure logic ───────────────────────────────────────────────────────────────
@@ -43,25 +43,11 @@ def limpiar_tarea(texto) -> str:
     return t
 
 
-def _num(v):
-    try:
-        return None if v is None else max(0, int(v))
-    except (TypeError, ValueError):
-        return None
-
-
-def armar_agente(row: dict, info: dict, titulo: Optional[str], estado: Optional[dict] = None) -> dict:
-    """The public row of a terminal. Pure. `estado` = estado_terminal.de(id)."""
-    info, estado = info or {}, estado or estado_terminal.NADA
-    # The task: what whoever launched it wrote down, or the last one Jarvis sent.
-    tarea = None
-    if row.get('tarea'):
-        tarea = {'texto': limpiar_tarea(row['tarea']), 'hace_s': None}
-    elif isinstance(info.get('tarea'), dict) and info['tarea'].get('texto'):
-        tarea = {'texto': limpiar_tarea(info['tarea']['texto']), 'hace_s': _num(info['tarea'].get('hace_s'))}
-    if tarea and not tarea['texto']:
-        tarea = None
-    ev = info.get('ultimo_evento')
+def armar_agente(row: dict, enviada: Optional[str], titulo: Optional[str], estado: Optional[dict] = None) -> dict:
+    """The public row of a terminal. Pure. Its task is what whoever launched it wrote down, or the
+    last one Jarvis sent (`enviada`); `estado` = estado_terminal.de(id)."""
+    estado = estado or estado_terminal.NADA
+    tarea = limpiar_tarea(row.get('tarea') or enviada)
     fondo = bool(row.get('segundo_plano'))
     return {
         'id': row['id'],
@@ -75,44 +61,13 @@ def armar_agente(row: dict, info: dict, titulo: Optional[str], estado: Optional[
         # `firma`: whoever answers says which question it was reading (POST …/responder).
         'pregunta': {**estado['pregunta'], 'firma': caja.firma(estado['pregunta'])} if estado['pregunta'] else None,
         'titulo': titulo or None,
-        'tarea': tarea,
+        'tarea': {'texto': tarea} if tarea else None,
         'segundo_plano': fondo,                          # hidden: not in the grid
         'servicio': fondo and bool(row.get('comando')),  # a command run by «Ejecutar», not a terminal of the list
-        'origen': 'jarvis' if (row.get('origen') or '').strip().lower() == 'jarvis' else 'usuario',
-        'orquestacion': (row.get('orquestacion') or '').strip() or None,
-        'orquestacion_ts': row.get('orquestacion_ts') or None,
-        'creado': row.get('fecha_creacion'),
-        'archivos': [{'path': f.get('path'), 'writes': f.get('writes', 0)}
-                     for f in (info.get('archivos') or [])[:_TOPE_ARCHIVOS] if f.get('path')],
-        'ultimo_evento': {'event': ev.get('event'), 'motivo': ev.get('motivo') or '',
-                          'hace_s': _num(ev.get('hace_s'))} if ev else None,
-        'dev_servers': list(info.get('dev_servers') or []),
-        **_nombres_viejos(estado, info),
     }
 
 
-def _nombres_viejos(estado: dict, info: dict) -> dict:
-    """The names of before `marca`, for the parts of the page that still read them."""
-    m = estado['marca']
-    return {
-        'estado': {'espera': 'esperando', 'trabajando': 'trabajando', 'fin': 'termino'}.get(m)
-                  or ('caido' if estado['cerrada'] else 'quieto'),
-        'fase': info.get('fase') or '',
-        'atencion': {'motivo': 'espera' if m == 'espera' else 'error', 'detalle': estado['porque'],
-                     'ts': None} if m in ('espera', 'error') else None,
-    }
-
-
-# ─── Sources (each one degrades to nothing) ───────────────────────────────────
-
-def _infos(project_id: int, terminales: list) -> dict:
-    try:
-        from plotspace.core import orq_contexto
-        return orq_contexto.infos_terminales(project_id, terminales) or {}
-    except Exception as e:
-        print(f'[tasks] infos_terminales falló: {e}')
-        return {}
-
+# ─── Sources ──────────────────────────────────────────────────────────────────
 
 def _titulos() -> dict:
     try:
@@ -120,8 +75,6 @@ def _titulos() -> dict:
         return _titulos_vivos_tmux() or {}
     except Exception:
         return {}
-
-
 
 
 def _terminales_todas() -> list:
@@ -142,17 +95,8 @@ def _terminales_todas() -> list:
 async def agentes_todos():
     """{agentes: [armar_agente…]}. How each one is was already decided by the poller of
     core/agent_watch.py: this reads no screen."""
-    terminales = await asyncio.to_thread(_terminales_todas)
-    if not terminales:
-        return {'agentes': []}
-    por_proyecto: dict = {}
-    for t in terminales:
-        por_proyecto.setdefault(t['project_id'], []).append(t)
-    *por_pid, titulos = await asyncio.gather(
-        *[asyncio.to_thread(_infos, pid, ts) for pid, ts in por_proyecto.items()],
-        asyncio.to_thread(_titulos))
-    infos = {tid: i for r in por_pid for tid, i in (r or {}).items()}
-    return {'agentes': [armar_agente(t, infos.get(t['id']), titulos.get(t['id']), estado_terminal.de(t['id']))
+    terminales, titulos = await asyncio.gather(asyncio.to_thread(_terminales_todas), asyncio.to_thread(_titulos))
+    return {'agentes': [armar_agente(t, (ultimo_envio(t['id']) or (0, ''))[1], titulos.get(t['id']), estado_terminal.de(t['id']))
                         for t in terminales]}
 
 

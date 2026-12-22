@@ -348,7 +348,6 @@ def test_agentes_de_todos_los_proyectos(monkeypatch):
     shell = _terminal(p1, 'Consola', 'manual')
     docs = _terminal(p2, 'Docs')
     _terminal(p2, 'Vieja', activa=0)
-    monkeypatch.setattr(tasks, '_infos', lambda pid, ts: {})
     monkeypatch.setattr(tasks, '_titulos', lambda: {front: 'Refactor del login'})
 
     async def no_capturar(*a, **k):
