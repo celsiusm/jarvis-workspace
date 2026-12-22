@@ -14,7 +14,8 @@
        carga:    ['abrir', 'verArchivo'],  // a call loads the group and goes through
        recuerda: ['init', 'onProjectChanged'],   // kept, replayed once it loads
        fijo:     { abierto: () => false },       // answered without loading
-     })
+       teclas:   ['abrir'],                // opens a box to type in: what is typed
+     })                                    // meanwhile goes to it, not to a terminal
    `puente` puts a stand-in in window.JarvisReview so callers don't change; the
    real module simply takes its place when it loads.
 ═══════════════════════════════════════════════════════════════ */
@@ -38,32 +39,45 @@
   const esCss = (url) => /^[^?]*\.css(\?|$)/.test(url);
 
   // PURE: the stand-in object. `cargar(nombre)` → promise; `real()` → the object
-  // that took its place (null while it hasn't).
-  function hacerPuente(nombre, { carga = [], recuerda = [], fijo = {} } = {}, cargar, real) {
+  // that took its place (null while it hasn't); `retener(promise)` holds the keys.
+  function hacerPuente(nombre, { carga = [], recuerda = [], fijo = {}, teclas = [] } = {}, cargar, real, retener) {
     const puente = { __puente: nombre };
     const guardado = new Map();   // method → last arguments
-    let repuesto = false;
-    const entrar = () => cargar(nombre).then(() => {
+    // Whoever loaded the group, what was remembered runs once, before any call.
+    puente.__reponer = () => {
       const r = real();
+      if (!r) return null;
+      const lista = [...guardado];
+      guardado.clear();
+      for (const [m, args] of lista) if (typeof r[m] === 'function') r[m](...args);
+      return r;
+    };
+    const entrar = () => cargar(nombre).then(() => {
+      const r = puente.__reponer();
       if (!r) throw new Error(`JarvisCargar: «${nombre}» cargó sin definirse`);
-      if (!repuesto) {
-        repuesto = true;
-        for (const [m, args] of guardado) if (typeof r[m] === 'function') r[m](...args);
-      }
       return r;
     });
     for (const m of recuerda) {
       puente[m] = (...args) => { guardado.delete(m); guardado.set(m, args); };
     }
     for (const m of carga) {
-      puente[m] = (...args) => entrar().then((r) => (typeof r[m] === 'function' ? r[m](...args) : undefined));
+      puente[m] = (...args) => {
+        const p = entrar().then((r) => (typeof r[m] === 'function' ? r[m](...args) : undefined));
+        p.catch(() => {});         // `cargar` already said it; a caller that awaits still gets it
+        if (retener && teclas.includes(m)) retener(p);
+        return p;
+      };
     }
-    Object.assign(puente, fijo);
-    puente.__entrar = entrar;
-    return puente;
+    return Object.assign(puente, fijo);
   }
 
-  const pure = { planear, esCss, hacerPuente };
+  // PURE: what the keys pressed so far leave written.
+  function escribirTecla(texto, e) {
+    if (e.key === 'Backspace') return texto.slice(0, -1);
+    return e.key.length === 1 ? texto + e.key : texto;
+  }
+
+  const pure = { planear, esCss, hacerPuente, escribirTecla };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (typeof document === 'undefined') return;
 
@@ -79,6 +93,12 @@
   const _urls = new Map();     // url → promise (a URL shared by two groups loads once)
   const _grupos = new Map();   // group → promise
   const _listos = new Set();
+  const _puentes = [];         // {grupo, puente}
+
+  // A group counts on the page's own scripts: one asked for while the page is still
+  // being read (a tab that was left open) waits for them.
+  const _pagina = document.readyState !== 'loading' ? Promise.resolve()
+    : new Promise((ok) => document.addEventListener('DOMContentLoaded', ok, { once: true }));
 
   function _traer(url) {
     if (_urls.has(url)) return _urls.get(url);
@@ -97,10 +117,14 @@
 
   function cargar(nombre) {
     if (_grupos.has(nombre)) return _grupos.get(nombre);
-    let p;
-    try { p = Promise.all(planear(registro(), nombre).map(_traer)); }
+    let urls;
+    const visto = new Set();   // ends with «@group» for this group and what it depends on
+    try { urls = planear(registro(), nombre, visto); }
     catch (e) { return Promise.reject(e); }
-    p = p.then(() => { _listos.add(nombre); }, (e) => {
+    const p = _pagina.then(() => Promise.all(urls.map(_traer))).then(() => {
+      for (const { grupo, puente } of _puentes) if (visto.has('@' + grupo)) puente.__reponer();
+      _listos.add(nombre);
+    }, (e) => {
       _grupos.delete(nombre);      // the next use tries again
       root.toast?.(root.JarvisI18n?.t?.('No se pudo cargar esta parte de Jarvis. Probá de nuevo.')
         ?? 'No se pudo cargar esta parte de Jarvis. Probá de nuevo.', 'error');
@@ -111,10 +135,24 @@
   }
   cargar.listo = (nombre) => _listos.has(nombre);
 
+  // Keys pressed while a box to type in is on its way: held, then written in it.
+  function _retener(promesa) {
+    let texto = '';
+    const alApretar = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      texto = escribirTecla(texto, e);
+    };
+    root.addEventListener('keydown', alApretar, true);
+    const soltar = () => root.removeEventListener('keydown', alApretar, true);
+    promesa.then(() => { soltar(); if (texto) document.execCommand('insertText', false, texto); }, soltar);
+  }
+
   cargar.puente = (global, nombre, contrato) => {
     const real = () => (root[global] && !root[global].__puente ? root[global] : null);
     if (real()) return;
-    root[global] = hacerPuente(nombre, contrato, cargar, real);
+    root[global] = hacerPuente(nombre, contrato, cargar, real, _retener);
+    _puentes.push({ grupo: nombre, puente: root[global] });
   };
 
   // Idle: put every group (or the given ones) in the browser cache, so the

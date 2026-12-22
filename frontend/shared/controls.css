@@ -84,6 +84,7 @@
   border: 1.5px solid color-mix(in oklch, currentColor 30%, transparent); border-top-color: currentColor;
   animation: ob-spin .8s steps(8) infinite;
 }
+.btn-icon[aria-busy="true"] > svg { animation: ob-spin .8s steps(8) infinite; }
 
 /* ── 2 · Icon button (tooltip MANDATORY: data-tip + data-tip-kbd) ── */
 .btn-icon {

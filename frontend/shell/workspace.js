@@ -20,6 +20,8 @@ function _reportarIdioma(e) {
 }
 _reportarIdioma();
 window.addEventListener('jarvis:lang', _reportarIdioma);
+// Reloaded by an update: its overlay stays until the terminals are back (updater.js).
+try { if (sessionStorage.getItem('jw_up_reanudar')) window.JarvisCargar('novedades').catch(() => {}); } catch { /* no storage */ }
 window.JarvisCliInstalar?.init?.({ proyectoId: () => projectId });
 const _bootstrapNuevo = new URLSearchParams(location.search).get('launcher') === 'nuevo';
 // ?agente=<id> (agent view): the project underneath is the remembered one (or
@@ -44,8 +46,8 @@ const elSidebarNav     = document.getElementById('sidebar-nav');
 function _abrirIrAArchivo() { window.JarvisPaleta?.abrir?.('/'); }
 
 async function _abrirEditorWorkspace() {
+  try { await window.JarvisCargar('archivos'); } catch { return; }
   const ed = window.JarvisSlideEditor;
-  if (!ed) return;
   if (ed.isOpen?.()) { ed.toggle?.(); return; }
   setSidebarView('editor');               // la pestaña «Archivos» del panel muestra el árbol
   ed.toggle?.();                          // con pestañas previas esto ya lo abre
@@ -235,13 +237,8 @@ function conectarEventosWs() {
         // seeds vacíos/tardíos → cards negras + scroll muerto (bug del update).
         // recargarCuandoListo pone recargando=true (que ninguna terminal auto-
         // reintente en paralelo con el reload — doble re-attach, auditoría
-        // 2026-07-02). Sin updater (edge): reload directo con el guard, como antes.
-        if (window.JarvisUpdater?.recargarCuandoListo) {
-          window.JarvisUpdater.recargarCuandoListo();
-        } else {
-          if (window.JarvisUpdater) window.JarvisUpdater.recargando = true;
-          location.reload();
-        }
+        // 2026-07-02). Si no se puede esperar, reload directo.
+        Promise.resolve(window.JarvisUpdater.recargarCuandoListo()).catch(() => location.reload());
         return;
       }
       _bootIdServer = data.boot_id;
@@ -543,6 +540,7 @@ async function inicializar() {
     await Promise.all([cargarProyecto(), cargarSidebar()]);
 
     window.JarvisMemory?.init(projectId);
+    window.JarvisPublicar?.onProjectChanged?.(projectId);
     window.JarvisReview?.init(projectId);
     window.JarvisSettings?.init(projectId);
     // El dock puede haber restaurado una pestaña (p.ej. Review) en init()/
@@ -600,10 +598,10 @@ async function inicializar() {
     if (!_focoOcupadoEnOtroLado()) _panelTA()?.focus();
 
     // Lo que no hace falta para empezar, con las terminales ya en pantalla y la
-    // página quieta: la voz, qué CLIs hay instalados (para que «Nueva terminal»
+    // página quieta: la voz, el aviso de versión nueva, qué CLIs hay instalados (para que «Nueva terminal»
     // diga «Sin instalar» al instante) y la descarga de lo que se abre después.
     (window.requestIdleCallback || ((f) => setTimeout(f, 500)))(() => {
-      window.JarvisCargar('voz').catch(() => {});
+      for (const g of ['voz', 'novedades']) window.JarvisCargar(g).catch(() => {});
       _cargarEstadoClis();
       window.JarvisCargar.precargar();
     }, { timeout: 2500 });
@@ -1553,6 +1551,7 @@ async function cambiarProyecto(nuevoId) {
   window.JarvisVista?.onProjectChanged?.(projectId);
   window.JarvisServicios?.cargar?.(projectId);
   window.JarvisMemory?.onProjectChanged(projectId);
+  window.JarvisPublicar?.onProjectChanged?.(projectId);
   window.JarvisReview?.onProjectChanged(projectId);
   window.JarvisSettings?.onProjectChanged(projectId);
   window.JarvisSidebar?.onProjectChanged?.(projectId);
@@ -1652,6 +1651,7 @@ window.addEventListener('popstate', async e => {
     window.JarvisVista?.onProjectChanged?.(projectId);
     window.JarvisServicios?.cargar?.(projectId);
     window.JarvisMemory?.onProjectChanged(projectId);
+    window.JarvisPublicar?.onProjectChanged?.(projectId);
     window.JarvisReview?.onProjectChanged(projectId);
     window.JarvisSettings?.onProjectChanged(projectId);
     window.JarvisSidebar?.onProjectChanged?.(projectId);
@@ -1989,7 +1989,7 @@ async function _quickCrearTerminal(tipo, tarea) {
     const res = await fetch(`/api/projects/${projectId}/terminals/batch`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ terminales: [{ nombre: window.QuickPicker.nombreInicial(tipo, tarea), tipo_ia: tipo, tarea: tarea || null }] }),
+      body:    JSON.stringify({ terminales: [{ nombre: await window.QuickPicker.nombreInicial(tipo, tarea), tipo_ia: tipo, tarea: tarea || null }] }),
     });
     const d = await res.json();
     if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${res.status}`);
@@ -2031,9 +2031,9 @@ document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
   if (window.JarvisControls.capturando() || _hayDialogo()) return;   // capturing the chord / a modal dialog owns the keys
   if (!window.JarvisControls.esAtajo('quick-terminal', e)) return;
-  // Guard puro (testeado en Node): bloquea en campos de texto reales pero NO en
-  // el textarea oculto de xterm — con foco en una terminal el atajo corre igual.
-  if (window.QuickPicker?.focoBloqueaAtajo(document.activeElement)) return;
+  // Not while writing in a field; xterm's hidden textarea doesn't count.
+  const foco = document.activeElement;
+  if (window.FocoHover.esEditable(foco) && !foco.classList.contains('xterm-helper-textarea')) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   _abrirQuickPicker();

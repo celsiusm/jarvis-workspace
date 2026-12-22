@@ -24,17 +24,6 @@ assert.strictEqual(Q.teclaRapida('0', ''), null);
 assert.strictEqual(Q.teclaRapida('a', ''), null);
 assert.strictEqual(Q.teclaRapida('2', 'co'), null, 'writing the task: digits are text');
 
-// focoBloqueaAtajo: does the focused element block Ctrl+\ ?
-const clsList = (...cs) => ({ contains: (c) => cs.includes(c) });
-assert.strictEqual(Q.focoBloqueaAtajo(null), false);
-assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'BODY', classList: clsList() }), false);
-assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'INPUT', classList: clsList() }), true);
-assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'TEXTAREA', classList: clsList() }), true);
-// xterm's hidden textarea does NOT block: the shortcut must work with focus in a terminal
-assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'TEXTAREA', classList: clsList('xterm-helper-textarea') }), false);
-assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'DIV', classList: clsList(), isContentEditable: true }), true);
-assert.strictEqual(Q.focoBloqueaAtajo({ tagName: 'INPUT' }), true);
-
 // lineaTarjeta: the CLI's active account, else its description
 const claude = Q.OPCIONES[0];
 assert.strictEqual(Q.lineaTarjeta(claude, []), 'El agente de Anthropic');

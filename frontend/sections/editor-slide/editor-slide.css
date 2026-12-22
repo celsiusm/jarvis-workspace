@@ -23,16 +23,10 @@
   margin: var(--terminal-gap) var(--terminal-gap) var(--terminal-gap) 0;
   background: var(--ob-bg-1); border: 1px solid var(--ob-line-1); border-radius: var(--radius);
   overflow: hidden; position: relative; z-index: 2;
-  order: 3;
   /* NEVER animate width (xterm rule): open/close is instant, one refit after it. */
-  transition: opacity var(--dur-2) var(--ez);
+  animation: ob-fade-in var(--dur-2) var(--ez);
 }
-.panel-terminales{ order: 1; }
-#jw-editor-split{ order: 2; }
-.jw-dock-splitter{ order: 4; }
-.jw-dock{ order: 5; }
-/* cerrado → ancho 0 (las terminales ocupan todo) */
-.jw-content:not([data-editor-open]) #jw-editor{ width: 0 !important; margin: 0; opacity: 0; border: none; }
+/* (its place in the row, and being gone while it is closed: shell/shell.css) */
 /* maximizado: el editor ocupa todo, las terminales se ocultan */
 .jw-content.jw-ed-max #jw-editor{ flex: 1; width: auto !important; }
 .jw-content.jw-ed-max .panel-terminales{ display: none; }
@@ -165,8 +159,6 @@
 
 /* ── divisor terminales ⇄ editor ── */
 #jw-editor-split{ flex: none; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; position: relative; z-index: 5; }
-.jw-content:not([data-editor-open]) #jw-editor-split,
-.jw-content.jw-ed-max #jw-editor-split{ display: none; }
 #jw-editor-split::before{ content: ''; position: absolute; top: 0; bottom: 0; left: 2.5px; width: 2px; background: transparent; transition: background var(--dur-1); }
 #jw-editor-split:hover::before, #jw-editor-split.drag::before{ background: var(--ob-line-3); }
 #jw-editor-split.drag::after{ content: attr(data-px); position: absolute; top: calc(50% - 46px); left: 12px; padding: var(--sp-0_5) var(--sp-1_5); border-radius: var(--radius-xs);
@@ -177,7 +169,6 @@
 @media (max-width: 900px){
   #jw-editor{ position: absolute; top: 0; bottom: 0; right: 0; width: min(calc(var(--jw-vw, 100vw) * .8), 560px) !important;
     box-shadow: var(--shadow-dialog); z-index: 20; }
-  .jw-content:not([data-editor-open]) #jw-editor{ width: 0 !important; }
   #jw-editor-split{ display: none !important; }
 }
 @media (prefers-reduced-motion: reduce){

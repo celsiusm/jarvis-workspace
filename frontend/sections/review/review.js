@@ -371,7 +371,6 @@
     _abiertos.clear(); _diffs.clear(); _vistos.clear();
     _plegados.clear(); _plegados.add('gen');
     _notas = _leerNotas();
-    J.onProjectChanged(_pid);
     const l = $('.rv-l');
     if (l) l.innerHTML = '';
     if (_visible()) mostrarEnPane();

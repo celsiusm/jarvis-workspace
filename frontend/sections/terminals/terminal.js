@@ -304,7 +304,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   // En alt-screen el mouse va a la app (claude) → los links viven en buffer normal.
   const _abrirLink = (uri) => {
     try {
-      const local = window.WebPreview?._pure?.linkAlPreview?.(uri, location.origin);
+      const local = window.TerminalLinks?.linkAlPreview?.(uri, location.origin);
       if (local && window.JarvisDock?.open) {
         window.WebPreview.init?.(document.getElementById('jw-pane-preview'));
         window.JarvisDock.open('preview');

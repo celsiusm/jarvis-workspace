@@ -246,4 +246,10 @@ assert.strictEqual(S.claseAnillo('x'), '');
   assert.ok(on.has('8'));
 }
 
+// ── nombrePlan ──
+assert.strictEqual(S.nombrePlan('max'), 'Max');
+assert.strictEqual(S.nombrePlan('team_premium'), 'Team premium');
+assert.strictEqual(S.nombrePlan(null), '');
+assert.strictEqual(S.nombrePlan('  '), '');
+
 console.log('sidebar-pure: ok');

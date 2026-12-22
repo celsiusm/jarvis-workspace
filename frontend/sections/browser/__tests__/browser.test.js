@@ -24,15 +24,6 @@ assert.strictEqual(E('centrar un div'), 'https://www.google.com/search?q=centrar
 assert.strictEqual(E('qué es node.js'), 'https://www.google.com/search?q=qu%C3%A9%20es%20node.js', 'a dot inside a phrase is not an address');
 assert.strictEqual(E('javascript:alert(1)'), 'https://www.google.com/search?q=javascript%3Aalert(1)', 'never runs: it is searched');
 
-// ── linkAlPreview: only local servers open in the panel, never Jarvis itself ─
-const L = (u) => P.linkAlPreview(u, 'http://localhost:3000');
-assert.strictEqual(L('http://localhost:5173/'), 'http://localhost:5173/');
-assert.strictEqual(L('http://127.0.0.1:8080/x'), 'http://localhost:8080/x');
-assert.strictEqual(L('http://localhost:3000/'), null);
-assert.strictEqual(L('http://localhost:3000/static/demo.html'), null);
-assert.strictEqual(L('https://x.com'), null);
-assert.strictEqual(L('ftp://localhost/x'), null);
-
 // ── how addresses are shown and compared ───────────────────────────────────
 assert.strictEqual(P.urlCorta('http://localhost:5173/'), 'localhost:5173');
 assert.strictEqual(P.urlCorta('http://localhost:5173/a/'), 'localhost:5173/a/');

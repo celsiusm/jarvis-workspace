@@ -124,12 +124,6 @@
     return { estado: soportaUso(cuenta && cuenta.tipo) ? 'sin_datos' : 'no_soportado', ventanas: [] };
   }
 
-  /* "max" → "Max", "team_premium" → "Team premium". Vacío si no hay plan. */
-  function nombrePlan(plan) {
-    const s = String(plan ?? '').trim().replace(/[_-]+/g, ' ');
-    return s ? s[0].toUpperCase() + s.slice(1) : '';
-  }
-
   /* Cuándo se midió el uso que se está mostrando: el `visto` MÁS VIEJO de lo que
      vino de la API del proveedor (el server lo cachea 60 s). Lo que sale de la
      sesión del CLI (fuente 'sesion') es otro dato (puede tener días) y no cuenta.
@@ -197,7 +191,7 @@
 
   const api = {
     TIPOS_USO, soportaUso, nivel, restante, faltaPara, etiquetaCorta, masApretada,
-    textoEstado, textoCorto, usoDeCuenta, nombrePlan, medidoEn, actualizadoHace, htmlVentanas,
+    textoEstado, textoCorto, usoDeCuenta, medidoEn, actualizadoHace, htmlVentanas,
   };
   global.JarvisUsoCuentas = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

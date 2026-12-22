@@ -55,12 +55,6 @@ assert.strictEqual(U.usoDeCuenta(mapa, { id: 9, tipo: 'qwen' }).estado, 'no_sopo
 assert.strictEqual(U.usoDeCuenta(mapa, { id: 10, tipo: 'grok' }).estado, 'sin_datos', 'grok está en TIPOS_USO');
 assert.ok(U.soportaUso('codex') && U.soportaUso('cursor') && !U.soportaUso('pi'));
 
-// ── nombrePlan ──
-assert.strictEqual(U.nombrePlan('max'), 'Max');
-assert.strictEqual(U.nombrePlan('team_premium'), 'Team premium');
-assert.strictEqual(U.nombrePlan(null), '');
-assert.strictEqual(U.nombrePlan('  '), '');
-
 // ── medidoEn / actualizadoHace: el «Actualizado hace N s» de la barra ──
 const t0 = Date.parse('2026-09-29T09:59:10Z');
 assert.strictEqual(U.medidoEn({

@@ -95,6 +95,13 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 /* ── Content row: editor · terminals · agent host · splitter · dock ── */
 .jw-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: var(--ob-bg-0); }
 .jw-content .panel-terminales { flex: 1; min-width: 0; }
+/* The code editor loads on first use (sections/editor-slide/): its place, and nothing while closed. */
+.panel-terminales { order: 1; }
+#jw-editor-split { order: 2; }
+#jw-editor { order: 3; }
+.jw-dock-splitter { order: 4; }
+.jw-dock { order: 5; }
+.jw-content:not([data-editor-open]) :is(#jw-editor, #jw-editor-split) { display: none; }
 .panel-terminales { display: flex; flex-direction: column; overflow: hidden; background: var(--ob-bg-0); }
 .panel-terminales-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
 

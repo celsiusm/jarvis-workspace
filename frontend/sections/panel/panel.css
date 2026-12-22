@@ -78,6 +78,11 @@
 .jw-dock-splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px;
   background: var(--ob-line-3); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
 .jw-dock-splitter:hover::after, .jw-dock-splitter.drag::after { opacity: 1; }
+/* While the dock splitter is dragged its width shows as a quiet chip. */
+.jw-dock-splitter.drag::after { content: attr(data-px); left: auto; right: var(--sp-2); top: calc(50% - 46px); bottom: auto; width: auto; height: auto;
+  padding: var(--sp-0_5) var(--sp-1_5); border-radius: var(--radius-xs); white-space: nowrap; opacity: 1;
+  font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); font-variant-numeric: tabular-nums;
+  color: var(--ob-fg-1); background: var(--ob-bg-2); box-shadow: var(--shadow-pop); pointer-events: none; }
 body.jw-resizing { cursor: col-resize; user-select: none; }
 
 /* ═══════════════════════════════════════════════════════════════

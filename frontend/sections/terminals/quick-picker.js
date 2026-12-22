@@ -36,14 +36,6 @@
     return /^[1-9]$/.test(String(key)) ? Number(key) - 1 : null;
   }
 
-  // Does the focused element block the Ctrl+\ shortcut? xterm's hidden textarea is
-  // the exception: with focus in a terminal the shortcut runs all the same.
-  function focoBloqueaAtajo(el) {
-    if (!el) return false;
-    if (el.classList?.contains('xterm-helper-textarea')) return false;
-    return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || !!el.isContentEditable;
-  }
-
   /** The row's secondary line: the CLI's active account (if any), else what it is. */
   function lineaTarjeta(opcion, cuentas) {
     const c = (Array.isArray(cuentas) ? cuentas : []).find((x) => x && x.activa && x.tipo === opcion.tipo);
@@ -73,8 +65,8 @@
     return instalados.includes(ultima) ? ultima : (instalados[0] || 'claude');
   }
 
-  const pure = { OPCIONES, moverEnLista, teclaRapida, focoBloqueaAtajo, lineaTarjeta, nombreInicial, preferido };
-  global.QuickPicker = Object.assign(global.QuickPicker || {}, { _pure: pure, ...pure });
+  const pure = { OPCIONES, moverEnLista, teclaRapida, lineaTarjeta, nombreInicial, preferido };
+  global.QuickPicker = { _pure: pure, ...pure };
 
   if (typeof document !== 'undefined') {
     let _el = null, _onPick = null, _prevFocus = null, _sel = null, _vis = [];

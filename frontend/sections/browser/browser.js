@@ -13,7 +13,6 @@
 
 (function (root) {
   // ── Pure ───────────────────────────────────────────────────────────
-  const _LOOPBACK = ['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]'];
   /** What someone types → http(s) URL, or null. `5173` = localhost:5173. */
   function normalizarUrl(input) {
     const s = String(input == null ? '' : input).trim();
@@ -32,17 +31,6 @@
     if (!s) return null;
     if (/^https?:\/\//i.test(s) || (!/\s/.test(s) && /^localhost|^\d{2,5}$|^[\w-]+(\.[\w-]+)+([:/?#]|$)|:\d+/.test(s))) return normalizarUrl(s);
     return `https://www.google.com/search?q=${encodeURIComponent(s)}`;
-  }
-  /** A link clicked in a terminal: only local servers open here (and never Jarvis
-   *  itself); anything else goes to the person's own browser → null. */
-  function linkAlPreview(uri, jarvisOrigin) {
-    let u, j = null;
-    try { u = new URL(String(uri)); } catch { return null; }
-    if (!/^https?:$/.test(u.protocol) || !_LOOPBACK.includes(u.hostname.toLowerCase())) return null;
-    u.hostname = 'localhost';
-    const puerto = (x) => x.port || (x.protocol === 'https:' ? '443' : '80');
-    try { j = new URL(jarvisOrigin); } catch { /* unknown origin */ }
-    return j && puerto(j) === puerto(u) ? null : u.toString();
   }
   /** The address as it is shown: no http://, no lone slash at the end. */
   function urlCorta(url) { return String(url || '').replace(/^http:\/\//i, '').replace(/^([^/]+)\/$/, '$1'); }
@@ -103,7 +91,7 @@
     return out.slice(0, max);
   }
 
-  const _pure = { normalizarUrl, interpretarEntrada, linkAlPreview, urlCorta, hostDe, mismoSitio, MEDIDAS, medidaValida, medidaPagina,
+  const _pure = { normalizarUrl, interpretarEntrada, urlCorta, hostDe, mismoSitio, MEDIDAS, medidaValida, medidaPagina,
     explicarError, textoParaAgente, sugerencias };
   root.WebPreview = { _pure };
   if (typeof module !== 'undefined' && module.exports) module.exports = _pure;

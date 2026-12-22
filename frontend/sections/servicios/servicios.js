@@ -77,7 +77,7 @@
   function _contar({ tipo, s }) {
     if (tipo === 'listo') {
       const W = global.WebPreview;
-      if (global.JarvisDock?.isOpen?.() && global.JarvisDock.activeTab?.() === 'preview' && W?._pure.mismoSitio(W.getUrl?.(), s.url)) return;   // it is on screen
+      if (global.JarvisDock?.isOpen?.() && global.JarvisDock.activeTab?.() === 'preview' && W?._pure?.mismoSitio(W.getUrl(), s.url)) return;   // it is on screen
       global.toast?.(t('{n} corriendo en :{p}').replace('{n}', () => s.nombre).replace('{p}', s.puerto), 'success', 8000,
         { accion: { texto: t('Abrir'), alHacer: () => abrirEnNavegador(s.url) } });
     } else {

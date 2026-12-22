@@ -28,20 +28,10 @@
   <link rel="stylesheet" href="/static/shell/shell.css">
   <link rel="stylesheet" href="/static/sections/terminals/terminals.css">
   <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css">
-  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css">
-  <link rel="stylesheet" href="/static/sections/files/files.css">
-  <link rel="stylesheet" href="/static/sections/memory/memory.css">
   <link rel="stylesheet" href="/static/sections/publicar/publicar.css">
-  <link rel="stylesheet" href="/static/sections/review/review.css">
-  <link rel="stylesheet" href="/static/sections/browser/browser.css">
   <link rel="stylesheet" href="/static/sections/panel/panel.css">
-  <link rel="stylesheet" href="/static/sections/settings/settings.css">
-  <link rel="stylesheet" href="/static/sections/settings/modelos.css">
-  <link rel="stylesheet" href="/static/sections/settings/computadora.css">
-  <link rel="stylesheet" href="/static/sections/terminals/quick-picker.css">
   <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css">
   <link rel="stylesheet" href="/static/sections/agentes/agentes.css">
-  <link rel="stylesheet" href="/static/sections/proyecto-nuevo/proyecto-nuevo.css">
   <link rel="stylesheet" href="/static/sections/servicios/servicios.css">
   <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
        del CDN): las terminales no dependen de internet para renderizar. -->
@@ -63,9 +53,49 @@
   <!-- Parts that load the first time they're used (shared/cargar.js). -->
   <script type="application/json" id="jw-carga">{
     "ingles": ["/static/shared/i18n-dict.js"],
-    "voz": ["/static/shell/voz.css", "/static/shell/voz-pure.js", "/static/shell/voz.js"]
+    "voz": ["/static/shell/voz.css", "/static/shell/voz-pure.js", "/static/shell/voz.js"],
+    "review": ["@publicar", "/static/sections/review/review.css", "/static/sections/review/review-pure.js", "/static/sections/review/review.js"],
+    "publicar": ["/static/sections/publicar/publicar-dialogo.css", "/static/sections/publicar/publicar-pr.js",
+      "/static/sections/publicar/publicar-dialogo.js"],
+    "archivos": ["/static/sections/editor-slide/editor-slide.css", "/static/sections/files/files.css", "/static/sections/files/files.js",
+      "/static/sections/editor-slide/editor-slide.js"],
+    "navegador": ["/static/sections/browser/browser.css", "/static/sections/browser/browser.js"],
+    "nueva": ["/static/sections/terminals/quick-picker.css", "/static/sections/terminals/quick-picker.js", "/static/sections/terminals/arranque.js"],
+    "proyecto": ["/static/sections/proyecto-nuevo/proyecto-nuevo.css", "/static/sections/proyecto-nuevo/proyecto-nuevo.js"],
+    "paleta": ["/static/sections/settings/secciones.js", "/static/shell/paleta.js"],
+    "ajustes": ["/static/sections/memory/memory.css", "/static/sections/settings/settings.css", "/static/sections/settings/modelos.css",
+      "/static/sections/settings/computadora.css", "/static/sections/settings/secciones.js", "/static/sections/settings/uso-cuentas.js",
+      "/static/sections/settings/cuentas.js", "/static/sections/settings/modelos.js", "/static/sections/settings/computadora.js",
+      "/static/sections/memory/memory-meta.js", "/static/sections/memory/memory.js", "/static/sections/settings/settings.js",
+      "/static/sections/settings/groq-setup.js"],
+    "novedades": ["/static/sections/panel/updater.js"]
   }</script>
   <script src="/static/shared/cargar.js"></script>
+  <script>
+    /* Stand-ins: whoever uses these doesn't know they load on demand. Every method
+       called from outside its group has to be here (shared/__tests__/cargar.test.js). */
+    (function (puente) {
+      const nada = () => {}, no = () => false;
+      puente('JarvisReview', 'review', { carga: ['mostrarEnPane', 'verArchivo'], recuerda: ['init', 'onProjectChanged'] });
+      puente('JarvisPublicarDialogo', 'publicar', { carga: ['abrir', 'version', 'trabaTraer'] });
+      puente('JarvisPublicarPr', 'publicar', { carga: ['popover'] });
+      puente('JarvisArchivos', 'archivos', { carga: ['mostrarEnPane'], recuerda: ['onProjectChanged'],
+        fijo: { mostrar: () => JarvisDock.open('files'), refrescar: nada } });
+      puente('JarvisSlideEditor', 'archivos', { carga: ['abrirArchivo'], recuerda: ['onProjectChanged'],
+        fijo: { confirmarDescarteSiSucio: () => true, cerrarArchivo: nada } });
+      puente('WebPreview', 'navegador', { carga: ['init', 'abrirLink'], recuerda: ['onProjectChanged'],
+        fijo: { getUrl: () => null, refrescarSiExiste: no, activarSiExiste: no } });
+      puente('QuickPicker', 'nueva', { carga: ['abrir', 'avisoTarea', 'nombreInicial'], recuerda: ['init'], teclas: ['abrir'] });
+      puente('JarvisArranque', 'nueva', { carga: ['pintar'] });
+      puente('JarvisProyectoNuevo', 'proyecto', { carga: ['abrir'] });
+      puente('JarvisPaleta', 'paleta', { carga: ['abrir'], teclas: ['abrir'], fijo: { abierta: no, cerrar: nada } });
+      puente('JarvisSettings', 'ajustes', { carga: ['open'], recuerda: ['init', 'onProjectChanged'],
+        fijo: { close: nada, refrescar: nada, onCuentaAgregada: nada } });
+      puente('JarvisMemory', 'ajustes', { recuerda: ['init', 'onProjectChanged'] });
+      puente('JarvisGroqSetup', 'ajustes', { carga: ['abrir'] });
+      puente('JarvisUpdater', 'novedades', { carga: ['chequear', 'mostrarVersion', 'buscarYAvisar', 'recargarCuandoListo'], fijo: { avisarPosibleCaida: nada } });
+    })(JarvisCargar.puente);
+  </script>
   <!-- Language before any text: in English the dictionary comes now, so the page
        is translated as it is parsed (no flash of Spanish). In Spanish it isn't
        downloaded at all; switching language loads it. -->
@@ -209,7 +239,7 @@
         <div class="panel-terminales-content">
           <!-- A project without terminals (sections/terminals/arranque.js) -->
           <div class="terminals-empty oculto" id="terminals-empty">
-            <form class="es arr" id="arr-form">
+            <form class="es arr" id="arr-form" onsubmit="return false">
               <img class="es-mark" src="/static/shared/icons/jarvis-mark.png" alt="" aria-hidden="true">
               <h2 class="es-title es-title--xl">¿Qué querés hacer?</h2>
               <div class="arr-caja">
@@ -372,9 +402,6 @@
   <script src="/static/sections/panel/strip.js"></script>
   <script src="/static/sections/panel/panel.js"></script>
   <script src="/static/sections/panel/launcher-state.js"></script>
-  <script src="/static/sections/panel/updater.js"></script>
-  <script src="/static/sections/terminals/quick-picker.js"></script>
-  <script src="/static/sections/terminals/arranque.js"></script>
   <script src="/static/sections/sidebar/sidebar-pure.js"></script>
   <script src="/static/sections/sidebar/sidebar.js"></script>
   <script src="/static/sections/agentes/agentes-avatar.js"></script>
@@ -383,33 +410,15 @@
   <script src="/static/sections/agentes/agentes-rutinas.js"></script>
   <script src="/static/sections/agentes/agentes-compu.js"></script>
   <script src="/static/sections/agentes/agentes.js"></script>
-  <script src="/static/sections/proyecto-nuevo/proyecto-nuevo.js"></script>
-  <script src="/static/sections/browser/browser.js"></script>
   <script src="/static/sections/servicios/servicios-pure.js"></script>
   <script src="/static/sections/servicios/servicios.js"></script>
-  <script src="/static/sections/settings/secciones.js"></script>
-  <script src="/static/sections/settings/uso-cuentas.js"></script>
-  <script src="/static/sections/settings/cuentas.js"></script>
-  <script src="/static/sections/settings/modelos.js"></script>
-  <script src="/static/sections/settings/computadora.js"></script>
-  <script src="/static/sections/settings/settings.js"></script>
-  <script src="/static/sections/settings/groq-setup.js"></script>
   <script src="/static/shell/controles.js"></script>
   <script src="/static/shell/foco-hover.js"></script>
   <!-- JarvisShell (code ⇄ agents) and the command palette: before workspace.js, which reads them at load. -->
   <script src="/static/shell/modo.js"></script>
-  <script src="/static/shell/paleta.js"></script>
   <script src="/static/shell/workspace.js"></script>
   <script src="/static/shared/abrir-rapido.js"></script>
-  <script src="/static/sections/files/files.js"></script>
-  <script src="/static/sections/editor-slide/editor-slide.js"></script>
-  <script src="/static/sections/memory/memory-meta.js"></script>
-  <script src="/static/sections/memory/memory.js"></script>
   <script src="/static/sections/publicar/publicar-pure.js"></script>
   <script src="/static/sections/publicar/publicar.js"></script>
-  <script src="/static/sections/publicar/publicar-pr.js"></script>
-  <script src="/static/sections/publicar/publicar-dialogo.js"></script>
-  <script src="/static/sections/review/review-pure.js"></script>
-  <script src="/static/sections/review/review.js"></script>
 </body>
 </html>

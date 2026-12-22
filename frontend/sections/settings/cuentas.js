@@ -170,7 +170,7 @@
     function fila(c, a) {
       const on = String(a.id) === String(abierta);
       const u = usoDe(c, a);
-      const plan = U ? U.nombrePlan(u && u.plan) : '';
+      const plan = window.JarvisSidebarPure.nombrePlan(u && u.plan);
       return `
       <div class="cu-row${on ? ' abierta' : ''}" data-tipo="${esc(c.tipo)}">
         <div class="cu-line">

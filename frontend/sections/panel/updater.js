@@ -168,7 +168,7 @@
                  debeAvisarLoop, planAplicar, novedadesDe, etiquetaFila,
                  decidirRecargaReady, decidirOverlayPostReload, tilesOverlay,
                  estadoVersion };
-  global.JarvisUpdater = Object.assign(global.JarvisUpdater || {}, { _pure: pure });
+  global.JarvisUpdater = { _pure: pure };
   if (typeof document === 'undefined') return;   // tests Node: solo _pure
 
   let _info = null, _banner = null, _overlay = null, _loopBanner = null;

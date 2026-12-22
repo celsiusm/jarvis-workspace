@@ -27,6 +27,12 @@
     return m ? m[0].toUpperCase() : '?';
   }
 
+  /** "max" → "Max", "team_premium" → "Team premium"; '' without a plan. */
+  function nombrePlan(plan) {
+    const s = String(plan ?? '').trim().replace(/[_-]+/g, ' ');
+    return s ? s[0].toUpperCase() + s.slice(1) : '';
+  }
+
   // Prioridad del punto de estado: lo que te necesita gana a lo que trabaja.
   const _PESO_DOT = { err: 3, wait: 2, work: 1, '': 0 };
   const _DOT_MOTIVO = { espera: 'wait', bloqueado: 'err', error: 'err', limite: 'err' };
@@ -384,7 +390,7 @@
     inicial, estadoFila, hace, motivoDe, finTs, esVisto, marcaVisto,
     bandeja, contarAtencion, respuestasRapidas, aceptaTextoLibre, textoProblema, estadoEnPalabras,
     fraseHistoria, historia, porDia,
-    ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie,
+    ventanaPrincipal, etiquetaVentana, usoWorkspace, cuentasPlanas, resumenPie, nombrePlan,
     TONOS, tonoProyecto, puntoTerminal, terminalesDe, botEspera, bandejaBots, ladoBot, ordenarBots, claseAnillo,
   };
   global.JarvisSidebarPure = pure;

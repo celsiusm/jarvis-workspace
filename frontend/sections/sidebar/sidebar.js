@@ -47,7 +47,7 @@
   function _leer(k, def) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? def : v; } catch { return def; } }
   function _guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin storage */ } }
   const _pid = () => global.JarvisShell?.proyecto?.() ?? new URLSearchParams(location.search).get('id');
-  const _plan = (p) => global.JarvisUsoCuentas?.nombrePlan?.(p) || p || '';
+  const _plan = (p) => global.JarvisSidebarPure.nombrePlan(p);
 
   // ── Fetch ─────────────────────────────────────────────────────────
   async function _json(url, opts) {
