@@ -35,6 +35,7 @@ MARKER_END = '<!-- JARVIS_END -->'
 BLOQUES_VIEJOS = ('SKILLS', 'MEMORY', 'MAILBOX', 'PUERTOS', 'LIVE', 'LECCIONES')
 
 ARCHIVOS = ('AGENTS.md', 'CLAUDE.md')
+IMPORTA_AGENTS = '@AGENTS.md\n'            # the CLAUDE.md older versions created
 
 
 def bloque() -> str:
@@ -197,6 +198,8 @@ def es_de_jarvis(project_path: str, rel: str) -> bool:
         head = r.stdout.decode('utf-8') if r.returncode == 0 else None
     except Exception:
         return False
+    if head is None and disco == IMPORTA_AGENTS and rel == 'CLAUDE.md':
+        return solo_bloque(_leer(os.path.join(project_path, 'AGENTS.md')) or '')       # older versions made both
     if (disco is None and not solo_bloque(head)) or (head is None and not solo_bloque(disco)):
         return False                       # the person added or deleted the file itself
 

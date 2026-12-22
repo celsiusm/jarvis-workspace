@@ -332,3 +332,12 @@ def test_con_el_disco_lleno_las_instrucciones_quedan_como_estaban(tmp_path, monk
     monkeypatch.setattr(escritura.os, 'fsync', lambda fd: (_ for _ in ()).throw(OSError(28, 'No space left on device')))
     assert pp.asegurar(str(d)) == []
     assert (d / 'CLAUDE.md').read_text(encoding='utf-8') == '# Mis reglas\n' and os.listdir(d) == ['CLAUDE.md']
+
+
+def test_el_claude_md_que_creaban_versiones_viejas_no_es_un_cambio_de_la_persona(tmp_path):
+    _git(tmp_path, 'init', '-q')
+    (tmp_path / 'CLAUDE.md').write_text('@AGENTS.md\n', encoding='utf-8')
+    (tmp_path / 'AGENTS.md').write_text(pp.con_bloque(''), encoding='utf-8')
+    assert pp.es_de_jarvis(str(tmp_path), 'CLAUDE.md') is True
+    (tmp_path / 'AGENTS.md').write_text(pp.con_bloque(REGLAS), encoding='utf-8')
+    assert pp.es_de_jarvis(str(tmp_path), 'CLAUDE.md') is False       # it brings in the person's rules
