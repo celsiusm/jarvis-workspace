@@ -254,15 +254,6 @@ def test_sin_git(tmp_path, monkeypatch):
     assert r['ok'] and r['estado']['git'] and r['estado']['n'] == 0
 
 
-def test_una_carpeta_dentro_de_otro_repo_no_se_toca(a):
-    os.makedirs(os.path.join(a.m.d, 'web'))
-    a.m.d = os.path.join(a.m.d, 'web')
-    b = Api(a.m)
-    e = b.estado()
-    assert (e['git'], e['nuevo']) == (False, False)
-    assert b.post('/publicar/iniciar')['error']['codigo'] == 'anidado'
-
-
 def test_enlazar_un_repo_que_ya_existe(tmp_path, monkeypatch):
     a = Api(Mundo(tmp_path, monkeypatch, con_origin=False))
     for malo in ('file:///etc', '--upload-pack=x', 'https://u:clave@github.com/a/b', ''):

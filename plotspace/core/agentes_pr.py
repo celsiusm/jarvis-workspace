@@ -29,7 +29,8 @@ def proyectos_de(agente: dict) -> list:
     """[{id, nombre, ruta}] the agent may look at."""
     from plotspace.core import agentes_aislado as I
     from plotspace.core import agentes_delegar as DEL
-    todos = [p for p in DEL.proyectos() if os.path.isdir(os.path.join(p.get('ruta') or '', '.git'))]
+    from plotspace.core import gitutil
+    todos = [p for p in DEL.proyectos() if gitutil.ubicar(p.get('ruta') or '')]
     if I.aislado(agente):
         dados = {os.path.realpath(r) for r in agente.get('rutas_proyectos') or []} if I.modo_de(agente) == 'proyectos' else set()
         return [p for p in todos if os.path.realpath(p['ruta']) in dados]

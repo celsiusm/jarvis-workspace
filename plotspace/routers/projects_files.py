@@ -16,7 +16,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
-from plotspace.core import datadir, escritura, git_estado, texto_archivo
+from plotspace.core import datadir, escritura, git_estado, gitutil, texto_archivo
 from plotspace.core.idioma_ui import L
 
 
@@ -283,37 +283,22 @@ def _mapear_xy(xy: str) -> str:
 def _git_status_map(base: str) -> dict:
     """Devuelve {'git': bool, 'branch': str|None, 'files': {path: code}}.
     Síncrono — invocar vía run_in_executor."""
-    # 1) ¿Es un repo?
-    try:
-        chk = _git_run(base, 'rev-parse', '--is-inside-work-tree')
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return {'git': False, 'branch': None, 'files': {}}
-    if chk.returncode != 0 or chk.stdout.decode('utf-8', 'replace').strip() != 'true':
+    # Its own repository, or the bigger one it is a folder of.
+    if gitutil.ubicar(base) is None:
         return {'git': False, 'branch': None, 'files': {}}
 
-    # 2) Worktrees: si el toplevel del repo != la ruta del proyecto, los paths de
-    #    --porcelain salen relativos al toplevel y no encajarían con el árbol.
-    #    En ese caso reportamos git:false en vez de pintar badges desalineados.
-    try:
-        top = _git_run(base, 'rev-parse', '--show-toplevel')
-        toplevel = top.stdout.decode('utf-8', 'replace').strip()
-    except subprocess.TimeoutExpired:
-        return {'git': False, 'branch': None, 'files': {}}
-    if toplevel and os.path.realpath(toplevel) != os.path.realpath(base):
-        return {'git': False, 'branch': None, 'files': {}}
-
-    # 3) Rama actual (puede ser HEAD desprendido → None)
+    # Rama actual (puede ser HEAD desprendido → None)
     branch = None
     try:
         b = _git_run(base, 'rev-parse', '--abbrev-ref', 'HEAD')
         if b.returncode == 0:
             name = b.stdout.decode('utf-8', 'replace').strip()
             branch = None if name == 'HEAD' else name
-    except subprocess.TimeoutExpired:
+    except (OSError, subprocess.TimeoutExpired):
         pass
 
-    # 4) status --porcelain -z — the SHARED short-TTL cache (core/git_estado):
-    #    the sidebar badge and Review read the same run instead of their own.
+    # status --porcelain -z — the SHARED short-TTL cache (core/git_estado): the
+    # sidebar badge and Review read the same run, with paths relative to `base`.
     rc, raw = git_estado.status_z(base)
     if rc != 0:
         return {'git': True, 'branch': branch, 'files': {}}

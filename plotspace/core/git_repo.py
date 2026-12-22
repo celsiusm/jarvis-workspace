@@ -10,6 +10,11 @@ matter:
     CRLF file still applies;
   · what is computed for a commit is built in a TEMPORARY index (`Indice`),
     never in the one every agent of the project shares.
+
+A project can be a folder of a bigger repository. The plumbing here speaks the
+language of the repository's root (some git commands do, some don't); whoever
+knows the project calls `lugar(cwd)`, works from that root with prefixed paths
+and turns them back with `de_proyecto`.
 """
 import os
 import re
@@ -19,7 +24,7 @@ import uuid
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from plotspace.core import git_estado
-from plotspace.core.gitutil import entorno_no_interactivo
+from plotspace.core.gitutil import entorno_no_interactivo, ubicar
 from plotspace.core.idioma_ui import L
 
 TIMEOUT = 15            # local reads
@@ -95,7 +100,30 @@ def limpio(s: str) -> str:
 
 
 def es_repo(cwd: str) -> bool:
-    return git(cwd, 'rev-parse', '--git-dir')[0] == 0
+    """A repository holds this project (its own, or the one it is a folder of)."""
+    return ubicar(cwd) is not None
+
+
+def iniciar(cwd: str) -> Tuple[int, str, str]:
+    """`git init`, on `main` unless the person's git says another name."""
+    nombre = salida(cwd, 'config', '--get', 'init.defaultBranch') or 'main'
+    r = git(cwd, 'init', '-q')
+    if r[0] == 0 and not salida(cwd, 'rev-parse', '--verify', '--quiet', 'HEAD'):
+        git(cwd, 'symbolic-ref', 'HEAD', f'refs/heads/{nombre}')
+    return r
+
+
+def lugar(cwd: str) -> Tuple[str, str]:
+    """(root of the repository, prefix of the project inside it: '' or 'packages/web/')."""
+    return ubicar(cwd) or (cwd, '')
+
+
+def de_proyecto(pre: str, path: str) -> str:
+    """A path from the repository's root as the project sees it; what is outside
+    the project reads `../api/x.py`. PURE."""
+    if not pre or path.startswith(pre):
+        return path[len(pre):]
+    return os.path.relpath(path, pre.rstrip('/'))
 
 
 def sha(cwd: str, rev: str) -> str:

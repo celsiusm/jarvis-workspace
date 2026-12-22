@@ -99,7 +99,7 @@ _en_pr_cache: dict = {}        # cwd → (key, {path: branch})
 
 def _firma_refs(cwd: str):
     """Moves when HEAD, a branch, a remote ref, a tag or the config does."""
-    d = os.path.join(cwd, '.git')
+    d = os.path.join(G.lugar(cwd)[0], '.git')
     if not os.path.isdir(d):
         return None                    # a worktree: no cache
     out = []
@@ -167,28 +167,31 @@ def en_prs(cwd: str, filas: List[dict], prs: List[dict], huella: str) -> Dict[st
     hit = _en_pr_cache.get(cwd)
     if hit and hit[0] == clave:
         return hit[1]
-    paths = [f['path'] for f in filas if not f['path'].endswith('/')]
-    disco = G.blobs_disco(cwd, paths)
+    raiz, pre = G.lugar(cwd)
+    paths = [pre + f['path'] for f in filas if not f['path'].endswith('/')]
+    disco = G.blobs_disco(raiz, paths)
     out: dict = {}
     for rama, s in abiertos:
-        arbol = G.entradas_arbol(cwd, s, paths)
+        arbol = G.entradas_arbol(raiz, s, paths)
         for p in paths:
-            if p not in out and disco.get(p) == arbol.get(p):
-                out[p] = rama
+            if p[len(pre):] not in out and disco.get(p) == arbol.get(p):
+                out[p[len(pre):]] = rama
     _en_pr_cache[cwd] = (clave, out)
     return out
 
 
 def abiertas(pid, cwd: str) -> List[dict]:
-    """The side branches already on GitHub, with the files each one changes: a new
-    change to one of those files belongs there."""
+    """The side branches already on GitHub, with the project's files each one
+    changes: a new change to one of those files belongs there."""
+    raiz, pre = G.lugar(cwd)
     out = []
     for p in registro(pid):
         s = G.sha(cwd, f"refs/heads/{p['rama']}") if p.get('propia') and p.get('estado') in ('OPEN', 'SUBIDA') else ''
         if s:
             base = G.salida(cwd, 'merge-base', s, 'HEAD')
+            suyos = [a[len(pre):] for a in G.cambiados_entre(raiz, base, s) if a.startswith(pre)] if base else []
             out.append({'rama': p['rama'], 'numero': p.get('numero'), 'propia': True, 'titulo': _vista(p)['titulo'],
-                        'archivos': list(G.cambiados_entre(cwd, base, s))[:2000] if base else []})
+                        'archivos': suyos[:2000]})
     return out
 
 
@@ -208,12 +211,11 @@ def _vista(p: dict) -> dict:
 
 def estado(pid, cwd: str) -> dict:
     """The poll. Never talks to the network."""
-    propio = os.path.exists(os.path.join(cwd, '.git'))
-    rc, filas = git_estado.cambios(cwd) if propio else (1, [])
+    repo = G.es_repo(cwd)
+    rc, filas = git_estado.cambios(cwd) if repo else (1, [])
     if rc != 0:
-        # `nuevo` = it can start saving versions. Not when git just failed to answer,
-        # nor for a folder inside someone else's repo.
-        nuevo = not propio and os.path.isdir(cwd) and not G.es_repo(cwd)
+        # `nuevo` = it can start saving versions. Not when git just failed to answer.
+        nuevo = not repo and os.path.isdir(cwd)
         return {'git': False, 'n': 0, 'nuevo': nuevo, 'prs': [], 'huella': 'sin-git'}
     r = refs(cwd)
     prs = registro(pid)
@@ -469,7 +471,7 @@ def _paso_revisar(ctx) -> str:
 
 
 def _paso_guardar(ctx) -> str:
-    d = P.commitear(ctx['cwd'], ctx['pid'], ctx['rels'], ctx['mensaje'], ctx['excluir'], ctx['autores'])
+    d = P.commitear(ctx['cwd'], ctx['pid'], ctx['rels'], ctx['mensaje'], ctx['excluir'])
     ctx['resultado'].update(commit=d['commit'], omitidos=d['omitidos'])
     return d['commit']
 
@@ -478,9 +480,9 @@ def _paso_rama(ctx) -> str:
     if ctx.get('sumar'):
         P.bajar(ctx['cwd'], ctx['remoto'])         # someone may have pushed to it on GitHub
         d = P.sumar_a_rama(ctx['cwd'], ctx['pid'], ctx['rama'], ctx['remoto'], ctx['rels'], ctx['mensaje'],
-                           ctx['excluir'], ctx['autores'])
+                           ctx['excluir'])
     else:
-        d = P.crear_rama(ctx['cwd'], ctx['pid'], ctx['rama'], ctx['rels'], ctx['mensaje'], ctx['excluir'], ctx['autores'])
+        d = P.crear_rama(ctx['cwd'], ctx['pid'], ctx['rama'], ctx['rels'], ctx['mensaje'], ctx['excluir'])
         anotar(ctx['pid'], ctx['rama'], base=ctx['base'], propia=True, sha=d['commit'], estado='LOCAL')
     anotar(ctx['pid'], ctx['rama'], sha=d['commit'])
     ctx['resultado'].update(rama=ctx['rama'], commit=d['commit'][:9], omitidos=d['omitidos'])
@@ -557,7 +559,7 @@ def _paso_pr(ctx) -> str:
     return f'PR {numero}' if numero else ''
 
 
-def publicar(pid, cwd: str, datos: dict, autores: Optional[List[Tuple[int, str]]] = None) -> Trabajo:
+def publicar(pid, cwd: str, datos: dict) -> Trabajo:
     """Validate what the dialog sent, build the steps and start."""
     destino = datos.get('destino')
     if destino not in ('commit', 'subir', 'pr'):
@@ -585,7 +587,7 @@ def publicar(pid, cwd: str, datos: dict, autores: Optional[List[Tuple[int, str]]
         raise Traba('identidad', G.texto_sin_identidad(), accion='identidad')
 
     ctx = {'pid': pid, 'cwd': cwd, 'destino': destino, 'rels': rels, 'mensaje': mensaje, 'excluir': excluir,
-           'autores': autores or [], 'remoto': r['remoto'], 'rama': r['rama'], 'base': r['base'], 'aparte': False,
+           'remoto': r['remoto'], 'rama': r['rama'], 'base': r['base'], 'aparte': False,
            'sin_revisar': datos.get('sin_revisar') is True, 'resultado': {}}
     pasos: list = [('revisar', L('Revisar que no salga ninguna clave', 'Check that no key gets out'), _paso_revisar)]
     guardar = ('guardar', L('Guardar los cambios', 'Save the changes'), _paso_guardar)
@@ -598,6 +600,8 @@ def publicar(pid, cwd: str, datos: dict, autores: Optional[List[Tuple[int, str]]
         nombre = str((repo or {}).get('nombre') or '').strip()
         if destino == 'pr' or not repo:
             raise Traba('sin_remoto', L('Este proyecto todavía no está en GitHub.', 'This project is not on GitHub yet.'))
+        P.solo_raiz(cwd, L('Subirlo a GitHub sube todo el repositorio, no solo esta carpeta.',
+                           'Putting it on GitHub uploads the whole repository, not just this folder.'))
         if not nombre_repo_valido(nombre):
             raise Traba('nombre', L('El nombre solo puede llevar letras, números, puntos y guiones.',
                                     'The name can only have letters, numbers, dots and dashes.'), accion='nombre')
@@ -696,6 +700,8 @@ def publicar_version(pid, cwd: str, datos: dict) -> Trabajo:
     version = str(datos.get('version') or '').strip()
     if not P.partir_version(version):
         raise Traba('version', L('La versión tiene que ser como v1.2.3.', 'The version has to look like v1.2.3.'))
+    P.solo_raiz(cwd, L('Una versión marca todo el repositorio, no solo esta carpeta.',
+                       'A version tags the whole repository, not just this folder.'))
     r = refs(cwd)
     if not r['head'] or not r['remoto']:
         raise Traba('sin_remoto', L('Este proyecto todavía no está en GitHub.', 'This project is not on GitHub yet.'))

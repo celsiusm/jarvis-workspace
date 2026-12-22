@@ -74,9 +74,11 @@ def preparar(project_id: int):
     quitar = ('refs/heads/', f"refs/remotes/{r['remoto'] or 'origin'}/")
     nombres = {n[len(q):] for n in ramas for q in quitar if n.startswith(q)} - {'HEAD'}
     info = github._infos.get(r['host']['gh_repo'])[1] if r['host'] and r['host']['gh_repo'] in github._infos else {}
-    locales = G.cambiados_entre(cwd, G.salida(cwd, 'merge-base', 'HEAD', f"refs/remotes/{r['remoto']}/{r['base']}") or 'HEAD', 'HEAD') \
+    raiz, pre = G.lugar(cwd)
+    locales = G.cambiados_entre(raiz, G.salida(cwd, 'merge-base', 'HEAD', f"refs/remotes/{r['remoto']}/{r['base']}") or 'HEAD', 'HEAD') \
         if commits else {}
-    return {**base, 'grupos': review.listar(project_id, cwd)['grupos'], 'commits': commits, 'archivos_locales': list(locales)[:2000],
+    locales = [a[len(pre):] for a in locales if a.startswith(pre)]
+    return {**base, 'grupos': review.listar(project_id, cwd)['grupos'], 'commits': commits, 'archivos_locales': locales[:2000],
             'prs': F.abiertas(project_id, cwd), 'ramas': sorted(nombres)[:2000], 'en_curso': G.operacion_en_curso(cwd),
             'publico': info.get('publico')}
 
@@ -131,12 +133,8 @@ def publicar(project_id: int, body: dict = Body(default=None)):
     ids whose changes stay out], mensaje, rama?, sumar?: branch of an open PR,
     repo?: {nombre, privado}, sin_revisar?}. → the job (poll /trabajo)."""
     cwd = review._ruta_proyecto(project_id)
-    datos = _cuerpo(body)
     try:
-        rels = P.rels_validos(cwd, datos.get('archivos') or [])
-        excluir = {str(x) for x in datos.get('excluir') or []}
-        autores = [a for a in review.autores_de(project_id, rels) if str(a[0]) not in excluir]
-        return {'ok': True, 'trabajo': F.publicar(project_id, cwd, datos, autores).dict()}
+        return {'ok': True, 'trabajo': F.publicar(project_id, cwd, _cuerpo(body)).dict()}
     except Traba as t:
         return {'ok': False, 'error': t.dict()}
 
@@ -195,7 +193,10 @@ async def pedir(project_id: int, body: dict = Body(default=None)):
     def armar():
         r = F.refs(cwd)
         if b.get('motivo') == 'conflicto':
-            archivos = [a for a in P.rels_validos(cwd, b.get('archivos') or [])]
+            # The clash can be outside the project's folder: they come as `../api/x.py`.
+            raiz, pre = G.lugar(cwd)
+            crudos = b.get('archivos') if isinstance(b.get('archivos'), list) else []
+            archivos = [G.de_proyecto(pre, a) for a in P.rels_validos(raiz, [os.path.normpath(pre + str(a)) for a in crudos])]
             return pedir_agente.prompt_conflicto(f"{r['remoto']}/{r['rama']}", archivos), L('Juntar lo nuevo', 'Merge the latest')
         fila = next((p for p in F.registro(project_id) if p.get('numero') == b.get('pr')), None)
         check = next((c for c in ((fila or {}).get('vista') or {}).get('checks') or [] if c['id'] == b.get('check')), None)
@@ -225,6 +226,8 @@ async def pedir(project_id: int, body: dict = Body(default=None)):
 @_con_trabas
 def ver_version(project_id: int):
     cwd = review._ruta_proyecto(project_id)
+    P.solo_raiz(cwd, L('Una versión marca todo el repositorio, no solo esta carpeta.',
+                       'A version tags the whole repository, not just this folder.'))
     r = F.refs(cwd)
     info = P.version_info(cwd)
     vieja = P.partir_version(info['ultimo'])
@@ -265,6 +268,8 @@ def enlazar_remoto(project_id: int, body: dict = Body(default=None)):
         raise Traba('link', L('Ese link no parece de un repositorio.', "That link doesn't look like a repository."))
     if G.remoto(cwd):
         raise Traba('link', L('Este proyecto ya está conectado a un repositorio.', 'This project is already connected to a repository.'))
+    P.solo_raiz(cwd, L('Conectarlo a GitHub conecta todo el repositorio, no solo esta carpeta.',
+                       'Connecting it to GitHub connects the whole repository, not just this folder.'))
     rc, out, err = G.git(cwd, 'remote', 'add', '--', 'origin', url)
     if rc != 0:
         raise P.explicar(G.error_git(out, err, 'git remote add'))

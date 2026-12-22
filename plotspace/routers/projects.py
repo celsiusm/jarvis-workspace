@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel
 from typing import List, Optional
 from datetime import datetime
-from plotspace.core import git_clonar
+from plotspace.core import git_clonar, gitutil
 from plotspace.core.database import get_db
 from plotspace.core.idioma_ui import L
 
@@ -89,7 +89,7 @@ class RenameRequest(BaseModel):
 
 def _git_branch_actual(ruta: str) -> str:
     """Devuelve el nombre del branch actual del proyecto, o '' si no es repo git."""
-    if not os.path.isdir(os.path.join(ruta, '.git')):
+    if gitutil.ubicar(ruta) is None:
         return ''
     try:
         result = subprocess.run(

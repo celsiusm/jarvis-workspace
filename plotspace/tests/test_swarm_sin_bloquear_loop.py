@@ -43,7 +43,6 @@ def espia(monkeypatch):
     monkeypatch.setattr(subprocess, 'run', e)
     from plotspace.core import liveness, herencia
     liveness.reset()
-    herencia.reset()
     return e
 
 

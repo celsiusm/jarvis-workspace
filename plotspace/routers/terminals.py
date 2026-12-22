@@ -448,36 +448,13 @@ def _nombres_activos(cursor, project_id: int, salvo_id: int = None) -> list:
     return [r['nombre'] for r in cursor.fetchall()]
 
 
-# ─── Git helpers (síncronos) ───────────────────────────────────────────────────
-
-def _git_run(cwd: str, args: list) -> tuple:
-    """Ejecuta comando git síncrono. Devuelve (returncode, salida).
-    timeout=15: git init/commit (con hooks) o una ruta en un mount de red lento
-    no deben colgar el handler indefinidamente (auditoría perf)."""
-    try:
-        result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=15)
-        return result.returncode, result.stdout + result.stderr
-    except subprocess.TimeoutExpired:
-        return -1, 'git timeout'
-    except Exception as e:
-        return -1, str(e)
-
-
 def _asegurar_git(project_path: str):
-    """Inicializa repo git con commit vacío si no existe o no tiene commits."""
-    if not os.path.isdir(os.path.join(project_path, '.git')):
-        _git_run(project_path, ['git', 'init'])
-        _git_run(project_path, [
-            'git', '-c', 'user.email=jarvis@local', '-c', 'user.name=JARVIS',
-            'commit', '--allow-empty', '-m', 'init: JARVIS workspace',
-        ])
-        return
-    rc, _ = _git_run(project_path, ['git', 'rev-parse', 'HEAD'])
-    if rc != 0:
-        _git_run(project_path, [
-            'git', '-c', 'user.email=jarvis@local', '-c', 'user.name=JARVIS',
-            'commit', '--allow-empty', '-m', 'init: JARVIS workspace',
-        ])
+    """`git init` only when no repository holds the project. A clone, a linked
+    worktree, a submodule and a folder of a bigger repository already have one.
+    Jarvis never commits: the first version is the person's (Publicar)."""
+    from plotspace.core import git_repo, gitutil
+    if gitutil.ubicar(project_path) is None and not gitutil.git_ilegible(project_path):
+        git_repo.iniciar(project_path)
 
 
 # Lock por proyecto para serializar _preparar_proyecto: el cuerpo era atómico
@@ -528,8 +505,7 @@ def _preparar_proyecto_sync(project_path: str, project_id: Optional[int] = None)
         # Agents Live: .jarvis/LIVE.md en .gitignore + el CLI `.jarvis/jv`
         from plotspace.core.agent_live import asegurar_live
         asegurar_live(project_path)
-        # El ÚNICO bloque generado en CLAUDE.md/AGENTS.md (memoria, jv, puertos,
-        # cierre); quita los seis bloques viejos si quedaron.
+        # El ÚNICO bloque generado en las instrucciones del proyecto.
         from plotspace.core.protocolo_proyecto import asegurar as asegurar_protocolo
         asegurar_protocolo(project_path)
     except Exception as e:

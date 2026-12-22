@@ -243,7 +243,7 @@ def _lineas_de(cwd: str, rel: str):
 def _numstat(cwd: str) -> dict:
     """{path: (added, removed)} of the tracked changes; (None, None) = binary. A
     rename (`-z`: «+ − ∅ old new») counts under its new path."""
-    _, txt = _git(cwd, 'diff', 'HEAD', '-M', '--numstat', '-z')
+    _, txt = _git(cwd, 'diff', 'HEAD', '-M', '--relative', '--numstat', '-z')
     regs, out, i = txt.split('\0'), {}, 0
     while i < len(regs):
         p = regs[i].split('\t', 2)
@@ -263,7 +263,7 @@ def listar(project_id: int, cwd: str) -> dict:
     open PR of ours whose content they already are ({pr, rama}), and 'gen' (tool
     output). n/mas/menos count what is still to publish."""
     from plotspace.core import autoria, publicar_flujo
-    rc, filas = git_estado.cambios(cwd) if os.path.exists(os.path.join(cwd, '.git')) else (1, [])
+    rc, filas = git_estado.cambios(cwd) if git_repo.es_repo(cwd) else (1, [])
     if rc != 0:
         return {'git': False, 'grupos': [], 'n': 0, 'mas': 0, 'menos': 0}
     # Authorship of what is no longer changed goes away — only with git answering
@@ -318,13 +318,6 @@ def listar(project_id: int, cwd: str) -> dict:
             'menos': sum(a['menos'] or 0 for a in vivos)}
 
 
-def autores_de(project_id: int, rels: list) -> list:
-    """[(terminal id, name)] of the agents that wrote any of those files."""
-    quiero = {P.norm(r) for r in rels}
-    return [(d['terminal_id'], d['nombre']) for d in _duenos_para(project_id)
-            if any(P.norm(p) in quiero for p in d['archivos'])]
-
-
 @router.get("/projects/{project_id}/review")
 def ver_cambios(project_id: int):
     cwd = _ruta_proyecto(project_id)
@@ -348,9 +341,9 @@ def ver_diff(project_id: int, path: str = Query(...)):
     if not _es_servible(os.path.join(cwd, rel)) or P.nombre_secreto(rel):
         return {'path': rel, 'diff': '', 'protegido': True}
     _repo_o_400(cwd)
-    base = ('diff', '--no-color', '--no-ext-diff')
+    base = ('diff', '--no-color', '--no-ext-diff', '--relative')
     fila = next((f for f in git_estado.cambios(cwd)[1] if f['path'] == rel), {})
-    if _git(cwd, 'cat-file', '-e', f'HEAD:{rel}')[0] == 0 or fila.get('origen'):
+    if _git(cwd, 'cat-file', '-e', f'HEAD:./{rel}')[0] == 0 or fila.get('origen'):
         _, diff = _git(cwd, *base, '-M', 'HEAD', '--', *[p for p in (fila.get('origen'), rel) if p])
     else:
         _, diff = _git(cwd, *base, '--no-index', '--', '/dev/null', rel)
@@ -543,8 +536,7 @@ def git_diff_archivo(project_id: int, path: str = Query(...)):
     rel = _path_relativo_seguro(cwd, path)
     if rel is None:
         raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
+    if not git_repo.es_repo(cwd):
         return {'git': False, 'hunks': []}
 
     rc_track, _ = _git(cwd, 'ls-files', '--error-unmatch', '--', rel)
