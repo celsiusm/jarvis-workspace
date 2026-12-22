@@ -629,7 +629,7 @@ async def _preparar_contexto_chat(req):
     # carpetas REALES del proyecto (determinista, cacheado, degrada a nada).
     try:
         from plotspace.core.repo_map import bloque_mapa
-        mapa = bloque_mapa(project.get('ruta') or '')
+        mapa = await asyncio.to_thread(bloque_mapa, project.get('ruta') or '')      # walks the whole project
     except Exception as e:
         print(f'[orquestador] repo_map falló (sigo sin mapa): {e}')
         mapa = ''
@@ -640,7 +640,7 @@ async def _preparar_contexto_chat(req):
     if dev_str:
         bloques.append(f"[Dev servers]\n{dev_str}")
 
-    mem_str = _bloque_memoria_para_orden(project.get('ruta'), req.message)
+    mem_str = await asyncio.to_thread(_bloque_memoria_para_orden, project.get('ruta'), req.message)
     if mem_str:
         bloques.append(mem_str)
 
