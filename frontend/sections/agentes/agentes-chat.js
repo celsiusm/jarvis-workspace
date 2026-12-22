@@ -30,7 +30,13 @@
     tr.setAttribute('role', 'log');
     tr.innerHTML = '<div class="cnv-col"></div>';
     col = tr.firstElementChild;
-    tr.addEventListener('scroll', () => { pegado = tr.scrollHeight - tr.scrollTop - tr.clientHeight < 80; if (tr.scrollTop < 150) _masViejos(); }, { passive: true });
+    let medida = '';
+    tr.addEventListener('scroll', () => {
+      const m = `${tr.scrollHeight}|${tr.clientHeight}`;
+      if (m === medida) pegado = tr.scrollHeight - tr.scrollTop - tr.clientHeight < 80;      // the person scrolled
+      medida = m;                                                                            // …or something changed its size
+      if (tr.scrollTop < 150) _masViejos();
+    }, { passive: true });
     tr.addEventListener('click', (e) => {
       const b = e.target.closest('[data-abre]');
       if (!b) return;

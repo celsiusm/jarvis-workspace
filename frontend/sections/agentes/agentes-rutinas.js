@@ -318,28 +318,27 @@
       C.toast(fill(t(va ? 'Corriendo «{x}» una vez. Quedó guardada y apagada.' : '«{x}» quedó guardada y apagada.'), { x: res.nombre }), 'info', 9000,
         { accion: { texto: t('Prenderla'), alHacer: () => _activa(res.id, true) } });
     };
-    const p = UI().dialogo({ titulo: editar ? r.nombre : t('Nueva automatización'), cuerpo: nodo, ancho: 'md', clase: 'agr-dlg',
+    const res = await _dialogo(nodo, { titulo: editar ? r.nombre : t('Nueva automatización'),
       acciones: [...(editar ? [{ texto: t('Eliminar'), act: 'eliminar', peligro: true }] : []), { texto: t('Probar ahora'), act: 'probar' }, { texto: editar ? t('Guardar') : t('Crear'), valor: 'ok', primaria: true }],
-      alAceptar: () => guardar(false) });
-    _sinCerrar(nodo, { probar, eliminar: (cerrar) => { cerrar(); _eliminar(r); } });
-    const res = await p;
+      alAceptar: () => guardar(false) }, { probar, eliminar: (cerrar) => { cerrar(); _eliminar(r); } });
     if (!editar && res?.webhook_url) _mostrarUrl(res.webhook_url);
   }
 
   function _zonas() { try { return Intl.supportedValuesOf('timeZone'); } catch (_) { return []; } }
 
-  // Buttons of a dialog's footer that decide for themselves when it closes.
-  function _sinCerrar(nodo, acciones) {
-    const caja = nodo.closest('.dialog');
-    caja.addEventListener('click', async (e) => {
-      const b = e.target.closest('.dialog__footer [data-act]');
-      const hacer = b && acciones[b.dataset.act];
-      if (!hacer) return;
-      e.stopPropagation();
-      if (b.getAttribute('aria-busy') === 'true') return;
-      b.setAttribute('aria-busy', 'true');
-      try { await hacer(() => caja.querySelector('.dialog__close').click()); } finally { b.removeAttribute('aria-busy'); }
-    }, true);
+  // A dialog with buttons in its footer that decide for themselves when it closes: they get `cerrar`.
+  function _dialogo(nodo, o, propias) {
+    return UI().dialogo({ cuerpo: nodo, ancho: 'md', clase: 'agr-dlg', ...o, alMontar: (terminar) => {
+      nodo.closest('.dialog').addEventListener('click', async (e) => {
+        const b = e.target.closest('.dialog__footer [data-act]');
+        const hacer = b && propias[b.dataset.act];
+        if (!hacer) return;
+        e.stopPropagation();
+        if (b.getAttribute('aria-busy') === 'true') return;
+        b.setAttribute('aria-busy', 'true');
+        try { await hacer(() => terminar(null)); } finally { b.removeAttribute('aria-busy'); }
+      }, true);
+    } });
   }
 
   // ── History, and what a watch found ─────────────────────────────
@@ -354,7 +353,7 @@
       const corridas = ej.map((x) => {
         const s = P.estadoCorrida(x.estado, t);
         return `<div class="group-row"><div class="group-row__text"><span class="group-row__label${s.punto === 'err' ? ' err' : ''}">${s.punto === 'spin' ? '<span class="spinner"></span> ' : ''}${esc(s.texto)}</span>
-          <span class="group-row__desc" data-i18n-skip>${esc([_fecha(x.inicio), R.duracion(x), x.detalle].filter(Boolean).join(' · '))}</span></div>
+          <span class="group-row__desc" data-i18n-skip>${esc([_fecha(x.inicio), x.estado === 'saltada' ? t('Jarvis estaba apagado') : R.duracion(x), x.estado === 'saltada' ? '' : x.detalle].filter(Boolean).join(' · '))}</span></div>
           ${x.entrada_id || x.mensaje_id ? `<div class="group-row__control"><button class="link" type="button" data-ver="${esc(x.mensaje_id || x.entrada_id)}">${esc(t('Ver en la conversación'))}</button></div>` : ''}</div>`;
       }).join('');
       n.innerHTML = (vigila ? `<h3 class="group-title">${esc(t('Lo que encontró'))}</h3>${ha.length ? `<div class="group">${ha.map((x) => `<div class="group-row"><div class="group-row__text"><span class="group-row__label" data-i18n-skip>${esc(R.lineaHallazgo(x, t))}</span>
@@ -420,9 +419,8 @@
         return res;
       } catch (e) { prueba = { ok: false, detalle: e.message }; pintar(); return undefined; }
     };
-    const p = UI().dialogo({ titulo: con ? con.direccion : t('Conectar un correo'), cuerpo: nodo, ancho: 'md', clase: 'agr-dlg',
-      acciones: [{ texto: t('Probar'), act: 'probar' }, { texto: con ? t('Guardar') : t('Conectar'), valor: 'ok', primaria: true }], alAceptar: guardar });
-    _sinCerrar(nodo, { probar: async () => {
+    return _dialogo(nodo, { titulo: con ? con.direccion : t('Conectar un correo'),
+      acciones: [{ texto: t('Probar'), act: 'probar' }, { texto: con ? t('Guardar') : t('Conectar'), valor: 'ok', primaria: true }], alAceptar: guardar }, { probar: async () => {
       if (prov().soportado === false) return;
       try { prueba = con && !f.clave ? await C.api(rutaCorreo(con.id, '/probar'), { method: 'POST' }) : await C.api('/api/correo/conexiones/probar', { method: 'POST', body: cuerpo() }); }
       catch (e) { prueba = { ok: false, detalle: e.message }; }
@@ -431,7 +429,6 @@
       const el = nodo.querySelector('[data-campo="clave"]');
       if (el) el.value = clave;
     } });
-    return p;
   }
 
   async function listaCorreos() {
@@ -473,7 +470,7 @@
       for (const k of aids) await cargar(Number(k), true);
       return aids.length > 0;
     }
-    if (D.historial?.rid === d.rutina_id) D.historial.pintar();
+    if (D.historial && D.historial.rid === d.rutina_id) D.historial.pintar();
     if (d.agente_id == null || !D.por[d.agente_id]) return false;
     await cargar(d.agente_id, true);
     return true;

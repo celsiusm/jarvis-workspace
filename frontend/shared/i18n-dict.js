@@ -2703,7 +2703,8 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Los modelos gratis y los de otras compañías usan OpenCode, que no está instalado.": "Free models and other companies' models use OpenCode, which isn't installed.",
   "Conectar otras compañías": "Connect other companies",
   // settings, new agent
-  "Ajustes de": "Settings of",
+  "Ajustes de {x}": "{x}'s settings",
+  "Elegí un proyecto": "Choose a project",
   "Ponele un nombre": "Give it a name",
   "Contáselo con tus palabras, o elegí un ejemplo de arriba.": "Tell it in your own words, or pick an example above.",
   "Su carpeta y su navegador. No ve tus archivos.": "Its folder and its browser. It can't see your files.",
@@ -2724,6 +2725,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "No pude leer sus automatizaciones.": "I couldn't read its automations.",
   "Lo que hace solo: a una hora, cada tanto, o cuando cambia una página o llega un correo.": "What it does on its own: at a time, every so often, or when a page changes or mail arrives.",
   "La borraste": "You deleted it",
+  "Jarvis estaba apagado": "Jarvis was off",
   "Nueva dirección": "New address",
   "La dirección que la dispara": "The address that starts it",
   "Guardala ahora: por seguridad no se vuelve a mostrar. Sirve para programas de esta máquina; un servicio de internet no llega hasta acá sin un túnel.": "Save it now: for safety it isn't shown again. It works for programs on this machine; an internet service can't reach it without a tunnel.",

@@ -21,8 +21,8 @@
     ['proyectos', 'Su computadora y los proyectos que elijas', 'Lee y cambia los archivos de esos proyectos.'],
     ['maquina', 'Toda tu máquina', 'Todo lo que podés tocar vos.'],
   ];
-  const _htmlToca = (nombre, actual) => `<div class="group" role="radiogroup" aria-label="${esc(t('Qué puede tocar'))}">${TOCA.map(([k, tit, sub]) => `<label class="group-row"><input type="radio" class="radio" name="${nombre}" data-k="toca" value="${k}" ${actual === k ? 'checked' : ''}>
-      <span class="group-row__text"><span class="group-row__label">${esc(t(tit))}</span><span class="group-row__desc">${esc(t(sub))}</span></span></label>`).join('')}</div>`;
+  const _htmlToca = (nombre, actual, proyectos) => `<div class="group" role="radiogroup" aria-label="${esc(t('Qué puede tocar'))}">${TOCA.map(([k, tit, sub]) => `<label class="group-row"><input type="radio" class="radio" name="${nombre}" data-k="toca" value="${k}" ${actual === k ? 'checked' : ''}>
+      <span class="group-row__text"><span class="group-row__label">${esc(t(tit))}</span><span class="group-row__desc">${esc(t(sub))}</span></span></label>${k === 'proyectos' ? proyectos : ''}`).join('')}</div>`;
 
   // When this machine can't really confine it, it is said (and it will ask before each command).
   function _notaAislamiento(a, opciones) {
@@ -40,9 +40,11 @@
     mas = false;
     host.innerHTML = `<div class="agv">
       <header class="head agv-head"><button class="btn-icon btn-icon--sm" type="button" data-a="volver" aria-label="${esc(t('Volver'))}" data-tip="${esc(t('Volver'))}" data-tip-kbd="Esc"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-        <h2 class="head__title">${esc(t('Ajustes de'))} <span data-i18n-skip>${esc(a.nombre)}</span></h2><span class="aga-ok" role="status"></span></header>
+        <h2 class="head__title" data-i18n-skip></h2><span class="aga-ok" role="status"></span></header>
       <div class="aga"><div class="aga-in"></div></div></div>`;
     const cuerpo = host.querySelector('.aga-in');
+    const titulo = () => { const h = host.querySelector('.head__title'); if (h) h.textContent = fill(t('Ajustes de {x}'), { x: a.nombre }); };
+    titulo();
     const repintar = async () => {
       const foco = cuerpo.contains(document.activeElement) ? document.activeElement : null;
       const sel = foco && (foco.id ? `#${foco.id}` : foco.value !== undefined && foco.dataset.k ? `[data-k="${foco.dataset.k}"][value="${CSS.escape(foco.value)}"]` : null);
@@ -72,7 +74,7 @@
       if (k === 'nombre') {
         const v = el.value.trim();
         if (!v) { el.value = a.nombre; return; }
-        if (await guardar({ nombre: v }, el)) { const h = host.querySelector('.head__title [data-i18n-skip]'); if (h) h.textContent = a.nombre; }
+        if (await guardar({ nombre: v }, el)) titulo();
       } else if (k === 'instrucciones') guardar({ instrucciones: el.value }, el);
       else if (k === 'toca') { if (await guardar({ toca: el.value })) repintar(); }
       else if (k === 'proyecto') guardar({ proyectos: con(a.proyectos) });
@@ -94,8 +96,8 @@
       <label class="field"><span class="field__label">${esc(t('Nombre'))}</span><input class="input" id="aga-nombre" data-k="nombre" value="${esc(a.nombre)}" maxlength="40" autocomplete="off" spellcheck="false" data-i18n-skip></label>
       <div class="field"><span class="field__label">${esc(t('Color'))}</span><div class="aga-colores" role="radiogroup" aria-label="${esc(t('Color'))}">${AV.COLORES.map((c) => `<button type="button" role="radio" data-c="${c}" aria-checked="${c === color}" aria-label="${esc(t(c))}">${AV.svg({ color: c }, { size: 22 })}</button>`).join('')}</div></div>
       <label class="field"><span class="field__label">${esc(t('De qué se ocupa'))}</span><textarea class="textarea" id="aga-inst" data-k="instrucciones" rows="7" placeholder="${esc(t('Qué hace, cómo trabaja, qué tiene que evitar…'))}" data-i18n-skip>${esc(a.instrucciones || '')}</textarea></label>
-      <section><h3 class="group-title">${esc(t('Qué puede tocar'))}</h3>${_htmlToca('aga-toca', a.toca)}
-        ${a.toca === 'proyectos' ? `<div class="aga-checks">${proys.map((p) => marca('proyecto', p.id, _nombreProy(p), dados.includes(Number(p.id)))).join('') || `<p class="aga-nota">${esc(t('Todavía no hay proyectos.'))}</p>`}</div>` : ''}${_notaAislamiento(a, opciones)}</section>
+      <section><h3 class="group-title">${esc(t('Qué puede tocar'))}</h3>${_htmlToca('aga-toca', a.toca,
+        a.toca === 'proyectos' ? `<div class="aga-checks aga-cuales">${proys.map((p) => marca('proyecto', p.id, _nombreProy(p), dados.includes(Number(p.id)))).join('') || esc(t('Todavía no hay proyectos.'))}</div>` : '')}${_notaAislamiento(a, opciones)}</section>
       <details class="agr-mas"${mas ? ' open' : ''}><summary>${esc(t('Más opciones'))}</summary><div>
         <section><h3 class="group-title">${esc(t('Preguntarme antes de…'))}</h3><div class="group">${pregunta('comandos', 'Ejecutar comandos')}${pregunta('archivos', 'Cambiar archivos')}${pregunta('navegador', 'Hacer clic o escribir en una página', 'Abrir y leer páginas nunca pregunta.')}
           ${(perm.sitios || []).map((s) => `<div class="group-row"><span class="group-row__text"><span class="group-row__label" data-i18n-skip>${esc(s)}</span><span class="group-row__desc">${esc(t('En esta página no pregunta.'))}</span></span><button class="btn" type="button" data-sitio="${esc(s)}">${esc(t('Volver a preguntar'))}</button></div>`).join('')}</div></section>
@@ -118,7 +120,7 @@
         <div class="agn-pls">${PL.LISTA.map((p) => `<button type="button" class="btn btn--sm" data-pl="${p.id}" aria-pressed="false">${ic(p.icono, 14)}${esc(t(p.titulo))}</button>`).join('')}</div>
         <textarea class="textarea" id="agn-inst" rows="5" placeholder="${esc(t('Contáselo con tus palabras, o elegí un ejemplo de arriba.'))}" aria-label="${esc(t('¿De qué se ocupa?'))}" data-i18n-skip autofocus></textarea><div class="agn-auto"></div></div>
       <label class="field"><span class="field__label">${esc(t('Nombre'))}</span><input class="input" id="agn-nombre" maxlength="40" autocomplete="off" spellcheck="false" data-i18n-skip><span class="field__error" role="alert" hidden>${esc(t('Ponele un nombre'))}</span></label>
-      <section><h3 class="field__label">${esc(t('Qué puede tocar'))}</h3>${_htmlToca('agn-toca', st.toca)}<div class="agn-proy"></div></section>`;
+      <section><h3 class="field__label">${esc(t('Qué puede tocar'))}</h3>${_htmlToca('agn-toca', st.toca, '<div class="aga-cuales"></div>')}<div class="agn-nota"></div></section>`;
     const $ = (s) => nodo.querySelector(s);
     const inst = $('#agn-inst'), nombre = $('#agn-nombre'), falta = $('.field__error');
     const pintar = () => {
@@ -127,8 +129,8 @@
       $(`[data-k="toca"][value="${st.toca}"]`).checked = true;
       $('.agn-auto').innerHTML = p && p.auto ? `<label class="agr-check"><input type="checkbox" class="check" ${st.auto ? 'checked' : ''}><span>${esc(t(p.auto.texto))}</span></label>`
         : p && p.despues ? `<p class="agr-nota">${esc(t(p.despues.texto))}</p>` : '';
-      $('.agn-proy').innerHTML = (st.toca === 'proyectos' ? `<label class="field"><span class="field__label">${esc(t('Proyecto'))}</span><select class="input" id="agn-proy"><option value="">${esc(proys.length ? t('Elegí uno') : t('Todavía no hay proyectos'))}</option>${proys.map((x) => `<option value="${esc(x.id)}"${String(x.id) === st.proy ? ' selected' : ''} data-i18n-skip>${esc(_nombreProy(x))}</option>`).join('')}</select></label>` : '')
-        + _notaAislamiento({ toca: st.toca, cli: 'claude' }, opciones);
+      $('.aga-cuales').innerHTML = st.toca !== 'proyectos' ? '' : `<select class="input" id="agn-proy" aria-label="${esc(t('Proyecto'))}"><option value="">${esc(proys.length ? t('Elegí un proyecto') : t('Todavía no hay proyectos.'))}</option>${proys.map((x) => `<option value="${esc(x.id)}"${String(x.id) === st.proy ? ' selected' : ''} data-i18n-skip>${esc(_nombreProy(x))}</option>`).join('')}</select>`;
+      $('.agn-nota').innerHTML = _notaAislamiento({ toca: st.toca, cli: 'claude' }, opciones);
     };
     nodo.addEventListener('click', (e) => {
       const b = e.target.closest('[data-pl]');

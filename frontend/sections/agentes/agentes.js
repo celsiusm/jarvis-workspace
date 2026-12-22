@@ -230,7 +230,7 @@
   // The state, once: the header's mark and its tint.
   function _pintarEstado() {
     const v = S.main && $('.agv', S.main);
-    if (!v || !S.det) return;
+    if (!v || !S.det || !_enAgente()) return;
     const e = P.estado(S.det);
     v.dataset.estado = e;
     const h = e === 'espera' ? esc(t('Te espera')) : e === 'trabajando' ? `<span class="spinner" aria-label="${esc(t('Trabajando'))}"></span>` : '';
