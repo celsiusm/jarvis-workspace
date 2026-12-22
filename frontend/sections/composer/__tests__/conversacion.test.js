@@ -73,7 +73,9 @@ assert.strictEqual(P.resumen([paso('1', 'mcp', null, { herramienta: 'mcp__github
 assert.strictEqual(P.ahora([paso('1', 'leer', '/a/x.js'), paso('2', 'comando', null, { detalle: 'npm test', estado: 'corriendo' })]), 'Corriendo npm test');
 assert.strictEqual(P.ahora([paso('1', 'leer', '/a/x.js')]), 'Pensando');
 assert.deepStrictEqual(P.paso(paso('1', 'comando', null, { detalle: 'npm test', estado: 'error' })), { verbo: 'Corrió', que: 'npm test', fin: 'falló' });
-assert.deepStrictEqual(P.paso(paso('1', 'editar', '/a/x.js', { estado: 'denegado' })), { verbo: 'Editó', que: 'x.js', fin: 'no lo dejaste' });
+assert.deepStrictEqual(P.paso(paso('1', 'editar', '/a/x.js', { estado: 'denegado' })), { verbo: 'Quiso editar', que: 'x.js', fin: 'no lo dejaste' });
+assert.strictEqual(P.resumen([paso('1', 'editar', '/a/x.js', { estado: 'error' }), paso('2', 'editar', '/a/y.js'), paso('3', 'comando', null, { estado: 'denegado' })]),
+  'Editó y.js, quiso editar x.js, quiso correr un comando', 'what did not happen is not told as done');
 for (const [ms, s] of [[400, ''], [null, ''], [48000, '48 s'], [60000, '1 min'], [125000, '2 min 5 s'], [3600000, '1 h'], [4320000, '1 h 12 min']]) assert.strictEqual(P.tiempo(ms), s);
 
 // ── Model, mode, commands ──

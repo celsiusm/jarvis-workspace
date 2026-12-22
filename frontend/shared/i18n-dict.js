@@ -2271,6 +2271,12 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Mientras esté abierta no lee mensajes.": "While it is open it doesn't read messages.",
   "La IA se cerró en esta terminal.": "The AI closed in this terminal.",
   "Abriendo": "Opening",
+  "quiso correr": "wanted to run",
+  "quiso correr un comando": "wanted to run a command",
+  "quiso correr {n} comandos": "wanted to run {n} commands",
+  "quiso editar": "tried to edit",
+  "quiso editar {n} archivos": "tried to edit {n} files",
+  "quiso editar {x}": "tried to edit {x}",
 });
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   // Terminals: the tile, its menu, its two views, closing and hiding

@@ -123,22 +123,29 @@
     comando: ['corrió un comando', 'corrió {n} comandos'], buscar: ['buscó en el proyecto', 'buscó en el proyecto'],
     web: ['buscó en internet', 'buscó en internet'], agente: ['pidió ayuda a otra IA', 'pidió ayuda a {n} IA'],
     otro: ['usó {x}', 'usó {n} herramientas'],
+    // It didn't happen: you said no, or the file couldn't be changed.
+    noEditar: ['quiso editar {x}', 'quiso editar {n} archivos'], noComando: ['quiso correr un comando', 'quiso correr {n} comandos'],
   };
   const HACE = {
     leer: 'Leyendo {x}', editar: 'Editando {x}', comando: 'Corriendo {x}', buscar: 'Buscando {x}',
     web: 'Buscando en internet', agente: 'Otra IA trabaja en {x}', otro: 'Usando {x}',
   };
-  const ORDEN = ['leer', 'buscar', 'web', 'editar', 'comando', 'agente', 'otro'];
+  const ORDEN = ['leer', 'buscar', 'web', 'editar', 'noEditar', 'comando', 'noComando', 'agente', 'otro'];
   const clase = (x) => (HIZO[x.clase] ? x.clase : 'otro');
+  const comoFue = (x) => {
+    const c = clase(x);
+    if (c === 'comando' && x.estado === 'denegado') return 'noComando';
+    return c === 'editar' && ['denegado', 'error', 'interrumpido'].includes(x.estado) ? 'noEditar' : c;
+  };
   const llano = (s) => String(s || '').replace(/^mcp__/, '').replace(/__/g, ' · ');
   const _de = (x) => (x.archivo ? nombre(x.archivo) : (clase(x) === 'otro' ? llano(x.herramienta) : (x.que || x.detalle || x.herramienta || '')));
 
   /** «Leyó 4 archivos, editó app.js, corrió 2 comandos». `t` translates each piece. */
   function resumen(items, t = (s) => s) {
     const por = {};
-    for (const x of items) if (x.tipo === 'paso') (por[clase(x)] = por[clase(x)] || []).push(x);
+    for (const x of items) if (x.tipo === 'paso') (por[comoFue(x)] = por[comoFue(x)] || []).push(x);
     const partes = ORDEN.filter((c) => por[c]).map((c) => {
-      const cuales = c === 'leer' || c === 'editar' ? [...new Set(por[c].map((x) => x.archivo || x.detalle))] : (c === 'otro' ? [...new Set(por[c].map((x) => x.herramienta))] : por[c]);
+      const cuales = c === 'leer' || c === 'editar' || c === 'noEditar' ? [...new Set(por[c].map((x) => x.archivo || x.detalle))] : (c === 'otro' ? [...new Set(por[c].map((x) => x.herramienta))] : por[c]);
       if (cuales.length === 1) return t(HIZO[c][0]).replace('{x}', () => _de(por[c][0]));
       const dicho = c === 'editar' && por.leer && new Set(por.leer.map((x) => x.archivo || x.detalle)).size > 1;      // «leyó 4 archivos, editó 3»
       return t(dicho ? 'editó {n}' : HIZO[c][1]).replace('{n}', cuales.length);
@@ -155,7 +162,8 @@
   function paso(x, t = (s) => s) {
     const c = clase(x), verbo = t(HIZO[c][0]);
     const que = c === 'comando' ? (x.detalle || '') : (c === 'buscar' || c === 'web' || c === 'agente' ? (x.detalle || x.que || '') : _de(x));
-    const texto = c === 'comando' ? t('corrió') : (c === 'buscar' || c === 'web' || c === 'agente' ? t({ buscar: 'buscó', web: 'buscó en internet', agente: 'pidió ayuda' }[c]) : verbo.replace(/\s*\{x\}/, ''));
+    const fue = comoFue(x);
+    const texto = fue === 'noEditar' ? t('quiso editar') : fue === 'noComando' ? t('quiso correr') : c === 'comando' ? t('corrió') : (c === 'buscar' || c === 'web' || c === 'agente' ? t({ buscar: 'buscó', web: 'buscó en internet', agente: 'pidió ayuda' }[c]) : verbo.replace(/\s*\{x\}/, ''));
     return { verbo: texto[0].toUpperCase() + texto.slice(1), que,
       fin: { error: t('falló'), denegado: t('no lo dejaste'), interrumpido: t('se cortó'), corriendo: x.segundo_plano ? t('sigue de fondo') : '' }[x.estado] || '' };
   }
