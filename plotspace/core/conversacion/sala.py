@@ -11,7 +11,9 @@ from plotspace.core.conversacion.vivo import Vivo
 from plotspace.core.idioma_ui import L
 from plotspace.core.terminal_backend import backend
 
-TICK_S = 0.25
+TICK_S = 0.25                  # while something is happening
+TICK_QUIETO_S = 1.0            # and after QUIETA_S without news: a hook or a message of yours wakes it at once
+QUIETA_S = 5
 CADA_PANTALLA_S = 1.0
 CADA_VINCULO_S = 2.0
 RETENER_S = 1.6                # after an answer, a screen captured before it still shows the old dialog
@@ -29,6 +31,7 @@ def despertar(terminal_id: int) -> None:
     """Something happened that the room should look at now (a hook, an answer)."""
     s = _salas.get(terminal_id)
     if s:
+        s._novedad = time.monotonic()
         s.despierta.set()
 
 
@@ -66,6 +69,7 @@ class Sala:
         self.estado_cli, self.pantalla, self.cerrada = None, '', False
         self.caida, self._archivo_cli, self._puerta = False, None, asyncio.Lock()
         self._t_pantalla = self._t_vinculo = self._sin_pantalla_hasta = 0.0
+        self._novedad = 0.0                  # when it last had something to say
         self._sin_caja = 0                   # looks in a row at a screen we don't know
 
     # ── what the clients get ────────────────────────────────────────────
@@ -82,7 +86,12 @@ class Sala:
                 'estado': self.estado, 'pendiente': self.pendiente, 'actividad': self.actividad,
                 'vivo': self.vivo.texto if self.vivo else ''}
 
+    def _tick(self) -> float:
+        viva = self.actividad['fase'] == 'trabajando' or time.monotonic() - self._novedad < QUIETA_S
+        return TICK_S if self.clientes and viva else TICK_QUIETO_S
+
     def _decir(self, mensaje: dict) -> None:
+        self._novedad = time.monotonic()
         for c in list(self.clientes):
             c.dar(mensaje, self.inicio)
 
@@ -123,7 +132,7 @@ class Sala:
     async def _seguir(self) -> None:
         while self.clientes or pendientes.de(self.tid):
             try:
-                await asyncio.wait_for(self.despierta.wait(), TICK_S if self.clientes else 1)
+                await asyncio.wait_for(self.despierta.wait(), self._tick())
             except asyncio.TimeoutError:
                 pass
             self.despierta.clear()

@@ -133,6 +133,17 @@ def test_una_pregunta_sigue_abierta_para_quien_vuelve(mundo, monkeypatch):
     mundo.correr(guion)
 
 
+def test_una_conversacion_quieta_se_mira_menos(mundo):
+    async def guion(s, c):
+        s._novedad = 0.0
+        assert s._tick() == sala.TICK_QUIETO_S
+        sala.despertar(4)
+        assert s._tick() == sala.TICK_S
+        s._novedad, s.actividad = 0.0, {'fase': 'trabajando'}
+        assert s._tick() == sala.TICK_S
+    mundo.correr(guion)
+
+
 def test_sin_preguntas_abiertas_al_irse_el_ultimo_no_queda_nada_corriendo(mundo):
     async def guion(s, c):
         await s.salir(c)
