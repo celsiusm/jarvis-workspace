@@ -1,101 +1,47 @@
 /* ═══════════════════════════════════════════════════════════════
-   Pestaña «Archivos» del panel derecho (sections/files/files.js).
-   Lista plana tipo árbol: filas de 28 px, marcas M/A/D a la derecha, punto
-   en la carpeta que tiene cambios. Sin backdrop-filter (vive al lado de xterm).
-   Debajo de 240 px de ancho → .compacto. Solo tokens --ob-*.
+   «Archivos» tab of the right panel (sections/files/files.js): a search
+   box, «Agregar» and the tree. Rows of 28 px; what changed says so at the
+   right. No backdrop-filter (it lives next to xterm).
 ═══════════════════════════════════════════════════════════════ */
 #jw-pane-files { min-height: 0; }
-.fx { display: flex; flex-direction: column; height: 100%; min-height: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-1); }
-.fx *, .fx-menu * { box-sizing: border-box; }
-.fx :where(button), .fx-menu :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+.fx { display: flex; flex-direction: column; height: 100%; min-height: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-1); }
 
-.fx-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 8px 12px; flex: none; }
-.fx-t { min-width: 0; display: grid; gap: 1px; }
-.fx-proy { font-size: var(--text-base); font-weight: 600; color: var(--ob-fg-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fx-sub { font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fx-sub em { font-style: normal; color: var(--ob-work); }
-.fx-acts { margin-left: auto; display: flex; gap: 2px; flex: none; }
-.fx-acts button { width: var(--h-sm); height: var(--h-sm); display: grid; place-items: center; border-radius: var(--radius-sm); color: var(--ob-fg-2); }
-.fx-acts button:hover { color: var(--ob-fg-0); background: var(--ob-hover); }
-.fx-acts .fx-mas { display: none; }
-
-.fx-bar { display: flex; align-items: center; gap: 8px; margin: 0 10px 6px; flex: none; }
+.fx-bar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-2); flex: none; }
+.fx-bar > .btn { flex: none; height: var(--h-md); }
 .fx-filtro { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1_5); height: var(--h-md); padding: 0 var(--sp-2); border-radius: var(--radius-sm);
   color: var(--ob-fg-3); background: var(--ob-bg-2); border: 1px solid var(--ob-line-2); cursor: text; }
 :root[data-mode="light"] .fx-filtro { background: var(--ob-bg-void); }
 .fx-filtro:hover { border-color: var(--ob-line-3); }
 .fx-filtro:focus-within { border-color: var(--ob-accent); }
 .fx-filtro svg { flex: none; }
-.fx-filtro input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-0); }
-.fx-filtro input::placeholder { color: var(--ob-fg-4); }
-.fx-chip { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1_5); height: var(--h-md); padding: 0 10px; border-radius: var(--radius-sm);
-  font: 500 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-2); border: 1px solid var(--ob-line-2); }
-.fx-chip svg { display: none; }
-.fx-chip:hover { color: var(--ob-fg-0); background: var(--ob-hover); }
-.fx-chip.on { color: var(--ob-fg-0); background: var(--ob-active); border-color: var(--ob-line-3); }
-.fx-chip:disabled { opacity: .45; cursor: default; }
+.fx-filtro input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; font: 400 var(--text-base)/1 var(--font-ui); color: var(--ob-fg-0); }
+.fx-filtro input::placeholder { color: var(--ob-fg-3); }
 
-.fx-tree { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 8px; scrollbar-width: thin; scrollbar-color: var(--ob-line-2) transparent; }
+.fx-tree { flex: 1; min-height: 0; overflow: auto; padding: 2px var(--sp-2) var(--sp-2); scrollbar-width: thin; scrollbar-color: var(--ob-line-2) transparent; }
 .fx-tree.sb-drop-over { box-shadow: inset 0 0 0 1px var(--ob-accent); border-radius: var(--radius); }
-.fx-r { position: relative; display: flex; align-items: center; gap: var(--sp-1_5); height: 28px; padding-right: var(--sp-2); border-radius: var(--radius-sm);
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-1); white-space: nowrap; cursor: default; outline: none; }
+.fx-r { display: flex; align-items: center; gap: var(--sp-1_5); height: 28px; padding-right: var(--sp-1); border-radius: var(--radius-sm);
+  white-space: nowrap; cursor: default; outline: none; }
 .fx-r:hover { background: var(--ob-hover); }
 :root[data-kbd] .fx-r:focus-visible { box-shadow: var(--focus-ring); }
 .fx-r.sel { background: var(--ob-active); color: var(--ob-fg-0); }
 .fx-ch { width: 12px; flex: none; display: grid; place-items: center; color: var(--ob-fg-3); }
 .fx-r.cerrada .fx-ch svg { transform: rotate(-90deg); }
-/* file/folder icons are neutral: only the change marks carry color */
-.fx-ic { width: 14px; flex: none; display: grid; place-items: center; color: var(--ob-fg-3); }
-.fx-ic svg { width: 14px; height: 14px; }
-.fx-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.fx-g { margin-left: auto; flex: none; font: 500 var(--text-xs)/1 var(--font-mono); }
-.fx-g.m { color: var(--ob-work); } .fx-g.a { color: var(--ob-run); } .fx-g.d { color: var(--ob-err); }
-.fx-pt { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--ob-work); flex: none; }
-.fx-r.del .fx-n { color: var(--ob-fg-3); text-decoration: line-through; }
+.fx-ic { width: 16px; flex: none; display: grid; place-items: center; color: var(--ob-fg-3); }
+.fx-n { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; }
+.fx-g { flex: none; padding-right: var(--sp-1); font: 400 var(--text-xs)/1 var(--font-ui); }
+.fx-g.m { color: var(--ob-work); } .fx-g.a { color: var(--ob-run); }
+.fx-pt { flex: none; width: 6px; height: 6px; margin-right: var(--sp-1_5); border-radius: 50%; background: var(--ob-work); }
+/* not saved yet in the editor */
 .fx-r.sucio .fx-n::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle;
   border-radius: 50%; background: var(--ob-accent-fg); }
-.fx-del { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; border-radius: var(--radius-xs);
-  display: grid; place-items: center; color: var(--ob-fg-3); background: var(--ob-bg-1); opacity: 0; }
-.fx-r:hover .fx-del, .fx-r:focus-within .fx-del { opacity: 1; }
-.fx-del:hover { color: var(--ob-err); background: var(--ob-err-08); }
-.fx-nuevo { cursor: default; }
-.fx-nuevo-in { flex: 1; min-width: 0; height: 22px; padding: 0 var(--sp-1_5); border-radius: var(--radius-xs); border: 1px solid var(--ob-accent); outline: 0;
-  font: 400 var(--text-sm)/1 var(--font-mono); color: var(--ob-fg-0); background: var(--ob-bg-2); }
-.fx-vacio { padding: var(--sp-2) var(--sp-3); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+/* «⋯» takes the place of the mark while the row is hovered or its menu is open */
+.fx-mas { display: none; }
+.fx-r:is(:hover, :focus-within, :has(> .fx-mas[aria-expanded="true"])) > .fx-mas { display: inline-grid; }
+.fx-r:is(:hover, :focus-within, :has(> .fx-mas[aria-expanded="true"])) > :is(.fx-g, .fx-pt) { display: none; }
+.fx-nuevo-in { flex: 1; min-width: 0; height: 24px; padding: 0 var(--sp-1_5); border-radius: var(--radius-xs); border: 1px solid var(--ob-accent); outline: 0;
+  font: 400 var(--text-base)/1 var(--font-ui); color: var(--ob-fg-0); background: var(--ob-bg-2); }
+.fx-vacio { padding: var(--sp-6) var(--sp-3); text-align: center; color: var(--ob-fg-3); }
 
-.fx-foot { display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); flex: none;
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); border-top: 1px solid var(--ob-line-1); }
-.fx-foot[hidden] { display: none; }
-.fx-fl, .fx-fc { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fx-fc { display: none; }
-.fx-foot button { margin-left: auto; flex: none; font-weight: 500; color: var(--ob-accent-fg); cursor: pointer; }
-.fx-foot button:hover { text-decoration: underline; }
-.fx-foot button[hidden] { display: none; }
-
-/* ── Modo compacto (< 240 px) ── */
-.fx.compacto .fx-head { padding: 10px 8px 6px 10px; }
-.fx.compacto .fx-sub { display: none; }
-.fx.compacto .fx-acts button:not(.fx-mas) { display: none; }
-.fx.compacto .fx-acts .fx-mas { display: grid; }
-.fx.compacto .fx-bar { margin: 0 8px 6px; }
-.fx.compacto .fx-chip { width: var(--h-md); padding: 0; justify-content: center; }
-.fx.compacto .fx-chip span { display: none; }
-.fx.compacto .fx-chip svg { display: block; }
-.fx.compacto .fx-tree { padding: 2px 4px 8px; }
-.fx.compacto .fx-r { height: 27px; font-size: var(--text-xs); gap: 5px; }
-.fx.compacto .fx-foot { padding: 9px 10px; font-size: var(--text-xs); }
-.fx.compacto .fx-fl { display: none; }
-.fx.compacto .fx-fc { display: inline; }
-
-/* Menú «⋯» del modo compacto (flotante transitorio) */
-.fx-menu { position: fixed; z-index: var(--z-popover); min-width: 200px; padding: var(--sp-1); border-radius: var(--radius);
-  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-1); background: var(--ob-bg-2); box-shadow: var(--shadow-pop); }
-.fx-menu[hidden] { display: none; }
-.fx-menu button { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: var(--h-md); padding: 0 var(--sp-2); border-radius: var(--radius-xs); text-align: left; }
-.fx-menu button:hover { background: var(--ob-bg-3); color: var(--ob-fg-0); }
-.fx-menu svg { color: var(--ob-fg-2); flex: none; }
-
-/* Divisor editor ⇄ Archivos: línea fina; al arrastrar, acento y el ancho en px. */
 /* While the dock splitter is dragged its width shows as a quiet chip. */
 .jw-dock-splitter.drag::after { content: attr(data-px); left: auto; right: var(--sp-2); top: calc(50% - 46px); bottom: auto; width: auto; height: auto;
   padding: var(--sp-0_5) var(--sp-1_5); border-radius: var(--radius-xs); white-space: nowrap; opacity: 1;

@@ -54,8 +54,8 @@
 /* active tab: joins the editor body (bg-1); no accent line */
 .jw-ed .ed-tab.active{ color: var(--ob-fg-0); background: var(--ob-bg-1); }
 .jw-ed .ed-tab.active::after{ content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--ob-bg-1); }
-.jw-ed .ed-g{ font: 500 var(--text-xs)/1 var(--ed-mono); flex: none; }
-.jw-ed .ed-g.m{ color: var(--ob-work); } .jw-ed .ed-g.a{ color: var(--ob-run); } .jw-ed .ed-g.d{ color: var(--ob-err); }
+.jw-ed .ed-g{ flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.jw-ed .ed-g.m{ color: var(--ob-work); } .jw-ed .ed-g.a{ color: var(--ob-run); } 
 .jw-ed .ed-tab .x{ flex: none; width: 18px; height: 18px; border-radius: var(--radius-xs); display: inline-grid; place-items: center; color: var(--ob-fg-3); transition: background var(--dur-1), color var(--dur-1), opacity var(--dur-1); }
 .jw-ed .ed-tab .x svg{ width: 10px; height: 10px; }
 .jw-ed .ed-tab .x:hover{ background: var(--ob-active); color: var(--ob-fg-0); }
@@ -153,14 +153,10 @@
 .jw-ed .ed-status .sp{ flex: 1; }
 .jw-ed .ed-chg{ color: var(--ob-run); }
 .jw-ed .ed-pos{ font-variant-numeric: tabular-nums; }
-.jw-ed .ed-rama{ display: inline-flex; align-items: center; gap: 5px; }
-.jw-ed .ed-rama svg{ width: 12px; height: 12px; }
 .jw-ed .ed-status .dirty{ color: var(--ob-work); }
 .jw-ed .ed-status .dirty::before{ content: '●'; margin-right: 5px; }   /* el ● va por CSS → el texto es traducible */
 .jw-ed .ed-status > *{ flex: none; }
 .jw-ed .ed-status > .ed-crumb{ flex: 0 1 auto; }
-@container jw-ed (max-width: 440px){ .jw-ed .ed-rama{ display: none; } }
-@container jw-ed (max-width: 380px){ .jw-ed .ed-lang{ display: none; } .jw-ed .ed-status{ gap: var(--sp-2); } }
 @container jw-ed (max-width: 330px){ .jw-ed .ed-chg, .jw-ed .ed-status .dirty{ display: none; } }
 /* Save = the view's one primary action */
 .jw-ed .ed-save{ display: inline-flex; align-items: center; height: 22px; padding: 0 var(--sp-2); border-radius: var(--radius-xs); border: 0; cursor: default;

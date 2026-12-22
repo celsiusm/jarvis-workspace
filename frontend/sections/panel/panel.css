@@ -10,7 +10,6 @@
 .jw-dock {
   flex: 0 0 auto;
   width: 420px;             /* default; panel.js writes the real width */
-  min-width: 180px;         /* «Archivos» goes down to 180 (compact mode) */
   max-width: 100%;          /* phone width: never wider than the content row (no clipped ✕) */
   display: flex; flex-direction: column;
   margin: var(--terminal-gap) var(--terminal-gap) var(--terminal-gap) 0;
@@ -51,11 +50,7 @@
 .jw-dock-actions [hidden] { display: none; }
 #jw-dock-max[aria-pressed="true"] { background: var(--ob-active); color: var(--ob-fg-0); }
 
-/* Narrow dock (Archivos at 260 px, or < 240 = .compacto): icon tabs with tooltips. */
-.jw-dock.compacto .jw-tab { padding: 0; width: var(--h-md); justify-content: center; }
-.jw-dock.compacto .jw-tab > svg { display: block; }
-.jw-dock.compacto .jw-tab-lbl { display: none; }
-.jw-dock.compacto .jw-tab .jw-badge { position: absolute; top: 4px; right: 4px; }
+/* The labels tighten and, when they still don't fit, become icons with tooltips. */
 @container (max-width: 380px) { .jw-tab { padding: 0 7px; } }
 @container (max-width: 345px) {
   .jw-tab { padding: 0; width: var(--h-md); justify-content: center; }

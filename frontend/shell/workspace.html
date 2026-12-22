@@ -28,8 +28,8 @@
   <link rel="stylesheet" href="/static/shell/shell.css?v=5">
   <link rel="stylesheet" href="/static/sections/terminals/terminals.css?v=6">
   <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=40">
-  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=23">
-  <link rel="stylesheet" href="/static/sections/files/files.css?v=5">
+  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=24">
+  <link rel="stylesheet" href="/static/sections/files/files.css?v=6">
   <link rel="stylesheet" href="/static/sections/memory/memory.css?v=26">
   <link rel="stylesheet" href="/static/sections/review/review.css?v=16">
   <link rel="stylesheet" href="/static/sections/browser/browser.css?v=10">
@@ -290,18 +290,11 @@
         var btn = document.querySelector('.jw-tab[data-tab="' + tab + '"]');
         var pane = document.querySelector('.jw-pane[data-pane="' + tab + '"]');
         if (!dock || !btn || btn.hidden || !pane) return;
-        var w;
-        if (tab === 'files') {
-          w = parseInt(L.getItem('jarvis.dock.fwidth.' + pid), 10);
-          w = isNaN(w) ? 260 : Math.max(180, w);
-        } else {
-          w = parseInt(L.getItem('jarvis.dock.width.' + pid), 10);
-          if (isNaN(w)) w = parseInt(L.getItem('jarvis.dock.width'), 10);
-          w = isNaN(w) ? 420 : Math.max(300, w);
-        }
+        var w = parseInt(L.getItem('jarvis.dock.width.' + pid), 10);
+        if (isNaN(w)) w = parseInt(L.getItem('jarvis.dock.width'), 10);
+        w = isNaN(w) ? Math.min(420, Math.max(360, Math.round(document.getElementById('jw-content').clientWidth * 0.36))) : Math.max(300, w);
         dock.hidden = false;
         dock.style.width = w + 'px';
-        if (tab === 'files' && w < 240) dock.classList.add('compacto');
         var sp = document.getElementById('jw-dock-splitter'); if (sp) sp.hidden = false;
         btn.classList.add('activa'); btn.setAttribute('aria-selected', 'true');
         document.querySelectorAll('.jw-pane').forEach(function (p) { p.hidden = p.dataset.pane !== tab; });
@@ -385,8 +378,8 @@
   <script src="/static/shell/paleta.js?v=3"></script>
   <script src="/static/shell/workspace.js?v=363"></script>
   <script src="/static/shared/abrir-rapido.js?v=2"></script>
-  <script src="/static/sections/files/files.js?v=2"></script>
-  <script src="/static/sections/editor-slide/editor-slide.js?v=19"></script>
+  <script src="/static/sections/files/files.js?v=3"></script>
+  <script src="/static/sections/editor-slide/editor-slide.js?v=20"></script>
   <script src="/static/sections/memory/memory-meta.js?v=13"></script>
   <script src="/static/sections/memory/memory.js?v=30"></script>
   <script src="/static/sections/review/review-grupos.js?v=3"></script>

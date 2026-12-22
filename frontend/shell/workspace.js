@@ -1624,7 +1624,7 @@ async function _sbCrear(id, name, tipo) {
         if (!res.ok) { const e = await res.json().catch(() => ({})); window.toast?.(e.detail || _sbT('No se pudo crear el archivo'), 'error'); return _sbRefrescarArbol(id); }
         window.toast?.(_sbT('Archivo creado'), 'ok');
       }
-      _sbAbrirArchivo(id, name);   // abrir el archivo nuevo (o el existente) en el editor
+      _sbAbrirArchivo(id, name, { linea: 1 });   // in the editor, ready to type
     }
   } catch (_) { window.toast?.(_sbT('No se pudo crear'), 'error'); }
   _sbRefrescarArbol(id);
@@ -1696,17 +1696,6 @@ async function _sbSubirZip(id, file) {
   } catch (_) { window.toast?.(_sbT('No se pudo extraer el ZIP'), 'error'); }
 }
 
-// Mini-menú del botón subir: archivos / carpeta / ZIP. Reusa el elemento y las
-// clases del context-menu de la franja (cierre por click-afuera/Esc ya cablado).
-function _sbMenuSubir(anchor, id) {
-  if (!anchor || !window.ui?.menu) return;
-  window.ui.menu(anchor, [
-    { label: _sbT('Subir archivos'), icon: 'file', onSelect: () => _sbElegirYSubir('files', id) },
-    { label: _sbT('Subir carpeta'), icon: 'folder', onSelect: () => _sbElegirYSubir('dir', id) },
-    { label: _sbT('Subir ZIP (se extrae como carpeta)'), icon: 'archive', onSelect: () => _sbElegirYSubir('zip', id) },
-  ], { lado: 'bottom', alinear: 'start' });
-}
-
 // Abre el picker que corresponde y sube al proyecto `id` (onchange por invocación:
 // los inputs #fx-* son globales y el proyecto destino cambia según quién los abre).
 function _sbElegirYSubir(tipo, id) {
@@ -1722,17 +1711,7 @@ function _sbElegirYSubir(tipo, id) {
   inp.click();
 }
 
-// Click derecho sobre un .zip del árbol → menú "Extraer en «nombre»/".
-// El zip se extrae al lado (carpeta con su nombre) y el .zip original QUEDA
-// (pedido del usuario 2026-07-16). Reusa el elemento del context-menu.
-function _sbMenuZip(x, y, projId, path, nombre) {
-  if (!window.ui?.menu) return;
-  const stem = nombre.replace(/\.zip$/i, '').trim() || 'zip-extraido';
-  window.ui.menu({ x, y }, [
-    { label: `${_sbT('Extraer en')} «${stem}/»`, icon: 'archive', onSelect: () => _sbExtraerZip(projId, path) },
-  ]);
-}
-
+// The zip is extracted next to it (a folder with its name) and the .zip STAYS.
 async function _sbExtraerZip(id, path) {
   try {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/files/extract-zip`, {
@@ -1855,9 +1834,9 @@ window.JarvisArchivosHost = {
   arbol: (forzar) => { if (forzar) _sbTreeCache[projectId] = null; return _sbFetchTree(projectId); },
   abrir: (path, opts) => _sbAbrirArchivo(projectId, path, opts),
   crear: (nombre, tipo) => _sbCrear(projectId, nombre, tipo),
-  subir: (anchor) => _sbMenuSubir(anchor, projectId),
+  subir: (tipo) => _sbElegirYSubir(tipo, projectId),   // 'files' | 'dir' | 'zip'
   eliminar: (path, tipo, nombre) => _sbEliminar(projectId, path, tipo, nombre),
-  menuZip: (x, y, path, nombre) => _sbMenuZip(x, y, projectId, path, nombre),
+  extraer: (path) => _sbExtraerZip(projectId, path),
   cablearDrop: (zona) => _sbCablearDropSubida(zona, null),
 };
 
