@@ -156,6 +156,7 @@
     accion('Ir a un archivo', 'file', () => abrir({ archivos: true }), { kbd: 'Ctrl P', si: hay, inicio: true, mas: 'abrir buscar open file' });
     accion('Ver los cambios', SVG.cambios, pestana('review'), { si: hay, inicio: cambios > 0, mas: 'git diff revisar changes review' });
     accion('Ejecutar el proyecto', 'play', enProyecto(() => R.ejecutarPrincipal()), { si: hay && !!R?.principal?.(), inicio: true, mas: 'servidor dev server npm run localhost start run' });
+    if (hay) (R?._pure?.abribles(R.lista()) || []).forEach((x) => accion(t('Abrir {x}').replace('{x}', `localhost:${x.puerto}`), 'globe', enProyecto(() => R.abrirEnNavegador(x.url)), { inicio: true, mas: `${x.nombre} página ver web open` }));
     accion('Abrir proyecto', 'folder', () => global.JarvisProyectoNuevo.abrir(), { kbd: 'Ctrl Shift O', inicio: !hay, mas: 'nuevo carpeta github clonar new project open folder' });
     accion('Guardar los cambios', SVG.cambios, enProyecto(() => P.abrir()), { si: hay && cambios > 0, mas: 'publicar commit push pull request pr subir git save publish ship' });
     accion('Hablar con Jarvis', 'sparkle', pestana('jarvis'), { kbd: 'Ctrl Shift J', si: hay, mas: 'chat pedir ask' });
