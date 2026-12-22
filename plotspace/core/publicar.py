@@ -109,8 +109,8 @@ def explicar(salida: str, rama: str = '', gh_instalado: bool = True) -> Traba:
                      L('Esperá unos segundos y reintentá.', 'Wait a few seconds and try again.'), salida=s)
     if hay('hook declined', 'pre-push', 'pre-commit', 'failed to push some refs'):
         return Traba('hook', L('Un control del proyecto rechazó los cambios.', "One of the project's own checks rejected the changes."),
-                     L('Abajo está lo que dijo. Se lo podés pasar al agente que lo escribió.',
-                       'What it said is below. You can pass it to the agent that wrote it.'), salida=s)
+                     L('Abajo está lo que dijo. Se lo podés pasar a la IA que lo escribió.',
+                       'What it said is below. You can pass it to the AI that wrote it.'), salida=s)
     return Traba('otro', L('No se pudo completar este paso.', "This step couldn't be completed."),
                  L('Abajo está lo que respondió git.', "What git answered is below."), salida=s)
 
@@ -209,8 +209,8 @@ def _stage_hunks(cwd: str, archivo: str, mios: list, ajenos: list, env: Optional
         return False, L('sin cambios', 'no changes')
     parche = hp.filtrar_parche(diff, mios, ajenos)
     if not parche:
-        return False, L('no hay cambios atribuibles a este agente (o están pegados a los de otro)',
-                        "none of these changes are this agent's (or they touch another agent's lines)")
+        return False, L('no hay cambios que sean solo de esta terminal (o están pegados a los de otra)',
+                        "none of these changes are only this terminal's (or they touch another one's lines)")
     rc, out, err = G.git(cwd, 'apply', '--cached', '--unidiff-zero', '-', env=env, entrada=parche)
     return (True, '') if rc == 0 else (False, G.error_git(out, err, 'git apply'))
 
@@ -229,8 +229,8 @@ class Candado:
             cp._tomar_lock(self.f)
         except RuntimeError as e:
             self.f.close()
-            raise Traba('ocupado', L('Un agente está guardando sus cambios ahora mismo.',
-                                     'An agent is saving its changes right now.'),
+            raise Traba('ocupado', L('Una terminal está guardando sus cambios ahora mismo.',
+                                     'A terminal is saving its changes right now.'),
                         L('Esperá unos segundos y reintentá.', 'Wait a few seconds and try again.'), salida=str(e))
         return self
 
@@ -296,7 +296,7 @@ def commitear(cwd: str, pid, rels: List[str], mensaje: str, excluir: Optional[Li
             else:
                 omitidos.append({'path': G.de_proyecto(pre, p), 'motivo': motivo})
         if not staged:
-            raise Traba('nada', L('No hay nada de esos agentes para guardar.', "There is nothing of those agents' to save."),
+            raise Traba('nada', L('Esas terminales no tienen nada para guardar.', 'Those terminals have nothing to save.'),
                         salida='; '.join(f"{o['path']}: {o['motivo']}" for o in omitidos))
         rc, out, err = G.git(cwd, 'commit', '-F', '-', entrada=mensaje, timeout=G.TIMEOUT_COMMIT)
         if rc != 0:
@@ -316,15 +316,15 @@ def _traba_commit(out: str, err: str) -> Traba:
     # Anything else a commit says comes from the project's own hooks.
     return Traba('hook', L('Un control del proyecto no dejó guardar estos cambios.',
                            "One of the project's own checks did not let these changes be saved."),
-                 L('Abajo está lo que dijo. Se lo podés pasar al agente que lo escribió.',
-                   'What it said is below. You can pass it to the agent that wrote it.'), salida=s)
+                 L('Abajo está lo que dijo. Se lo podés pasar a la IA que lo escribió.',
+                   'What it said is below. You can pass it to the AI that wrote it.'), salida=s)
 
 
 def traba_en_curso(cwd: str) -> Traba:
     op = G.operacion_en_curso(cwd)
     return Traba('en_curso', L(f'Hay un {op} a medio hacer en este proyecto.', f'There is a half-done {op} in this project.'),
-                 L('Que lo termine quien lo empezó (un agente o vos en una terminal) y volvé a intentar.',
-                   'Whoever started it (an agent, or you in a terminal) has to finish it; then try again.'))
+                 L('Que lo termine quien lo empezó (una IA o vos en una terminal) y volvé a intentar.',
+                   'Whoever started it (an AI, or you in a terminal) has to finish it; then try again.'))
 
 
 # ─── A side branch without touching the working tree ─────────────────────────
@@ -509,7 +509,7 @@ def traer(cwd: str, objetivo: str, salvadas: Optional[List[str]] = None, cambiar
         if choques:
             raise Traba('conflicto', L('Lo que llega choca con versiones que ya guardaste acá.',
                                        'What arrives clashes with versions you already saved here.'),
-                        L('Un agente puede juntar las dos partes por vos.', 'An agent can put both parts together for you.'),
+                        L('Una IA puede juntar las dos partes por vos.', 'An AI can put both parts together for you.'),
                         'agente', archivos=choques).desde(pre)
         try:
             nuevo = G.crear_commit(cwd, arbol, [head, hasta], f"Merge remote-tracking branch '{objetivo}'"
@@ -541,8 +541,7 @@ def traer(cwd: str, objetivo: str, salvadas: Optional[List[str]] = None, cambiar
         if pisaria:
             raise Traba('pisaria', L('Estos archivos tienen cambios sin guardar que se perderían. No toqué nada.',
                                      'These files have unsaved changes that would be lost. Nothing was touched.'),
-                        L('Guardá esos cambios primero (Publicar → Solo guardar acá) y volvé a traer.',
-                          'Save those changes first (Publish → Just save here) and try again.'), archivos=pisaria).desde(pre)
+                        L('Guardalos primero y volvé a traer.', 'Save them first and get the updates again.'), archivos=pisaria).desde(pre)
         _avanzar(cwd, head, nuevo, llegan, iguales + reemplazar, cambiar_a)
         quedan = [p for p in reemplazar if llegan[p][0] != 'D']
         if quedan:
@@ -565,7 +564,7 @@ def _avanzar(cwd: str, head: str, nuevo: str, llegan: dict, aceptar: List[str], 
     if local and not G.es_ancestro(cwd, local, nuevo):
         raise Traba('base_propia', L(f'Tu {cambiar_a} tiene versiones que no están en GitHub.',
                                      f'Your {cambiar_a} has versions that are not on GitHub.'),
-                    L('Pedile a un agente que las junte con lo nuevo.', 'Ask an agent to merge them with the latest.'))
+                    L('Pedile a una IA que las junte con lo nuevo.', 'Ask an AI to merge them with the latest.'))
     antes = {}
     if aceptar:
         for reg in G.git(cwd, 'ls-files', '-s', '-z', '--', *aceptar)[1].split('\0'):
@@ -783,7 +782,7 @@ def empezar(cwd: str) -> dict:
             if rc != 0:
                 raise explicar(G.error_git(out, err, 'git add'))
         rc, out, err = G.git(cwd, 'commit', '-q', '--allow-empty', '-F', '-', timeout=G.TIMEOUT_COMMIT,
-                             entrada=L('chore: primera versión', 'chore: first version'))
+                             entrada=L('Primera versión', 'First version'))
         if rc != 0:
             G.git(cwd, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.')
             raise _traba_commit(out, err)

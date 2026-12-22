@@ -4,7 +4,7 @@ Un archivo donde OTRO agente (uno que no entra: `excluir`) también tiene cambio
 se stagea por HUNK con la provenance real — qué texto escribió cada uno, la misma
 lógica que `jv commit` —, bajo el mismo lock que `commit_propio`
 (.git/jarvis-commit.lock).
-(core/publicar.commitear, el «Solo guardar acá» de Publicar.)
+(core/publicar.commitear, what «Guardar» does.)
 """
 import os
 import subprocess

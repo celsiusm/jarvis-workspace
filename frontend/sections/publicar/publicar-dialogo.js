@@ -198,12 +198,13 @@
         const ab = abiertos.has(g.id);
         const nombre = g.terminal_id != null ? g.nombre : g.id === 'gen' ? T('Generado por herramientas')
           : enPr ? (g.pr ? T('Ya está en el PR {n}', { n: g.pr }) : T('Ya está en la rama {r}', { r: g.rama })) : T('Otros cambios');
-        filas.push(`<div class="pbd-g"><input type="checkbox" class="check" data-g="${esc(g.id)}" ${n && n === g.archivos.length ? 'checked' : ''} ${n && n < g.archivos.length ? 'data-parcial' : ''} aria-label="${esc(nombre)}">
+        const solo = grupos.length === 1 && g.id === 'otros';      // nothing to tell apart
+        if (!solo) filas.push(`<div class="pbd-g"><input type="checkbox" class="check" data-g="${esc(g.id)}" ${n && n === g.archivos.length ? 'checked' : ''} ${n && n < g.archivos.length ? 'data-parcial' : ''} aria-label="${esc(nombre)}">
           <button type="button" class="pbd-gn" data-abrir="${esc(g.id)}" aria-expanded="${ab}">${g.terminal_id != null ? global.cliLogo(g.tipo_ia, 14) : ''}<b>${esc(nombre)}</b><span>${g.archivos.length}</span>${ab ? '' : ico('dots-h', 14)}</button></div>`);
-        if (!ab) continue;
+        if (!ab && !solo) continue;
         for (const f of g.archivos) {
           const corte = f.path.replace(/\/$/, '').lastIndexOf('/') + 1;
-          filas.push(`<label class="pbd-f"><input type="checkbox" class="check" data-f="${esc(f.path)}" ${c.sel.has(f.path) ? 'checked' : ''} ${f.estado === 'U' ? 'disabled' : ''}>
+          filas.push(`<label class="pbd-f${solo ? ' pbd-f--solo' : ''}"><input type="checkbox" class="check" data-f="${esc(f.path)}" ${c.sel.has(f.path) ? 'checked' : ''} ${f.estado === 'U' ? 'disabled' : ''}>
             <span class="pbd-fn" title="${esc(f.path)}"><span>${esc(f.path.slice(corte))}</span><small>${esc(f.path.slice(0, corte).replace(/\/$/, ''))}</small></span>${_marca(f)}</label>`);
         }
       }

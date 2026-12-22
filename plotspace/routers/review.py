@@ -52,17 +52,15 @@ def _repo_o_400(cwd: str) -> None:
         raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
 
-# ─── Atribución archivo→agente (lógica PURA, testeable sin git/DB) ────────────
+# ─── Whose file is it (pure: no git, no DB) ───────────────────────────────────
 
 # A CLI prints './a.py' and git says 'a.py': one key for both.
 _norm_path = P.norm
 
 
 def duenos_desde_snapshot(snap: dict) -> list:
-    """snapshot de agent_live → [{'terminal_id','nombre','archivos':[path,...]}]
-    con SOLO los archivos de los que el agente es DUEÑO (no los que solo leyó).
-    Esa es la fuente de atribución: el dueño de un archivo es quien lo escribió
-    primero (ver plotspace/core/agent_live.py)."""
+    """agent_live snapshot → [{'terminal_id','nombre','archivos':[path,...]}] with
+    only the files each terminal OWNS (whoever wrote them first), not what it read."""
     out = []
     for a in snap.get('agentes', []):
         archivos = [f['path'] for f in a.get('archivos', []) if f.get('dueno')]
@@ -72,19 +70,13 @@ def duenos_desde_snapshot(snap: dict) -> list:
 
 
 def atribuir_cambios(archivos_cambiados: list, duenos: list) -> dict:
-    """Agrupa los archivos cambiados del working tree por agente dueño.
+    """Changed files grouped by the terminal that owns each one.
 
-    archivos_cambiados: [{'path':..., 'status':..., 'diff':...}] (dicts opacos;
-        se agrupan por 'path' y se preservan tal cual — el 'diff' viaja adentro).
-    duenos: [{'terminal_id':N, 'nombre':str, 'archivos':[path,...]}] — el dueño
-        de cada archivo según el snapshot de agent_live.
-
-    Devuelve {'agentes':[{'terminal_id','nombre','archivos':[...]}], 'sin_atribuir':[...]}.
-    - Solo aparecen agentes con ≥1 archivo realmente cambiado.
-    - Los agentes salen en el orden de `duenos`; sus archivos, en el orden de
-      aparición en `archivos_cambiados`.
-    - Un archivo cambiado sin dueño vigente va a 'sin_atribuir'."""
-    indice = {}  # path normalizado → terminal_id (primer dueño gana)
+    archivos_cambiados: opaque dicts, grouped by 'path' and kept as they are.
+    duenos: [{'terminal_id','nombre','archivos':[path,...]}].
+    → {'agentes': [{'terminal_id','nombre','archivos'}] in the order of `duenos`,
+       only those with a changed file, 'sin_atribuir': the rest}."""
+    indice = {}  # normalized path → terminal_id (the first owner wins)
     for d in duenos:
         for path in d.get('archivos', []):
             indice.setdefault(_norm_path(path), d['terminal_id'])
@@ -113,12 +105,9 @@ def atribuir_cambios(archivos_cambiados: list, duenos: list) -> dict:
 
 
 def sumar_autoria(vivos: list, autores: dict, activas: dict = None) -> list:
-    """Dueños vivos (agent_live) + la autoría DURABLE (core/autoria) de los
-    archivos que hoy no tienen dueño vigente. Puro. Los vivos van primero
-    (atribuir_cambios: el primer dueño gana); un autor que no está entre los
-    vivos (su propiedad venció o el server se reinició — el libro de la
-    provenance vive en memoria) recupera su grupo. `activas` = {tid: nombre}:
-    como duenos_con_libro, solo terminales que siguen activas."""
+    """Pure. Live owners + the durable authorship (core/autoria) of the files nobody
+    owns now: ownership expires and the live book is lost on a restart. Live ones
+    go first (the first owner wins). `activas` = {tid: name}: only those terminals."""
     out = [{'terminal_id': d['terminal_id'], 'nombre': d['nombre'],
             'archivos': list(d.get('archivos') or [])} for d in vivos]
     por_tid = {d['terminal_id']: d for d in out}
@@ -137,7 +126,7 @@ def sumar_autoria(vivos: list, autores: dict, activas: dict = None) -> list:
 
 
 def duenos_con_libro(vivos: list, libro: list, activas: dict) -> list:
-    """PURA. Live owners (agent_live) + the FIRST writer of every other file in
+    """Pure. Live owners (agent_live) + the FIRST writer of every other file in
     the provenance ledger, as long as that terminal is still active.
 
     Live ownership is the anti-collision lock and expires 10 min after the last

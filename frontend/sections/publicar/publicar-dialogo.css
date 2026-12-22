@@ -24,6 +24,7 @@
 .pbd-arch { max-height: min(224px, calc(var(--jw-vh, 100vh) * .25)); overflow-y: auto; padding: var(--sp-1) 0; border-block: 1px solid var(--line); }
 .pbd-g, .pbd-f, .pbd-commit { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 var(--sp-2); border-radius: var(--radius-sm); }
 .pbd-f { padding-left: 32px; cursor: default; }
+.pbd-f--solo { padding-left: var(--sp-2); }
 .pbd-f:hover { background: var(--hover); }
 .pbd-gn { display: flex; align-items: center; gap: var(--sp-1_5); flex: 1 1 auto; min-width: 0; height: 30px; padding: 0; border: 0; background: none; color: var(--muted); font: 400 var(--text-sm)/1 var(--font-ui); text-align: left; cursor: default; }
 .pbd-gn b { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

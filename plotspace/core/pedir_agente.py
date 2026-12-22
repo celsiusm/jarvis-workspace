@@ -117,7 +117,7 @@ async def abrir_con_tarea(pid: int, cli: str, nombre: str, tarea: str) -> Tuple[
     from plotspace.routers import orchestrator as orq
     instalados = {c['id'] for c in await asyncio.to_thread(clis.detectar) if c.get('instalado')}
     if cli not in instalados:
-        return None, L('ese agente no está instalado', 'that agent is not installed')
+        return None, L('esa IA no está instalada', 'that AI is not installed')
     conn = get_db()
     try:
         n = conn.execute('SELECT COUNT(*) FROM terminals WHERE project_id = ? AND activa = 1 AND COALESCE(segundo_plano, 0) = 0', (pid,)).fetchone()[0]
