@@ -109,11 +109,11 @@
       archivado ? null : p.seccion === 'pinned'
         ? { label: t('Desfijar'), icon: 'pin', onSelect: _intentar(() => _seccion(id, 'active')) }
         : { label: t('Fijar arriba'), icon: 'pin', onSelect: _intentar(() => _seccion(id, 'pinned')) },
-      ...(github.length ? [{ group: 'GitHub' }, ...github] : []),
+      ...(github.length > 1 ? [{ group: 'GitHub' }] : []), ...github,
       '-',
       archivado ? { label: t('Desarchivar'), icon: 'archive', onSelect: _intentar(() => _seccion(id, 'active')) }
         : { label: t('Archivar'), icon: 'archive', onSelect: _intentar(() => _archivar(p)) },
-      { label: t('Quitar de la lista'), icon: 'x', danger: true, onSelect: _intentar(() => _quitar(p)) },
+      archivado && { label: t('Quitar de la lista'), icon: 'x', danger: true, onSelect: _intentar(() => _quitar(p)) },
     ].filter(Boolean);
   }
 
