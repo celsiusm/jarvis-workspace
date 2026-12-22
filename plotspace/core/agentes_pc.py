@@ -269,7 +269,8 @@ def _procesos() -> list:
 
 
 def limpiar_perfil(perfil: str):
-    """Sin candados viejos y con el perfil «cerrado bien»: nada de «Restaurar páginas»."""
+    """Sin candados viejos, con el perfil «cerrado bien» (nada de «Restaurar
+    páginas») y sin el cartel que ofrece traducir cada página."""
     for n in ('SingletonLock', 'SingletonCookie', 'SingletonSocket'):
         try:
             os.unlink(os.path.join(perfil, n))
@@ -277,9 +278,14 @@ def limpiar_perfil(perfil: str):
             pass
     prefs = os.path.join(perfil, 'Default', 'Preferences')
     try:
-        with open(prefs, encoding='utf-8') as f:
-            d = json.load(f)
+        try:
+            with open(prefs, encoding='utf-8') as f:
+                d = json.load(f)
+        except FileNotFoundError:               # first launch: Chromium fills in the rest
+            os.makedirs(os.path.dirname(prefs), exist_ok=True)
+            d = {}
         d.setdefault('profile', {}).update(exit_type='Normal', exited_cleanly=True)
+        d['translate'] = {'enabled': False}
         with open(prefs, 'w', encoding='utf-8') as f:
             json.dump(d, f)
     except (OSError, ValueError, AttributeError):

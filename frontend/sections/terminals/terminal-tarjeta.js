@@ -226,6 +226,7 @@
     window.TerminalAura?.apagar?.(Number(id));
     _pintar(id);
     window.JarvisVista?.pintar?.();
+    window.FocoHover?.fijar?.({ type: 'terminal', id: Number(id) });
     (terminales.get(Number(id)) || terminales.get(String(id)))?.term?.focus();
   }
 

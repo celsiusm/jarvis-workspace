@@ -11,6 +11,8 @@ assert.deepStrictEqual(N.partes({ nombre: 'Frontend', titulo: '⠐ Agregar carri
 assert.deepStrictEqual(N.partes({ nombre: 'Tests', titulo: null, tarea: 'Escribir  tests\ndel carrito' }),
   { principal: 'Tests', detalle: 'Escribir tests del carrito' });
 assert.deepStrictEqual(N.partes({ nombre: 'Tests', titulo: 'tests' }), { principal: 'Tests', detalle: '' });
+assert.deepStrictEqual(N.partes({ nombre: 'Agregá un carrito', tarea: 'agregá un carrito: botón en cada café' }),
+  { principal: 'Agregá un carrito', detalle: '' });   // named after its task: once is enough
 assert.deepStrictEqual(N.partes({ nombre: '', titulo: 'Arreglar login' }), { principal: 'Arreglar login', detalle: '' });
 assert.deepStrictEqual(N.partes(null), { principal: 'Terminal', detalle: '' });
 // prompts and paths say nothing

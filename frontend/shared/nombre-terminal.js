@@ -28,8 +28,9 @@
     const vivo = limpiarTitulo(t && t.titulo);
     const tarea = String((t && t.tarea) || '').replace(/\s+/g, ' ').trim();
     const detalle = vivo || tarea;
-    const igual = detalle.toLowerCase() === nombre.toLowerCase();
-    return { principal: nombre || detalle || 'Terminal', detalle: nombre && !igual ? detalle : '' };
+    // A terminal named after its task («Agregá un carrito») doesn't repeat it.
+    const repite = detalle.toLowerCase().startsWith(nombre.toLowerCase());
+    return { principal: nombre || detalle || 'Terminal', detalle: nombre && !repite ? detalle : '' };
   }
 
   return { partes, limpiarTitulo };

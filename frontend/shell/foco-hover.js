@@ -48,7 +48,14 @@
 
   const mismo = (a, b) => a?.type === b?.type && a?.id === b?.id;
 
-  const api = { decidirFocoPorHover, GRACIA_TIPEO_MS, HOVER_DWELL_MS };
+  // Only a mouse that MOVES points. When cards move under a still cursor (a new
+  // terminal, a dialog that closes, a panel that opens) the browser also fires
+  // pointerover, with the coordinates it already had: acting on it took the
+  // keyboard away from the terminal just opened, and what you typed went to the
+  // agent that happened to end up under the mouse.
+  const seMovio = (antes, ahora) => !antes || antes.x !== ahora.x || antes.y !== ahora.y;
+
+  const api = { decidirFocoPorHover, seMovio, GRACIA_TIPEO_MS, HOVER_DWELL_MS };
   api._pure = api;
   root.FocoHover = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -97,7 +104,18 @@
     }, HOVER_DWELL_MS);
   }
   const _oir = { capture: true, passive: true };
-  document.addEventListener('pointerover', (e) => _pasar(_bajo(e.target)), _oir);
+  let _xy = null, _quieto = false;   // last real position · the cards moved, the mouse didn't
+  document.addEventListener('pointerover', (e) => {
+    const ahora = { x: e.clientX, y: e.clientY };
+    if (seMovio(_xy, ahora)) { _xy = ahora; _quieto = false; _pasar(_bajo(e.target)); }
+    else if (!mismo(_bajo(e.target), _hover)) { _quieto = true; _pasar(null); }
+  }, _oir);
+  document.addEventListener('pointermove', (e) => {
+    const ahora = { x: e.clientX, y: e.clientY };
+    if (!seMovio(_xy, ahora)) return;
+    _xy = ahora;
+    if (_quieto) { _quieto = false; _pasar(_bajo(e.target)); }
+  }, _oir);
   // El cursor se fue de la ventana (relatedTarget null): nada bajo el mouse.
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) _pasar(null); }, _oir);
 
