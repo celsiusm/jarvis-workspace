@@ -668,7 +668,10 @@
     el.tabIndex = -1;
     if (contenido) el.appendChild(contenido);
     document.body.appendChild(el);
-    const reubicar = () => _colocar(el, anchor, { lado, alinear, offset });
+    const reubicar = () => {
+      if (el.style.top && anchor instanceof Element && !anchor.getClientRects().length) return;   // its button was hidden meanwhile: stay
+      _colocar(el, anchor, { lado, alinear, offset });
+    };
     reubicar();
     let cerrado = false;
     function close(devolverFoco = true) {

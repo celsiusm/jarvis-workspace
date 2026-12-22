@@ -185,12 +185,16 @@
     _convertirArbol(document.body);
     new MutationObserver((muts) => {
       for (const m of muts) {
-        if (m.type === 'attributes') { _convertir(m.target); continue; }
+        if (m.type === 'attributes') {
+          if (m.attributeName === 'title') _convertir(m.target);
+          else if (_visible && m.target === _trigger) _pintar(_trigger);      // the state it tells changed under the mouse
+          continue;
+        }
         for (const n of m.addedNodes) if (n.nodeType === 1) _convertirArbol(n);
         // A trigger removed while its tooltip is up: hide.
         if (_trigger && !_trigger.isConnected) ocultar();
       }
-    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'data-tip'] });
   }
 
   // ── show / hide ──
