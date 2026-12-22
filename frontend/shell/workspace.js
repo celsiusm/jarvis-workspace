@@ -49,13 +49,11 @@ window.JarvisVozHost = {
   jarvis: {
     caja: () => window.JarvisChat.caja(),
     visible: () => window.JarvisDock?.activeTab?.() === 'jarvis',
-    estado: (s) => { if (!window.JarvisChat.ocupado()) window.JarvisChat.estado(s); },   // an answer on its way rules
     abrir: () => window.JarvisDock?.open?.('jarvis'),
     enviar: (texto) => window.JarvisChat.enviar(texto),
-    mandar: () => { if (!window.JarvisChat.ocupado()) window.JarvisChat.mandar(); },
   },
   agente: {
-    caja: () => (window.JarvisShell?.modo?.() === 'agente' ? document.getElementById('agv-ta') || window.JarvisAgentes?.caja?.() || null : null),
+    caja: () => (window.JarvisShell?.modo?.() === 'agente' ? window.JarvisAgentes?.caja?.() || null : null),
     nombre: () => document.getElementById('jw-donde-n')?.textContent || _t('El agente'),
   },
 };
@@ -301,6 +299,3 @@ function _alMostrarPestana(tab) {
     if (p?.$messages && !p._userScrolled) p.$messages.scrollTop = p.$messages.scrollHeight;
   }
 }
-
-// terminal-tarjeta.js still calls it.
-window.actualizarSidebarBadge = () => {};

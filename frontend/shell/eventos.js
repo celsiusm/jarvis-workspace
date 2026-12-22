@@ -1,7 +1,7 @@
 // JARVIS — window.JarvisEventos: the live channel of the open project (/ws/events/{id}).
 // One table says what each kind of message does; a section that owns one adds it with
 // `JarvisEventos.on(type, fn)`. Some messages are about every project (terminal_estado,
-// proyecto_atencion, projects_update).
+// projects_update).
 (function (global) {
   'use strict';
 
@@ -79,8 +79,7 @@
   onVarios(['codigo_commiteado', 'actualizacion_disponible'], _chequearVersion);
 
   // The state of some terminal changed: one reading of the list for a burst of events.
-  let _deb = 0;
-  function pedirNiveles() { clearTimeout(_deb); _deb = setTimeout(() => global.JarvisSidebar?.refrescar?.(), 300); }
+  const pedirNiveles = () => global.JarvisEstados.pedir();
   onVarios(['agente_termino', 'agente_espera', 'agente_trabajando', 'task_event', 'cuenta_rotada', 'limite_sin_cuenta',
     'agente_no_siguio', 'dev_server_detectado', 'dev_server_caido', 'live_update', 'agentes_update'], pedirNiveles);
 
@@ -127,5 +126,5 @@
   on('sistema_huerfanos', (d) => global.toast?.(t('⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Revisalos con ps.')
     .replace('{n}', (d.procesos || []).length), 'warning', 9000));
 
-  global.JarvisEventos = { on, conectar, recibir, pedirNiveles };
+  global.JarvisEventos = { on, conectar, recibir };
 })(window);
