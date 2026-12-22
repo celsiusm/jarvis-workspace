@@ -212,3 +212,9 @@ def test_el_pane_lleva_su_terminal_id():
     reinicio (pasa por el mismo _crear_sesion_tmux)."""
     ns = _new_session_con_global('PATH=/usr/bin\n')
     assert ns[ns.index('JARVIS_TERMINAL_ID=999') - 1] == '-e', ns
+
+
+def test_las_claves_de_jarvis_no_llegan_a_las_terminales(monkeypatch):
+    for var in ('GROQ_API_KEY', 'JARVIS_TOKEN', 'ANTHROPIC_API_KEY'):
+        monkeypatch.setenv(var, 'de-jarvis')
+        assert var in _VARS_FUERA_DEL_PANE and var not in _env_terminal()

@@ -41,6 +41,7 @@ _SQL_EN_MOSAICO = ('SELECT COUNT(*) AS cnt FROM terminals WHERE project_id = ? A
 # (medido 2026-10-13: 55 → 17 secuencias de color). Quien quiera NO_COLOR a
 # propósito lo exporta en su ~/.bashrc: el shell del pane lo vuelve a leer.
 _VARS_FUERA_DEL_PANE = ('ANTHROPIC_API_KEY',
+                        'GROQ_API_KEY', 'JARVIS_TOKEN',   # Jarvis's own, from its .env
                         'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION',
                         'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
                         'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SSE_PORT',
