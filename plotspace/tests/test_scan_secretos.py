@@ -58,6 +58,50 @@ def test_detecta_asignacion_generica():
     assert scan.encontrar_secretos("password: 'N7" + 'kP2w' * 7 + "'")
 
 
+# Every value is built by concatenation: the hook scans this file too.
+_AZAR = 'Zq8' + 'vT3m' + 'Kx7L' + 'p2Rw' + 'N9bY' + 'c4Hd' + 'J6sF'
+
+
+def _patrones(linea):
+    return {h['patron'] for h in scan.encontrar_secretos(linea)}
+
+
+def test_providers_with_their_own_prefix():
+    assert 'stripe-key' in _patrones('CLAVE_PAGOS=' + 'sk_live_' + _AZAR)
+    assert 'stripe-key' in _patrones("stripe('" + 'rk_live_' + _AZAR + "')")
+    assert 'npm-token' in _patrones('//registry.npmjs.org/:_authToken=' + 'npm_' + _AZAR + 'aB3dE9')
+    assert 'sendgrid-key' in _patrones('mail: ' + 'SG.' + _AZAR[:22] + '.' + _AZAR + _AZAR[:12])
+
+
+def test_password_inside_a_url():
+    assert 'url-con-clave' in _patrones('DB=' + 'postgres://app:' + 'k9Fz2-' + 'mmQ@db.miempresa.com:5432/ventas')
+    assert 'url-con-clave' in _patrones('git clone ' + 'https://ana:' + 'x7Hq' + 'pp21@git.miempresa.com/web.git')
+
+
+def test_unquoted_assignment():
+    for linea in ('API_TOKEN=' + _AZAR, 'export STRIPE_SECRET=' + _AZAR + '  # producción',
+                  'password: ' + _AZAR, '  - DB_PASSWORD=' + _AZAR, 'client-secret = ' + '4f9a1c' * 6):
+        assert _patrones(linea), linea
+
+
+def test_no_alarm_on_placeholders_and_code():
+    for linea in (
+        'API_KEY=your-api-key-goes-here-please', 'API_KEY="tu-clave-secreta-va-aca-1234"', 'TOKEN=${GITHUB_TOKEN_DE_PRUEBA}',
+        'STRIPE=' + 'sk_live_' + 'X' * 24, 'STRIPE=' + 'sk_live_...', 'STRIPE=' + 'sk_test_' + _AZAR,
+        'npm_config_registry=https://registry.npmjs.org/', 'npm_' + 'x' * 36,
+        'postgres://user:pass@db.miempresa.com/app', 'postgres://postgres:postgres@localhost:5432/app',
+        'postgres://app:' + 'k9Fz2mmQ' + '@db:5432/app', 'https://${USER}:${TOKEN}@git.miempresa.com/web.git',
+        'redis://:<password>@cache.miempresa.com', 'const token = obtenerTokenDelServidorCentral()',
+        'token = obtener_token_del_servidor_v2', 'secret: process.env.CLIENT_SECRET', 'password = form.password.value.trim()',
+        'max_token_count = 200000', 'tokenizer: bert_base_multilingual_cased_v2', 'http://localhost:3000/a:b@c',
+    ):
+        assert not _patrones(linea), linea
+
+
+def test_a_real_key_next_to_a_placeholder_is_found():
+    assert 'stripe-key' in _patrones('sk_live_' + 'X' * 24 + ' o ' + 'sk_live_' + _AZAR)
+
+
 # ─── 2. valores reales locales ────────────────────────────────────────────────
 
 def test_detecta_valor_real_local():
@@ -243,6 +287,7 @@ def test_cli_ignora_lineas_quitadas_del_diff():
     assert _cli(f'+  const END_TOKEN = {valor};\n').returncode == 1
     # a private-key header line ('-----BEGIN') is never mistaken for a removal
     assert _cli('-----' + 'BEGIN RSA PRIVATE' + ' KEY\n').returncode == 1
+    assert _cli('+API_TOKEN=' + _AZAR + '\n').returncode == 1
 
 
 def test_valores_locales_lee_claves_de_companias_conectadas(tmp_path):
