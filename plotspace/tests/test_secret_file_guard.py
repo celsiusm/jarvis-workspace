@@ -104,9 +104,8 @@ def test_symlink_con_otro_nombre_a_un_env_no_se_lee():
     assert client.get(f'/api/projects/{pid}/files/read?path=ok.txt').status_code == 200
 
 
-def test_review_file_no_sirve_secretos():
-    # /review/file DEVUELVE el contenido del working tree (el diff de Monaco):
-    # tenía el anti-traversal pero no el guard de secretos que sí tiene /files/read.
+def test_review_diff_no_sirve_secretos():
+    # /review/diff returns content of the working tree: the same guard as /files/read.
     import subprocess
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -117,10 +116,11 @@ def test_review_file_no_sirve_secretos():
     app = FastAPI()
     app.include_router(review.router)
     client = TestClient(app)
-    r = client.get(f'/api/projects/{pid}/review/file', params={'path': '.env'})
-    assert r.status_code == 403 and 'sk-ant-' not in r.text
-    r = client.get(f'/api/projects/{pid}/review/file', params={'path': 'app.py'})
-    assert r.status_code == 200 and r.json()['modified'] == 'print(1)\n'
+    r = client.get(f'/api/projects/{pid}/review/diff', params={'path': '.env'})
+    assert r.json()['protegido'] is True and 'sk-ant-' not in r.text
+    r = client.get(f'/api/projects/{pid}/review/diff', params={'path': 'app.py'})
+    assert '+print(1)' in r.json()['diff']
+    assert client.get(f'/api/projects/{pid}/review/diff', params={'path': '../x'}).status_code == 400
 
 
 if __name__ == '__main__':

@@ -117,3 +117,11 @@ def _idioma_ui_aislado(tmp_path, monkeypatch):
     from plotspace.core import idioma_ui
     monkeypatch.setattr(idioma_ui, '_archivo', lambda: str(tmp_path / 'ui-lang'))
     monkeypatch.setattr(idioma_ui, '_actual', 'es')
+
+
+@pytest.fixture(autouse=True)
+def _publicar_aislado(tmp_path, monkeypatch):
+    """The recorded pull requests (core/publicar_flujo) never touch the real
+    data/publicar.json."""
+    import plotspace.core.publicar_flujo as F
+    monkeypatch.setattr(F, '_ruta_registro', lambda: str(tmp_path / 'publicar.json'))

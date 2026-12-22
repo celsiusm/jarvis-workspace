@@ -144,7 +144,7 @@ def _client_repo():
     return TestClient(app), pid, d
 
 
-# ─── GET /review/by-agent ─────────────────────────────────────────────────────
+# ─── GET /review ─────────────────────────────────────────────────────
 
 def test_by_agent_agrupa_y_deja_sin_atribuir():
     client, pid, d = _client_repo()
@@ -161,25 +161,19 @@ def test_by_agent_agrupa_y_deja_sin_atribuir():
         {'terminal_id': 11, 'nombre': 'Backend', 'archivos': ['a.txt']},
     ]
     try:
-        r = client.get(f"/api/projects/{pid}/review/by-agent")
+        r = client.get(f"/api/projects/{pid}/review")
     finally:
         review._duenos_para = orig
 
     assert r.status_code == 200, r.text
-    data = r.json()
-    assert len(data['agentes']) == 1
-    ag = data['agentes'][0]
+    ag, sin = r.json()['grupos']
     assert ag['terminal_id'] == 11 and ag['nombre'] == 'Backend'
-    assert [f['path'] for f in ag['archivos']] == ['a.txt']
-    assert ag['archivos'][0]['status'] == 'M'
-    assert 'uno cambiado' in ag['archivos'][0]['diff']
-    # b.txt (M, sin dueño) y u.txt (??) en sin_atribuir
-    sin = {f['path']: f for f in data['sin_atribuir']}
-    assert set(sin) == {'b.txt', 'u.txt'}
-    assert sin['b.txt']['status'] == 'M'
-    assert sin['u.txt']['status'] == '??'
-    assert 'nuevo' in sin['u.txt']['diff']
-    print('  by-agent agrupa + sin_atribuir OK')
+    assert [(f['path'], f['estado']) for f in ag['archivos']] == [('a.txt', 'M')]
+    # b.txt (M, sin dueño) y u.txt (nuevo) en el grupo sin autor
+    assert sin['id'] == 'otros' and [(f['path'], f['estado']) for f in sin['archivos']] == [('b.txt', 'M'), ('u.txt', 'A')]
+    d = client.get(f"/api/projects/{pid}/review/diff?path=a.txt").json()
+    assert '-uno\n+uno cambiado' in d['diff'] and d['binario'] is False
+    assert '+nuevo' in client.get(f"/api/projects/{pid}/review/diff?path=u.txt").json()['diff']
 
 
 def test_duenos_con_libro_cubre_la_propiedad_vencida():
@@ -222,18 +216,14 @@ def test_by_agent_archivo_en_carpeta_nueva_va_a_su_dueno():
         {'terminal_id': 5, 'nombre': 'UI', 'archivos': ['web/index.html']},
     ]
     try:
-        data = client.get(f"/api/projects/{pid}/review/by-agent").json()
+        ui, sin = client.get(f"/api/projects/{pid}/review").json()['grupos']
     finally:
         review._duenos_para = orig
-    ui = data['agentes'][0]
-    assert ui['nombre'] == 'UI'
-    assert [f['path'] for f in ui['archivos']] == ['web/index.html']
-    assert ui['archivos'][0]['status'] == '??' and '<h1>hola</h1>' in ui['archivos'][0]['diff']
-    sin = sorted(f['path'] for f in data['sin_atribuir'])
-    assert sin == ['otra/', 'web/css/app.css'], sin   # a folder with no owner stays one row
+    assert ui['nombre'] == 'UI' and [f['path'] for f in ui['archivos']] == ['web/index.html']
+    assert [f['path'] for f in sin['archivos']] == ['otra/x.txt', 'web/css/app.css']
 
 
-def test_revert_y_commit_de_un_archivo_en_carpeta_nueva():
+def test_revert_de_un_archivo_en_carpeta_nueva():
     client, pid, d = _client_repo()
     os.makedirs(os.path.join(d, 'web'))
     for rel in ('web/index.html', 'web/otro.html'):
@@ -243,9 +233,6 @@ def test_revert_y_commit_de_un_archivo_en_carpeta_nueva():
     assert r.json().get('ok') is True, r.text
     assert not os.path.exists(os.path.join(d, 'web', 'otro.html'))
     assert os.path.exists(os.path.join(d, 'web', 'index.html'))
-    r = client.post(f"/api/projects/{pid}/review/commit",
-                    json={'archivos': ['web/index.html'], 'mensaje': 'feat: web'})
-    assert r.json().get('ok') is True, r.text
 
 
 def test_by_agent_limpio_devuelve_vacio():
@@ -253,114 +240,25 @@ def test_by_agent_limpio_devuelve_vacio():
     orig = review._duenos_para
     review._duenos_para = lambda project_id: []
     try:
-        r = client.get(f"/api/projects/{pid}/review/by-agent")
+        r = client.get(f"/api/projects/{pid}/review")
     finally:
         review._duenos_para = orig
     assert r.status_code == 200, r.text
-    data = r.json()
-    assert data['agentes'] == []
-    assert data['sin_atribuir'] == []
-    print('  by-agent repo limpio OK')
+    assert r.json()['grupos'] == [] and r.json()['n'] == 0
 
 
 def test_by_agent_proyecto_inexistente_404():
     client, _, _ = _client_repo()
-    r = client.get("/api/projects/99999/review/by-agent")
+    r = client.get("/api/projects/99999/review")
     assert r.status_code == 404, r.text
-    print('  by-agent 404 OK')
 
 
-def test_by_agent_no_repo_400():
+def test_by_agent_sin_git():
     fresh_db()
     d = tempfile.mkdtemp()   # sin git init
     app = FastAPI()
     app.include_router(review.router)
     _, pid = make_client_and_project(d)
     client = TestClient(app)
-    r = client.get(f"/api/projects/{pid}/review/by-agent")
-    assert r.status_code == 400, r.text
-    print('  by-agent no-repo 400 OK')
-
-
-# ─── POST /review/commit ──────────────────────────────────────────────────────
-
-def test_commit_explicito_ok():
-    client, pid, d = _client_repo()
-    with open(os.path.join(d, 'a.txt'), 'w', encoding='utf-8') as f:
-        f.write('cambio para commitear\n')
-    with open(os.path.join(d, 'b.txt'), 'w', encoding='utf-8') as f:
-        f.write('NO commitear esto\n')   # debe quedar fuera
-
-    r = client.post(f"/api/projects/{pid}/review/commit",
-                    json={'archivos': ['a.txt'], 'mensaje': 'feat: test commit'})
-    assert r.status_code == 200, r.text
-    data = r.json()
-    assert data['ok'] is True, data
-    assert data['commit'], data
-
-    # el commit existe y SOLO tocó a.txt
-    log = subprocess.run(['git', 'log', '-1', '--name-only', '--format=%s'],
-                         cwd=d, capture_output=True, text=True).stdout
-    assert 'feat: test commit' in log
-    assert 'a.txt' in log
-    assert 'b.txt' not in log
-    # b.txt sigue modificado en el working tree (no se barrió)
-    st = subprocess.run(['git', 'status', '--porcelain'], cwd=d,
-                        capture_output=True, text=True).stdout
-    assert 'b.txt' in st
-    print('  commit explícito solo a.txt OK')
-
-
-def test_commit_path_traversal_rechazado():
-    client, pid, d = _client_repo()
-    r = client.post(f"/api/projects/{pid}/review/commit",
-                    json={'archivos': ['../escape.txt'], 'mensaje': 'x'})
-    assert r.status_code == 400, r.text
-    print('  commit traversal 400 OK')
-
-
-def test_commit_sin_archivos_400():
-    client, pid, d = _client_repo()
-    r = client.post(f"/api/projects/{pid}/review/commit",
-                    json={'archivos': [], 'mensaje': 'x'})
-    assert r.status_code == 400, r.text
-    print('  commit sin archivos 400 OK')
-
-
-def test_commit_sin_mensaje_400():
-    client, pid, d = _client_repo()
-    r = client.post(f"/api/projects/{pid}/review/commit",
-                    json={'archivos': ['a.txt'], 'mensaje': '   '})
-    assert r.status_code == 400, r.text
-    print('  commit sin mensaje 400 OK')
-
-
-def test_commit_nada_que_commitear_ok_false():
-    client, pid, d = _client_repo()
-    # a.txt sin cambios → git no tiene nada que commitear
-    r = client.post(f"/api/projects/{pid}/review/commit",
-                    json={'archivos': ['a.txt'], 'mensaje': 'feat: nada'})
-    assert r.status_code == 200, r.text
-    data = r.json()
-    assert data['ok'] is False, data
-    assert 'error' in data
-    print('  commit nada que commitear ok:false OK')
-
-
-if __name__ == '__main__':
-    test_atribuir_agrupa_por_dueno()
-    test_atribuir_omite_agentes_sin_cambios()
-    test_atribuir_normaliza_prefijo_punto_barra()
-    test_atribuir_sin_duenos_todo_sin_atribuir()
-    test_atribuir_varios_archivos_mismo_dueno_orden()
-    test_duenos_desde_snapshot_solo_archivos_con_dueno()
-    test_by_agent_agrupa_y_deja_sin_atribuir()
-    test_by_agent_limpio_devuelve_vacio()
-    test_by_agent_proyecto_inexistente_404()
-    test_by_agent_no_repo_400()
-    test_commit_explicito_ok()
-    test_commit_path_traversal_rechazado()
-    test_commit_sin_archivos_400()
-    test_commit_sin_mensaje_400()
-    test_commit_nada_que_commitear_ok_false()
-    print('OK')
+    r = client.get(f"/api/projects/{pid}/review")
+    assert r.json()['git'] is False, r.text
