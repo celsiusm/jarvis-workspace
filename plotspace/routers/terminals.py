@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import glob
 import os
 import re
@@ -13,6 +12,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile, WebSocket, WebSo
 from pydantic import BaseModel
 
 from plotspace.core import subidas
+from plotspace.core.idioma_ui import L
 from plotspace.core.database import get_db
 from plotspace.core.terminal_backend import EspecSesion, backend as motor_terminales
 
@@ -982,9 +982,7 @@ class TerminalBatchCreate(BaseModel):
     # Carpeta de trabajo del launcher: relativa a la raíz del proyecto
     # (ej. "backend" o "apps/web"). Vacía/None = raíz del proyecto.
     carpeta: Optional[str] = None
-    # "Command Room": comando inicial que se ejecuta en las terminales
-    # tipo 'manual' del lote (ej. "npm run dev", "pytest -x --watch").
-    # Las terminales con IA lo ignoran (el agente toma el shell).
+    # A command to run in the plain shells of the batch; the ones with an AI ignore it.
     comando: Optional[str] = None
     # "Instalar" de un CLI que falta: id del CLI (claude, codex…). El SERVER arma el
     # comando (core/clis.comando_terminal) y lo tipea en la terminal del lote — el
@@ -1088,7 +1086,6 @@ async def crear_terminal(project_id: int, terminal: TerminalCreate):
 def _validar_reanudar(project_id: int, pedidas: list) -> None:
     """Each (cli, session) is a conversation of this project that nobody has open. Blocks."""
     from plotspace.core.conversacion import sesiones
-    from plotspace.core.idioma_ui import L
     conn = get_db()
     try:
         f = conn.execute('SELECT ruta FROM projects WHERE id = ?', (project_id,)).fetchone()
@@ -1201,8 +1198,7 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
             _en_fondo(_escribir_en_shell(terminal_id, tarea) if f['tipo_ia'] == 'manual'
                       else _entregar_tarea(project_id, terminal_id, f['nombre'], tarea, adjuntos.get(terminal_id, ())))
 
-    # 3. "Command Room": comando inicial en las terminales Bash del lote
-    #    (las de IA lo ignoran — el agente toma el shell al conectar).
+    # 3. The command, in the plain shells of the batch.
     comando = (comando_instalacion or batch.comando or '').strip()
     if comando:
         if comando_instalacion:
@@ -1210,16 +1206,9 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         for terminal_id in nuevas_ids:
             if filas[terminal_id].get('tipo_ia') != 'manual':
                 continue
-            # -l -- : modo LITERAL + fin de flags. Sin esto, un comando que
-            # empieza con '-' o que contiene nombres de teclas tmux se
-            # interpretaba como flags/teclas (argument injection). El Enter va
-            # en un send-keys aparte (igual que send_to_agent).
-            # to_thread: los send-keys son síncronos y bloquearían el event loop
-            # por cada terminal del lote (un lote grande con comando inicial
-            # congelaba todas las requests/WS hasta terminar).
+            # Literal, and Enter apart: a command that starts with «-» or has the name of a key
+            # of tmux in it must not be taken for one.
             try:
-                # Literal + Enter aparte: el comando NUNCA se interpreta como
-                # tecla ni como flag (anti-inyección del Command Room).
                 await asyncio.to_thread(
                     motor_terminales().enviar_texto, terminal_id, comando)
                 await asyncio.to_thread(
@@ -1279,7 +1268,6 @@ async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea:
     | no_entregada, motivo, tarea}."""
     from plotspace.core.bandeja import motivo_bloqueo
     from plotspace.core.events import broadcaster
-    from plotspace.core.idioma_ui import L
     from plotspace.core.conversacion import envio
     from plotspace.routers import orchestrator as orq      # lazy: import circular
 
@@ -1311,7 +1299,6 @@ async def renombrar_terminal(terminal_id: int, body: TerminalRename):
     dos activas del proyecto no pueden compartirlo (409, sin numerar a escondidas).
     Lo que ya tiene pendiente viaja por id, así que no se pierde nada."""
     from plotspace.core.events import broadcaster
-    from plotspace.core.idioma_ui import L
     nombre = nombre_limpio(body.nombre)
     if not nombre:
         raise HTTPException(status_code=400, detail=L('Escribí un nombre', 'Type a name'))
@@ -1434,92 +1421,27 @@ def _fila_activa(terminal_id: int):
         conn.close()
 
 
-MAX_UPLOAD_BYTES = 15 * 1024 * 1024      # tope de la imagen ya decodificada (15 MB)
-# Tope para VIDEOS por /upload-media (multipart streaming, no base64). Tiene que
-# quedar por DEBAJO de JARVIS_MAX_BODY_MB (256 default, main.py): el middleware
-# global corta el body entero antes si se supera.
+# Below JARVIS_MAX_BODY_MB (main.py), which cuts the whole request first.
 try:
-    MAX_VIDEO_BYTES = int(os.environ.get('JARVIS_MAX_VIDEO_MB', '200')) * 1024 * 1024
+    MAX_UPLOAD_BYTES = int(os.environ.get('JARVIS_MAX_VIDEO_MB', '200')) * 1024 * 1024
 except ValueError:
-    MAX_VIDEO_BYTES = 200 * 1024 * 1024
-
-
-class ImageUploadRequest(BaseModel):
-    image_base64: str
-    filename:     str = 'image.png'
-
-
-@router.post("/api/terminals/{terminal_id}/upload-image")
-async def subir_imagen_terminal(terminal_id: int, req: ImageUploadRequest):
-    """Guarda una imagen drageada en data/subidas/ y devuelve la ruta absoluta.
-    Útil para drag-drop sobre terminales: el browser no expone file.path,
-    así que el frontend manda la imagen como base64 y acá la materializamos en disco
-    para que Claude Code (o cualquier app) pueda leerla."""
-    # Cap de tamaño ANTES de decodificar: base64 ocupa ~4/3 de los bytes reales,
-    # así que validar la longitud del string evita materializar en RAM un body
-    # gigante. Mismo criterio que voice.py con MAX_AUDIO_BYTES (413 al pasarse).
-    if len(req.image_base64) > MAX_UPLOAD_BYTES * 4 // 3 + 16:
-        raise HTTPException(status_code=413, detail='Imagen demasiado grande')
-
-    try:
-        datos = base64.b64decode(req.image_base64)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f'Imagen base64 inválida: {e}')
-    if len(datos) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail='Imagen demasiado grande')
-    try:
-        with subidas.abrir(f't{terminal_id}_{req.filename or "image.png"}') as f:
-            f.write(datos)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f'Error guardando imagen: {e}')
-    return {'path': f.name}
+    MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 
 @router.post("/api/terminals/{terminal_id}/upload-media")
-async def subir_media_terminal(terminal_id: int, archivo: UploadFile = File(...)):
-    """Video (o imagen) drageado sobre una card → multipart streaming a disco.
-    Existe porque /upload-image viaja como base64-en-JSON con tope de 15 MB:
-    perfecto para el paste de screenshots, imposible para un video real. Acá el
-    archivo se escribe en chunks a data/subidas/ SIN materializarlo en
-    RAM ni inflarlo un 33% con base64; el tope es por tipo (video/* hasta
-    MAX_VIDEO_BYTES, el resto el de imagen). Devuelve la ruta absoluta que el
-    frontend pega en el pane."""
-    es_video = (archivo.content_type or '').lower().startswith('video/')
-    tope = MAX_VIDEO_BYTES if es_video else MAX_UPLOAD_BYTES
-    tipo = 'Video' if es_video else 'Imagen'
-
-    default = 'video.mp4' if es_video else 'image.png'
-    f = subidas.abrir(f't{terminal_id}_{archivo.filename or default}')
-    destino = f.name
-
+async def subir_archivo(terminal_id: int, archivo: UploadFile = File(...)):
+    """A file dropped or pasted on a terminal (0 = none yet) or in a chat → {path}, for the CLI to
+    read: the browser doesn't say where a file is. Written as it arrives, never whole in memory."""
     total = 0
-    try:
-        with f:
-            while True:
-                chunk = await archivo.read(1024 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > tope:
-                    raise HTTPException(
-                        status_code=413,
-                        detail=f'{tipo} demasiado grande (máx {tope // (1024 * 1024)} MB)',
-                    )
-                f.write(chunk)
-    except HTTPException:
-        # No dejar el parcial: un 413 repetido acumularía basura hasta el TTL.
-        try:
-            os.remove(destino)
-        except OSError:
-            pass
-        raise
-    except Exception as e:
-        try:
-            os.remove(destino)
-        except OSError:
-            pass
-        raise HTTPException(status_code=400, detail=f'Error guardando {tipo.lower()}: {e}')
-    return {'path': destino}
+    with subidas.abrir(f't{terminal_id}_{archivo.filename or "archivo"}') as f:
+        while total <= MAX_UPLOAD_BYTES and (trozo := await archivo.read(1024 * 1024)):
+            total += len(trozo)
+            await asyncio.to_thread(f.write, trozo)
+    if total > MAX_UPLOAD_BYTES:
+        os.remove(f.name)
+        mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+        raise HTTPException(413, L(f'El archivo es muy grande (hasta {mb} MB)', f'The file is too large (up to {mb} MB)'))
+    return {'path': f.name}
 
 
 # ── Títulos vivos: resumen corto de qué hace cada agente ─────────────────────

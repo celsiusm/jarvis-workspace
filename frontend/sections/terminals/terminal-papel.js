@@ -1,10 +1,10 @@
-// JARVIS — window.TerminalPapel: what goes in and out of a terminal through the clipboard, and
-// its right-click menu. How a paste is wrapped and what wins between text and image:
-// terminal-paste.js (pure).
+// JARVIS — window.TerminalPapel: what goes in and out of a terminal through the clipboard, the
+// files dropped on it, and its right-click menu. Pure part: terminal-paste.js.
 (function (global) {
   'use strict';
   const t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
   const aviso = (texto, tipo, ms) => global.toast?.(t(texto), tipo, ms, { asunto: 'portapapeles' });
+  const P = () => global.TerminalPaste;
   const _inst = (id) => global.terminalesXterm?.get(Number(id));
 
   // ── Out ──────────────────────────────────────────────────────────
@@ -42,46 +42,81 @@
   function pegar(id, texto) {
     const inst = _inst(id);
     if (!texto || !inst) return;
-    // Bracketed only if the program asked for it: without that, a password pasted in sudo
-    // arrived as «^[[200~…».
-    const envolver = inst.term._jvEnvolverPaste ? inst.term._jvEnvolverPaste() : true;
-    global.mandarEntrada(id, inst.ws, global.TerminalPaste.prepararPaste(texto, envolver));
+    const envolver = P().debeEnvolverPaste({ visto: inst.vioPaste, activo: inst.term.modes.bracketedPasteMode });
+    inst.escribir(P().prepararPaste(texto, envolver));
     inst.term.scrollToBottom();
   }
-  /** «Pegar» of the menu: the text there is, else the image, uploaded (its path is pasted). */
+  /** «Pegar» of the menu: the text there is, else the image (uploaded, and its path is pasted). */
   async function pegarDelPortapapeles(id) {
     try {
-      if (navigator.clipboard.read) {
-        for (const it of await navigator.clipboard.read()) {
-          if (it.types.includes('text/plain')) { pegar(id, await (await it.getType('text/plain')).text()); return; }
-          const img = it.types.find((x) => x.startsWith('image/'));
-          if (img) {
-            const nombre = global.TerminalPaste.nombreImagenPegada({ nombre: '', mime: img, ts: Date.now() });
-            pegar(id, await subir(await it.getType(img), id, nombre));
-            return;
-          }
-        }
-        return;
-      }
-      pegar(id, await navigator.clipboard.readText());
+      if (!navigator.clipboard.read) { pegar(id, await navigator.clipboard.readText()); return; }
+      const todo = await navigator.clipboard.read(), con = (x) => todo.find((it) => it.types.some((y) => y.startsWith(x)));
+      const texto = con('text/plain'), img = con('image/');
+      if (texto) pegar(id, await (await texto.getType('text/plain')).text());
+      else if (img) await pegarArchivos(id, [await img.getType(img.types.find((x) => x.startsWith('image/')))]);
     } catch (_) { aviso('El navegador no dejó leer el portapapeles: pegá con Ctrl+V', 'warning', 5000); }
   }
-  /** Uploads an image or a video and returns its path on disk, for the CLI to read: the
-   *  browser doesn't say where a file is. An image goes as JSON; a video, streamed. */
+  /** Uploads a file to this machine and returns its path, for the CLI to read: the browser
+   *  doesn't say where a file is. */
   async function subir(file, id, nombre) {
-    let r;
-    if (/^video\//i.test(file.type || '')) {
-      const fd = new FormData();
-      fd.append('archivo', file, nombre || file.name || 'video.mp4');
-      r = await fetch(`/api/terminals/${id}/upload-media`, { method: 'POST', body: fd });
-    } else {
-      const url = await new Promise((ok, mal) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = mal; l.readAsDataURL(file); });
-      r = await fetch(`/api/terminals/${id}/upload-image`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image_base64: url.split(',')[1], filename: nombre }) });
-    }
+    const fd = new FormData();
+    fd.append('archivo', file, nombre || P().nombrePegado({ nombre: file.name, mime: file.type, ts: Date.now() }));
+    const r = await fetch(`/api/terminals/${id}/upload-media`, { method: 'POST', body: fd });
     const d = await r.json().catch(() => null);
     if (!r.ok) throw new Error(typeof d?.detail === 'string' ? d.detail : `HTTP ${r.status}`);
     return d.path;
+  }
+  async function pegarArchivos(id, archivos, pegados) {
+    const inst = _inst(id);
+    try { pegar(id, P().rutasParaPegar(await Promise.all(archivos.map((f) => subir(f, id))), inst.tipoIa) + (archivos.length > 1 ? ' ' : '')); }
+    catch (e) {
+      const otra = pegados && P().siFalla(inst.tipoIa);
+      if (otra) inst.escribir(otra);
+      else global.toast?.(t('No se pudo subir: {m}').replace('{m}', () => e.message), 'error', 7000);
+    }
+  }
+
+  /** The listeners of one terminal. `on` = addEventListener that ends with it. */
+  function montar(inst, on) {
+    const { id, container, term } = inst;
+    // xterm keeps the paste mode, but not whether it was ever told: tmux doesn't say it on attach.
+    for (const final of ['h', 'l']) term.parser.registerCsiHandler({ prefix: '?', final }, (ps) => {
+      if (ps.some((p) => (Array.isArray(p) ? p[0] : p) === 2004)) inst.vioPaste = true;
+      return false;
+    });
+    on(container, 'paste', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const texto = e.clipboardData?.getData('text/plain'), plan = P().planDePaste({ texto, items: e.clipboardData?.items });
+      if (plan === 'texto') pegar(id, texto);
+      else if (plan === 'archivos') pegarArchivos(id, [...e.clipboardData.files], true);
+    }, { capture: true });
+    // Ctrl + right click keeps the browser's own menu.
+    on(container, 'contextmenu', (e) => { if (!e.ctrlKey) { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, id); } });
+
+    let cartel = null;
+    const quitar = () => { cartel?.remove(); cartel = null; };
+    const encima = (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      if (cartel) return;
+      cartel = document.createElement('div');
+      cartel.className = 'term-drop';
+      cartel.innerHTML = `<span>${global.icon('download', 16)}<b></b></span>`;
+      cartel.querySelector('b').textContent = t('Soltalo acá');
+      container.appendChild(cartel);
+    };
+    on(container, 'dragenter', encima);
+    on(container, 'dragover', encima);
+    // (xterm's own layers send dragleave when the file moves from one to another)
+    on(container, 'dragleave', (e) => { if (!container.contains(e.relatedTarget)) quitar(); });
+    on(container, 'drop', (e) => {
+      e.preventDefault();
+      quitar();
+      const archivos = [...(e.dataTransfer.files || [])];
+      if (archivos.length) pegarArchivos(id, archivos); else pegar(id, e.dataTransfer.getData('text/plain'));
+      global.JarvisTarjetas?.activar?.(id);
+    });
   }
 
   // ── Menu ─────────────────────────────────────────────────────────
@@ -114,7 +149,7 @@
     ]);
   }
 
-  global.TerminalPapel = { copiar, copioElPrograma, pegar, pegarDelPortapapeles, subir, limpiar, menu };
+  global.TerminalPapel = { montar, copiar, copioElPrograma, pegar, pegarDelPortapapeles, subir, limpiar, menu };
   global.JarvisTerminalMenu = { pantalla };
   /** Pastes at the prompt of a terminal WITHOUT sending it (the browser's «Mandar»). false = it
    *  isn't connected. */

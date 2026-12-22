@@ -166,23 +166,12 @@
 .term-buscar__n { flex: none; min-width: 54px; padding: 0 var(--sp-1); text-align: right; font: 400 var(--text-sm)/1 var(--font-ui); font-variant-numeric: tabular-nums; color: var(--muted); }
 .term-buscar.sin-nada .term-buscar__n { color: var(--err); }
 
-/* A file over a terminal: a hairline frame and what will happen. */
-.terminal-body.drag-over { box-shadow: inset 0 0 0 1px var(--accent-line); }
-.term-drop { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; padding: var(--sp-3);
-  background: color-mix(in srgb, var(--screen) 80%, transparent);
-  opacity: 0; visibility: hidden; pointer-events: none;
-  transition: opacity var(--dur-2) var(--ease-out), visibility var(--dur-2); }
-.terminal-body[data-drop] .term-drop { opacity: 1; visibility: visible; }
-.term-drop__box { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1_5);
-  max-width: min(84%, 240px); padding: var(--sp-4) var(--sp-5); text-align: center;
-  border-radius: var(--radius); background: var(--raised); box-shadow: var(--shadow-pop); }
-.term-drop__ico { color: var(--link); }
-.term-drop__ico .td-ic { width: 18px; height: 18px; display: none; }
-.terminal-body[data-drop="imagen"] .td-ic-img,
-.terminal-body[data-drop="video"] .td-ic-vid,
-.terminal-body[data-drop="archivo"] .td-ic-file { display: block; }
-.term-drop__tit { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
-.term-drop__hint { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
+/* A file (or text) over a terminal */
+.term-drop { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; pointer-events: none;
+  background: color-mix(in srgb, var(--screen) 70%, transparent); box-shadow: inset 0 0 0 2px var(--accent-line); }
+.term-drop > span { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-sm);
+  background: var(--raised); box-shadow: var(--shadow-pop); font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
+.term-drop b { font-weight: inherit; }
 
 /* ── The lines, wide enough to grab (placed by the engine) ─────── */
 .t-linea { position: absolute; z-index: 8; touch-action: none; }

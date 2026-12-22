@@ -214,7 +214,7 @@
    *  born with (terminal.js), so showing it needs no resize. */
   function medida() {
     const id = _real().foco, inst = id && terminales.get(Number(id));
-    return inst && inst._lastCols ? { cols: inst.term.cols, rows: inst.term.rows } : null;
+    return inst?.cols ? { cols: inst.term.cols, rows: inst.term.rows } : null;
   }
 
   function init(pid) {

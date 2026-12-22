@@ -280,10 +280,7 @@
     })();
   </script>
   <script src="/static/vendor/xterm/xterm.js"></script>
-  <script src="/static/vendor/xterm/xterm-addon-fit.js"></script>
-  <!-- Canvas renderer: with many terminals alive xterm's DOM one can't keep up. WebGL is
-       for diagnosis (?webgl=1, see terminal.js): only then it is downloaded. -->
-  <script>if (new URLSearchParams(location.search).has('webgl')) document.write('<script src="/static/vendor/xterm/xterm-addon-webgl.js"><\/script>');</script>
+  <!-- Canvas renderer: with many terminals alive xterm's DOM one can't keep up. -->
   <script src="/static/vendor/xterm/xterm-addon-canvas.js"></script>
   <script src="/static/vendor/xterm/xterm-addon-web-links.js"></script>
   <!-- unicode11: emoji are 2 columns wide, as in bash, tmux and glibc; with xterm's own
@@ -310,9 +307,11 @@
   <script src="/static/sections/terminals/terminal-nudge.js"></script>
   <script src="/static/sections/terminals/terminal-eco-local.js"></script>
   <script src="/static/sections/terminals/terminal-paste.js"></script>
-  <script src="/static/sections/terminals/terminal-drop.js"></script>
   <script src="/static/sections/terminals/terminal-links.js"></script>
   <script src="/static/sections/terminals/terminal-consultas.js"></script>
+  <script src="/static/sections/terminals/terminal-tema.js"></script>
+  <script src="/static/sections/terminals/terminal-raton.js"></script>
+  <script src="/static/sections/terminals/terminal-teclas.js"></script>
   <script src="/static/sections/terminals/terminal.js"></script>
   <script src="/static/sections/terminals/terminal-layout.js"></script>
   <script src="/static/sections/terminals/terminal-papel.js"></script>

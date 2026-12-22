@@ -242,6 +242,11 @@
     try {
       const vp = term && term._core && term._core.viewport;
       if (!vp) return;
+      // The canvas addon puts xterm's DOM renderer back as it goes: made for a terminal that is
+      // going away too, nobody would take its nodes off <body>.
+      const rs = _svc(term);
+      if (rs) { rs.setRenderer = () => {}; rs.handleResize = () => {}; }
+      if (term._core._createRenderer) term._core._createRenderer = () => null;
       const id = vp._refreshAnimationFrame;
       if (id != null) {
         const w = (term._core._coreBrowserService && term._core._coreBrowserService.window) || global;

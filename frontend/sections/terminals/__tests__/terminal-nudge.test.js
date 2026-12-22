@@ -69,14 +69,13 @@ function filas(n, conTexto) {
 
 // ── 7 · debeNudgear: TODOS los gates tienen que estar verdes ──
 {
-  const base = { alt: true, mouse: true, firma: true, yaNudgeado: false, msDesdeNudge: null };
+  const base = { alt: true, mouse: true, firma: true, msDesdeNudge: null };
   assert.strictEqual(N.debeNudgear(base), true);
   assert.strictEqual(N.debeNudgear({ ...base, alt: false }), false,
     'buffer normal: los shells refluyen solos, la rueda scrollearía al usuario');
   assert.strictEqual(N.debeNudgear({ ...base, mouse: false }), false,
     'app sin mouse-tracking: la rueda caería como flechas al TUI — jamás');
   assert.strictEqual(N.debeNudgear({ ...base, firma: false }), false, 'sin blanco no hay nada que curar');
-  assert.strictEqual(N.debeNudgear({ ...base, yaNudgeado: true }), false, 'one-shot por resize');
   assert.strictEqual(N.debeNudgear({ ...base, msDesdeNudge: 1000 }), false, 'cooldown global 3s');
   assert.strictEqual(N.debeNudgear({ ...base, msDesdeNudge: 4000 }), true, 'pasado el cooldown puede de nuevo');
 }

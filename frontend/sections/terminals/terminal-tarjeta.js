@@ -357,7 +357,8 @@
 
   function agregar(x) {
     const grid = document.getElementById('terminals-grid'), id = x.id;
-    if (!grid || x.segundo_plano || cardDe(id)) return;
+    // (the answer may arrive when the person is already in another project)
+    if (!grid || x.segundo_plano || cardDe(id) || (_pid != null && x.project_id != null && String(x.project_id) !== String(_pid))) return;
     const card = document.createElement('div');
     card.className = 'terminal-card tone-dark';
     card.id = `terminal-card-${id}`;

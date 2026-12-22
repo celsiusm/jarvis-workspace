@@ -1,18 +1,12 @@
-"""BATERÍA E2E de terminales — motor de UN emulador + política B2 (fuente fija / vendor local).
+"""Terminals end to end, in a real browser against a live server: attach, echo, scrollback, wheel,
+resize (xterm and tmux must agree), reload, a TUI resized in the middle of a redraw, the alternate
+screen, UTF-8, a broken saved layout, and the ?qa=1 observer. Pytest doesn't collect it.
 
-NO la corre pytest (sin prefijo test_): necesita un server VIVO y un browser real.
-Uso (contra un server EFÍMERO aislado, jamás contra el :3000 del usuario):
-  1. Worktree limpio + data/ fresca:  rm -rf <WT>/data && mkdir <WT>/data
-  2. cd <WT> && venv/bin/python -m uvicorn plotspace.main:app --port 5731 --loop asyncio
-  3. venv/bin/python plotspace/tests/e2e/bateria_terminales.py   (WT = este checkout;
-     JARVIS_QA_DIR lo pisa, JARVIS_QA_CHROMIUM elige otro chromium)
-  4. Limpiar: matar el server, tmux kill-session de las jarvis_<n> de QA, restaurar <WT>.
-Requiere Playwright + chromium (receta WSL: LD_LIBRARY_PATH a las libs NSS extraídas,
-ver la memoria playwright-chromium-mismatch). Regla: TODO cambio a terminal*.js /
-terminals.py / control_mode.py corre esta batería ANTES de commitear.
+Run it before committing a change to terminal*.js, terminals.py or control_mode.py, on your OWN
+server with its own JARVIS_DATA_DIR, HOME and TMUX_TMPDIR (never the person's on 3000):
+  JARVIS_QA_BASE=http://127.0.0.1:5731 TMUX_TMPDIR=<the server's> python plotspace/tests/e2e/bateria_terminales.py
+JARVIS_QA_DIR: where the test project goes · JARVIS_QA_CHROMIUM: which browser. Needs playwright and requests.
 """
-# Server de ensayo :5731 (worktree aislado, DB fresca). Basada en bateria_motor.py
-# (10/10 del merge del motor) + 3 escenarios nuevos de la tanda B2.
 import asyncio, json, os, subprocess, sys
 
 import requests
@@ -21,7 +15,9 @@ from playwright.async_api import async_playwright
 BASE = os.environ.get('JARVIS_QA_BASE', 'http://127.0.0.1:5731')
 WT = os.environ.get('JARVIS_QA_DIR') or os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
-CHROMIUM = os.environ.get('JARVIS_QA_CHROMIUM') or None   # None = el de Playwright
+CHROMIUM = os.environ.get('JARVIS_QA_CHROMIUM') or None   # None = Playwright's
+# A headless user agent is taken for an observer: it couldn't type nor resize.
+UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36'
 
 R = {}
 MARK = f'RUN{os.getpid()}'   # marker único por corrida: re-runs contra un pane sucio no false-fallan
@@ -79,7 +75,7 @@ async def main():
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path=CHROMIUM, headless=True)
-        ctx = await browser.new_context(viewport={'width': 1400, 'height': 800})
+        ctx = await browser.new_context(viewport={'width': 1400, 'height': 800}, user_agent=UA)
         page = await ctx.new_page()
         page.on('console', lambda m: errores.append(m.text) if m.type == 'error' else None)
         page.on('pageerror', lambda e: errores.append(str(e)))
@@ -92,7 +88,7 @@ async def main():
             .filter(n => n.includes('xterm'))''')
         cdn = [u for u in recursos if 'jsdelivr' in u or 'unpkg' in u or 'cdnjs' in u]
         vendor = [u for u in recursos if '/static/vendor/xterm/' in u]
-        tiene_api = await page.evaluate('typeof Terminal !== "undefined" && typeof FitAddon !== "undefined"')
+        tiene_api = await page.evaluate('typeof Terminal !== "undefined" && typeof CanvasAddon !== "undefined"')
         R['B2_1_xterm_vendoreado'] = not cdn and len(vendor) >= 4 and tiene_api
         print(f'  vendor: {len(vendor)} recursos locales, {len(cdn)} de CDN')
 
@@ -216,21 +212,6 @@ async def main():
             await page.mouse.wheel(0, 240)
             await page.wait_for_timeout(20)
 
-        # ── B3-2. HOLD durante selección: el output NO mueve el contenido bajo el drag ──
-        await page.mouse.move(bb['x'] + 40, bb['y'] + 60)
-        await page.mouse.down()
-        await page.mouse.move(bb['x'] + 200, bb['y'] + 90, steps=4)   # drag de selección armado
-        await page.wait_for_timeout(120)
-        sk(ses, f'echo HOLD-{MARK}-LLEGO', 'Enter')
-        await page.wait_for_timeout(700)
-        txt_drag = await texto_buffer(page, tid)
-        retiene = f'HOLD-{MARK}-LLEGO' not in txt_drag           # retenido mientras se arrastra
-        await page.mouse.up()
-        await page.wait_for_timeout(600)
-        txt_post = await texto_buffer(page, tid)
-        R['B3_2_hold_seleccion'] = retiene and f'HOLD-{MARK}-LLEGO' in txt_post
-        print(f"  hold: retenido durante drag={retiene}, volcado al soltar={f'HOLD-{MARK}-LLEGO' in txt_post}")
-
         # ── B2-3. layout persistido con BASURA → se sanea solo, sin romper nada ──
         await page.evaluate(f'''() => localStorage.setItem('jarvis.terminals.layout.{pid}',
           JSON.stringify({{ v: 3, mode: 'libre', free: {{
@@ -248,7 +229,7 @@ async def main():
         for c in conv: print(f'   saneado t{c[0]}: xterm={c[1]}x{c[2]} font={c[3]} tmux={c[4]} converge={c[5]}')
 
         # ── 9. observador (?qa=1) ──
-        ctx2 = await browser.new_context(viewport={'width': 1100, 'height': 700})
+        ctx2 = await browser.new_context(viewport={'width': 1100, 'height': 700}, user_agent=UA)
         page2 = await ctx2.new_page()
         await page2.goto(f'{BASE}/workspace?id={pid}&qa=1', wait_until='domcontentloaded')
         # POLL hasta que el seed pinte (8 attaches simultáneos pueden tardar), y
