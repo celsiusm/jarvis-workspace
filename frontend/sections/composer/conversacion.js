@@ -287,6 +287,7 @@
     }
     function _trabajo(b) {
       const abierto = abiertos.has(b.id), hay = b.items.length > 0, espera = b.vivo && act.fase === 'esperando';
+      if (espera && !hay) return vivo ? [ia({ md: vivo })] : [];             // the box below is asking
       const texto = espera ? t('Espera tu respuesta') : (b.vivo ? (act.texto || (vivo ? t('Escribiendo') : P.ahora(b.items, t))) : P.resumen(b.items, t));
       const linea = crearEl(`<${hay ? 'button type="button"' : 'div'} class="cnv-trabajo" ${hay ? `aria-expanded="${abierto}"` : ''} data-i18n-skip>${b.vivo && !espera ? '<span class="spinner"></span>' : (hay ? CHEV : '')}<span>${esc(texto)}</span><span class="cnv-ms"${b.vivo && !espera ? ' data-reloj' : ''}>${esc(espera ? '' : (b.vivo ? _corre() : P.tiempo(b.ms)))}</span></${hay ? 'button' : 'div'}>`);
       const out = b.vivo && vivo ? [ia({ md: vivo }), linea] : [linea];

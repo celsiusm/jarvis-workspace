@@ -486,6 +486,11 @@
       const a = e.target.closest('[data-q]')?.dataset.q;
       if (a === 'enlace') q.enlace.alHacer(); else if (a === 'atras') q.atras(); else if (a === 'cancelar') q.cancelar(); else if (a === 'listo') _listo();
     });
+    // One highlight: the mouse moves the same one the arrows do.
+    preg.addEventListener('mousemove', (e) => {
+      const b = e.target.closest('.cmp-q-op');
+      if (b && b !== document.activeElement && _ops().includes(document.activeElement)) b.focus({ preventScroll: true });
+    });
     preg.addEventListener('keydown', (e) => {
       if (!q || e.isComposing) return;
       const ahora = performance.now();
