@@ -236,6 +236,13 @@
   function hayDialogo() { return !!document.querySelector('.dialog-scrim:not([hidden])'); }
 
   /* ── Dialog (Promise) ─────────────────────────────────────────── */
+  /** Enter = the main action, except where Enter already means something: another button (on
+   *  «Cancelar» it cancels), a link, a text of several lines. PURE. */
+  function enterAcepta(donde, principal) {
+    if (!donde || !donde.closest) return true;
+    const b = donde.closest('button, a[href], summary, select');
+    return donde.tagName !== 'TEXTAREA' && (!b || b === principal);
+  }
   /**
    * const v = await dialogo({
    *   titulo: 'Renombrar', descripcion: 'Opcional', cuerpo: Node|null,
@@ -348,8 +355,7 @@
         if (scrims[scrims.length - 1] !== scrim) return;
         if (document.querySelector('.menu, .popover')) return;   // what it opened has the keys
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (cerrable) terminar(null); return; }
-        if (e.key === 'Enter' && primaria && !e.shiftKey && !e.isComposing
-            && !(e.target && e.target.tagName === 'TEXTAREA')) {
+        if (e.key === 'Enter' && primaria && !e.shiftKey && !e.isComposing && enterAcepta(e.target, primaria.btn)) {
           e.preventDefault(); e.stopPropagation(); aceptar(primaria.a); return;
         }
         if (e.key === 'Tab') {   // focus trap
@@ -727,5 +733,5 @@
   window.apiFetch = apiFetch;
   window.cliLogo = cliLogo;
   // The primitives namespace (shared/DESIGN.md): ui.menu / ui.popover / ui.dialogo…
-  window.ui = Object.assign(window.ui || {}, { esc, kbd, icon, toast, confirmar, pedirTexto, dialogo, hayDialogo, menu, popover, cliLogo });
+  window.ui = Object.assign(window.ui || {}, { esc, kbd, icon, toast, confirmar, pedirTexto, dialogo, hayDialogo, menu, popover, cliLogo, _pure: { enterAcepta } });
 })();
