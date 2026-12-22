@@ -57,7 +57,9 @@ class Corrida:
             return None
         monkeypatch.setattr(aw, '_ahora', lambda: self.t)
         monkeypatch.setattr(pane_capture, 'capturar', capturar)
+        self.tmux = '100'
         monkeypatch.setattr(aw, '_contexto', contexto)
+        monkeypatch.setattr(aw, '_servidor_tmux', lambda: self.tmux)
         monkeypatch.setattr(aw.broadcaster, 'broadcast', por_proyecto)
         monkeypatch.setattr(aw.broadcaster, 'broadcast_global', emitir)
         monkeypatch.setattr(aw.rotacion_cuentas, '_quizas_rotar', no_rotar)
@@ -285,3 +287,25 @@ def test_derivar_priorities():
     assert d(**{**base, 'fin': True, 'trabajando': True})[0] == 'trabajando'
     assert d(**{**base, 'trabajando': True, 'aviso': {'motivo': 'limite', 'detalle': ''}})[0] == 'error'
     assert d(**{**base, 'pregunta': {'pregunta': '¿Sigo?'}, 'murio': True}) == ('espera', '¿Sigo?')
+
+
+# ─── Gone ─────────────────────────────────────────────────────────────────────
+
+def test_exit_with_nobody_looking_closes_it_but_a_dead_tmux_does_not(corrida, monkeypatch):
+    cerradas = []
+
+    async def termino_sola(tid, razon=''):
+        cerradas.append(tid)
+    monkeypatch.setattr(aw.cierre, 'termino_sola', termino_sola)
+    monkeypatch.setattr(aw.liveness, '_reconcile_terminado', lambda: True)
+    c = corrida().ver(LISTO, 2)
+    c.fg, c.tmux = '', '200'                 # tmux died and another terminal started it again
+    c.ver('', 6)
+    assert cerradas == [], 'nobody closed it'
+    c.fg = 'claude'
+    c.ver(LISTO, 2)                          # opened again: its session is in the new one
+    c.fg = ''
+    c.ver('', 2)
+    assert cerradas == [], 'it takes a moment to be sure'
+    c.ver('', 1)
+    assert cerradas == [c.tid]

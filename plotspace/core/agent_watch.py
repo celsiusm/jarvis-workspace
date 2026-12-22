@@ -54,6 +54,7 @@ _ultimo_hook: dict = {}
 _turno: dict = {}           # tid → when the current turn started, if somebody told us
 _tecleo: dict = {}          # tid → {'ts', 'linea', 'comando'}
 _reabierta: dict = {}       # tid → when its CLI was asked to open again
+_servidor: dict = {}        # tid → the tmux server its screen was last read from
 
 
 def _ahora() -> float:
@@ -62,7 +63,7 @@ def _ahora() -> float:
 
 def reiniciar() -> None:
     for d in (_estados, _fin_pendiente, _ultimo_resize, _ultimo_keyword, _ultimo_hook, _turno, _tecleo,
-              _reabierta):
+              _reabierta, _servidor):
         d.clear()
 
 
@@ -516,17 +517,25 @@ def _purgar(vivas: set) -> None:
 
 
 def olvidar(tid: int) -> None:
-    for d in (_estados, _fin_pendiente, _ultimo_resize, _ultimo_keyword, _ultimo_hook, _turno, _tecleo, _reabierta):
+    for d in (_estados, _fin_pendiente, _ultimo_resize, _ultimo_keyword, _ultimo_hook, _turno, _tecleo, _reabierta, _servidor):
         d.pop(tid, None)
     rotacion_cuentas.olvidar(tid)
     estado_terminal.olvidar(tid)
 
 
+def _servidor_tmux():
+    from plotspace.core.terminal_backend import backend
+    return backend().servidor()
+
+
 async def _sin_pantalla(tid: int, comandos) -> None:
     """No screen to read: it keeps what it had. If its session is gone for good while the others
-    live, somebody left it with `exit` and no window was looking."""
+    live, somebody left it with `exit` and no window was looking. But if tmux is another one now,
+    it died and took them all: nobody closed anything, and it comes back when it is opened."""
     st = _estados.get(tid)
     if not st or comandos is None or comandos.get(tid) or not liveness._reconcile_terminado():
+        return
+    if _servidor.get(tid) != _servidor_tmux():
         return
     st['ausente'] = st.get('ausente', 0) + 1
     if st['ausente'] >= 3:
@@ -540,11 +549,13 @@ async def _ciclo():
         return
     textos = await asyncio.gather(*[_capture_pane(r['tid']) for r in rows])
     comandos, con_server = await _contexto(rows)
+    servidor = _servidor_tmux()
     for row, texto in zip(rows, textos):
         tid = row['tid']
         if not texto:
             await _sin_pantalla(tid, comandos)
             continue
+        _servidor[tid] = servidor
         await rotacion_cuentas._quizas_rotar(row, texto)
         await _avanzar(row, texto, comandos.get(tid) if comandos is not None else None, tid in con_server)
         await publicar(tid, row['pid'], row['tnombre'])

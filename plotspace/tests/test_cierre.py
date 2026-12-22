@@ -20,6 +20,9 @@ class Motor:
     def comandos_vivos(self, max_edad=0.0):
         return dict(self.vivas) if self.vivas else None      # no session left = no tmux server
 
+    def servidor(self):
+        return '1'
+
     def existe(self, tid):
         return self.nombre_sesion(tid) in self.vivas
 

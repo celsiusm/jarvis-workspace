@@ -65,6 +65,9 @@ def _env_sesion() -> dict:
     el del proceso que crea la sesión — sin `-e`, un tmux arrancado por otro
     proceso dejaba a Claude Code sin COLORTERM (todo gris) y sin estos ajustes."""
     env = {'COLORTERM': 'truecolor'}
+    # The hooks of an agent run inside its terminal: what the person set in .env has to get there.
+    if os.environ.get('JARVIS_GIT_GUARD'):
+        env['JARVIS_GIT_GUARD'] = os.environ['JARVIS_GIT_GUARD']
     # Prompt suggestions (ghost text) de Claude Code APAGADAS (pedido del usuario
     # 2026-07-02): el mensaje sugerido agranda el cuadro de input con texto que él
     # no puso. Var verificada contra el binario 2.1.198 + docs oficiales; solo

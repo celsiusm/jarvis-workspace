@@ -306,8 +306,8 @@ def test_capturar_devuelve_none_si_falla(monkeypatch):
 def test_titulos_vivos_mapea_sesion_a_titulo(monkeypatch):
     # El título del pane es lo que la card muestra como "qué está haciendo el
     # agente". Un título con tabs adentro no debe partir el parseo.
-    _fake(monkeypatch, default=(0, 'jarvis_1\t11\t100\tclaude\tescribiendo\ttests\n'
-                                    'jarvis_2\t12\t\tbash\tidle\nbasura\n'))
+    _fake(monkeypatch, default=(0, 'jarvis_1\t11\t100\tclaude\t77\tescribiendo\ttests\n'
+                                    'jarvis_2\t12\t\tbash\t77\tidle\nbasura\n'))
     titulos = TmuxBackend().titulos_vivos()
     assert titulos == {'jarvis_1': 'escribiendo\ttests', 'jarvis_2': 'idle'}
 
@@ -316,18 +316,19 @@ def test_una_foto_de_panes_da_titulo_comando_pid_y_actividad(monkeypatch):
     # UN solo `list-panes -a` para todo: antes títulos y comandos eran llamadas
     # aparte y el pid del pane no se sabía (la atribución de dev servers por
     # ancestría nunca encontraba la terminal).
-    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\tTrabajando\n'
-                                        'jarvis_2\t12\t1700000005\tbash\tvm\n'))
+    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\t77\tTrabajando\n'
+                                        'jarvis_2\t12\t1700000005\tbash\t77\tvm\n'))
     b = TmuxBackend()
     assert b.comandos_vivos() == {'jarvis_1': 'claude', 'jarvis_2': 'bash'}
     assert b.actividad_panes() == {'jarvis_1': 1700000000, 'jarvis_2': 1700000005}
     assert b.pid_de_terminal(2) == 12
     assert b.pid_de_terminal(9) is None
+    assert b.servidor() == '77'
     assert all(argv[:2] == ['tmux', 'list-panes'] for argv, _ in f.llamadas)
 
 
 def test_la_foto_cacheada_ahorra_forks_y_tmux_caido_es_none(monkeypatch):
-    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tbash\tvm\n'))
+    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tbash\t77\tvm\n'))
     b = TmuxBackend()
     b.actividad_panes(max_edad=5.0)
     b.actividad_panes(max_edad=5.0)
@@ -344,7 +345,7 @@ def test_titulos_y_comandos_reusan_la_foto_reciente(monkeypatch):
     # La UI pollea títulos (terminal-titles, /api/agentes) cada ~3 s POR
     # PESTAÑA: con una foto de < 1 s (la que agent_watch saca cada segundo) no
     # hace falta otro `list-panes`. Medido con 3 pestañas: 148 → ~60 forks/min.
-    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\tTrabajando\n'))
+    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\t77\tTrabajando\n'))
     b = TmuxBackend()
     b.actividad_panes(max_edad=0.9)
     assert b.titulos_vivos() == {'jarvis_1': 'Trabajando'}
@@ -360,7 +361,7 @@ def test_crear_y_matar_invalidan_la_foto(monkeypatch, tmp_path):
     # Tras crear o matar una sesión, la foto cacheada miente (le falta o le
     # sobra una): la próxima lectura tiene que ir a tmux.
     f = _fake(monkeypatch, {'has-session': (1, '')},
-              default=(0, 'jarvis_1\t11\t1700000000\tbash\tvm\n'))
+              default=(0, 'jarvis_1\t11\t1700000000\tbash\t77\tvm\n'))
     b = TmuxBackend()
     b.titulos_vivos()
     assert b._foto is not None

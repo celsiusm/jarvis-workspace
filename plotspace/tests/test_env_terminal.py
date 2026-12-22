@@ -36,6 +36,13 @@ def test_prompt_suggestions_escape_hatch(monkeypatch):
     assert 'CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION' not in env
 
 
+def test_the_git_guard_switch_reaches_the_terminal(monkeypatch):
+    monkeypatch.setenv('JARVIS_GIT_GUARD', 'off')
+    assert _env_sesion()['JARVIS_GIT_GUARD'] == 'off'
+    monkeypatch.delenv('JARVIS_GIT_GUARD')
+    assert 'JARVIS_GIT_GUARD' not in _env_sesion()
+
+
 def test_claude_fullscreen_por_default(monkeypatch):
     """Claude Code nace en FULLSCREEN (CLAUDE_CODE_NO_FLICKER=1, v2.1.89+):
     el transcript vive contenido en alt-screen y NADA cae al scrollback — mata

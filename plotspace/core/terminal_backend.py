@@ -173,6 +173,11 @@ class TerminalBackend(ABC):
         """
         return None
 
+    def servidor(self) -> Optional[str]:
+        """Which run of the engine the last photo came from (None = it doesn't say). Another one means
+        that every session of before is gone, not that somebody closed them."""
+        return None
+
     def pid_de_terminal(self, terminal_id: int) -> Optional[int]:
         """PID del proceso que corre en la terminal, o None si el motor no lo
         sabe.
@@ -248,10 +253,11 @@ class TmuxBackend(TerminalBackend):
     # `list-panes -a`: antes títulos y comandos eran llamadas aparte, el pid no
     # se sabía, y cada poller capturaba cada pantalla por tick aunque no cambiara.
     _FORMATO_PANES = ('#{session_name}\t#{pane_pid}\t#{window_activity}'
-                      '\t#{pane_current_command}\t#{pane_title}')
+                      '\t#{pane_current_command}\t#{pid}\t#{pane_title}')
 
     def __init__(self):
         self._foto = None                    # (monotonic, {sesión: {...}})
+        self._servidor = None                # pid of the tmux server of that photo
         self._lock_foto = threading.Lock()   # dos pollers a la vez → un solo fork
 
     def _foto_panes(self, max_edad: float = 0.0) -> Optional[Dict[str, dict]]:
@@ -271,10 +277,11 @@ class TmuxBackend(TerminalBackend):
                 return None
             salida: Dict[str, dict] = {}
             for linea in r.stdout.splitlines():
-                partes = linea.split('\t', 4)      # el título (último) puede traer tabs
-                if len(partes) < 5:
+                partes = linea.split('\t', 5)      # el título (último) puede traer tabs
+                if len(partes) < 6:
                     continue
-                sesion, pid, act, cmd, titulo = partes
+                sesion, pid, act, cmd, servidor, titulo = partes
+                self._servidor = servidor.strip()
                 salida.setdefault(sesion.strip(), {
                     'pid': int(pid) if pid.strip().isdigit() else None,
                     'actividad': int(act) if act.strip().isdigit() else None,
@@ -540,6 +547,9 @@ class TmuxBackend(TerminalBackend):
     def comandos_vivos(self, max_edad: float = EDAD_FOTO_LECTURAS) -> Optional[Dict[str, str]]:
         foto = self._foto_panes(max_edad)
         return None if foto is None else {s: v['comando'] for s, v in foto.items()}
+
+    def servidor(self) -> Optional[str]:
+        return self._servidor
 
     def titulos_vivos(self, max_edad: float = EDAD_FOTO_LECTURAS) -> Dict[str, str]:
         foto = self._foto_panes(max_edad)
