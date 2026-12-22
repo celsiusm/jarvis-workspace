@@ -101,10 +101,10 @@
 .agv-llama > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agv-llama b { font-weight: 500; color: var(--ob-accent-fg); }
 @container (min-width: 1100px) {
-  .agv[data-vista="pc"] .agv-cuerpo { grid-template: "tr pc" minmax(0, 1fr) "pie pc" auto / 380px minmax(0, 1fr); }
+  .agv[data-vista="pc"] .agv-cuerpo { grid-template: "tr pc" minmax(0, 1fr) "pie pc" auto / 400px minmax(0, 1fr); }
   .agv[data-vista="pc"] .agv-tr { display: block; }
   .agv[data-vista="pc"] .agv-pc { border-left: 1px solid var(--ob-line-1); }
-  .agv[data-vista="pc"] .agv-llama { display: none; }
+  .agv[data-vista="pc"] :is(.agv-llama, [data-a="devolver-control"]) { display: none; }      /* it is right there, on the screen's bar */
   .agv[data-vista="pc"] :is(.agv-tr-in, .agv-pie) { padding-left: var(--sp-4); padding-right: var(--sp-4); }
   .agv[data-vista="pc"] :is(.agv-b, .agv-card, .agv-ap, .agv-pasos, .agv-pasos-l.vivo, .agv-deleg) { max-width: 100%; }
 }

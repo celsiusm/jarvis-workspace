@@ -117,10 +117,10 @@
       const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/bots/${v.a.id}/pantalla`);
       ws.binaryType = 'arraybuffer';
       v.ws = ws;
-      let fatal = false;
-      ws.onmessage = async (e) => {
+      let fatal = false, cola = Promise.resolve();
+      ws.onmessage = (e) => {
         if (ws !== v.ws) return;
-        if (typeof e.data !== 'string') { await pintarCuadro(ws, e.data); return; }
+        if (typeof e.data !== 'string') { cola = cola.then(() => pintarCuadro(ws, e.data)); return; }      // in order: decoding is async
         let d; try { d = JSON.parse(e.data); } catch (_) { return; }
         if (d.t === 'control') { const antes = v.quien; v.quien = d.quien; v.esperando = !!d.esperando; if (antes !== d.quien) alCambiarControl(); }
         else if (d.t === 'estado') {

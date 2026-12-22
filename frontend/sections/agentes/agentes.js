@@ -325,6 +325,10 @@
           </div>
         </div>
       </div>`;
+    // Al lado de la computadora el chat aparece y desaparece con el ancho: vuelve por el final.
+    const tr = $('#agv-tr', el);
+    let habia = false;
+    new ResizeObserver(() => { const hay = tr.clientHeight > 0; if (hay && !habia) tr.scrollTop = tr.scrollHeight; habia = hay; }).observe(tr);
     const ta = $('#agv-ta', el);
     ta.value = S.borradores[a.id] || '';
     _autoAlto(ta);
