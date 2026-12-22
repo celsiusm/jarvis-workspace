@@ -160,7 +160,8 @@
   cargar.precargar = (nombres) => {
     const ociosa = root.requestIdleCallback || ((f) => setTimeout(f, 200));
     ociosa(() => {
-      for (const n of nombres || Object.keys(registro())) {
+      // (not the dictionary: it only comes if the language changes)
+      for (const n of nombres || Object.keys(registro()).filter((x) => x !== 'ingles')) {
         if (_grupos.has(n)) continue;
         for (const url of planear(registro(), n)) {
           if (_urls.has(url) || document.querySelector(`link[rel="prefetch"][href="${url}"]`)) continue;
