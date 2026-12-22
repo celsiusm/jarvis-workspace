@@ -34,7 +34,6 @@
 .jw-donde-t { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jw-rama { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); }
 .jw-rama--texto { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
-.jw-rama:not(:empty)::before { content: "/"; margin-right: var(--sp-1_5); }
 
 /* Search: a field in the middle; what it finds opens under it (Ctrl+K). */
 .jw-buscar { display: flex; align-items: center; gap: var(--sp-2); width: min(360px, 28vw); height: 26px; padding: 0 var(--sp-2);

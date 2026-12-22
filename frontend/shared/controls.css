@@ -471,10 +471,11 @@ button.row { width: 100%; }
 /* ── 11 · Toast (shared/ui.js toast()) ──────────────────────────── */
 #ob-toasts {
   position: fixed;
-  right: 16px; bottom: 16px;
+  left: 50%; top: calc(var(--h-bar) + var(--h-head) + 8px);     /* over the middle region: ui.js sets left */
+  transform: translateX(-50%);
   z-index: var(--z-toast);
-  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
-  width: min(360px, calc(var(--jw-vw, 100vw) - 32px));
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: min(420px, calc(var(--jw-vw, 100vw) - 32px));
   pointer-events: none;
 }
 .ob-toast {

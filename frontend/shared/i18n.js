@@ -121,18 +121,23 @@
     return actual;
   }
 
+  // PURE: the language of the interface: the one the person chose or, until then, the first
+  // of the browser's that Jarvis speaks.
+  function idiomaInicial(guardado, navegador) {
+    if (guardado === 'en' || guardado === 'es') return guardado;
+    for (var i = 0; i < (navegador || []).length; i++) {
+      var l = String(navegador[i] || '').slice(0, 2).toLowerCase();
+      if (l === 'es' || l === 'en') return l;
+    }
+    return 'en';
+  }
+
   // ── Motor DOM (solo navegador) ───────────────────────────────────────────
   if (typeof document !== 'undefined') {
     var _lang = (function () {
       var v = null;
-      try { v = localStorage.getItem('jarvis.lang'); } catch (e) {}
-      if (v === 'en' || v === 'es') return v;
-      // Sin preferencia guardada: INGLÉS por defecto — el idioma main del
-      // producto es el inglés (la mayoría de los usuarios vienen en inglés).
-      // Si el sistema es español no tuvimos hasta hoy forma de distinguir
-      // "usuario nuevo hispano" y esto ya se definió así. El selector de
-      // ⚙→Apariencia persiste la elección y desde entonces manda él.
-      return 'en';
+      try { v = localStorage.getItem('jarvis.lang'); } catch (e) { /* no storage */ }
+      return idiomaInicial(v, navigator.languages || [navigator.language]);
     })();
     var _pats = null;          // plantillas compiladas (null = recompilar)
     var _cache = new Map();    // frase -> traducción|null (se vacía al agregar)
@@ -287,7 +292,7 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
 
     var api = {
-      _pure: { traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, originalHeredado: originalHeredado, compilarPlantillas: compilarPlantillas },
+      _pure: { idiomaInicial: idiomaInicial, traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, originalHeredado: originalHeredado, compilarPlantillas: compilarPlantillas },
       t: t, setLang: setLang, aplicar: aplicar,
       lang: function () { return _lang; },
       DICT: DICT,
@@ -304,7 +309,7 @@
 
   // ── Export para Node (tests de la lógica pura) ─────────────────────────────
   return {
-    _pure: { traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, originalHeredado: originalHeredado, compilarPlantillas: compilarPlantillas },
+    _pure: { idiomaInicial: idiomaInicial, traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, originalHeredado: originalHeredado, compilarPlantillas: compilarPlantillas },
     DICT: DICT,
   };
 }));

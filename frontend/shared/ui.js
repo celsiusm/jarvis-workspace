@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    JARVIS — Shared UI helpers (styles: shared/controls.css · guide: DESIGN.md)
    icon()        → 1.5px stroke SVG (never emojis as icons)
-   toast()       → bottom-right notification (replaces alert())
+   toast()       → a notice over the middle region (replaces alert())
    confirmar()   → Promise<bool> dialog (replaces confirm())
    pedirTexto()  → Promise<string|null> dialog (replaces prompt())
    dialogo()     → generic dialog: title, description, body, actions
@@ -140,18 +140,29 @@
     return cont;
   }
 
+  // At the top of the middle region (the terminals, an agent's chat, Ajustes): away from the
+  // panel's buttons, and from the bottom of a terminal, where its prompt and its questions are.
+  function _ubicarToasts(cont) {
+    const m = ['.pag-hoja', '#jw-agente-main', '.panel-terminales'].map((q) => document.querySelector(q)).find((n) => n && n.offsetWidth);
+    const r = m && m.getBoundingClientRect(), z = _zoom();
+    cont.style.left = r ? `${(r.left + r.width / 2) / z}px` : '50%';
+    cont.style.maxWidth = r ? `${r.width / z - 24}px` : '';
+  }
+
   /**
    * toast('Proyecto creado', 'success')
    * tipos: 'info' (default) | 'success' | 'error' | 'warning' (alias 'ok' / 'warn')
-   * opts.accion = { texto, alHacer } → a ghost button (e.g. "Deshacer").
-   * Bottom-right, max 3 stacked, auto-dismiss 4 s (8 s with an action),
-   * paused while hovered. No colored border, no progress bar.
+   * opts.accion = { texto, alHacer } → a button in it (e.g. «Deshacer»).
+   * opts.asunto = what it is about: only the last one of each subject is on screen
+   *   (without it, the same text twice is the same subject).
+   * Auto-dismiss 4 s (8 s with an action), paused while the mouse is on it; 3 at most.
    */
   function toast(mensaje, tipo = 'info', duracion, opts = {}) {
     tipo = ({ ok: 'success', warn: 'warning' })[tipo] || tipo;
     const conAccion = !!(opts && opts.accion && typeof opts.accion.alHacer === 'function');
     if (duracion == null) duracion = conAccion ? 8000 : 4000;
     const cont = _contenedorToasts();
+    _ubicarToasts(cont);
     const el = document.createElement('div');
     el.className = `ob-toast ${tipo}`;
     el.setAttribute('role', tipo === 'error' ? 'alert' : 'status');
@@ -193,14 +204,9 @@
     el.addEventListener('pointerleave', () => { if (!cerrado) { restante = Math.max(restante, 1500); programar(); } });
     el.addEventListener('click', cerrar);
 
-    // The same notice again (a retried chat error, a repeated limit warning)
-    // replaces the live one instead of stacking a copy.
-    // (Compared on the text as passed: the i18n engine may translate the node.)
-    el.dataset.msg = String(mensaje);
-    for (const viejo of Array.from(cont.children)) {
-      if (!viejo.classList.contains('saliendo') && viejo.classList.contains(tipo)
-          && viejo.dataset.msg === el.dataset.msg) viejo.remove();
-    }
+    // (compared as passed: the translator may change the text on screen)
+    el.dataset.asunto = (opts && opts.asunto) || `${tipo} ${mensaje}`;
+    for (const viejo of Array.from(cont.children)) if (viejo.dataset.asunto === el.dataset.asunto) viejo.remove();
     cont.appendChild(el);
     // Max 3: the oldest goes.
     const vivos = Array.from(cont.children).filter((n) => !n.classList.contains('saliendo'));

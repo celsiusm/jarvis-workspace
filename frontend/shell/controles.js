@@ -1,21 +1,15 @@
 'use strict';
-// ─── Atajos configurables: la tecla de voz y «Nueva terminal rápida» ─────────
-// window.JarvisControls: qué tecla (o botón del mouse) tiene cada uno, cómo se
-// lee, y la captura de «Cambiar» en Configuración → Voz / Teclado. Acá también
-// se frenan los botones atrás/adelante del mouse (el navegador se iría de la
-// página). Quien USA los atajos: shell/voz.js y shell/workspace.js.
+// JARVIS — window.JarvisControls: the two shortcuts a person can change, the voice key and
+// «Nueva terminal»: which key (or mouse button) each has, how it reads, and the capture of
+// «Cambiar» in Ajustes. It also stops the back/forward buttons of the mouse, which would
+// leave the page. Used by shell/voz.js and shell/teclas.js.
 //
 // Binding (localStorage `jarvis.control.<id>`): { type: 'key', value: e.code } |
-// { type: 'mouse', value: e.button } | null (sin atajo). e.code = robusto al
-// layout del teclado.
+// { type: 'mouse', value: e.button } | null (no shortcut). e.code doesn't depend on the layout.
 //
-// Captura — regla: el binding se toma APRETANDO DONDE SEA, también encima del
-// propio botón de reasignar (antes se ignoraba todo mousedown que cayera sobre
-// él, así que para asignar Mouse·adelante había que salirse del botón — no era
-// descubrible). La única excepción es el click IZQUIERDO sobre la UI de la
-// captura (reasignar, reset, cerrar): ese click es la UI operándose a sí misma —
-// notablemente el segundo click de un doble-click, que si no dejaba la tecla de
-// voz en "click izquierdo" y con eso el workspace inusable.
+// Capturing takes whatever is pressed ANYWHERE, also over the button that started it. The
+// one exception is a LEFT click on the capture's own controls: that is the person operating
+// them (the second click of a double click would leave the voice key on «left click»).
 
 (function (root) {
 
@@ -44,9 +38,8 @@
 
   // ── Keys ─────────────────────────────────────────────────────────────────
   const _MODIFICADOR = /^(?:(?:Control|Shift|Alt|Meta|OS)(?:Left|Right)|AltGraph)$/;
-  // Ctrl + these is already something: the workspace's fixed shortcuts (keep in
-  // sync with _ATAJOS_FIJOS in sections/settings/settings.js) and the editing /
-  // browser ones every field and terminal needs.
+  // Ctrl + these is already something: a shortcut of the app (shell/teclas.js), or what
+  // every field, shell and browser uses.
   const _CTRL_OCUPADO = {
     KeyB: 'Ctrl B', KeyT: 'Ctrl T', KeyK: 'Ctrl K', Period: 'Ctrl .', Comma: 'Ctrl ,',
     KeyP: 'Ctrl P', KeyJ: 'Ctrl J', KeyE: 'Ctrl E',
