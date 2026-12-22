@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from plotspace.core import auth as jarvis_auth
-from plotspace.core.conversacion import envio, lectores, pendientes, sala, seguidor, vinculo
+from plotspace.core.conversacion import comandos, envio, lectores, pendientes, sala, seguidor, vinculo
 from plotspace.core.idioma_ui import L
 
 router = APIRouter()
@@ -83,6 +83,13 @@ async def paso_entero(terminal_id: int, ref: str):
     if fila is None:
         raise HTTPException(404, L('Ese paso ya no está', 'That step is gone'))
     return lectores.detalle(cli, fila)
+
+
+@router.get('/api/terminals/{terminal_id}/conversacion/comandos')
+async def lista_de_comandos(terminal_id: int):
+    """The «/» commands of that CLI: its own, the project's and the person's."""
+    f = await _terminal(terminal_id)
+    return {'comandos': await asyncio.to_thread(comandos.listar, f['cli'], f['ruta_proyecto'])}
 
 
 # ─── What the person does ────────────────────────────────────────────────────
