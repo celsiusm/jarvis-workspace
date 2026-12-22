@@ -280,6 +280,7 @@
     const a = S.det, ap = a && (a.aprobaciones || [])[0];
     if (!S.caja || (ap ? ap.id : null) === S.pregunta) return;
     S.pregunta = ap ? ap.id : null;
+    $('.agv', S.main)?.toggleAttribute('data-pide', !!ap);
     if (!ap) { S.caja.preguntar(null); return; }
     S.caja.preguntar({ ...P.pregunta(ap, Date.now(), t), enlace: { texto: t('Parar'), alHacer: _parar },
       responder: (valor, texto) => _api(`/api/bots/${a.id}/aprobaciones/${ap.id}`, { method: 'POST',
@@ -449,9 +450,12 @@
   let _debLista = null;
   function _listaPronto() { clearTimeout(_debLista); _debLista = setTimeout(refrescarLista, 250); }
   const _viendo = (id) => S.abierto && S.sel === Number(id) && _enAgente() && document.visibilityState !== 'hidden';
-  function _avisar(id, texto, tipo, dur) {
+  // While you aren't looking at it: a sound, the tab's title and the system's notice. On screen its
+  // row already says it.
+  function _avisar(id, frase, cuerpo, tono) {
     const a = _ag(id);
-    if (a && !_viendo(id)) _toast(`${a.nombre}: ${texto}`, tipo || 'info', dur || 6000, { accion: { texto: t('Ver'), alHacer: () => _irA(id) } });
+    if (!a || _viendo(id)) return;
+    global.JarvisNotify?.avisar?.({ titulo: fill(t(frase), { n: a.nombre }), cuerpo: cuerpo || '', clave: `agente${a.id}`, tono: tono || 'espera', alHacer: () => _irA(a.id) });
   }
   function _reemplazar(det, m) {
     const ms = det.mensajes || (det.mensajes = []);
@@ -482,8 +486,9 @@
           _reemplazar(det, m);
           if (chat) { CH().pintar(m.rol === 'yo'); if (m.rol !== 'yo' && m.rol !== 'rutina') { if (fila) fila.no_leidos = 1; _marcarLeido(id); } }
         }
-        if (m.rol === 'agente' || (m.rol === 'aviso' && me.tipo === 'delegacion')) {
-          _avisar(id, me.error || P.plano(m.texto) || t('terminó'), m.estado === 'error' ? 'warning' : 'info');
+        if (m.rol === 'agente' && m.estado !== 'parado') {
+          const mal = m.estado === 'error';
+          _avisar(id, mal ? '{n} tuvo un error' : '{n} terminó', me.error || P.plano(m.texto), mal ? 'espera' : 'fin');
         }
         _listaPronto();
         break;
@@ -495,7 +500,7 @@
         for (const a of [fila, det]) if (a) a.necesita = (a.necesita | 0) + 1;
         if (det) _pintarEstado();
         _avisarShell('necesita', id);
-        _avisar(id, d.texto || t('Acción necesaria'), 'warning', 10000);
+        _avisar(id, '{n} te espera', d.texto || t('Acción necesaria'));
         break;
       case 'agente_accion_resuelta':
         for (const a of [fila, det]) if (a) a.necesita = Math.max(0, (a.necesita | 0) - 1);
@@ -512,7 +517,7 @@
         if (det && d.estado === 'trabajando' && det.estado_vivo !== 'trabajando') det._desde = Date.now() / 1000;
         for (const a of [fila, det]) if (a) { a.estado_vivo = d.estado; a.espera_control = d.control || null; }
         if (det) { if (chat) CH().vivo(); _pintarEstado(); }
-        if (d.control && d.control !== antes) _avisar(id, P.esperaControl(d.control, t), 'warning', 10000);
+        if (d.control && d.control !== antes) _avisar(id, '{n} te espera', P.esperaControl(d.control, t));
         _listaPronto();
         break;
       }
@@ -520,7 +525,7 @@
         for (const a of [fila, det]) if (a) P.nuevaAprobacion(a, d.aprobacion);
         if (det) { if (chat) CH().vivo(); _pintarEstado(); }
         _avisarShell('necesita', id);
-        _avisar(id, P.quiere(d.aprobacion, t), 'warning', 10000);
+        _avisar(id, '{n} te espera', P.quiere(d.aprobacion, t));
         _listaPronto();
         break;
       case 'agente_aprobacion_fin':
@@ -560,22 +565,13 @@
         break;
       case 'agente_vigilancia':
         if (d.accion !== 'avisar') break;
-        _avisar(id, d.tipo === 'pagina' ? fill(t('Cambió la página de «{x}»'), { x: d.rutina || '' })
-          : (d.n | 0) === 1 ? t('1 correo nuevo') : fill(t('{n} correos nuevos'), { n: d.n | 0 }), 'info', 8000);
-        _sonar();
+        _avisar(id, '{n} encontró algo', d.tipo === 'pagina' ? fill(t('Cambió la página de «{x}»'), { x: d.rutina || '' })
+          : (d.n | 0) === 1 ? t('1 correo nuevo') : fill(t('{n} correos nuevos'), { n: d.n | 0 }), 'fin');
         break;
       case 'agentes_lista': _listaPronto(); break;
       default: break;
     }
     return true;
-  }
-
-  // The sound of a watch that found something (Settings → Avisos decides if it plays).
-  function _sonar() {
-    const so = global.JarvisSonido;
-    if (!so?.probar || (so.get && !so.get())) return;
-    if (global.JarvisSonidoFin?.plan && !global.JarvisSonidoFin.plan('VIGILANCIA', {})) return;
-    try { so.probar('VIGILANCIA'); } catch (_) {}
   }
 
   function init() {

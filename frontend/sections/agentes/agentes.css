@@ -20,36 +20,37 @@
 .agv-cuerpo { flex: 1 1 auto; min-height: 0; display: grid; grid-template: "tr" minmax(0, 1fr) "pie" auto / minmax(0, 1fr); }
 .agv-tr { grid-area: tr; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .agv-pc { grid-area: pc; display: none; min-width: 0; min-height: 0; }
-.agv-pie { grid-area: pie; width: 100%; max-width: 784px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-2); }
+.agv-pie { grid-area: pie; width: 100%; max-width: 768px; margin: 0 auto; padding: 0 var(--sp-4) var(--sp-2); }
 .agv[data-vista="pc"] .agv-pc { display: flex; }
 .agv[data-vista="pc"] .agv-cuerpo { grid-template: "pc" minmax(0, 1fr) "tr" minmax(72px, 22%) "pie" auto / minmax(0, 1fr); }
 .agv[data-vista="pc"] .agv-tr { border-top: 1px solid var(--line); }
+.agv[data-vista="pc"] .cnv-col { min-height: 0; padding: var(--sp-3) var(--sp-4); }
+/* While it asks something, the room is for its screen and the question. */
+@container (max-width: 999.9px) {
+  .agv[data-vista="pc"][data-pide] .agv-tr { display: none; }
+  .agv[data-vista="pc"][data-pide] .agv-cuerpo { grid-template: "pc" minmax(0, 1fr) "pie" auto / minmax(0, 1fr); }
+  .agv[data-vista="pc"][data-pide] .agv-pie { padding-top: var(--sp-2); }
+}
 @container (min-width: 1000px) {
   .agv[data-vista="pc"] .agv-cuerpo { grid-template: "tr pc" minmax(0, 1fr) "pie pc" auto / 360px minmax(0, 1fr); }
   .agv[data-vista="pc"] .agv-tr { border-top: 0; }
   .agv[data-vista="pc"] .agv-pc { border-left: 1px solid var(--line); }
   .agv[data-vista="pc"] .agv-pie { padding: 0 var(--sp-3) var(--sp-2); }
 }
-@container (max-width: 560px) { .agv-pie { padding: 0 var(--sp-3) var(--sp-2); } }
 
 /* What an agent's conversation has besides the shared pieces */
-.agv-hora { align-self: center; color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); font-variant-numeric: tabular-nums; }
-.cnv-persona > small { display: block; color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
-.agv-recibo { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
-.agv-recibo:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
-.agv-paso-d { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.agv-paso-e { flex: none; margin-left: auto; color: var(--muted); font-size: var(--text-sm); }
-.agv-paso-e.err { color: var(--err); }
-.agv-paso > summary { list-style: none; cursor: default; }
-.agv-paso > summary::-webkit-details-marker { display: none; }
-.agv-paso > summary:hover { color: var(--text); }
-:is(.agv-paso, .agv-det) > pre { max-height: 240px; margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-radius: var(--radius-sm); background: var(--hover); color: var(--text);
-  font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.agv-det { color: var(--muted); font-size: var(--text-sm); }
+.agv .cnv { flex: none; }
+.agv-linea { display: flex; align-items: flex-start; gap: var(--sp-1_5); white-space: normal; }
+.agv-linea > svg { flex: none; margin-top: 2px; }
+.agv-linea > span { min-width: 0; }
+.agv-linea--wait { align-items: center; color: var(--wait); }
+.agv-linea--wait > .btn { color: var(--text); }
+.agv-salida { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agv-det { margin-top: var(--sp-1); color: var(--muted); font-size: var(--text-sm); }
 .agv-det > summary { width: fit-content; cursor: default; }
-.agv-seg { flex: none; font-variant-numeric: tabular-nums; }
-.agv-vivo, .agv-vivo > .agv-ahora { display: flex; flex-direction: column; gap: var(--sp-3); }
-.agv-vivo:empty { display: none; }
+.agv-det > pre { margin: var(--sp-1) 0 0; font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agv-vivo, .agv-ahora { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.agv-ahora { gap: var(--sp-1); }
 .agv-destello { animation: agv-destello 1.2s var(--ease-out) 1; }
 @keyframes agv-destello { from { background-color: var(--accent-bg-strong); } }
 

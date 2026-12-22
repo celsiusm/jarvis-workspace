@@ -204,22 +204,24 @@
     const ini = Math.min(...lista.map((p) => p.inicio || 0));
     const fin = Math.max(...lista.map((p) => p.fin || p.inicio || 0));
     const fallos = lista.filter((p) => p.estado === 'error').length;
-    return { n, texto: fraseDePasos(lista, t), dura: dur(fin - ini), fallos,
-      fallosTxt: fallos ? (fallos === 1 ? t('algo falló') : fill(t('{n} cosas fallaron'), { n: fallos })) : '' };
+    const negados = lista.filter((p) => p.estado === 'denegado').length;       // it didn't do those
+    const hizo = fraseDePasos(lista.filter((p) => p.estado !== 'denegado'), t);
+    return { n, texto: hizo || t('Quiso hacer algo y no lo permitiste'), dura: fin - ini >= 5 ? dur(fin - ini) : '',
+      fallosTxt: [fallos === 1 ? t('algo falló') : fallos ? fill(t('{n} cosas fallaron'), { n: fallos }) : '', negados && hizo ? t('algo no lo permitiste') : ''].filter(Boolean).join(' · ') };
   }
 
   // ── Its computer ─────────────────────────────────────────────────
-  // What is going on there, in words. `trabaja`: it is using it now.
+  // What is going on there, in words. `espera`: it waits for the person to hand it back.
   function fraseCompu(a, v, t) {
     t = t || ident;
     const x = (a && a.nombre) || '';
     const s = v || {};
     if (s.quien === 'persona') {
-      return { trabaja: false, espera: !!s.esperando, texto: fill(s.esperando ? t('La manejás vos · {x} espera que se la devuelvas') : t('La manejás vos'), { x }) };
+      return { espera: !!s.esperando, texto: fill(s.esperando ? t('La manejás vos · {x} espera que se la devuelvas') : t('La manejás vos'), { x }) };
     }
     const turno = a && a.turno;
-    if (!turno && (!a || a.estado_vivo !== 'trabajando')) return { trabaja: false, texto: fill(t('{x} no la está usando'), { x }) };
-    if (a.estado_vivo === 'esperando') return { trabaja: false, espera: true, texto: fill(t('{x} te está esperando'), { x }) };
+    if (!turno && (!a || a.estado_vivo !== 'trabajando')) return { texto: fill(t('{x} no la está usando'), { x }) };
+    if (a.estado_vivo === 'esperando') return { texto: '' };        // the header and the question already say it
     const ps = ((turno && turno.pasos) || []).filter((p) => p.tipo !== 'plan');
     const p = ps[ps.length - 1];
     const h = (p && p.herramienta) || '';
@@ -233,7 +235,7 @@
       else que = sitio ? t('{x} está mirando {s}') : '';
     } else if (h === 'escritorio_abrir_app') que = t('{x} está abriendo un programa');
     else if (/^escritorio_/.test(h)) que = t('{x} está usando su pantalla');
-    return { trabaja: true, texto: fill(que || t('{x} está trabajando'), { x, s: sitio }) };
+    return { texto: fill(que || t('{x} está trabajando'), { x, s: sitio }) };
   }
 
   // Where the pointer falls on the agent's screen: a plain proportion, so it holds at any size,
@@ -289,15 +291,13 @@
   }
 
   // ── The conversation ─────────────────────────────────────────────
-  function separador(v, ahora, t) {
-    t = t || ident;
-    const d = new Date(v), h = new Date(ahora || Date.now());
-    const dosD = (n) => String(n).padStart(2, '0');
-    const hm = `${dosD(d.getHours())}:${dosD(d.getMinutes())}`;
-    if (d.toDateString() === h.toDateString()) return t('Hoy {h}').replace('{h}', hm);
-    const ayer = new Date(h); ayer.setDate(h.getDate() - 1);
-    if (d.toDateString() === ayer.toDateString()) return t('Ayer {h}').replace('{h}', hm);
-    return `${dosD(d.getDate())}/${dosD(d.getMonth() + 1)} ${hm}`;
+  // The day, when it changes: the hour is on each message.
+  function dia(v, ahora, t) {
+    const d = new Date(v), h = new Date(ahora || Date.now()), ayer = new Date(h);
+    ayer.setDate(h.getDate() - 1);
+    if (d.toDateString() === h.toDateString()) return t('Hoy');
+    if (d.toDateString() === ayer.toDateString()) return t('Ayer');
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}${d.getFullYear() === h.getFullYear() ? '' : `/${d.getFullYear()}`}`;
   }
 
   // Notices from the server with their own look (meta.tipo).
@@ -316,60 +316,50 @@
       .map((x) => x.m);
   }
 
-  // Messages → what the chat paints, in order. A message with steps is one line with what it did
-  // and then its text. A time appears after more than an hour of silence.
   function _aviso(m, t) {
     const me = m.meta || {}, error = m.estado === 'error';
     return { tipo: 'aviso', texto: me.error || m.texto || (error ? t('Se cortó.') : ''), error, codigo: me.codigo || '',
       detalle: me.detalle || '', key: `a${m.id}` };
   }
+  // Messages → what the chat paints, in order. A message with steps is one line with what it did
+  // and then its text. `opts.ocultar` = ids still in the queue.
   function items(mensajes, ahora, t, opts) {
     t = t || ident;
     const out = [];
-    let ultimoTs = NaN, ultimoRol = null, ultimoV = NaN;
+    let antes = new Date(ahora || Date.now()).toDateString();
     for (const m of ordenar(mensajes, opts && opts.ocultar)) {
-      const v = ms(m.ts);
-      if (!Number.isNaN(v) && (Number.isNaN(ultimoTs) || v - ultimoTs > 60 * 60 * 1000)) {
-        out.push({ tipo: 'hora', texto: separador(v, ahora, t), key: `h${m.id}` });
-        ultimoRol = null;
-      }
-      if (!Number.isNaN(v)) ultimoTs = v;
-      const meta = m.meta || {};
-      if (m.rol === 'rutina') {
-        out.push({ tipo: 'rutina', sub: meta.tipo || 'corrida', meta, texto: m.texto || '', ts: m.ts, id: m.id, key: `m${m.id}` });
-        ultimoRol = null;
-        continue;
-      }
-      if (m.rol === 'aviso') {
-        if (meta.tipo === 'pedido') out.push({ tipo: 'pedido-hecho', a: meta.a, a_id: meta.a_id, texto: meta.texto || '', key: `m${m.id}` });
-        else if (TARJETAS.has(meta.tipo)) out.push({ tipo: 'tarjeta', sub: meta.tipo, meta, texto: m.texto || '', ts: m.ts, id: m.id, key: `m${m.id}` });
+      const v = ms(m.ts), meta = m.meta || {}, key = `m${m.id}`;
+      const hoy = Number.isNaN(v) ? antes : new Date(v).toDateString();
+      if (hoy !== antes) out.push({ tipo: 'dia', texto: dia(v, ahora, t), key: `d${m.id}` });
+      antes = hoy;
+      const con = { texto: m.texto || '', ts: m.ts, id: m.id, key };
+      if (m.rol === 'rutina') out.push({ tipo: 'rutina', sub: meta.tipo || 'corrida', meta, ...con });
+      else if (m.rol === 'aviso') {
+        if (meta.tipo === 'pedido') out.push({ tipo: 'pedido-hecho', a: meta.a, a_id: meta.a_id, texto: meta.texto || '', key });
+        else if (TARJETAS.has(meta.tipo)) out.push({ tipo: 'tarjeta', sub: meta.tipo, meta, ...con });
         else out.push(_aviso(m, t));
-        ultimoRol = null;
-        continue;
-      }
-      if (m.rol === 'yo') {
-        const junta = ultimoRol === 'yo' && v - ultimoV < 5 * 60 * 1000;
-        if (meta.de) out.push({ tipo: 'pedido', de: meta.de, de_id: meta.de_id, texto: m.texto, id: m.id, key: `m${m.id}` });
-        else out.push({ tipo: 'yo', texto: m.texto, junta, enCola: !!meta.en_cola, id: m.id, key: `m${m.id}` });
-        ultimoRol = meta.de ? null : 'yo';
-        ultimoV = v;
-        continue;
-      }
-      const r = resumenPasos(m.pasos, t);
-      if (r) out.push({ tipo: 'pasos', pasos: m.pasos, resumen: r, key: `p${m.id}` });
-      if (m.estado === 'parado') {
-        if (m.texto) out.push({ tipo: 'agente', texto: m.texto, junta: false, id: m.id, key: `m${m.id}` });
-        out.push({ tipo: 'aviso', texto: t('Parado.'), key: `s${m.id}` });
-      } else if (m.estado === 'error') {
-        if (meta.error && m.texto) out.push({ tipo: 'agente', texto: m.texto, junta: false, id: m.id, key: `m${m.id}` });
-        out.push(_aviso(m, t));
-      } else if (m.texto) {
-        const junta = ultimoRol === 'agente' && v - ultimoV < 5 * 60 * 1000 && !r;
+      } else if (m.rol === 'yo') out.push(meta.de ? { tipo: 'pedido', de: meta.de, ...con } : { tipo: 'yo', ...con });
+      else {
+        const r = resumenPasos(m.pasos, t);
+        if (r) out.push({ tipo: 'pasos', pasos: m.pasos, resumen: r, key: `p${m.id}` });
         const recibo = meta.recibo != null ? { turno: meta.recibo, acciones: meta.recibo_acciones | 0 } : null;
-        out.push({ tipo: 'agente', texto: m.texto, junta, recibo, id: m.id, key: `m${m.id}` });
+        if (m.texto && (m.estado !== 'error' || meta.error)) out.push({ tipo: 'agente', recibo, ...con });
+        if (m.estado === 'parado') out.push({ tipo: 'aviso', texto: t('Lo frenaste'), key: `s${m.id}` });
+        else if (m.estado === 'error') out.push(_aviso(m, t));
       }
-      ultimoRol = 'agente';
-      ultimoV = v;
+    }
+    return out;
+  }
+
+  // The items by turns: each thing that starts one (you, another agent, an automation, a notice) and
+  // what came of it. Its id is its first item's, so a turn that grows is the same one.
+  const EMPIEZA = new Set(['yo', 'pedido', 'rutina', 'tarjeta', 'dia']);
+  function turnos(its) {
+    const out = [];
+    let ultimo = null;
+    for (const it of its) {
+      if (!ultimo || (EMPIEZA.has(it.tipo) && ultimo.items[ultimo.items.length - 1].tipo !== 'dia')) { ultimo = { id: it.key, items: [] }; out.push(ultimo); }
+      ultimo.items.push(it);
     }
     return out;
   }
@@ -639,7 +629,7 @@
 
   const api = { esc, ms, fill, recorte, plano, estado, necesita, nuevaAprobacion, finAprobacion, enOrden, quiere, rutinaDeTexto,
     esperaControl, previa, hora, dur, host, fraseDePasos, resumenPasos, etiquetaVivo, transcurrido, fraseCompu, puntoEnPantalla,
-    queHaceLaTecla, items, ordenar, tarjeta, pregunta, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, pistaRutina, estadoCorrida,
+    queHaceLaTecla, items, turnos, ordenar, tarjeta, pregunta, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, pistaRutina, estadoCorrida,
     marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola, rutaCorta, queToca, NOMBRE_MOTOR,
     esGratis, etiquetaModelo, filtrarGrupos, grupoDe };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -2659,6 +2659,8 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "No lo permitiste": "You didn't allow it",
   "No respondiste a tiempo: {x}": "You didn't answer in time: {x}",
   "Resuelto": "Solved",
+  "Quiso hacer algo y no lo permitiste": "It wanted to do something and you didn't allow it",
+  "algo no lo permitiste": "you didn't allow something",
   "{n} encontró algo": "{n} found something",
   "Ver qué hizo en su computadora": "See what it did on its computer",
   "Hacerlo yo en su computadora": "Do it myself on its computer",

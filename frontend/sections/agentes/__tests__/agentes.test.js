@@ -72,6 +72,10 @@ test('duraciones y resumen de pasos', () => {
   assert.deepStrictEqual([r.n, r.texto, r.dura, r.fallosTxt], [3, 'Tocó algo en la página · ejecutó un comando · guardó un recuerdo', '23 s', 'algo falló']);
   assert.strictEqual(P.resumenPasos([{ tipo: 'leer', inicio: 1, fin: 2 }]).texto, 'Leyó un archivo');
   assert.strictEqual(P.resumenPasos([]), null);
+  // What you didn't allow isn't told as done.
+  const no = { tipo: 'crear', herramienta: 'Write', estado: 'denegado', inicio: 1, fin: 2 };
+  assert.strictEqual(P.resumenPasos([no]).texto, 'Quiso hacer algo y no lo permitiste');
+  assert.deepStrictEqual([P.resumenPasos([{ tipo: 'leer', estado: 'ok', inicio: 1, fin: 2 }, no])].map((r) => [r.texto, r.fallosTxt])[0], ['Leyó un archivo', 'algo no lo permitiste']);
 });
 test('los pasos se cuentan como una frase', () => {
   const nav = (h, detalle) => ({ herramienta: h, tipo: 'navegador', detalle });
@@ -95,7 +99,7 @@ test('lo que hace ahora, en una línea; el tiempo desde 5 s', () => {
   assert.strictEqual(P.transcurrido({ inicio: t0 }, AHORA), '');
   assert.strictEqual(P.transcurrido({ inicio: t0 - 20 }, AHORA), '23 s');
 });
-test('items: separadores de hora, burbujas juntas, pasos antes de la respuesta, pedidos y avisos', () => {
+test('items: el día cuando cambia, pasos antes de la respuesta, pedidos y avisos', () => {
   const msgs = [
     { id: 1, rol: 'yo', texto: 'hola', ts: hace(200), meta: {} },
     { id: 2, rol: 'yo', texto: 'y otra cosa', ts: hace(199), meta: {} },
@@ -107,18 +111,22 @@ test('items: separadores de hora, burbujas juntas, pasos antes de la respuesta, 
   ];
   const it = P.items(msgs, AHORA);
   assert.deepStrictEqual(it.map((x) => x.tipo),
-    ['hora', 'yo', 'yo', 'pasos', 'agente', 'hora', 'pedido', 'aviso', 'pedido-hecho', 'agente', 'aviso']);
-  assert.strictEqual(it[0].texto, 'Hoy 11:40');
-  assert.strictEqual(it[2].junta, true);
-  assert.strictEqual(it[3].resumen.texto, 'Leyó un archivo');
-  assert.strictEqual(it[6].de, 'Writer');
-  assert.strictEqual(it[7].error, true);
-  assert.strictEqual(it[7].codigo, 'limite');
-  assert.strictEqual(it[10].texto, 'Parado.');
+    ['yo', 'yo', 'pasos', 'agente', 'pedido', 'aviso', 'pedido-hecho', 'agente', 'aviso']);
+  assert.strictEqual(it[2].resumen.texto, 'Leyó un archivo');
+  assert.strictEqual(it[4].de, 'Writer');
+  assert.deepStrictEqual([it[5].error, it[5].codigo, it[5].texto], [true, 'limite', 'Se cortó.']);
+  assert.strictEqual(it[8].texto, 'Lo frenaste');
+  // By turns: what started it and what came of it.
+  assert.deepStrictEqual(P.turnos(it).map((x) => [x.id, x.items.length]), [['m1', 1], ['m2', 3], ['m4', 5]]);
+  // The day is said when it changes; the hour is on each message.
+  const d = P.items([{ id: 1, rol: 'yo', texto: 'a', ts: hace(60 * 24 * 5) }, { id: 2, rol: 'yo', texto: 'b', ts: hace(60 * 24) }, { id: 3, rol: 'yo', texto: 'c', ts: hace(5) }], AHORA);
+  assert.deepStrictEqual(d.map((x) => x.texto), ['28/11', 'a', 'Ayer', 'b', 'Hoy', 'c']);
+  assert.deepStrictEqual(P.turnos(d).map((x) => x.id), ['d1', 'd2', 'd3']);
+  assert.strictEqual(P.items([{ id: 1, rol: 'yo', texto: 'a', ts: '2025-12-03T10:00:00' }], AHORA)[0].texto, '03/12/2025');
   // An error in words, after whatever it had already written; the original stays one click away.
   const e = P.items([{ id: 9, rol: 'agente', texto: 'Empecé.', ts: hace(1), estado: 'error', meta: { error: 'Se cortó la conexión.', detalle: 'ECONNREFUSED', codigo: 'sin_red' } }], AHORA);
-  assert.deepStrictEqual(e.map((x) => [x.tipo, x.texto]), [['hora', 'Hoy 14:59'], ['agente', 'Empecé.'], ['aviso', 'Se cortó la conexión.']]);
-  assert.deepStrictEqual([e[2].error, e[2].codigo, e[2].detalle], [true, 'sin_red', 'ECONNREFUSED']);
+  assert.deepStrictEqual(e.map((x) => [x.tipo, x.texto]), [['agente', 'Empecé.'], ['aviso', 'Se cortó la conexión.']]);
+  assert.deepStrictEqual([e[1].error, e[1].codigo, e[1].detalle], [true, 'sin_red', 'ECONNREFUSED']);
 });
 test('tarjeta de permiso por categoría', () => {
   const c = P.tarjeta({ categoria: 'comandos', motivo: 'Reinicia el servicio', directorio: '/home/u/ops',
@@ -225,12 +233,12 @@ test('items: rutinas como marca, tarjetas de aviso por tipo y el recibo de una r
     { id: 16, rol: 'rutina', texto: '', ts: hace(1), meta: { tipo: 'rutina_creada', rutina: 'Diario', rutina_id: 'rut_1' } },
   ];
   const it = P.items(msgs, AHORA);
-  assert.deepStrictEqual(it.map((x) => x.tipo), ['hora', 'rutina', 'agente', 'tarjeta', 'tarjeta', 'tarjeta', 'aviso', 'rutina']);
-  assert.strictEqual(it[1].sub, 'corrida');
-  assert.deepStrictEqual(it[2].recibo, { turno: 900, acciones: 4 });
+  assert.deepStrictEqual(it.map((x) => x.tipo), ['rutina', 'agente', 'tarjeta', 'tarjeta', 'tarjeta', 'aviso', 'rutina']);
+  assert.strictEqual(it[0].sub, 'corrida');
+  assert.deepStrictEqual(it[1].recibo, { turno: 900, acciones: 4 });
   assert.deepStrictEqual(it.filter((x) => x.tipo === 'tarjeta').map((x) => x.sub), ['correo', 'accion_necesaria', 'delegacion']);
-  assert.strictEqual(it[7].sub, 'rutina_creada');
-  assert.strictEqual(P.items([{ id: 1, rol: 'agente', texto: 'x', ts: hace(1), pasos: [] }], AHORA)[1].recibo, null);
+  assert.strictEqual(it[6].sub, 'rutina_creada');
+  assert.strictEqual(P.items([{ id: 1, rol: 'agente', texto: 'x', ts: hace(1), pasos: [] }], AHORA)[0].recibo, null);
 });
 test('marcas de rutina: corrió, se saltó (con acción) y nada importante', () => {
   const ts = '2026-12-03T08:05:00';
@@ -300,15 +308,15 @@ test('la cola: lo encolado se pinta donde empezó (meta.tras) y lo que espera no
   ];
   // «dos» arrancó después de «resp uno»; la rutina (id 3) sigue en la cola.
   const it = P.items(msgs, AHORA, null, { ocultar: [3] });
-  assert.deepStrictEqual(it.filter((x) => x.tipo !== 'hora').map((x) => x.texto), ['uno', 'resp uno', 'dos', 'resp dos']);
+  assert.deepStrictEqual(it.map((x) => x.texto), ['uno', 'resp uno', 'dos', 'resp dos']);
   // sin opts: todo, ordenado por `tras`
-  assert.deepStrictEqual(P.items(msgs, AHORA).filter((x) => x.tipo !== 'hora').map((x) => x.id), [1, 3, 4, 2, 5]);
+  assert.deepStrictEqual(P.items(msgs, AHORA).map((x) => x.id), [1, 3, 4, 2, 5]);
   // esperando que le devuelvas el control: la fila lo dice
   assert.strictEqual(P.previa({ espera_control: 'navegador', estado_vivo: 'esperando' }), 'Espera que le devuelvas el control');
   assert.strictEqual(P.esperaControl(null), '');
   // un `tras` roto no rompe el orden
   assert.deepStrictEqual(P.items([{ id: 7, rol: 'yo', texto: 'a', ts: hace(1), meta: { tras: 'x' } }, { id: 8, rol: 'yo', texto: 'b', ts: hace(1), meta: {} }], AHORA)
-    .filter((x) => x.tipo !== 'hora').map((x) => x.id), [7, 8]);
+    .map((x) => x.id), [7, 8]);
 });
 
 console.log('su computadora');
@@ -318,7 +326,7 @@ test('la frase de estado: qué hace en palabras', () => {
   assert.strictEqual(con('navegador_abrir', 'https://tienda.example.com/p').texto, 'Clara está abriendo tienda.example.com');
   assert.strictEqual(con('navegador_ver', '', { nav: { url: 'https://a.com/x' } }).texto, 'Clara está mirando a.com');
   assert.strictEqual(con('navegador_ver', '', { nav: { url: 'https://inicio.jarvis/' } }).texto, 'Clara está trabajando', 'nuestra página de inicio no es un sitio');
-  assert.deepStrictEqual(P.fraseCompu({ nombre: 'Clara', estado_vivo: 'libre' }, {}), { trabaja: false, texto: 'Clara no la está usando' });
+  assert.deepStrictEqual(P.fraseCompu({ nombre: 'Clara', estado_vivo: 'libre' }, {}), { texto: 'Clara no la está usando' });
   assert.strictEqual(P.fraseCompu({ nombre: 'Clara' }, { quien: 'persona' }).texto, 'La manejás vos');
   assert.strictEqual(P.fraseCompu({ nombre: 'Clara' }, { quien: 'persona', esperando: true }).texto, 'La manejás vos · Clara espera que se la devuelvas');
 });

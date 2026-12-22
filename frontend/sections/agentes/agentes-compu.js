@@ -65,7 +65,7 @@
     v.pintar = () => {
       const f = P.fraseCompu(v.a, { quien: v.quien, esperando: v.esperando, nav: v.nav }, t);
       const frase = $('.agc-frase');
-      const html = `<span>${esc(f.texto)}</span>${v.conImagen && v.quien !== 'persona' ? `<span class="agc-pista">${esc(t('Hacé clic en la pantalla para manejarla vos'))}</span>` : ''}`;
+      const html = `<span>${v.estado && v.estado.activo === false ? '' : esc(f.texto)}</span>${v.conImagen && v.quien !== 'persona' ? `<span class="agc-pista">${esc(t('Hacé clic en la pantalla para manejarla vos'))}</span>` : ''}`;
       raiz.classList.toggle('espera', !!f.espera);
       if (frase.dataset.h !== html) { frase.dataset.h = html; frase.innerHTML = html; }
       raiz.dataset.quien = v.quien;

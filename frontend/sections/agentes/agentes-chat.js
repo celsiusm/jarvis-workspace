@@ -1,47 +1,49 @@
-// JARVIS — the conversation with an agent (window.JarvisAgentesChat). It shares the look of the
-// terminals' Chat (sections/composer/conversacion.css, .cnv-*): the person's bubble, the agent's
-// Markdown and one quiet line for the work; here is only what an agent has besides: automations,
-// notices of the server (mail, pages, «Acción necesaria») and the tasks it handed to terminals.
+// JARVIS — the conversation with an agent (window.JarvisAgentesChat). Its look and its messages are
+// the ones of the terminals' Chat (sections/composer/conversacion.css, JarvisConversacion.persona/.ia);
+// here is what only an agent has: automations, notices of the server (mail, pages, «Acción necesaria»)
+// and the tasks it handed to terminals. Only what changed is painted again: what you had selected or
+// open stays.
 (function (global) {
   'use strict';
 
   const P = global.JarvisAgentesPure;
   const { esc, fill } = P;
-  const MD = (s) => global.JarvisMarkdown.html(s);
   const t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
   const ic = (n, px) => (global.icon ? global.icon(n, px || 14) : '');
   const RUT = () => global.JarvisAgentesRutinas;
+  const crearEl = (html) => { const d = document.createElement('template'); d.innerHTML = html.trim(); return d.content.firstElementChild; };
+  const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 
   let C = null;
   let tr = null, col = null;               // the scroll area and its reading column
-  const abiertos = new Set();              // the work the person opened, by key
-  let enVivo = false;                      // …and the one of the running turn
-
+  let turnos = new Map();                  // turn id → { el, bloques: Map(key → { firma, els }) }
+  let ahora = null;                        // the running turn's elements
+  let pegado = true;                       // reading the end: new things keep you there
+  const abiertos = new Set();              // the work and the steps the person opened
   function init(ctx) { C = ctx; }
 
   function montar(host) {
-    abiertos.clear(); enVivo = false;
+    abiertos.clear(); turnos = new Map(); ahora = null; pegado = true;
     tr = host;
     tr.classList.add('cnv');
+    tr.tabIndex = 0;
+    tr.setAttribute('role', 'log');
     tr.innerHTML = '<div class="cnv-col"></div>';
     col = tr.firstElementChild;
-    tr.addEventListener('scroll', () => { if (tr.scrollTop < 150) _masViejos(); });
+    tr.addEventListener('scroll', () => { pegado = tr.scrollHeight - tr.scrollTop - tr.clientHeight < 80; if (tr.scrollTop < 150) _masViejos(); }, { passive: true });
     tr.addEventListener('click', (e) => {
-      const b = e.target.closest('.cnv-trabajo');
+      const b = e.target.closest('[data-abre]');
       if (!b) return;
-      const k = b.dataset.key;
-      if (k === 'vivo') { enVivo = !enVivo; vivo(); return; }
+      const k = b.dataset.abre;
       if (abiertos.has(k)) abiertos.delete(k); else abiertos.add(k);
-      b.setAttribute('aria-expanded', String(abiertos.has(k)));
-      b.nextElementSibling.hidden = !abiertos.has(k);
+      pegado = false;
+      if (k === 'vivo' || k.startsWith('vivo:')) vivo(); else pintar();
+      tr.querySelector(`[data-abre="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
     });
-    // Hidden or resized, it comes back at the end.
-    let habia = 0;
-    new ResizeObserver(() => { const h = tr.clientHeight; if (h && (!habia || pegado)) alFinal(); habia = h; }).observe(tr);
-    tr.addEventListener('scroll', () => { pegado = _cerca(); });
+    // Whatever grows or shrinks (the view, an image, a turn measured late), the end stays in sight.
+    const ro = new ResizeObserver(() => { if (pegado) alFinal(); });
+    ro.observe(tr); ro.observe(col);
   }
-  let pegado = true;
-  const _cerca = () => tr.scrollHeight - tr.scrollTop - tr.clientHeight < 80;
   function alFinal() { if (tr) { tr.scrollTop = tr.scrollHeight; pegado = true; } }
 
   // Long conversations: the server sends the last ones; reaching the top asks for more.
@@ -66,29 +68,70 @@
     } catch (_) { /* no server: tried again on the next scroll */ } finally { cargando = false; }
   }
 
+  // Leaves in `padre` exactly `hijos`, touching only what moved.
+  function _ordenar(padre, hijos) {
+    const van = new Set(hijos);
+    for (const x of [...padre.children]) if (!van.has(x)) x.remove();
+    hijos.forEach((x, i) => { if (padre.children[i] !== x) padre.insertBefore(x, padre.children[i] || null); });
+  }
+
   function pintar(abajo) {
     const a = C.det();
-    if (!a || !col || !tr.isConnected) return;
-    const seguir = abajo || pegado;
+    if (!a || !tr?.isConnected) return;
+    if (abajo) pegado = true;
     const its = P.items(a.mensajes || [], Date.now(), t, { ocultar: (a.cola || []).map((c) => c.id) });
-    if (!its.length && !a.turno && a.estado_vivo !== 'trabajando') {
+    const grupos = P.turnos(its);
+    const corre = _corre(a);
+    if (!grupos.length && corre) grupos.push({ id: 'vivo', items: [] });
+    if (!grupos.length) {
+      turnos.clear();
       col.innerHTML = `<div class="empty-state"><p class="empty-state__title" data-i18n-skip>${esc(fill(t('{x} está listo'), { x: a.nombre }))}</p>
         <p class="empty-state__desc">${esc(t('Pedile algo. Mientras trabaja podés mirarlo en «Computadora».'))}</p></div>`;
       return;
     }
-    col.innerHTML = its.map(_htmlItem).join('') + '<div class="agv-vivo"></div>';
-    vivo();
-    if (seguir) alFinal();
+    const orden = [];
+    grupos.forEach((g, i) => {
+      let n = turnos.get(g.id);
+      if (!n) { n = { el: crearEl('<section class="cnv-turno"></section>'), bloques: new Map() }; turnos.set(g.id, n); }
+      const hijos = [], quedan = new Set();
+      for (const it of g.items) {
+        const firma = JSON.stringify([it, [...abiertos].filter((k) => k === it.key || k.startsWith(`${it.key}:`)), it.sub === 'rutina_creada' ? RUT()?.estadoDe(it.meta.rutina_id) : 0]);
+        let x = n.bloques.get(it.key);
+        if (!x || x.firma !== firma) { x = { firma, els: _bloque(it) }; n.bloques.set(it.key, x); }
+        quedan.add(it.key);
+        hijos.push(...x.els);
+      }
+      for (const k of n.bloques.keys()) if (!quedan.has(k)) n.bloques.delete(k);
+      if (corre && i === grupos.length - 1) { ahora = ahora || crearEl('<div class="agv-vivo"><div></div><div></div><div class="agv-ahora"></div></div>'); hijos.push(ahora); }
+      _ordenar(n.el, hijos);
+      orden.push(n.el);
+    });
+    for (const [k, n] of turnos) if (!orden.includes(n.el)) turnos.delete(k);
+    _ordenar(col, orden);
+    if (corre) vivo(); else ahora = null;
+    if (pegado) alFinal();
   }
 
-  function _htmlItem(it) {
+  // The agent's text, as in the terminals' Chat; its paths are of ITS folder, so they aren't links.
+  function _ia(md, ts) {
+    const el = global.JarvisConversacion.ia({ md, ts });
+    el.querySelectorAll('[data-ruta]').forEach((c) => c.removeAttribute('data-ruta'));
+    return el;
+  }
+
+  function _bloque(it) {
+    const conId = (el) => { if (it.id) el.dataset.mid = it.id; return el; };
     switch (it.tipo) {
-      case 'hora': return `<div class="agv-hora">${esc(it.texto)}</div>`;
-      case 'yo': return `<div class="cnv-persona" data-mid="${it.id}" data-i18n-skip>${esc(it.texto)}</div>`;
-      case 'pedido': return `<div class="cnv-persona" data-mid="${it.id}" data-i18n-skip><small>${esc(fill(t('Pedido de {x}'), { x: it.de }))}</small>${esc(it.texto)}</div>`;
-      case 'agente': return `<div class="cnv-ia md" data-mid="${it.id}" data-i18n-skip>${MD(it.texto)}</div>`
-        + (it.recibo && it.recibo.acciones ? `<button class="agv-recibo" type="button" data-a="recibo" data-turno="${esc(it.recibo.turno)}">${esc(t('Ver qué hizo'))}</button>` : '');
-      case 'pasos': return _htmlPasos(it);
+      case 'dia': return [crearEl(`<div class="cnv-corte">${esc(it.texto)}</div>`)];
+      case 'yo': return [conId(global.JarvisConversacion.persona({ texto: it.texto, ts: it.ts }))];
+      case 'pedido': { const el = conId(global.JarvisConversacion.persona({ texto: it.texto, ts: it.ts })); el.prepend(crearEl(`<small>${esc(fill(t('Pedido de {x}'), { x: it.de }))}</small>`)); return [el]; }
+      case 'agente': return [conId(_ia(it.texto, it.ts)), ...(it.recibo && it.recibo.acciones ? [crearEl(`<button class="cnv-trabajo" type="button" data-a="recibo" data-turno="${esc(it.recibo.turno)}">${ic('monitor')}<span>${esc(t('Ver qué hizo en su computadora'))}</span></button>`)] : [])];
+      case 'pasos': return _pasos(it);
+      default: { const h = _html(it); return h ? [crearEl(h)] : []; }
+    }
+  }
+  function _html(it) {
+    switch (it.tipo) {
       case 'pedido-hecho': return _linea('message', `${esc(t('Le pidió a'))} <button class="link" type="button" data-a="sel" data-id="${esc(it.a_id)}" data-i18n-skip>${esc(it.a)}</button>: <span data-i18n-skip>${esc(P.recorte(it.texto, 120))}</span>`);
       case 'aviso': return _htmlAviso(it);
       case 'rutina': return _htmlRutina(it);
@@ -97,57 +140,52 @@
     }
   }
 
-  const _linea = (icono, html, clase) => `<div class="cnv-aviso${clase || ''}">${ic(icono)}<span>${html}</span></div>`;
+  const _linea = (icono, html, clase, mid) => `<div class="cnv-aviso agv-linea${clase || ''}"${mid ? ` data-mid="${mid}"` : ''}>${ic(icono)}<span>${html}</span></div>`;
 
   // What to do about an error, when there is something to do.
   function _htmlAviso(it) {
     const link = (a, txt) => ` <button class="link" type="button" data-a="${a}">${esc(t(txt))}</button>`;
     const accion = it.codigo === 'limite' || it.codigo === 'login' ? link('cuentas', 'Abrir Cuentas') : it.codigo === 'no_instalado' ? link('instalar', 'Instalar') : '';
-    const mas = it.detalle ? `<details class="agv-det"><summary>${esc(t('Ver el error original'))}</summary><pre data-i18n-skip>${esc(it.detalle)}</pre></details>` : '';
-    return it.error ? _linea('alert', `<span data-i18n-skip>${esc(it.texto)}</span>${accion}${mas}`, ' cnv-aviso--err') : `<div class="cnv-aviso"><span>${esc(it.texto)}</span></div>`;
+    const mas = it.detalle && it.detalle !== it.texto ? `<details class="agv-det"><summary>${esc(t('Ver el error original'))}</summary><pre data-i18n-skip>${esc(it.detalle)}</pre></details>` : '';
+    return it.error ? _linea('alert', `<span data-i18n-skip>${esc(it.texto)}</span>${accion}${mas}`, ' cnv-aviso--err') : `<div class="cnv-aviso">${esc(it.texto)}</div>`;
   }
 
   // ── The work: one line; open, a row per step ────────────────────
-  function _htmlPaso(p) {
+  function _paso(p, clave) {
     const det = /^\[\d+\]$/.test(p.detalle || '') ? '' : p.detalle;       // an element's number says nothing to anyone
-    const que = p.tipo === 'comando' ? `<code data-i18n-skip>${esc(p.detalle || '')}</code>` : `<span>${esc(t(p.titulo))}</span>${det ? `<span class="agv-paso-d" data-i18n-skip>${esc(det)}</span>` : ''}`;
-    const est = p.estado === 'corriendo' ? '<span class="spinner"></span>' : p.estado === 'error' ? `<span class="agv-paso-e err">${esc(t('Falló'))}</span>` : p.estado === 'denegado' ? `<span class="agv-paso-e">${esc(t('No lo permitiste'))}</span>` : '';
-    if (!p.resumen) return `<div class="cnv-paso">${que}${est}</div>`;
-    return `<details class="agv-paso"><summary class="cnv-paso">${que}${est}</summary><pre data-i18n-skip>${esc(p.resumen)}</pre></details>`;
+    const est = p.estado === 'corriendo' ? '<span class="spinner"></span>' : p.estado === 'error' ? `<span class="cnv-fallo">${esc(t('Falló'))}</span>` : p.estado === 'denegado' ? `<span>${esc(t('No lo permitiste'))}</span>` : '';
+    const si = abiertos.has(clave), tag = p.resumen ? 'button' : 'div';
+    return `<div class="cnv-paso"><${tag} class="cnv-paso-l"${p.resumen ? ` type="button" data-abre="${esc(clave)}" aria-expanded="${si}"` : ''}><span>${esc(t(p.titulo))}</span>${det ? `<code data-i18n-skip>${esc(det)}</code>` : ''}${est}</${tag}>
+      ${si ? `<pre class="cnv-salida agv-salida" tabindex="0" data-i18n-skip>${esc(p.resumen)}</pre>` : ''}</div>`;
   }
-  function _htmlPasos(it) {
+  const _lista = (pasos, clave) => `<div class="cnv-pasos">${pasos.map((p, i) => _paso(p, `${clave}:${p.id || i}`)).join('')}</div>`;
+  function _pasos(it) {
     const si = abiertos.has(it.key), r = it.resumen;
-    return `<button class="cnv-trabajo" type="button" data-key="${esc(it.key)}" aria-expanded="${si}"><span data-i18n-skip>${esc([r.texto, r.fallosTxt, r.dura].filter(Boolean).join(' · '))}</span></button>
-      <div class="cnv-pasos"${si ? '' : ' hidden'}>${it.pasos.filter((p) => p.tipo !== 'plan').map(_htmlPaso).join('')}</div>`;
+    const linea = crearEl(`<button class="cnv-trabajo" type="button" data-abre="${esc(it.key)}" aria-expanded="${si}">${CHEV}<span data-i18n-skip>${esc([r.texto, r.fallosTxt].filter(Boolean).join(' · '))}</span><span class="cnv-ms">${esc(r.dura)}</span></button>`);
+    return si ? [linea, crearEl(_lista(it.pasos.filter((p) => p.tipo !== 'plan'), it.key))] : [linea];
   }
 
-  // The running turn. Its parts are painted apart: each second only the time changes.
+  // The running turn: what it said, what it is saying and what it is doing. Each second only the time changes.
+  const _corre = (a) => !!a.turno || a.estado_vivo === 'trabajando';
   function vivo() {
-    const a = C.det(), el = col?.querySelector('.agv-vivo');
-    if (!el || !a) return;
-    const turno = a.turno || (a.estado_vivo === 'trabajando' ? { inicio: a._desde || Date.now() / 1000, pasos: [] } : null);
-    if (!turno) { if (el.firstChild) el.innerHTML = ''; return; }
-    if (!el.firstChild) el.innerHTML = '<div class="cnv-ia md" data-i18n-skip></div><div class="cnv-ia md" data-i18n-skip></div><div class="agv-ahora"></div>';
-    const [dicho, llega, ahora] = el.children;
+    const a = C.det();
+    if (!a || !tr?.isConnected) return;
+    if (_corre(a) !== !!ahora?.isConnected) { pintar(); return; }
+    if (!ahora) return;
+    const turno = a.turno || { inicio: a._desde || Date.now() / 1000, pasos: [] };
+    const [dicho, llega, linea] = ahora.children;
     const pasos = (turno.pasos || []).filter((p) => p.tipo !== 'plan');
-    _poner(dicho, turno.texto || '', MD);
-    _poner(llega, turno.vivo || '', MD);
-    // Asking for permission is said by the question over the box: here, only that its hands are held.
-    const pide = (a.aprobaciones || []).length > 0;
-    const linea = pide ? '' : a.espera_control
-      ? `<div class="cnv-aviso cnv-aviso--wait"><span>${esc(P.esperaControl(a.espera_control, t))}</span> <button class="btn btn--sm" type="button" data-a="devolver-control">${esc(t('Devolver'))}</button></div>`
-      : `<button class="cnv-trabajo" type="button" data-key="vivo" aria-expanded="${enVivo}"><span class="spinner"></span><span data-i18n-skip>${esc(P.etiquetaVivo(turno, t))}</span><span class="agv-seg"></span></button>
-        <div class="cnv-pasos"${enVivo && pasos.length ? '' : ' hidden'}>${enVivo ? pasos.map(_htmlPaso).join('') : ''}</div>`;
-    _poner(ahora, linea, (x) => x);
-    const seg = ahora.querySelector('.agv-seg'), cuanto = P.transcurrido(turno, Date.now());
-    if (seg && seg.textContent !== cuanto) seg.textContent = cuanto;
-    if (pegado) tr.scrollTop = tr.scrollHeight;
-  }
-  function _poner(el, texto, html) {
-    if (el._de === texto) return;
-    el._de = texto;
-    el.innerHTML = texto ? html(texto) : '';
-    el.hidden = !texto;
+    const poner = (el, clave, hacer) => { if (el._de !== clave) { el._de = clave; el.replaceChildren(...hacer()); el.hidden = !el.firstChild; } };
+    poner(dicho, turno.texto || '', () => (turno.texto ? [_ia(turno.texto)] : []));
+    poner(llega, turno.vivo || '', () => (turno.vivo ? [_ia(turno.vivo)] : []));
+    const si = abiertos.has('vivo') && pasos.length > 0;
+    // Asking for permission is said by the question over the box, not here.
+    const h = (a.aprobaciones || []).length ? '' : a.espera_control
+      ? `<div class="cnv-aviso agv-linea agv-linea--wait"><span>${esc(P.esperaControl(a.espera_control, t))}</span><button class="btn btn--sm" type="button" data-a="devolver-control">${esc(t('Devolver'))}</button></div>`
+      : `<${pasos.length ? 'button type="button" data-abre="vivo"' : 'div'} class="cnv-trabajo" ${pasos.length ? `aria-expanded="${si}"` : ''}><span class="spinner"></span><span data-i18n-skip>${esc(P.etiquetaVivo(turno, t))}</span><span class="cnv-ms"></span></${pasos.length ? 'button' : 'div'}>${si ? _lista(pasos, 'vivo') : ''}`;
+    poner(linea, h, () => { const d = document.createElement('template'); d.innerHTML = h; return [...d.content.children]; });
+    const ms = linea.querySelector('.cnv-ms'), cuanto = P.transcurrido(turno, Date.now());
+    if (ms && ms.textContent !== cuanto) ms.textContent = cuanto;
   }
 
   // ── Automations and notices ─────────────────────────────────────
@@ -157,7 +195,7 @@
     const m = P.marcaRutina(it, t);
     const accion = m.accion === 'ejecutar' && it.meta?.rutina_id
       ? ` <button class="link" type="button" data-a="rut-ejecutar" data-rid="${esc(it.meta.rutina_id)}">${esc(t('Ejecutar ahora'))}</button>` : '';
-    return `<div class="cnv-aviso" data-mid="${it.id}">${ic(ICONO[m.icono] || 'clock')}<span><span data-i18n-skip>${esc(m.texto)}</span>${accion}</span></div>`;
+    return _linea(ICONO[m.icono] || 'clock', `<span data-i18n-skip>${esc(m.texto)}</span>${accion}`, '', it.id);
   }
 
   // A notice with something to do: a title, what it is about and its buttons. No box around it.
@@ -210,11 +248,11 @@
   function _htmlDelegacion(it) {
     const me = it.meta || {}, st = P.estadoDelegacion(me, t);
     const commits = (me.commits || []).slice(0, 5);
-    return `<button class="row row--2l agv-deleg" type="button" data-mid="${it.id}" data-a="deleg-ir" data-pid="${esc(me.project_id)}" data-tid="${esc(me.terminal_id)}" data-tip="${esc(t('Ir a la terminal'))}">
+    return `<div data-mid="${it.id}"><button class="row row--2l agv-deleg" type="button" data-a="deleg-ir" data-pid="${esc(me.project_id)}" data-tid="${esc(me.terminal_id)}" data-tip="${esc(t('Ir a la terminal'))}">
       ${global.cliLogo ? global.cliLogo(me.cli || 'claude', 16) : ic('terminal', 16)}
       <span class="row__text"><span class="row__title" data-i18n-skip>${esc(fill(t('Le pasó la tarea a {x}'), { x: me.terminal || '' }))}</span><span class="row__meta" data-i18n-skip>${esc([me.proyecto, me.motivo].filter(Boolean).join(' · '))}</span></span>
       ${st.punto === 'spin' ? '<span class="spinner"></span>' : ''}<span class="row__meta">${esc(st.texto)}</span></button>
-      ${commits.length ? `<ul class="agv-commits" data-i18n-skip>${commits.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}`;
+      ${commits.length ? `<ul class="agv-commits" data-i18n-skip>${commits.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div>`;
   }
 
   function irAMensaje(mid) {

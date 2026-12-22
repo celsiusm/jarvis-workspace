@@ -70,13 +70,15 @@
     return d.rutinas.map(_fila).join('') || `<p class="agd-nota">${esc(t('Lo que hace solo: a una hora, cada tanto, o cuando cambia una página o llega un correo.'))}</p>`;
   }
 
+  /** What a line of the chat depends on. */
+  const estadoDe = (rid) => { const r = _rutina(rid); return r ? [r.nombre, r.cuando, r.activa] : Object.keys(D.por).length; };
   // The chat's line when the agent created one, with its state of now.
   function htmlCreada(it, det) {
     const me = it.meta || {}, d = det && D.por[det.id];
     const r = d ? d.rutinas.find((x) => x.id === me.rutina_id) : null;
     const cuando = r ? r.cuando : (me.cuando || {})[lang()] || (me.cuando || {}).es || '';
     const estado = d && !d.error && !r ? t('La borraste') : r && !r.activa ? t('Apagada') : '';
-    return `<div class="cnv-aviso" data-mid="${it.id}">${ic(_icono((r && r.disparador) || me.disparador), 14)}<span>${esc(t('Creó una automatización'))}: <span data-i18n-skip>«${esc((r && r.nombre) || me.rutina || '')}» · ${esc(cuando)}</span>${estado ? ` · ${esc(estado)}` : ''}
+    return `<div class="cnv-aviso agv-linea" data-mid="${it.id}">${ic(_icono((r && r.disparador) || me.disparador), 14)}<span>${esc(t('Creó una automatización'))}: <span data-i18n-skip>«${esc((r && r.nombre) || me.rutina || '')}» · ${esc(cuando)}</span>${estado ? ` · ${esc(estado)}` : ''}
       ${r ? `<button class="link" type="button" data-a="rut-editar" data-rid="${esc(r.id)}">${esc(t('Editar'))}</button>` : ''}</span></div>`;
   }
 
@@ -477,5 +479,5 @@
     return true;
   }
 
-  global.JarvisAgentesRutinas = { init, cargar, htmlFilas, htmlCreada, accion, hoja, evento };
+  global.JarvisAgentesRutinas = { init, cargar, htmlFilas, htmlCreada, estadoDe, accion, hoja, evento };
 })(typeof window !== 'undefined' ? window : globalThis);
