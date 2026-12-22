@@ -1,20 +1,11 @@
-"""Autoría de los cambios SIN commitear — para que Review agrupe por agente
-aunque haya pasado un rato o el server se haya reiniciado.
+"""Who wrote each change that isn't saved yet, for «Cambios».
 
-La propiedad viva de agent_live (`_duenos`) es COORDINACIÓN: vence a los 10 min
-sin tocar el archivo (para no bloquear a nadie de más) y muere con el proceso.
-Review la usaba como única fuente de atribución, así que tras un reinicio — o
-diez minutos después de que un agente terminara — todos sus cambios caían en
-«sin atribuir» y el agente perdía su grupo (y el commit por agente).
-
-Este libro guarda, por (proyecto, archivo), el dueño que escribió el cambio:
-el mismo que decide agent_live (primer escritor mientras su propiedad está
-vigente). Vive en `data/review-autoria.json` (escritura atómica, debounced
-desde el poller de agent_live) y se poda solo:
-  · Review descarta lo que ya no aparece como cambiado (commiteado/revertido);
-  · más viejo que EDAD_MAX_S, fuera;
-  · tope de MAX_ENTRADAS (sobreviven las más nuevas).
-Nunca rompe nada: leer/guardar fallido = libro vacío / se reintenta.
+The live ownership of agent_live is coordination: it expires after 10 minutes and dies
+with the process, and by then the person hasn't looked yet. This book keeps, for each
+(project, file), the owner agent_live decided, in `data/review-autoria.json` (written by
+its poller). It prunes itself: what is no longer changed, what is older than EDAD_MAX_S
+and what exceeds MAX_ENTRADAS (the newest stay). A failed read is an empty book, a failed
+write is tried again.
 """
 import json
 import os
@@ -36,7 +27,7 @@ def ruta_libro() -> str:
 
 
 def _norm(path: str) -> str:
-    """Misma clave que review._norm_path ('./a.py' y 'a.py' son el mismo)."""
+    """'./a.py' and 'a.py' are the same."""
     p = (path or '').strip().replace('\\', '/')
     return p[2:] if p.startswith('./') else p
 
@@ -47,8 +38,7 @@ def _asegurar_cargado():
 
 
 def registrar(pid: int, path: str, tid: int, nombre: str, ts: float = None) -> None:
-    """El dueño (tid) de `path` en el proyecto `pid` escribió. Barato (memoria);
-    el disco lo toca `guardar()` desde el poller."""
+    """`tid` wrote `path`. In memory: guardar() is the one that touches the disk."""
     if pid is None or tid is None or not path:
         return
     _asegurar_cargado()
@@ -56,8 +46,7 @@ def registrar(pid: int, path: str, tid: int, nombre: str, ts: float = None) -> N
     nuevo = {'tid': int(tid), 'nombre': nombre or '', 'ts': time.time() if ts is None else ts}
     with _lock:
         previo = _libro.get(clave)
-        # Mismo dueño dentro del mismo minuto: no ensuciar (cada Edit de un
-        # agente pasaría por acá y reescribiría el archivo cada 2 s).
+        # The same owner within a minute: or every edit would rewrite the file.
         if previo and previo['tid'] == nuevo['tid'] and previo['nombre'] == nuevo['nombre'] \
                 and nuevo['ts'] - previo['ts'] < 60:
             return
@@ -66,17 +55,16 @@ def registrar(pid: int, path: str, tid: int, nombre: str, ts: float = None) -> N
 
 
 def autores(pid: int) -> dict:
-    """{path: {'tid', 'nombre', 'ts'}} del proyecto."""
+    """{path: {'tid', 'nombre', 'ts'}} of a project."""
     _asegurar_cargado()
     with _lock:
         return {path: dict(v) for (p, path), v in _libro.items() if p == int(pid)}
 
 
 def podar_proyecto(pid: int, cambiados) -> int:
-    """Deja SOLO las entradas del proyecto cuyo archivo sigue cambiado en el
-    working tree (o cae dentro de una carpeta untracked que git lista como
-    `dir/`). Devuelve cuántas sacó. El caller garantiza que `cambiados` viene
-    de un git que respondió bien — con un git caído se borraría todo."""
+    """Keeps only the files still changed (or inside a new folder, that git lists as
+    `dir/`). → how many went. `cambiados` has to come from a git that answered well: an
+    empty list erases everything."""
     _asegurar_cargado()
     vivos = {_norm(c) for c in cambiados}
     carpetas = tuple(c for c in vivos if c.endswith('/'))
@@ -108,7 +96,7 @@ def _acotar(entradas: dict, ahora: float) -> dict:
 
 
 def guardar(ruta: str = None, forzar: bool = False) -> bool:
-    """Vuelca el libro si cambió (atómico: .tmp + replace). True si escribió."""
+    """Writes the book if it changed. True if it did."""
     if not (_estado['sucio'] or forzar):
         return False
     ruta = ruta or ruta_libro()
@@ -127,13 +115,13 @@ def guardar(ruta: str = None, forzar: bool = False) -> bool:
         os.replace(tmp, ruta)
         return True
     except Exception as e:
-        _estado['sucio'] = True          # se reintenta en el próximo tick
+        _estado['sucio'] = True          # tried again on the next round
         print(f'[autoria] no pude guardar {ruta}: {e}')
         return False
 
 
 def cargar(ruta: str = None) -> int:
-    """Repuebla el libro desde disco (lo de memoria gana: es más nuevo)."""
+    """From disk; what is already in memory is newer and wins."""
     ruta = ruta or ruta_libro()
     _estado['cargado'] = True
     try:
@@ -160,7 +148,7 @@ def cargar(ruta: str = None) -> int:
 
 
 def reset() -> None:
-    """Solo para tests."""
+    """For tests."""
     with _lock:
         _libro.clear()
     _estado.update({'cargado': False, 'sucio': False})

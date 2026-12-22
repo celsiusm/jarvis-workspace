@@ -1,23 +1,21 @@
-// JARVIS — Lógica pura compartida por «Nueva terminal» y «Nuevo proyecto»: el
-// tope de terminales por proyecto y qué selector de carpeta usar (el del sistema
-// o el explorador de Jarvis).
+// JARVIS — pure helpers of «Nueva terminal» and «Abrir proyecto»: how many terminals fit
+// in a project, and which folder picker to use (the system's or Jarvis's own).
 (function (global) {
   'use strict';
 
-  const MAX_TERMINALES = 12;  // espejo de plotspace/routers/terminals.py (MAX_TERMINALES)
+  const MAX_TERMINALES = 12;  // the same as in plotspace/routers/terminals.py
 
-  // ¿Con qué selector se elige la carpeta? El del SISTEMA si el servidor puede abrirlo
-  // en esta máquina (cap = GET /api/fs/nativo); si no, el explorador propio de Jarvis
-  // (respaldo). Si lo que falta es una herramienta instalable (zenity en Linux) se avisa
-  // UNA vez cómo instalarla.
+  // The system's picker if the server can open it on this machine (cap = GET
+  // /api/fs/nativo), or Jarvis's. When only a tool is missing (zenity on Linux), how to
+  // install it is said once.
   function planSelector(cap, yaAvisado) {
     if (cap && cap.disponible) return { usar: 'nativo', avisar: false };
     const instalable = !!cap && cap.razon === 'falta_herramienta' && !!cap.ayuda;
     return { usar: 'web', avisar: instalable && !yaAvisado };
   }
 
-  // Qué decirle a la persona mientras el diálogo del sistema está abierto (puede
-  // abrirse DETRÁS del navegador). Devuelve la clave del texto, no el texto.
+  // Which hint goes with the system's dialog while it is open: it can open BEHIND the
+  // browser. A key, not the text.
   function pistaEspera(entorno) {
     return entorno === 'wsl' ? 'wsl' : entorno === 'macos' ? 'macos' : 'linux';
   }
