@@ -1,12 +1,10 @@
 """Review: "commitear lo de un agente" sube SOLO lo de ese agente.
 
-Antes `/review/commit` hacía `git add <archivo>` + `git commit -- <archivo>`:
-archivos ENTEROS. Si otro agente tenía cambios a medio hacer en el mismo
-archivo, viajaban en el commit con el mensaje del primero. Ahora, con
-`agente`, un archivo compartido se stagea por HUNK con la provenance real
-(qué texto escribió cada uno — la misma lógica que `jv commit`), bajo el mismo
-lock que `commit_propio` (.git/jarvis-commit.lock), y el commit lleva el
-trailer `Jarvis-Agent:`.
+Un archivo donde OTRO agente (uno que no entra: `excluir`) también tiene cambios
+se stagea por HUNK con la provenance real — qué texto escribió cada uno, la misma
+lógica que `jv commit` —, bajo el mismo lock que `commit_propio`
+(.git/jarvis-commit.lock), y el commit lleva el trailer `Jarvis-Agent:`.
+(core/publicar.commitear, el «Solo guardar acá» de Publicar.)
 """
 import os
 import subprocess
@@ -15,7 +13,8 @@ import tempfile
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from plotspace.core import provenance
+from plotspace.core import git_estado, provenance
+from plotspace.core import publicar as P
 from plotspace.routers import review
 from plotspace.tests._harness import fresh_db, make_client_and_project
 
@@ -55,6 +54,14 @@ def _repo():
     return TestClient(app), pid, d
 
 
+def _commit(pid, d, archivos, mensaje, excluir=None, autores=None):
+    git_estado.invalidar()
+    try:
+        return {'ok': True, **P.commitear(d, pid, archivos, mensaje, excluir, autores)}
+    except P.Traba as t:
+        return {'ok': False, **t.dict()}
+
+
 def _dos_agentes_en_app(pid, d):
     """El agente 1 cambia a(), el agente 2 cambia b(): los dos sin commitear."""
     _escribir(d, 'app.py', ORIGINAL
@@ -71,9 +78,7 @@ def _dos_agentes_en_app(pid, d):
 def test_archivo_compartido_sube_solo_los_hunks_del_agente():
     c, pid, d = _repo()
     _dos_agentes_en_app(pid, d)
-    r = c.post(f'/api/projects/{pid}/review/commit',
-               json={'archivos': ['app.py'], 'mensaje': 'feat: lo del uno', 'agente': 1})
-    data = r.json()
+    data = _commit(pid, d, ['app.py'], 'feat: lo del uno', excluir=[2], autores=[(1, 'Uno')])
     assert data['ok'] is True, data
     assert data['por_hunk'] == ['app.py']
     en_head = _git(d, 'show', 'HEAD:app.py')
@@ -89,9 +94,7 @@ def test_archivo_de_un_solo_agente_va_entero():
     c, pid, d = _repo()
     _escribir(d, 'otro.py', 'x = 2  # cambio del agente uno\n')
     provenance.registrar(pid, 1, 'Uno', 'otro.py', 'write', antes='x = 1', despues='x = 2  # cambio del agente uno')
-    r = c.post(f'/api/projects/{pid}/review/commit',
-               json={'archivos': ['otro.py'], 'mensaje': 'fix: x', 'agente': 1})
-    data = r.json()
+    data = _commit(pid, d, ['otro.py'], 'fix: x', excluir=[2], autores=[(1, 'Uno')])
     assert data['ok'] is True and data['por_hunk'] == [], data
     assert _git(d, 'show', 'HEAD:otro.py') == 'x = 2  # cambio del agente uno\n'
     assert _git(d, 'status', '--porcelain') == ''
@@ -101,9 +104,7 @@ def test_sin_nada_atribuible_no_commitea():
     c, pid, d = _repo()
     _dos_agentes_en_app(pid, d)
     head_antes = _git(d, 'rev-parse', 'HEAD')
-    r = c.post(f'/api/projects/{pid}/review/commit',
-               json={'archivos': ['app.py'], 'mensaje': 'feat: x', 'agente': 3})   # el 3 no escribió nada
-    data = r.json()
+    data = _commit(pid, d, ['app.py'], 'feat: x', excluir=[1, 2])      # nobody left wrote anything there
     assert data['ok'] is False, data
     assert _git(d, 'rev-parse', 'HEAD') == head_antes
     assert _git(d, 'diff', '--cached', '--name-only') == ''   # el índice queda limpio
@@ -114,17 +115,16 @@ def test_lo_que_otro_dejo_en_el_indice_no_viaja():
     _dos_agentes_en_app(pid, d)
     _escribir(d, 'otro.py', 'x = 99\n')
     _git(d, 'add', 'otro.py')                              # staged por otro
-    r = c.post(f'/api/projects/{pid}/review/commit',
-               json={'archivos': ['app.py'], 'mensaje': 'feat: uno', 'agente': 1})
-    assert r.json()['ok'] is True, r.json()
+    data = _commit(pid, d, ['app.py'], 'feat: uno', excluir=[2], autores=[(1, 'Uno')])
+    assert data['ok'] is True, data
     assert 'otro.py' not in _git(d, 'show', '--name-only', '--format=', 'HEAD')
 
 
 def test_sin_agente_sigue_commiteando_archivos_enteros():
     c, pid, d = _repo()
     _escribir(d, 'otro.py', 'x = 3\n')
-    r = c.post(f'/api/projects/{pid}/review/commit', json={'archivos': ['otro.py'], 'mensaje': 'fix: y'})
-    assert r.json()['ok'] is True, r.json()
+    data = _commit(pid, d, ['otro.py'], 'fix: y')
+    assert data['ok'] is True, data
     assert _git(d, 'show', 'HEAD:otro.py') == 'x = 3\n'
 
 
@@ -134,10 +134,9 @@ def test_by_agent_marca_archivos_compartidos(monkeypatch):
     monkeypatch.setattr(review, '_duenos_para',
                         lambda p: [{'terminal_id': 1, 'nombre': 'Uno', 'archivos': ['app.py']},
                                    {'terminal_id': 2, 'nombre': 'Dos', 'archivos': []}])
-    data = c.get(f'/api/projects/{pid}/review/by-agent').json()
-    archivo = data['agentes'][0]['archivos'][0]
+    archivo = c.get(f'/api/projects/{pid}/review').json()['grupos'][0]['archivos'][0]
     assert archivo['path'] == 'app.py'
-    assert archivo['tambien'] == ['Dos']
+    assert archivo['tambien'] == [{'terminal_id': 2, 'nombre': 'Dos'}]
 
 
 def test_lo_staged_ajeno_con_espacios_en_el_nombre_tampoco_viaja():
@@ -145,9 +144,8 @@ def test_lo_staged_ajeno_con_espacios_en_el_nombre_tampoco_viaja():
     _dos_agentes_en_app(pid, d)
     _escribir(d, 'notas del otro.txt', 'borrador\n')
     _git(d, 'add', 'notas del otro.txt')
-    r = c.post(f'/api/projects/{pid}/review/commit',
-               json={'archivos': ['app.py'], 'mensaje': 'feat: uno', 'agente': 1})
-    assert r.json()['ok'] is True, r.json()
+    data = _commit(pid, d, ['app.py'], 'feat: uno', excluir=[2], autores=[(1, 'Uno')])
+    assert data['ok'] is True, data
     assert _git(d, 'show', '--name-only', '--format=', 'HEAD').split('\n')[0] == 'app.py'
     assert 'notas del otro.txt' not in _git(d, 'show', '--name-only', '--format=', 'HEAD')
 
@@ -166,23 +164,9 @@ def test_commit_que_falla_no_deja_el_indice_a_medias():
     _escribir(d, 'nuevo.py', 'y = 1\n')
     _escribir(d, 'ya_staged.py', 'z = 1\n')
     _git(d, 'add', 'ya_staged.py')
-    r = c.post(f'/api/projects/{pid}/review/commit',
-               json={'archivos': ['otro.py', 'nuevo.py', 'ya_staged.py'], 'mensaje': 'feat: x'})
-    assert r.json()['ok'] is False and 'no se puede' in r.json()['error']
+    data = _commit(pid, d, ['otro.py', 'nuevo.py', 'ya_staged.py'], 'feat: x')
+    assert data['ok'] is False and 'no se puede' in data['salida']
     st = _git(d, 'status', '--porcelain')
     assert ' M otro.py' in st, st
     assert '?? nuevo.py' in st, st
     assert 'A  ya_staged.py' in st, st
-
-
-def test_sin_identidad_de_git_el_error_dice_que_hacer():
-    """Máquina nueva: git no sabe quién sos. En vez del párrafo crudo de git
-    («*** Please tell me who you are…»), una frase que dice qué configurar."""
-    msg = review._error_commit('', "Author identity unknown\n\n*** Please tell me who you are.\n\n"
-                               "Run\n\n  git config --global user.email \"you@example.com\"\n"
-                               "fatal: unable to auto-detect email address (got 'root@vm.(none)')")
-    assert 'user.name' in msg and 'user.email' in msg
-    assert 'Please tell me' not in msg
-    # cualquier otro error de git pasa tal cual (el motivo real del hook, etc.)
-    assert review._error_commit('', 'pre-commit: secreto detectado') == 'pre-commit: secreto detectado'
-    assert review._error_commit('', '') == 'git commit falló'

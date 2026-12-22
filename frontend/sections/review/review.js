@@ -1,707 +1,412 @@
-// JARVIS — Review Room (UI).
-// Master-detail: lista de archivos AGRUPADA POR AGENTE (GET /review/by-agent) a la
-// izquierda + diff del archivo activo a la derecha (Monaco diff, fallback a texto).
-// Permite COMMITEAR una selección explícita de archivos (POST /review/commit —
-// nunca `git add -A`), DESCARTAR sus cambios (POST /review/revert, con
-// confirmación), ABRIR un PR de la rama actual (POST /review/pr, solo fuera de
-// la rama base) y ABRIR el archivo en el Editor.
-// Expone window.JarvisReview = { init, onProjectChanged, mostrarEnPane, verArchivo }.
+// JARVIS — dock tab «Cambios»: the changed files grouped by the agent that wrote them,
+// each one with its diff right under it, comments on lines that go to that agent, and
+// discarding (with undo). Publishing opens the dialog of sections/publicar.
+//
+// It has no poll of its own: JarvisPublicar's state carries a fingerprint (`huella`) of
+// the changed files and the list is read again only when it moves.
+//
+//   window.JarvisReview = { init, onProjectChanged, mostrarEnPane, verArchivo }
+(function (global) {
+  'use strict';
+  const J = global.JarvisPublicar;
+  const R = global.JarvisReviewPure;
+  const { esc, T, ico } = J._u;
+  const MAX_FILAS = 1500;             // of one diff at once; the rest on demand
 
-(() => {
-  let _projectId = null;
-  let _data = null;        // GET /review (branch, ultimo, archivos con stats, diff)
-  let _byAgent = null;     // GET /review/by-agent (grupos por agente)
-  let _selected = new Set();
-  let _busqueda = '';
-  let _activo = null;      // path con el diff abierto
-  let _cargadoEn = 0;
-  let _diffEditor = null;
-  let _diffModelos = null;
-  let _agoTimer = null;
-  let _pollTimer = null;
+  let _pid = null, _data = null, _huella = null, _cargando = null;
+  const _abiertos = new Set();        // paths with their diff open
+  const _plegados = new Set(['gen']);
+  const _diffs = new Map();           // path → {diff, …} as last painted
+  let _notas = [], _editor = null;    // comments; the one being written {path, lado, linea, texto}
 
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));   // incluye comillas: se usa en atributos;
-  const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
-  const _t = (s) => (window.JarvisI18n && window.JarvisI18n.t) ? window.JarvisI18n.t(s) : s;
-  const _L = (es, en) => (window.JarvisI18n?.lang?.() === 'en' ? en : es);
   const _pane = () => document.getElementById('jw-pane-review');
-  const $ = (sel) => _pane()?.querySelector(sel) || null;
+  const $ = (s) => _pane()?.querySelector(s) || null;
+  const _visible = () => { const p = _pane(); return !!p && !p.hidden && !document.getElementById('jw-dock')?.hidden; };
+  const kNotas = () => `jarvis.cambios.notas.${_pid}`;
+  const _leerNotas = () => { try { return JSON.parse(localStorage.getItem(kNotas())) || []; } catch (_) { return []; } };
+  const _guardarNotas = () => { try { if (_notas.length) localStorage.setItem(kNotas(), JSON.stringify(_notas)); else localStorage.removeItem(kNotas()); } catch (_) {} };
 
-  // El dock puede restaurar/abrir la pestaña Review ANTES de que init() haya
-  // fijado el proyecto (onTabShown corre mientras workspace.js todavía espera
-  // cargarProyecto). En ese hueco _projectId es null → /api/projects/null/...
-  // Caemos a la URL (?id=), que siempre está presente en /workspace.
-  const _pid = () => _projectId ?? new URLSearchParams(location.search).get('id');
-
-  // FastAPI devuelve `detail` como string O array/objeto (422) → String() daba
-  // "[object Object]". Normalizamos a un mensaje legible.
-  const _errMsg = (e) => {
-    const d = e && e.detail;
-    if (Array.isArray(d)) return d.map(x => x?.msg || JSON.stringify(x)).join('; ');
-    if (d && typeof d === 'object') return d.msg || d.error || JSON.stringify(d);
-    if (typeof d === 'string' && d) return d;
-    return String((e && (e.message || e.error)) || e || '');
-  };
-
-  // ── Carga ───────────────────────────────────────────────────────────
-  async function _cargar() {
-    const pid = _pid();
-    if (pid == null) throw new Error(_L('El proyecto todavía no está listo', 'Project is not ready yet'));
-    const [r1, r2] = await Promise.all([
-      fetch(`/api/projects/${pid}/review`),
-      fetch(`/api/projects/${pid}/review/by-agent`).catch(() => null),
-    ]);
-    if (!r1.ok) {
-      const e = await r1.json().catch(() => ({}));
-      throw new Error(_errMsg(Object.assign({ message: `HTTP ${r1.status}` }, e)));
-    }
-    const data = await r1.json();
-    const byAgent = (r2 && r2.ok) ? await r2.json() : null;
-    // Cambió de proyecto mientras viajaba (típico del poll de 12s): NO pisar el
-    // estado — si no, la lista de A se pintaba en B y el commit mandaba paths de
-    // A a /api/projects/B/review/commit. false = respuesta descartada.
-    if (String(pid) !== String(_pid())) return false;
-    if (_projectId == null) _projectId = pid;   // adoptamos el de la URL
-    _data = data;
-    _byAgent = byAgent;
-    _cargadoEn = Date.now();
-    // Depurar la selección de paths que ya no existen.
-    const vivos = new Set([...(_data.archivos || []), ..._entradasByAgent()].map(a => a.path));
-    for (const p of [..._selected]) if (!vivos.has(p)) _selected.delete(p);
-    return true;
+  async function _json(ruta, cuerpo) {
+    const r = await fetch(`/api/projects/${encodeURIComponent(_pid)}/review${ruta}`, cuerpo === undefined ? {} : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+    const d = await r.json().catch(() => null);
+    if (!r.ok || !d) throw new Error((d && typeof d.detail === 'string' && d.detail) || `HTTP ${r.status}`);
+    return d;
   }
 
-  // ── Datos derivados ─────────────────────────────────────────────────
-  // Every path by-agent knows (incl. the files of a new folder /review lists as «web/»).
-  const _entradasByAgent = () => [...(_byAgent?.sin_atribuir || []),
-    ...(_byAgent?.agentes || []).flatMap(g => g.archivos || [])];
+  // ── Loading ─────────────────────────────────────────────────────────
+  function _cargar() {
+    if (_cargando) return _cargando;
+    const pid = _pid;
+    _cargando = _json('').then((d) => {
+      if (pid !== _pid) return;
+      _data = d;
+      const hay = new Set(d.grupos.flatMap((g) => g.archivos.map((f) => f.path)));
+      for (const p of [..._abiertos]) if (!hay.has(p)) { _abiertos.delete(p); _diffs.delete(p); }
+      _pintar();
+      return Promise.all([..._abiertos].map(_cargarDiff));
+    }).catch((e) => {
+      const l = $('.rv-l');
+      if (l && pid === _pid && !_data) l.innerHTML = `<p class="rv-nada"><span class="dot dot--err"></span>${esc(T('No se pudieron cargar los cambios'))}: ${esc(e.message || e)}</p>`;
+    }).finally(() => { _cargando = null; });
+    return _cargando;
+  }
+  J.alCambiar((e) => {
+    if (!_visible() || String(J.pid()) !== String(_pid)) return;
+    _pintarCabeza();
+    if (e.huella !== _huella) { _huella = e.huella; _cargar(); }
+  });
 
-  function _statDe(path) {
-    const a = (_data?.archivos || []).find(x => x.path === path);
-    if (!a) {
-      const s = window.JarvisReviewGrupos?.statDeEntrada?.(_entradasByAgent().find(f => f.path === path));
-      if (s) return s;
-    }
-    return { mas: a?.mas ?? '·', menos: a?.menos ?? '·', estado: a?.estado || 'M' };
+  async function _cargarDiff(path) {
+    let d;
+    try { d = await _json(`/diff?path=${encodeURIComponent(path)}`); } catch (e) { d = { diff: '', error: String(e.message || e) }; }
+    const previo = _diffs.get(path);
+    if (previo && previo.diff === d.diff && previo.pintado) return;
+    d.todo = previo?.todo;
+    _diffs.set(path, d);
+    _pintarDiff(path);
   }
 
-  // Clase del backend (core/politica_commit): 'real' | 'artefacto' | 'scratch'.
-  // Sin dato (backend viejo) = real: nunca esconder trabajo por las dudas.
-  function _claseDe(path) {
-    const a = (_data?.archivos || []).find(x => x.path === path);
-    if (a?.clase) return a.clase;
-    for (const f of [...(_byAgent?.sin_atribuir || []), ...(_byAgent?.agentes || []).flatMap(g => g.archivos || [])]) {
-      if (f.path === path && f.clase) return f.clase;
-    }
-    return 'real';
-  }
-  const _RG = () => window.JarvisReviewGrupos;
-  let _genAbierto = false;   // el grupo de artefactos arranca plegado
-
-  function _grupos() {
-    const grupos = [];
-    if (_byAgent && ((_byAgent.agentes || []).length || (_byAgent.sin_atribuir || []).length)) {
-      for (const ag of (_byAgent.agentes || [])) {
-        grupos.push({
-          id: 'ag' + ag.terminal_id,
-          nombre: ag.nombre || `${_L('Agente', 'Agent')} ${ag.terminal_id}`,
-          archivos: (ag.archivos || []).map(f => ({ path: f.path, diff: f.diff, tambien: f.tambien || [] })),
-        });
-      }
-      if ((_byAgent.sin_atribuir || []).length) {
-        grupos.push({
-          id: 'sin', nombre: _L('Sin atribuir', 'Unattributed'),
-          archivos: (_byAgent.sin_atribuir || []).map(f => ({ path: f.path, diff: f.diff, tambien: f.tambien || [] })),
-        });
-      }
-    } else {
-      grupos.push({
-        id: 'all', nombre: _L('Cambios', 'Changes'),
-        archivos: (_data?.archivos || []).map(a => ({ path: a.path })),
-      });
-    }
-    const RG = _RG();
-    if (!RG) return grupos;
-    return RG.separarArtefactos(grupos, _claseDe).map(g => g.artefacto
-      ? Object.assign(g, { nombre: _L('Generado por herramientas', 'Generated by tools') })
-      : g);
-  }
-
-  function _total() {
-    let n = 0, mas = 0, menos = 0;
-    for (const a of (_data?.archivos || [])) {
-      if (_claseDe(a.path) === 'artefacto') continue;   // no es trabajo del proyecto
-      n++; mas += Number(a.mas) || 0; menos += Number(a.menos) || 0;
-    }
-    return { n, mas, menos };
-  }
-
-  function _coincide(path) { return !_busqueda || path.toLowerCase().includes(_busqueda); }
-
-  // ── Render: topbar ──────────────────────────────────────────────────
-  function _renderTop() {
-    const b = $('.rv-branch');
-    if (b) {
-      b.innerHTML = `${icon('git-branch', 14)}<span class="rv-branch-n">${esc(_data?.branch || '?')}</span>` +
-        (_data?.ultimo ? `<span class="rv-ultimo">${esc(_data.ultimo)}</span>` : '');
-      b.setAttribute('data-tip', `${_L('Rama', 'Branch')} ${_data?.branch || '?'}` + (_data?.ultimo ? ` · ${_data.ultimo}` : ''));
-    }
-    const s = $('.rv-sum');
-    if (s) {
-      const t = _total();
-      s.innerHTML = `${t.n} ${t.n === 1 ? _L('archivo', 'file') : _L('archivos', 'files')}` +
-        ` <span class="mas">+${t.mas}</span> <span class="menos">−${t.menos}</span>`;
-    }
-    _renderAgo();
-    _renderPrBtn();
-  }
-
-  // «Abrir PR» solo tiene sentido fuera de la rama base (un PR de main a main no existe).
-  function _renderPrBtn() {
-    const btn = $('#rv-pr');
-    if (!btn) return;
-    const rama = _data?.branch || '';
-    btn.hidden = !rama || !_data?.base || rama === _data.base;
-    btn.setAttribute('data-tip', _L(`Subir ${rama} y abrir un PR contra ${_data?.base || ''}`,
-                                    `Push ${rama} and open a PR against ${_data?.base || ''}`));
-  }
-
-  // «Actualizado hace N s» lives in the refresh button's tooltip (no ticking text).
-  function _renderAgo() {
-    const el = $('.rv-refresh');
-    if (!el || !_cargadoEn) return;
-    const s = Math.max(0, Math.round((Date.now() - _cargadoEn) / 1000));
-    el.setAttribute('data-tip', _L('Refrescar', 'Refresh') + ' · ' + (s < 60
-      ? _L(`actualizado hace ${s} s`, `updated ${s}s ago`)
-      : _L(`actualizado hace ${Math.floor(s / 60)} min`, `updated ${Math.floor(s / 60)} min ago`)));
-  }
-
-  // ── Render: lista agrupada ──────────────────────────────────────────
-  function _renderLista() {
-    const cont = $('.rv-lista');
-    if (!cont) return;
-    const html = [];
-    const RG = _RG();
-    for (const g of _grupos()) {
-      const files = g.archivos.filter(f => _coincide(f.path));
-      if (!files.length) continue;
-      const est = RG ? RG.estadoGrupo(files.map(f => f.path), _selected) : 'ninguno';
-      const plegado = g.artefacto && !_genAbierto && !_busqueda;
-      html.push(
-        `<div class="rv-grupo${g.artefacto ? ' gen' : ''}${plegado ? ' plegado' : ''}" role="group" aria-label="${escAttr(g.nombre)}">` +
-        `<div class="rv-ghead">` +
-        `<input type="checkbox" class="check rv-gsel" data-sel="${escAttr(g.id)}"${est === 'todos' ? ' checked' : ''}` +
-        `${est === 'algunos' ? ' data-parcial="1"' : ''}${plegado ? ' hidden' : ''} aria-label="${escAttr(_L('Marcar el grupo', 'Select group'))}">` +
-        `<span class="rv-gname">${esc(g.nombre)}</span>` +
-        `<span class="rv-gcount">${files.length}</span>` +
-        (g.artefacto
-          ? `<button type="button" class="btn btn--ghost btn--sm rv-gtoggle" aria-expanded="${!plegado}" ` +
-            `data-tip="${escAttr(_L('Salida de herramientas (builds, logs): normalmente no se commitea', 'Tool output (builds, logs): usually not committed'))}">` +
-            `${plegado ? _L('Mostrar', 'Show') : _L('Ocultar', 'Hide')}</button>`
-          : '') +
-        `</div>`
-      );
-      if (plegado) { html.push('</div>'); continue; }
-      for (const f of files) {
-        const st = _statDe(f.path);
-        const activo = f.path === _activo;
-        const marcado = _selected.has(f.path) ? ' checked' : '';
-        const s = RG?.statTexto(st.mas, st.menos);
-        html.push(
-          `<div class="rv-fila${activo ? ' activo' : ''}" data-path="${escAttr(f.path)}" role="button" tabindex="0" ` +
-          `aria-current="${activo}" data-tip="${escAttr(f.path)}" data-tip-side="left">` +
-          `<input type="checkbox" class="check rv-check" data-path="${escAttr(f.path)}"${marcado} aria-label="${escAttr(_L('Seleccionar', 'Select') + ' ' + f.path)}">` +
-          `<span class="rv-estado ${esc(st.estado)}" aria-hidden="true">${esc(st.estado)}</span>` +
-          `<span class="rv-path">&lrm;${esc(f.path)}&lrm;</span>` +
-          ((f.tambien || []).length
-            ? `<span class="rv-tambien" data-tip="${escAttr(_L('Otro agente también tiene cambios sin commitear acá. El commit del grupo sube solo los de este agente.', 'Another agent also has uncommitted changes here. The group commit only takes this agent\'s.') + ' (' + f.tambien.join(', ') + ')')}">+ ${esc(f.tambien.join(', '))}</span>`
-            : '') +
-          (s
-            ? `<span class="rv-stat"><span class="mas">${esc(s.mas)}</span> <span class="menos">${esc(s.menos)}</span></span>`
-            : `<span class="rv-stat rv-stat-nuevo">${st.estado === 'A' ? _L('nuevo', 'new') : ''}</span>`) +
-          `<button type="button" class="btn-icon btn-icon--sm rv-open" data-open="${escAttr(f.path)}" data-tip="${escAttr(_L('Abrir en el editor', 'Open in editor'))}" aria-label="${escAttr(_L('Abrir en el editor', 'Open in editor'))}">${icon('file', 14)}</button>` +
-          `</div>`
-        );
-      }
-      html.push('</div>');
-    }
-    cont.innerHTML = html.join('') || `<p class="rv-vacio">${_L('Sin resultados', 'No results')}</p>`;
-    cont.querySelectorAll('.rv-gsel[data-parcial]').forEach(ch => { ch.indeterminate = true; });
-    _wireLista();
-    _renderCommitBtn();
-  }
-
-  function _wireLista() {
-    const cont = $('.rv-lista');
-    if (!cont) return;
-    cont.querySelectorAll('.rv-check').forEach(ch =>
-      ch.addEventListener('change', () => {
-        if (ch.checked) _selected.add(ch.dataset.path); else _selected.delete(ch.dataset.path);
-        _renderLista();
-        cont.querySelector(`.rv-check[data-path="${CSS.escape(ch.dataset.path)}"]`)?.focus();
-      }));
-    cont.querySelectorAll('.rv-fila').forEach(row => {
-      row.addEventListener('click', (e) => {
-        if (e.target.closest('.rv-check, .rv-open')) return;
-        _seleccionar(row.dataset.path);
-      });
-      row.addEventListener('keydown', (e) => {
-        if (e.target !== row) return;
-        if (e.key === 'Enter') { e.preventDefault(); _seleccionar(row.dataset.path); }
-        else if (e.key === ' ') {
-          e.preventDefault();
-          const ch = row.querySelector('.rv-check');
-          if (ch) { ch.checked = !ch.checked; ch.dispatchEvent(new Event('change')); }
-        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          const filas = [...cont.querySelectorAll('.rv-fila')];
-          const i = filas.indexOf(row);
-          filas[Math.max(0, Math.min(filas.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]?.focus();
-        }
-      });
-    });
-    cont.querySelectorAll('.rv-open').forEach(btn =>
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        window.JarvisAbrirArchivo?.(btn.dataset.open, 1);
-      }));
-    cont.querySelectorAll('.rv-gtoggle').forEach(btn =>
-      btn.addEventListener('click', () => { _genAbierto = !_genAbierto; _renderLista(); }));
-    cont.querySelectorAll('.rv-gsel').forEach(ch =>
-      ch.addEventListener('change', () => {
-        const g = _grupos().find(x => x.id === ch.dataset.sel);
-        if (!g) return;
-        const files = g.archivos.filter(f => _coincide(f.path));
-        const todos = files.every(f => _selected.has(f.path));
-        files.forEach(f => todos ? _selected.delete(f.path) : _selected.add(f.path));
-        _renderLista();
-      }));
-  }
-
-  function _renderCommitBtn() {
-    const btn = $('#rv-commit');
-    if (!btn) return;
-    btn.disabled = _selected.size === 0;
-    btn.textContent = _selected.size ? `${_L('Commit', 'Commit')} (${_selected.size})` : _L('Commit', 'Commit');
-    btn.setAttribute('data-tip', _selected.size
-      ? _L(`Commitear ${_selected.size} archivo(s)`, `Commit ${_selected.size} file(s)`)
-      : _L('Marcá los archivos a commitear', 'Select the files to commit'));
-    const rev = $('#rv-revert');
-    if (rev) {
-      rev.disabled = _selected.size === 0;
-      const t = _selected.size
-        ? _L(`Descartar los cambios de ${_selected.size} archivo(s)`, `Discard changes in ${_selected.size} file(s)`)
-        : _L('Descartar cambios', 'Discard changes');
-      rev.setAttribute('data-tip', t); rev.setAttribute('aria-label', t);
-    }
-  }
-
-  // ── Diff ────────────────────────────────────────────────────────────
-  // Monaco (shared/monaco.js): una sola carga; el tema 'jarvis-dark' sale de la
-  // apariencia actual cada vez que se abre un diff.
-  async function _monaco() {
-    try { return (await window.JarvisMonaco?.cargar?.()) || window.monaco || null; }
-    catch (_) { return window.monaco || null; }
-  }
-
-  function _diffsMap() {
-    const map = new Map();
-    if (_byAgent) {
-      for (const ag of (_byAgent.agentes || [])) for (const f of (ag.archivos || [])) map.set(f.path, f.diff || '');
-      for (const f of (_byAgent.sin_atribuir || [])) map.set(f.path, f.diff || '');
-    }
-    return map;
-  }
-
-  function _diffTextoDe(path) {
-    const m = _diffsMap();
-    if (m.has(path)) return m.get(path);
-    const full = _data?.diff || '';
-    for (const sec of full.split(/(?=^diff --git )/m)) {
-      const mm = /^diff --git a\/(.+?) b\/(.+)$/m.exec(sec);
-      if (mm && (mm[2] === path || mm[1] === path)) return sec;
-    }
-    return '';
-  }
-
-  function _renderDiffTexto(diff) {
-    const out = [];
-    for (const linea of diff.split('\n')) {
-      if (linea.startsWith('diff --git')) {
-        const path = (linea.split(' b/')[1] || '').trim();
-        out.push(`<div class="rv-file-sec" data-path="${escAttr(path)}"><div class="rv-file-head">${esc(path)}</div>`);
-      } else if (linea.startsWith('@@')) {
-        out.push(`<div class="rv-linea hunk">${esc(linea)}</div>`);
-      } else if (linea.startsWith('+') && !linea.startsWith('+++')) {
-        out.push(`<div class="rv-linea add">${esc(linea)}</div>`);
-      } else if (linea.startsWith('-') && !linea.startsWith('---')) {
-        out.push(`<div class="rv-linea del">${esc(linea)}</div>`);
-      } else if (linea.startsWith('+++') || linea.startsWith('---') || linea.startsWith('index ')
-              || linea.startsWith('new file') || linea.startsWith('deleted file')
-              || linea.startsWith('similarity') || linea.startsWith('rename ')) {
-        out.push(`<div class="rv-linea meta">${esc(linea)}</div>`);
-      } else {
-        out.push(`<div class="rv-linea">${esc(linea)}</div>`);
-      }
-    }
-    return `<div>${out.join('')}</div>`;
-  }
-
-  function _seleccionar(path) {
-    _activo = path;
-    _renderLista();
-    _mostrarDiff(path);
-  }
-
-  async function _mostrarDiff(path) {
-    const bar = $('.rv-filebar');
-    if (bar) bar.innerHTML = `<span class="rv-fpath">&lrm;${esc(path)}&lrm;</span>`;
-    const host = $('#rv-diff-host');
-    const text = $('.rv-textdiff');
-    if (text) { text.hidden = true; text.innerHTML = ''; }
-    // El placeholder SOLO se pinta ANTES de crear el editor: una vez creado, su
-    // DOM vive dentro de #rv-diff-host y NO se debe vaciar (lo desengancharía y
-    // el panel quedaría en blanco en la 2ª selección).
-    if (host && !_diffEditor) {
-      host.hidden = false;
-      host.innerHTML = `<p class="rv-vacio"><span class="spinner"></span>${_L('Cargando diff…', 'Loading diff…')}</p>`;
-    }
-
-    let pair = null;
-    try {
-      const r = await fetch(`/api/projects/${_projectId}/review/file?path=${encodeURIComponent(path)}`);
-      if (r.ok) pair = await r.json();
-    } catch (_) {}
-    if (_activo !== path) return;
-
-    const monaco = await _monaco();
-    if (_activo !== path) return;
-
-    const sinContenido = !pair || (!pair.original && !pair.modified);
-    if (!monaco || sinContenido || pair.binary || !host) {
-      if (host) host.hidden = true;
-      if (text) {
-        text.hidden = false;
-        const d = _diffTextoDe(path);
-        text.innerHTML = d ? _renderDiffTexto(d)
-          : `<p class="rv-vacio">${_L('Sin diff para este archivo', 'No diff for this file')}</p>`;
-      }
-      return;
-    }
-
-    host.hidden = false;
-    if (!_diffEditor) {
-      host.innerHTML = '';   // limpiar el placeholder SOLO antes de crear
-      _diffEditor = monaco.editor.createDiffEditor(host, {
-        readOnly: true, automaticLayout: true, theme: 'jarvis-dark',
-        renderSideBySide: false, fontSize: 12, scrollBeyondLastLine: false,
-        renderOverviewRuler: false, minimap: { enabled: false },
-        originalEditable: false,
-      });
-    }
-    if (_diffModelos) {
-      try { _diffModelos.original.dispose(); } catch (_) {}
-      try { _diffModelos.modified.dispose(); } catch (_) {}
-    }
-    const lang = pair.language || 'plaintext';
-    _diffModelos = {
-      original: monaco.editor.createModel(pair.original || '', lang),
-      modified: monaco.editor.createModel(pair.modified || '', lang),
-    };
-    _diffEditor.setModel(_diffModelos);
-    _diffEditor.layout();
-  }
-
-  // ── Commit ──────────────────────────────────────────────────────────
-  // Si TODO lo seleccionado es de un mismo agente, el commit va "por agente":
-  // el server sube solo SUS hunks en archivos que otro también tocó.
-  function _agenteDeSeleccion() {
-    const grupos = (_byAgent?.agentes || []);
-    for (const g of grupos) {
-      const suyos = new Set((g.archivos || []).map(f => f.path));
-      if (_selected.size && [..._selected].every(p => suyos.has(p))) return g.terminal_id;
-    }
-    return null;
-  }
-
-  async function _commit() {
-    const inp = $('#rv-msg');
-    const btn = $('#rv-commit');
-    const msg = (inp?.value || '').trim();
-    if (!msg) {
-      toast(_L('Escribí un mensaje de commit', 'Write a commit message'), 'warning');
-      inp?.focus();
-      return;
-    }
-    if (!_selected.size) return;
-    if (btn) btn.disabled = true;
-    try {
-      const agente = _agenteDeSeleccion();
-      const r = await fetch(`/api/projects/${_projectId}/review/commit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(Object.assign({ archivos: [..._selected], mensaje: msg },
-          agente != null ? { agente } : {})),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || d.ok === false) throw new Error(_errMsg(d.error ? d : Object.assign({ message: `HTTP ${r.status}` }, d)));
-      toast(_L('Commiteado', 'Committed') + (d.commit ? ' ' + d.commit : '') +
-        ((d.por_hunk || []).length
-          ? _L(` · de ${d.por_hunk.join(', ')} solo los cambios de este agente`, ` · only this agent's changes from ${d.por_hunk.join(', ')}`)
-          : ''), 'success', 6000);
-      if ((d.omitidos || []).length) {
-        toast(_L('Quedaron afuera: ', 'Left out: ') + d.omitidos.map(o => `${o.path} (${o.motivo})`).join('; '), 'warning', 9000);
-      }
-      _selected.clear();
-      _activo = null;
-      if (inp) inp.value = '';
-      if (await _cargar()) _render();
-    } catch (e) {
-      toast(_errMsg(e), 'error');
-    } finally {
-      _renderCommitBtn();
-    }
-  }
-
-  // Deshace un "Descartar": restaura los archivos desde la copia que guardó el server.
-  async function _deshacer(respaldo, archivos) {
-    try {
-      const r = await fetch(`/api/projects/${_projectId}/review/deshacer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ respaldo, archivos }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || d.ok === false) throw new Error(_errMsg(d.error ? d : Object.assign({ message: `HTTP ${r.status}` }, d)));
-      toast(_L(`Recuperados ${(d.restaurados || []).length} archivo(s)`, `Restored ${(d.restaurados || []).length} file(s)`), 'success');
-      if (await _cargar()) _render();
-    } catch (e) {
-      toast(_errMsg(e), 'error');
-    }
-  }
-
-  // ── Descartar (revert) ──────────────────────────────────────────────
-  async function _revertir() {
-    if (!_selected.size) return;
-    const paths = [..._selected];
-    // El <p> del confirm colapsa los saltos de línea: lista corrida con comas.
-    const lista = paths.slice(0, 6).join(', ') + (paths.length > 6 ? ` (+${paths.length - 6})` : '');
-    const ok = await confirmar(
-      _L(`Los cambios de estos archivos vuelven a como están en HEAD y los archivos nuevos se borran. Antes se guarda una copia: vas a poder deshacerlo. Archivos: ${lista}`,
-         `These files go back to how they are in HEAD and new files are deleted. A copy is saved first, so you can undo it. Files: ${lista}`),
-      { titulo: _L('¿Descartar cambios?', 'Discard changes?'),
-        confirmText: _L('Descartar', 'Discard'), cancelText: _L('Cancelar', 'Cancel'), peligro: true });
-    if (!ok) return;
-    const btn = $('#rv-revert');
-    if (btn) btn.disabled = true;
-    try {
-      const r = await fetch(`/api/projects/${_projectId}/review/revert`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ archivos: paths }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || d.ok === false) throw new Error(_errMsg(d.error ? d : Object.assign({ message: `HTTP ${r.status}` }, d)));
-      const respaldo = d.respaldo;
-      const tocados = [...(d.revertidos || []), ...(d.borrados || [])];
-      toast(_L(`Descartados ${paths.length} archivo(s)`, `Discarded ${paths.length} file(s)`), 'success', 12000,
-        respaldo && tocados.length ? { accion: { texto: _L('Deshacer', 'Undo'), alHacer: () => _deshacer(respaldo, tocados) } } : {});
-      _selected.clear();
-      if (paths.includes(_activo)) _activo = null;
-      if (await _cargar()) _render();
-    } catch (e) {
-      toast(_errMsg(e), 'error');
-    } finally {
-      _renderCommitBtn();
-    }
-  }
-
-  // ── Abrir PR ────────────────────────────────────────────────────────
-  async function _abrirPr() {
-    const rama = _data?.branch, base = _data?.base;
-    if (!rama || !base || rama === base) return;
-    const pendientes = (_data?.archivos || []).length;
-    const ok = await confirmar(
-      _L(`Se sube la rama ${rama} a origin y se abre un PR contra ${base} con sus commits.` +
-           (pendientes ? ` Los ${pendientes} archivo(s) sin commitear NO entran.` : ''),
-         `Branch ${rama} is pushed to origin and a PR against ${base} is opened with its commits.` +
-           (pendientes ? ` The ${pendientes} uncommitted file(s) are NOT included.` : '')),
-      { titulo: _L('¿Abrir PR?', 'Open PR?'),
-        confirmText: _L('Abrir PR', 'Open PR'), cancelText: _L('Cancelar', 'Cancel') });
-    if (!ok) return;
-    const btn = $('#rv-pr');
-    if (btn) btn.disabled = true;
-    try {
-      const r = await fetch(`/api/projects/${_projectId}/review/pr`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ base }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || d.ok === false) throw new Error(_errMsg(d.error ? d : Object.assign({ message: `HTTP ${r.status}` }, d)));
-      toast((d.existente ? _L('Ya había un PR', 'PR already open') : _L('PR abierto', 'PR opened')) +
-            (d.url ? ' ' + d.url : ''), 'success');
-      if (d.url && /^https:\/\//.test(d.url)) window.open(d.url, '_blank', 'noopener');
-    } catch (e) {
-      toast(_errMsg(e), 'error');
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
-  // ── Render global ───────────────────────────────────────────────────
-  function _render() {
-    if (!_data) return;
-    const body = $('.rv-body');
-    const vacio = $('.rv-emptystate');
-    if (_data.limpio) {
-      if (body) body.hidden = true;
-      if (vacio) vacio.hidden = false;
-      _renderTop();
-      return;
-    }
-    if (body) body.hidden = false;
-    if (vacio) vacio.hidden = true;
-    _renderTop();
-    _renderLista();
-    if (_activo) _mostrarDiff(_activo);
-  }
-
-  // Re-traduce los textos fijos (placeholders/títulos) al cambiar de idioma sin
-  // reconstruir los inputs (no se pierde lo que el usuario escribió).
-  function _alCambiarIdioma() {
-    const pane = _pane();
-    if (!pane || !pane.querySelector('.rv-modal')) return;
-    pane.querySelector('.rv-modal').setAttribute('aria-label', _L('Revisar cambios', 'Review changes'));
-    const s = $('#rv-search');
-    if (s) { s.placeholder = _L('Filtrar archivos', 'Filter files'); s.setAttribute('aria-label', s.placeholder); }
-    const m = $('#rv-msg');
-    if (m) { m.placeholder = _L('Mensaje de commit', 'Commit message'); m.setAttribute('aria-label', m.placeholder); }
-    const r = pane.querySelector('.rv-refresh');
-    if (r) r.setAttribute('aria-label', _L('Refrescar', 'Refresh'));
-    const pr = pane.querySelector('#rv-pr');
-    if (pr) pr.textContent = _L('Abrir PR', 'Open PR');
-    const tit = pane.querySelector('.rv-titulo');
-    if (tit) tit.textContent = _L('Cambios', 'Changes');
-    _renderCommitBtn();
-    const et = pane.querySelector('.rv-emptystate .empty-state__title');
-    if (et) et.textContent = _L('Todo commiteado', 'Everything committed');
-    const ed = pane.querySelector('.rv-emptystate .empty-state__desc');
-    if (ed) ed.textContent = _L('No hay cambios sin commitear en este proyecto.', 'There are no uncommitted changes in this project.');
-    if (!_activo) {
-      const fb = pane.querySelector('.rv-fpath');
-      if (fb) fb.textContent = _L('Elegí un archivo para ver su diff', 'Pick a file to see its diff');
-    }
-    if (_data) { _renderTop(); _renderLista(); if (_activo) _mostrarDiff(_activo); }
-  }
-
+  // ── Painting ────────────────────────────────────────────────────────
   function _montar() {
     const pane = _pane();
-    if (!pane || pane.querySelector('.rv-modal')) return;
-    pane.innerHTML = `
-      <div class="rv-modal" role="region" aria-label="${_L('Revisar cambios', 'Review changes')}">
-        <div class="rv-top">
-          <span class="rv-titulo">${_L('Cambios', 'Changes')}</span>
-          <span class="rv-sum"></span>
-          <span class="rv-spacer"></span>
-          <button class="btn btn--sm" id="rv-pr" type="button" hidden>${_L('Abrir PR', 'Open PR')}</button>
-          <button class="btn-icon btn-icon--sm rv-refresh" type="button" data-tip="${_L('Refrescar', 'Refresh')}"
-                  aria-label="${_L('Refrescar', 'Refresh')}">${icon('refresh', 14)}</button>
-        </div>
-        <div class="rv-branch"></div>
-        <div class="rv-body">
-          <div class="rv-side">
-            <span class="input-wrap rv-find">
-              ${icon('search', 14)}
-              <input type="text" class="input input--sm rv-search" id="rv-search" placeholder="${_L('Filtrar archivos', 'Filter files')}"
-                     aria-label="${_L('Filtrar archivos', 'Filter files')}" autocomplete="off" spellcheck="false">
-            </span>
-            <div class="rv-lista"></div>
-            <div class="rv-commit">
-              <input type="text" class="input input--sm rv-msg" id="rv-msg" placeholder="${_L('Mensaje de commit', 'Commit message')}"
-                     aria-label="${_L('Mensaje de commit', 'Commit message')}" autocomplete="off">
-              <button type="button" class="btn-icon btn-icon--sm rv-revertbtn" id="rv-revert" disabled>${icon('undo', 14)}</button>
-              <button type="button" class="btn btn--sm btn--primary rv-commitbtn" id="rv-commit" disabled>Commit</button>
-            </div>
-          </div>
-          <div class="rv-main">
-            <div class="rv-filebar"><span class="rv-fpath">${_L('Elegí un archivo para ver su diff', 'Pick a file to see its diff')}</span></div>
-            <div class="rv-diffhost" id="rv-diff-host"></div>
-            <div class="rv-textdiff" hidden></div>
-          </div>
-        </div>
-        <div class="rv-emptystate empty-state" hidden>
-          ${icon('check', 20)}
-          <p class="empty-state__title">${_L('Todo commiteado', 'Everything committed')}</p>
-          <p class="empty-state__desc">${_L('No hay cambios sin commitear en este proyecto.', 'There are no uncommitted changes in this project.')}</p>
-        </div>
-      </div>`;
-    pane.querySelector('.rv-refresh').addEventListener('click', async (e) => {
-      const b = e.currentTarget;
-      b.setAttribute('aria-busy', 'true');
-      try { if (await _cargar()) _render(); } catch (err) { toast(_errMsg(err), 'error'); }
-      b.removeAttribute('aria-busy');
+    if (!pane || pane.querySelector('.rv')) return;
+    pane.innerHTML = `<div class="rv">
+      <header class="rv-h"><div class="rv-h1"><span class="rv-n"></span><button type="button" class="btn btn--sm btn--primary" id="rv-publicar">${ico('upload', 14)}${esc(T('Publicar'))}</button></div>
+        <div class="rv-h2">${ico('git-branch', 14)}<span class="rv-rama" data-i18n-skip></span><span class="rv-ult" data-i18n-skip></span></div></header>
+      <div class="rv-cuerpo"><div class="rv-prs"></div><div class="rv-l" data-i18n-skip></div></div>
+      <footer class="rv-envio" hidden></footer></div>`;
+    pane.querySelector('#rv-publicar').addEventListener('click', () => J.abrir());
+    pane.querySelector('.rv-l').addEventListener('click', _click);
+    pane.querySelector('.rv-l').addEventListener('keydown', (ev) => {
+      if (!ev.target.classList.contains('rv-ta')) return;
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); _agregarNota(); }
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); _cerrarEditor(); }
     });
-    pane.querySelector('#rv-search').addEventListener('input', (e) => {
-      _busqueda = e.target.value.trim().toLowerCase();
-      _renderLista();
-    });
-    pane.querySelector('#rv-commit').addEventListener('click', _commit);
-    pane.querySelector('#rv-revert').addEventListener('click', _revertir);
-    pane.querySelector('#rv-pr').addEventListener('click', _abrirPr);
-    pane.querySelector('#rv-msg').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); _commit(); }
-    });
-    window.addEventListener('jarvis:lang', _alCambiarIdioma);
+    pane.querySelector('.rv-envio').addEventListener('click', _clickEnvio);
   }
 
-  function _arrancarTimers() {
-    if (!_agoTimer) _agoTimer = setInterval(_renderAgo, 1000);
-    if (!_pollTimer) {
-      _pollTimer = setInterval(async () => {
-        const p = _pane();
-        if (!p || p.hidden) return;
-        if ($('#rv-msg')?.value) return;   // no recargar mientras se escribe el commit
-        try { if (await _cargar()) { _renderTop(); _renderLista(); } } catch (_) {}
-      }, 12000);
+  function _pintarCabeza() {
+    const e = J.estado(), d = _data;
+    if (!$('.rv')) return;
+    const n = d ? d.n : (e?.n || 0);
+    const cuenta = $('.rv-n');
+    cuenta.innerHTML = `${esc(n === 1 ? T('1 archivo') : T('{n} archivos', { n }))}${d && (d.mas || d.menos) ? ` <span class="mas">+${d.mas}</span>${d.menos ? ` <span class="menos">−${d.menos}</span>` : ''}` : ''}`;
+    $('.rv-h1').hidden = !n && !(e?.subir);
+    cuenta.hidden = !n;
+    $('#rv-publicar').hidden = !(n || e?.subir);
+    $('.rv-h2').hidden = !(d?.git && d.rama);
+    $('.rv-h').hidden = $('.rv-h1').hidden && $('.rv-h2').hidden;
+    $('.rv-rama').textContent = d?.rama || '';
+    $('.rv-ult').textContent = d?.ultimo || '';
+    $('.rv-ult').title = d?.ultimo || '';
+    const prs = $('.rv-prs');
+    prs.hidden = !global.JarvisPublicarPr?.pintar?.(prs, !(n || e?.subir));
+  }
+
+  function _nombreGrupo(g) {
+    if (g.terminal_id != null) return g.nombre || `#${g.terminal_id}`;
+    if (g.id === 'gen') return T('Generado por herramientas');
+    if (String(g.id).startsWith('pr:')) return g.pr ? T('Ya está en el PR {n}', { n: g.pr }) : T('Ya está en la rama {r}', { r: g.rama });
+    return T('Otros cambios');
+  }
+  const _descartable = (g) => g.id !== 'gen' && !String(g.id).startsWith('pr:');
+
+  function _pintar() {
+    _pintarCabeza();
+    const l = $('.rv-l');
+    if (!l || !_data) return;
+    if (!_data.git || (!_data.grupos.length)) {
+      const sin = J.estado()?.nuevo;
+      l.innerHTML = !_data.git && !sin ? `<p class="rv-nada">${esc(T('No se pudieron leer los cambios de esta carpeta.'))}</p>` : sin
+        ? `<div class="empty-state">${ico('history', 20)}<p class="empty-state__title">${esc(T('Este proyecto no guarda versiones'))}</p><p class="empty-state__desc">${esc(T('Guardalas para ver qué cambia cada agente y poder volver atrás.'))}</p><div class="empty-state__actions"><button type="button" class="btn btn--primary" data-empezar>${esc(T('Empezar a guardar versiones'))}</button></div></div>`
+        : `<div class="empty-state">${ico('check', 20)}<p class="empty-state__title">${esc(T('Todo guardado'))}</p><p class="empty-state__desc">${esc(T('Cuando un agente cambie un archivo, lo ves acá.'))}</p></div>`;
+      _pintarEnvio();
+      return;
     }
-  }
-
-  async function mostrarEnPane() {
-    _montar();
-    const pane = _pane();
-    if (!pane) return;
-    _arrancarTimers();
-    const lista = $('.rv-lista');
-    if (lista && !_data) lista.innerHTML = `<p class="rv-vacio"><span class="spinner"></span>${_L('Cargando…', 'Loading…')}</p>`;
-    const pid = _pid();
-    try {
-      if (!(await _cargar())) return;   // cambió de proyecto mientras cargaba
-      _render();
-    } catch (e) {
-      if (lista) lista.innerHTML = `<p class="rv-vacio rv-err"><span class="dot dot--err"></span>${_L('No se pudieron cargar los cambios', 'Could not load the changes')}: ${esc(_errMsg(e))}</p>`;
+    for (const g of _data.grupos) if (String(g.id).startsWith('pr:') && !_vistos.has(g.id)) { _vistos.add(g.id); _plegados.add(g.id); }
+    const foco = document.activeElement?.closest?.('.rv-fila')?.dataset.path;
+    // The diffs already painted move to the new list instead of being rebuilt.
+    const hechos = new Map([...l.querySelectorAll('.rv-file')].map((s) => [s.dataset.path, s.querySelector('.rv-diff')]));
+    l.innerHTML = _data.grupos.map((g) => {
+      const pleg = _plegados.has(g.id);
+      return `<section class="rv-g${_descartable(g) ? '' : ' rv-g--aparte'}" data-g="${esc(g.id)}"><div class="rv-gh"><button type="button" class="rv-gt" aria-expanded="${!pleg}" data-plegar>${g.terminal_id != null ? global.cliLogo(g.tipo_ia, 16) : ''}<b>${esc(_nombreGrupo(g))}</b><span>${g.archivos.length}</span></button>
+        ${_descartable(g) ? `<button type="button" class="btn btn--ghost btn--sm rv-dg" data-descartar-g>${esc(T('Descartar cambios'))}</button>` : ''}</div>${pleg ? '' : g.archivos.map((f) => _filaHtml(g, f)).join('')}</section>`;
+    }).join('');
+    for (const p of _abiertos) {
+      const sec = l.querySelector(`.rv-file[data-path="${CSS.escape(p)}"]`), viejo = hechos.get(p);
+      if (sec && viejo) sec.querySelector('.rv-diff').replaceWith(viejo);
+      else if (sec && _diffs.has(p)) _pintarDiff(p);
     }
+    if (foco) l.querySelector(`.rv-fila[data-path="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
+    _pintarEnvio();
+  }
+  const _vistos = new Set();
+
+  function _filaHtml(g, f) {
+    const { archivo, carpeta } = R.partirRuta(f.path);
+    const ab = _abiertos.has(f.path), nNotas = _notas.filter((x) => x.path === f.path).length;
+    const est = f.estado === 'U' ? `<em class="mal">${esc(T('en conflicto'))}</em>` : f.secreto ? `<em class="ojo">${esc(T('puede tener claves'))}</em>`
+      : f.estado === 'A' ? `<em>${esc(T('nuevo'))}</em>` : f.estado === 'D' ? `<em>${esc(T('borrado'))}</em>` : f.estado === 'R' ? `<em>${esc(T('renombrado'))}</em>` : '';
+    const nums = f.mas == null ? (f.n ? esc(T('{n} archivos', { n: f.n })) : '') : `<span class="mas">+${f.mas}</span>${f.menos ? `<span class="menos">−${f.menos}</span>` : ''}`;
+    const otros = (f.tambien || []).map((t) => t.nombre).join(', ');
+    return `<div class="rv-file${ab ? ' abierto' : ''}" data-path="${esc(f.path)}"><div class="rv-fila" data-path="${esc(f.path)}" role="button" tabindex="0" aria-expanded="${ab}">
+      <svg class="rv-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      <span class="rv-nom" title="${esc(f.origen ? `${f.origen} → ${f.path}` : f.path)}"><span>${esc(archivo)}</span><small>${esc(carpeta)}</small></span>
+      ${otros ? `<em class="rv-tam" data-tip="${esc(T('También escribió acá: {n}', { n: otros }))}">+${(f.tambien || []).length}</em>` : ''}${est}${nNotas ? `<span class="badge">${nNotas}</span>` : ''}
+      <span class="rv-num">${nums}</span>
+      <span class="rv-acc">${f.estado === 'D' || f.path.endsWith('/') ? '' : `<button type="button" class="btn-icon btn-icon--sm" data-editar data-tip="${esc(T('Abrir en el editor'))}" aria-label="${esc(T('Abrir en el editor'))}">${ico('edit', 14)}</button>`}
+      ${f.secreto && f.estado === 'A' ? `<button type="button" class="btn-icon btn-icon--sm" data-ignorar data-tip="${esc(T('No publicarlo nunca'))}" aria-label="${esc(T('No publicarlo nunca'))}">${ico('eye-off', 14)}</button>` : ''}
+      ${_descartable(g) ? `<button type="button" class="btn-icon btn-icon--sm" data-descartar data-tip="${esc(T('Descartar cambios'))}" aria-label="${esc(T('Descartar cambios'))}">${ico('undo', 14)}</button>` : ''}</span></div>
+      <div class="rv-diff" ${ab ? '' : 'hidden'}>${ab ? `<p class="rv-nada"><span class="spinner"></span></p>` : ''}</div></div>`;
   }
 
-  window.JarvisReview = {
-    init(projectId) { _projectId = projectId; },
-    onProjectChanged(projectId) {
-      _projectId = projectId;
-      _data = null; _byAgent = null; _activo = null; _selected = new Set();
-      if (_diffModelos) {
-        try { _diffModelos.original.dispose(); } catch (_) {}
-        try { _diffModelos.modified.dispose(); } catch (_) {}
-        _diffModelos = null;
+  function _pintarDiff(path) {
+    const caja = $(`.rv-file[data-path="${CSS.escape(path)}"] .rv-diff`), d = _diffs.get(path);
+    if (!caja || !d) return;
+    if (_editor?.path === path && caja.querySelector('.rv-ta')) _editor.borrador = caja.querySelector('.rv-ta').value;
+    const nada = (t) => { caja.innerHTML = `<p class="rv-nada">${esc(t)}</p>`; d.pintado = true; };
+    if (d.error) return nada(d.error);
+    if (d.protegido) return nada(T('No se muestra porque puede tener claves.'));
+    if (d.binario) return nada(T('Es un archivo binario (imagen, fuente…): no se compara línea por línea.'));
+    const tramos = R.parsearDiff(d.diff);
+    if (!tramos.length) return nada(T('Cambió solo el nombre o los permisos.'));
+    const notas = _notas.filter((x) => x.path === path);
+    const tip = esc(T('Comentar esta línea'));
+    const soloNuevo = tramos.every((h) => h.filas.every((f) => f.v == null));
+    let cupo = d.todo ? Infinity : MAX_FILAS, cortado = 0;
+    // Said once, on the first diff in sight, until a comment is left.
+    const dicho = _yaComento() || [..._pane().querySelectorAll('.rv-pista')].some((x) => !caja.contains(x));
+    const out = dicho ? [] : [`<p class="rv-pista">${esc(T('Tocá el número de una línea para dejarle un comentario al agente.'))}</p>`];
+    tramos.forEach((h, i) => {
+      if (cupo <= 0) { cortado += h.filas.length; return; }
+      if (i || h.cab) out.push(`<div class="rv-tramo">${esc(h.cab || '···')}</div>`);
+      for (const f of h.filas) {
+        if (cupo-- <= 0) { cortado++; continue; }
+        const lado = f.t === '-' ? 'viejo' : 'nuevo', num = f.t === '-' ? f.v : f.n;
+        out.push(`<div class="rv-li ${f.t === '+' ? 'add' : f.t === '-' ? 'del' : ''}"><button type="button" class="rv-ln" data-lado="${lado}" data-linea="${num}" tabindex="-1" data-tip="${tip}" data-tip-side="right" aria-label="${tip} ${num}"><i>${f.v ?? ''}</i><i>${f.n ?? ''}</i></button><span class="rv-sg">${f.t === ' ' ? '' : f.t === '-' ? '−' : '+'}</span><code>${esc(f.s) || ' '}</code></div>`);
+        for (const x of notas) if (x.lado === lado && x.linea === num) out.push(_notaHtml(x));
+        if (_editor && _editor.path === path && _editor.lado === lado && _editor.linea === num) out.push(_editorHtml());
       }
-      const pane = _pane();
-      if (pane && !pane.hidden) mostrarEnPane();
-    },
+    });
+    if (cortado) out.push(`<button type="button" class="btn btn--ghost btn--sm rv-mas" data-todo>${esc(T('Mostrar {n} líneas más', { n: cortado }))}</button>`);
+    if (d.truncado) out.push(`<p class="rv-nada">${esc(T('El cambio es muy grande: el resto se ve en el editor.'))}</p>`);
+    caja.innerHTML = out.join('');
+    caja.classList.toggle('rv-diff--nuevo', soloNuevo);
+    d.pintado = true;
+    const ta = caja.querySelector('.rv-ta');
+    if (ta && _editor) { ta.value = _editor.borrador || ''; ta.focus({ preventScroll: true }); }
+  }
+
+  const _yaComento = () => { try { return localStorage.getItem('jarvis.cambios.comento') === '1'; } catch (_) { return true; } };
+  const _notaHtml = (x) => `<div class="rv-nota" data-nota="${esc(x.id)}"><p>${esc(x.comentario)}</p><button type="button" class="btn-icon btn-icon--sm" data-borrar-nota data-tip="${esc(T('Borrar'))}" aria-label="${esc(T('Borrar'))}">${ico('x', 14)}</button></div>`;
+  const _editorHtml = () => `<div class="rv-ed"><textarea class="textarea rv-ta" rows="2" placeholder="${esc(T('Qué tiene que cambiar'))}" aria-label="${esc(T('Comentario'))}"></textarea><div><button type="button" class="btn btn--ghost btn--sm" data-cancelar-nota>${esc(T('Cancelar'))}</button><button type="button" class="btn btn--sm" data-agregar-nota>${esc(T('Comentar'))}</button></div></div>`;
+
+  // ── Comments ────────────────────────────────────────────────────────
+  function _abrirEditor(path, b) {
+    const previo = _editor;
+    const texto = b.parentElement.querySelector('code').textContent;
+    _editor = { path, lado: b.dataset.lado, linea: Number(b.dataset.linea), texto };
+    if (previo && previo.path !== path) _pintarDiff(previo.path);
+    _pintarDiff(path);
+    $('.rv-ta')?.scrollIntoView({ block: 'nearest' });
+  }
+  function _cerrarEditor() { const p = _editor?.path; _editor = null; if (p) _pintarDiff(p); }
+  function _agregarNota() {
+    const txt = $('.rv-ta')?.value.trim();
+    if (!txt || !_editor) { $('.rv-ta')?.focus(); return; }
+    const { path, lado, linea, texto } = _editor;
+    try { localStorage.setItem('jarvis.cambios.comento', '1'); } catch (_) {}
+    _notas.push({ id: Math.random().toString(36).slice(2, 9), path, lado, linea, texto, comentario: txt });
+    _guardarNotas();
+    _editor = null;
+    _repintarNotas(path);
+  }
+  function _repintarNotas(path) {
+    _pintarDiff(path);
+    const fila = $(`.rv-fila[data-path="${CSS.escape(path)}"]`);
+    if (fila) {
+      const n = _notas.filter((x) => x.path === path).length;
+      let b = fila.querySelector('.badge');
+      if (!n) b?.remove();
+      else { if (!b) { b = document.createElement('span'); b.className = 'badge'; fila.querySelector('.rv-num').before(b); } b.textContent = n; }
+    }
+    _pintarEnvio();
+  }
+
+  function _destinos() {
+    const autorDe = R.autores(_data?.grupos);
+    const { porAutor, huerfanas } = R.repartir(_notas, autorDe);
+    const vivos = new Map((global.JarvisPublicarPr?.agentes?.() || []).map((a) => [a.id, a]));
+    const autores = [...porAutor.keys()].filter((t) => vivos.has(t));
+    return { porAutor, vivos, autores, completo: !huerfanas.length && autores.length === porAutor.size && autores.length > 0 };
+  }
+  function _pintarEnvio() {
+    const pie = $('.rv-envio');
+    if (!pie) return;
+    pie.hidden = !_notas.length;
+    if (!_notas.length) return;
+    const x = _destinos(), n = _notas.length;
+    const a = x.completo ? (x.autores.length === 1 ? T('Mandar a {n}', { n: x.vivos.get(x.autores[0]).nombre }) : T('Mandar a quien los escribió')) : T('Mandar a…');
+    pie.innerHTML = `<span>${esc(n === 1 ? T('1 comentario') : T('{n} comentarios', { n }))}</span><button type="button" class="btn-icon btn-icon--sm" data-vaciar data-tip="${esc(T('Borrar'))}" aria-label="${esc(T('Borrar'))}">${ico('trash', 14)}</button>
+      <button type="button" class="btn btn--sm" data-mandar>${ico('send', 14)}<span data-i18n-skip>${esc(a)}</span></button>${x.completo ? `<button type="button" class="btn-icon btn-icon--sm" data-otro data-tip="${esc(T('Mandárselo a otro agente'))}" aria-label="${esc(T('Mandárselo a otro agente'))}">${ico('dots-h', 14)}</button>` : ''}`;
+  }
+  async function _clickEnvio(ev) {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    if ('vaciar' in b.dataset) {
+      if (_notas.length > 1 && !(await global.confirmar(T('Se borran los {n} comentarios sin mandar.', { n: _notas.length }), { titulo: T('¿Borrar los comentarios?'), confirmText: T('Borrar'), peligro: true }))) return;
+      _sacarNotas(_notas.slice());
+      return;
+    }
+    const x = _destinos();
+    if ('mandar' in b.dataset && x.completo) {
+      b.setAttribute('aria-busy', 'true');
+      for (const t of x.autores) await _mandar(t, x.porAutor.get(t));
+      b.removeAttribute('aria-busy');
+      return;
+    }
+    global.JarvisPublicarPr.elegirAgente(b, (d) => _mandar(d.terminal_id, _notas.slice()), { nuevo: false, sugerido: x.autores[0] });
+  }
+  async function _mandar(tid, notas) {
+    notas = notas.slice().sort((a, b) => a.path.localeCompare(b.path) || a.linea - b.linea);
+    try {
+      const d = await _json('/comentar', { terminal_id: tid, comentarios: notas });
+      if (d.ok) {
+        _sacarNotas(notas);
+        global.toast(notas.length === 1 ? T('Le mandé 1 comentario a {n}', { n: d.terminal }) : T('Le mandé {c} comentarios a {n}', { c: notas.length, n: d.terminal }), 'success');
+      } else global.toast(T('No se lo pude mandar a {n}: {m}.', { n: d.terminal || `#${tid}`, m: d.motivo }) + ' ' + T('Los comentarios siguen acá.'), 'warning', 9000);
+    } catch (e) { global.toast(String(e.message || e), 'error'); }
+  }
+  function _sacarNotas(xs) {
+    const ids = new Set(xs.map((x) => x.id)), paths = new Set(xs.map((x) => x.path));
+    _notas = _notas.filter((x) => !ids.has(x.id));
+    _guardarNotas();
+    paths.forEach(_repintarNotas);
+  }
+
+  // ── Clicks on the list ──────────────────────────────────────────────
+  function _alternar(path) {
+    const sec = $(`.rv-file[data-path="${CSS.escape(path)}"]`);
+    if (!sec) return;
+    const ab = !_abiertos.has(path);
+    if (ab) _abiertos.add(path); else _abiertos.delete(path);
+    sec.classList.toggle('abierto', ab);
+    sec.querySelector('.rv-fila').setAttribute('aria-expanded', String(ab));
+    const caja = sec.querySelector('.rv-diff');
+    caja.hidden = !ab;
+    if (ab && !_diffs.get(path)?.pintado) caja.innerHTML = '<p class="rv-nada"><span class="spinner"></span></p>';
+    if (ab) _cargarDiff(path);
+  }
+  function _click(ev) {
+    const b = ev.target.closest('button');
+    const sec = ev.target.closest('.rv-file'), path = sec?.dataset.path;
+    if (!b) { if (ev.target.closest('.rv-fila') && path && !path.endsWith('/')) _alternar(path); return; }
+    if ('empezar' in b.dataset) { J.abrir(); return; }
+    if ('plegar' in b.dataset) {
+      const id = b.closest('.rv-g').dataset.g;
+      if (_plegados.has(id)) _plegados.delete(id); else _plegados.add(id);
+      _pintar();
+      return;
+    }
+    if ('descartarG' in b.dataset) {
+      const g = _data.grupos.find((x) => x.id === b.closest('.rv-g').dataset.g);
+      if (g) _descartar(g.archivos, _nombreGrupo(g), g.terminal_id != null);
+      return;
+    }
+    if (!path) return;
+    if ('editar' in b.dataset) global.JarvisAbrirArchivo?.(path, 1);
+    else if ('ignorar' in b.dataset) _ignorar(path);
+    else if ('descartar' in b.dataset) _descartar([_data.grupos.flatMap((g) => g.archivos).find((f) => f.path === path)]);
+    else if (b.classList.contains('rv-ln')) _abrirEditor(path, b);
+    else if ('agregarNota' in b.dataset) _agregarNota();
+    else if ('cancelarNota' in b.dataset) _cerrarEditor();
+    else if ('borrarNota' in b.dataset) _sacarNotas(_notas.filter((x) => x.id === b.closest('.rv-nota').dataset.nota));
+    else if ('todo' in b.dataset) { _diffs.get(path).todo = true; _pintarDiff(path); }
+  }
+
+  // ── Discard (undoable: the server keeps a copy first) ───────────────
+  async function _descartar(archivos, quien, deAgente) {
+    const uno = archivos.length === 1 && !quien;
+    const compartido = archivos.some((f) => (f.tambien || []).length);
+    const ok = await global.confirmar(
+      (uno ? (archivos[0].estado === 'A' ? T('El archivo nuevo se borra.') : T('El archivo vuelve a como estaba en la última versión guardada.'))
+        : T('{n} archivos vuelven a como estaban en la última versión guardada; los nuevos se borran.', { n: archivos.length }))
+        + (compartido ? ' ' + T('Otro agente también escribió ahí: sus cambios se van con estos.') : '') + ' ' + T('Vas a poder deshacerlo.'),
+      { titulo: uno ? T('¿Descartar {f}?', { f: R.partirRuta(archivos[0].path).archivo }) : deAgente ? T('¿Descartar lo que hizo {n}?', { n: quien }) : T('¿Descartar estos cambios?'),
+        confirmText: T('Descartar cambios'), cancelText: T('Cancelar'), peligro: true });
+    if (!ok) return;
+    const paths = archivos.map((f) => (f.origen ? `${f.origen} -> ${f.path}` : f.path));
+    try {
+      const d = await _json('/revert', { archivos: paths });
+      if (!d.ok) throw new Error(d.error);
+      const tocados = [...(d.revertidos || []), ...(d.borrados || [])];
+      global.toast(archivos.length === 1 ? T('Descartado {f}', { f: R.partirRuta(archivos[0].path).archivo }) : T('Descartados {n} archivos', { n: archivos.length }), 'success', 12000,
+        d.respaldo && tocados.length ? { accion: { texto: T('Deshacer'), alHacer: () => _deshacer(d.respaldo, tocados) } } : {});
+      J.refrescar();
+    } catch (e) { global.toast(String(e.message || e), 'error', 8000); }
+  }
+  async function _deshacer(respaldo, archivos) {
+    try {
+      const d = await _json('/deshacer', { respaldo, archivos });
+      if (!d.ok) throw new Error(d.error);
+      global.toast(d.restaurados.length === 1 ? T('Volvió 1 archivo') : T('Volvieron {n} archivos', { n: d.restaurados.length }), 'success');
+      J.refrescar();
+    } catch (e) { global.toast(String(e.message || e), 'error', 8000); }
+  }
+
+  async function _ignorar(path) {
+    try {
+      await _json('/ignorar', { path });
+      global.toast(T('{f} queda afuera para siempre (está en .gitignore)', { f: R.partirRuta(path).archivo }), 'success');
+      J.refrescar();
+    } catch (e) { global.toast(String(e.message || e), 'error'); }
+  }
+
+  // ── Outside ─────────────────────────────────────────────────────────
+  function _poner(pid) {
+    if (pid == null || String(pid) === String(_pid)) return;
+    _pid = String(pid);
+    _data = null; _huella = null; _editor = null; _cargando = null;
+    _abiertos.clear(); _diffs.clear(); _vistos.clear();
+    _plegados.clear(); _plegados.add('gen');
+    _notas = _leerNotas();
+    J.onProjectChanged(_pid);
+    const l = $('.rv-l');
+    if (l) l.innerHTML = '';
+    if (_visible()) mostrarEnPane();
+  }
+  function mostrarEnPane() {
+    _montar();
+    if (_pid == null) _poner(new URLSearchParams(location.search).get('id'));
+    if (_pid == null || !$('.rv')) return;
+    if (!_data) $('.rv-l').innerHTML = `<p class="rv-nada"><span class="spinner"></span>${esc(T('Cargando…'))}</p>`;
+    _huella = J.estado()?.huella || null;
+    _cargar();
+    J.refrescar();
+  }
+  global.addEventListener('jarvis:lang', () => {
+    const r = _pane()?.querySelector('.rv');
+    if (!r) return;
+    r.remove();
+    _diffs.forEach((d) => { d.pintado = false; });
+    _montar();
+    if (_data) { _pintar(); _abiertos.forEach(_pintarDiff); }
+  });
+
+  global.JarvisReview = {
+    init: _poner,
+    onProjectChanged: _poner,
     mostrarEnPane,
-    /** Abre el diff de UN archivo (botón «Ver cambios» del editor, borrados de «Archivos»). */
-    verArchivo(path) {
+    /** Opens the diff of ONE file («Ver cambios» of the editor, a deleted file in «Archivos»). */
+    async verArchivo(path) {
       if (!path) return;
-      _activo = path;
-      if (_data) _seleccionar(path); else mostrarEnPane();
+      if (!_data) { mostrarEnPane(); await _cargando; }
+      const g = _data?.grupos.find((x) => x.archivos.some((f) => f.path === path));
+      if (!g) return;
+      if (_plegados.delete(g.id)) _pintar();
+      if (!_abiertos.has(path)) _alternar(path);
+      $(`.rv-file[data-path="${CSS.escape(path)}"]`)?.scrollIntoView({ block: 'start' });
     },
   };
-})();
+})(window);

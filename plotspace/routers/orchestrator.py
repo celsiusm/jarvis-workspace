@@ -1233,6 +1233,23 @@ async def _pantalla_que_bloquea(terminal_id: int, crudo: bool):
     return pant
 
 
+def _cayo_al_shell(terminal_id: int) -> bool:
+    """The CLI of an AI terminal exited and its pane is a bare shell: whatever is
+    pasted there RUNS as commands (a task quoting a CI log, line by line). Fresh
+    read; no data = not fallen (liveness' doctrine)."""
+    from plotspace.core import liveness
+    try:
+        conn = get_db()
+        try:
+            fila = conn.execute('SELECT tipo_ia FROM terminals WHERE id = ?', (terminal_id,)).fetchone()
+        finally:
+            conn.close()
+        cmd = (liveness.panes_ahora(forzar=True) or {}).get(terminal_id, '')
+        return bool(fila) and liveness.resolver(None, fila['tipo_ia'], cmd, True) == 'caido'
+    except Exception:
+        return False
+
+
 async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False,
                         registrar: bool = True) -> bool:
     """Envía un texto al agente via tmux (paste). Devuelve True SOLO si el
@@ -1249,7 +1266,8 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False,
 
     Si el CLI no está en su prompt de entrada (selector de tema, trust, un
     menú) no se pega NADA y devuelve False; el porqué queda en
-    `_motivos_no_entrega[terminal_id]`."""
+    `_motivos_no_entrega[terminal_id]`. Lo mismo si el CLI se cerró y quedó un
+    shell: ahí el texto pegado se ejecutaría."""
     pant = await _pantalla_que_bloquea(terminal_id, crudo)
     if pant:
         from plotspace.core.bandeja import motivo_bloqueo
@@ -1260,6 +1278,11 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False,
         _motivos_no_entrega[terminal_id] = motivo_bloqueo(pant, nombre)
         print(f'[send_to_agent] jarvis_{terminal_id}: no está en su prompt '
               f'({pant.get("tipo")}: {pant.get("pregunta", "")[:60]}) — no pego nada')
+        return False
+    if await asyncio.to_thread(_cayo_al_shell, terminal_id):
+        _motivos_no_entrega[terminal_id] = L('su CLI se cerró y quedó una consola: abrilo de nuevo',
+                                             'its CLI exited and left a shell: open it again')
+        print(f'[send_to_agent] jarvis_{terminal_id}: el CLI no está corriendo — no pego nada')
         return False
     session = f'jarvis_{terminal_id}'
     print(f'[send_to_agent] → {session}: {mensaje[:100]}')

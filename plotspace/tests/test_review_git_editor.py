@@ -92,11 +92,11 @@ def test_conteo_cuenta_archivos_cambiados(tmp_path, monkeypatch):
     (repo / 'a.py').write_text('x = 2\n')            # modificado
     (repo / 'b.py').write_text('nuevo\n')            # untracked
     (repo / 'sub').mkdir()
-    (repo / 'sub' / 'c.py').write_text('c\n')        # carpeta untracked = 1 entrada (como Review)
+    (repo / 'sub' / 'c.py').write_text('c\n')        # una carpeta nueva cuenta sus archivos
     r = c.get(f'/api/projects/{pid}/review/conteo')
     assert r.status_code == 200 and r.json() == {'git': True, 'n': 3}
     # Mismo número que la lista de la vista Review.
-    assert r.json()['n'] == len(c.get(f'/api/projects/{pid}/review').json()['archivos'])
+    assert r.json()['n'] == c.get(f'/api/projects/{pid}/review').json()['n']
 
 
 def test_conteo_sin_git_y_proyecto_inexistente(tmp_path, monkeypatch):

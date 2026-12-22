@@ -2,7 +2,7 @@
 
 Three pollers asked git the same question with no cache: the «Archivos» tree
 (every 4 s while visible), the sidebar's «Revisar cambios» badge (every 10 s)
-and Review (every 12 s while open, plus its by-agent view). Now one
+and Review. Now one
 `git status --porcelain -z` per repo serves all of them for ~2 s, and anything
 that writes the tree through Review/«Archivos» drops the entry at once.
 """
@@ -107,3 +107,30 @@ def test_un_commit_por_fuera_cambia_la_firma(tmp_path):
     subprocess.run(['git', '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t',
                     'commit', '-qm', 'c'], check=True)
     assert G.porcelain_v1(repo) == (0, '')
+
+
+def test_cambios_lista_archivos_y_no_carpetas(tmp_path):
+    repo = _repo(tmp_path)
+    for rel in ('web/[id]/p.js', 'web/x.css', 'node_modules/a/i.js', 'node_modules/b/i.js'):
+        f = os.path.join(repo, rel)
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        open(f, 'w').write('x')
+    subprocess.run(['git', 'init', '-q', os.path.join(repo, 'otro-repo')], check=True)
+    open(os.path.join(repo, 'otro-repo', 'y'), 'w').write('y')
+    os.unlink(os.path.join(repo, 'a.txt'))
+    G.invalidar()
+    rc, filas = G.cambios(repo)
+    assert rc == 0 and [(f['path'], f['estado'], f['clase']) for f in filas] == [
+        ('a.txt', 'D', 'real'), ('node_modules/', 'A', 'artefacto'), ('web/[id]/p.js', 'A', 'real'), ('web/x.css', 'A', 'real')]
+
+
+def test_huella_se_mueve_cuando_se_edita_de_nuevo_un_archivo_ya_cambiado(tmp_path):
+    repo = _repo(tmp_path)
+    open(os.path.join(repo, 'a.txt'), 'w').write('22')
+    G.invalidar()
+    filas = G.cambios(repo)[1]
+    h = G.huella(repo, filas)
+    assert G.huella(repo, filas) == h
+    open(os.path.join(repo, 'a.txt'), 'w').write('333')
+    G.invalidar()
+    assert G.cambios(repo)[1] == filas and G.huella(repo, filas) != h

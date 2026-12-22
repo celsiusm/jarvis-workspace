@@ -14,7 +14,7 @@
   // 'jarvis' incluido: el orquestador se despliega a pantalla completa (su
   // layout es editorial-responsive por container-query) además de vivir
   // angosto en el dock como panel lateral.
-  const MAXIMIZABLE = new Set(['preview', 'jarvis']);   // 'editor' retirado del dock (→ editor deslizante)
+  const MAXIMIZABLE = new Set(['preview', 'jarvis', 'review']);   // 'editor' retirado del dock (→ editor deslizante)
 
   // ── Lógica pura (sin DOM) ──────────────────────────────────────────
   // clampWidth: el dock vive entre MIN_W y MAX_FRAC del ancho del contenido.
