@@ -1,116 +1,115 @@
 'use strict';
-// ─── Voz: dictar ─────────────────────────────────────────────────────────────
-// Mantenés la tecla, hablás, soltás: el texto queda escrito en la terminal (o el
-// chat) que estás apuntando. Dos toques dejan el dictado fijo; Esc lo cancela.
-// Se carga cuando la página ya está quieta, o al primer apretón (controles.js).
+// JARVIS — window.JarvisVoz: dictation. Hold the key, speak, release: what you said is
+// typed where you point (a terminal, an entry box, a chat). Two taps keep it on; Esc
+// cancels. The microphone of an entry box does the same with a click.
 //
-//   JarvisVoz.apretar() / soltar()   lo que hace la tecla
-//   JarvisVoz.alternar()             empezar / terminar con un botón (dictado fijo)
-//   JarvisVoz.cancelar() · grabando() · destino()
+//   JarvisVoz.alternar(textarea?)    start / finish with a button; with a textarea, the
+//                                    text goes there, at the caret
+//   JarvisVoz.apretar() · soltar() · cancelar() · grabando() · destino()
+//   window event `jw-voz` {grabando, caja}: a button can show that it is listening
 //
-// Las decisiones puras (destino, toques, medidor, jerga) están en voz-pure.js; qué
-// tecla es, en controles.js; a qué apunta el mouse, en foco-hover.js. Lo que hay en
-// la pantalla lo presta workspace.js en `window.JarvisVozHost`:
-//   proyecto() · terminales() → ids · activa() → id · nombre(id) · escribir(id, texto)
-//   → '' o el motivo · jarvis: { visible(), caja(), estado(s), abrir(), enviar(t), mandar() }
-//   · agente: { caja(), nombre() }          (caja = el <textarea> del chat)
+// The KEY does nothing until the person turns it on (Ajustes → Avisos y voz) and it never
+// opens a dialog: Alt is also Alt+Tab, Alt+B… A click on a microphone is a question: if
+// something is missing, that is when it is explained.
 //
-// Reglas que no se rompen:
-//   · El micrófono y el modelo de voz se tocan SOLO al apretar la tecla, y después de
-//     saber que se puede transcribir. Nunca al cargar, con el foco o con el mouse:
-//     alguien que no usa la voz veía el pedido de permiso y la luz de «micrófono en
-//     uso» sin haber tocado nada.
-//   · Cada dictado es suyo de punta a punta (destino, audio, texto) y se entregan en
-//     orden: empezar otro nunca pierde ni pisa el anterior.
+// Pure decisions: voz-pure.js. Which key it is: controles.js. What the mouse points at:
+// foco-hover.js. What is on screen: `window.JarvisVozHost` (workspace.js): proyecto() ·
+// terminales() → ids · activa() → id · nombre(id) · escribir(id, text) → '' or why not ·
+// jarvis: { visible(), caja(), abrir(), enviar(text) } · agente: { caja(), nombre() }.
+//
+// Rules that don't break:
+//   · The microphone and the speech model are touched only when the person asks to dictate,
+//     and once it is known that it can be transcribed. Never on load, focus or hover.
+//   · Each dictation is its own from end to end (target, audio, text) and they arrive in
+//     order: starting another one never loses nor overwrites the previous.
 (function (global) {
   const P = global.JarvisVozPure;
   const C = global.JarvisControls;
   const H = () => global.JarvisVozHost;
   const T = (s) => global.JarvisI18n?.t?.(s) ?? s;
 
-  // Preferencias (⚙ → Voz).
-  const _pref = (k, def) => {
-    try { const v = localStorage.getItem('jarvis.voz.' + k); return v === null ? def : v === '1' || v === 'on'; }
-    catch { return def; }
-  };
-  const quiere = {
-    traducir: () => _pref('traducir', false),       // el dictado sale en inglés
-    enviar:   () => _pref('autoenviar', false),     // manda el mensaje a Jarvis sin apretar ↵
-    bip:      () => _pref('sonido', true),          // un tono al empezar y al terminar
-  };
+  // '1' on · '0' off · nothing: on only if this Jarvis can already transcribe (whoever
+  // dictated before this setting existed keeps their key).
+  const K_TECLA = 'jarvis.voz.tecla';
+  const preferencia = () => { try { return localStorage.getItem(K_TECLA); } catch { return null; } };
+  const recordar = (v) => { try { localStorage.setItem(K_TECLA, v); } catch { /* no storage */ } };
 
-  // Cola al soltar: el usuario suele soltar ANTES de terminar de decir la última
-  // palabra (pedido 2026-07-09), así que se sigue capturando hasta que haya
-  // COLA_SILENCIO_MS de silencio, con COLA_MAX_MS de tope. COLA_MIN_MS evita
-  // cerrar antes de que el último fonema llegue al recorder. Sin medidor (sin
-  // WebAudio) espera el tope: nunca corta a ciegas.
+  // People let go of the key BEFORE finishing the last word: it keeps listening until
+  // there are COLA_SILENCIO_MS of silence, COLA_MAX_MS at most. COLA_MIN_MS lets the last
+  // sound reach the recorder. Without a meter (no WebAudio) it waits the maximum.
   const COLA_MAX_MS = 2000, COLA_MIN_MS = 400, COLA_SILENCIO_MS = 700;
-  // El micrófono queda abierto un minuto tras dictar: abrirlo de cero tarda ~1-3 s
-  // en Windows/WSL y se comía el arranque de cada frase.
+  // Opening the microphone from scratch takes 1-3 s on Windows and ate the start of each
+  // sentence: it stays open for a minute after a dictation.
   const MIC_CALIENTE_MS = 60_000;
-  const MAX_REVIVIDAS = 3;          // mic muerto de verdad: no loopear re-abriéndolo
-  // Topes anti-cuelgue, no de UX: preferimos entregar tarde antes que perder lo
-  // dictado. El motor local, la primera vez, tarda en cargar.
+  const MAX_REVIVIDAS = 3;          // a microphone that is really dead isn't reopened for ever
+  // Against hanging, not for speed: late is better than lost. The local engine takes a
+  // while to load the first time.
   const TOPE_MS = 30_000, TOPE_FRIO_MS = 150_000;
-  const AUDIO_MIN = 1024;           // menos que esto no es audio, es el encabezado
+  const AUDIO_MIN = 1024;           // less than this is only the header of the file
+  // A quick press (Alt+Tab, Alt+B) never gets to show anything on screen.
+  const ASOMA_MS = P.TOQUE_MS + 20;
 
-  let actual = null;                // el dictado en curso o en su cola
-  let entregas = Promise.resolve(); // los dictados llegan en el orden en que se dijeron
-  let avisadoBluetooth = false;     // una vez por sesión
+  let actual = null;                // the dictation being recorded, or in its tail
+  let pedido = null;                // { caja } when a button started it
+  let entregas = Promise.resolve(); // they arrive in the order they were said
+  let avisadoBluetooth = false;     // once per visit
 
-  // ═══ La tecla ═══
+  // ═══ The key ═══
   const tecla = P.crearTecla({
     reloj: () => performance.now(),
     empezar, enviar: soltarDictado, descartar: () => descartar(actual),
     fijar: () => pildora.fijado(),
-    toque: () => pildora.decir(T('Mantené {k} y hablá. Dos toques lo dejan fijo.').replace('{k}', () => C.label('mic-ptt')), 'pista', destino()),
+    toque: () => { if (preferencia() === '1') pildora.decir(T('Mantené {k} y hablá. Dos toques lo dejan fijo.').replace('{k}', () => C.label('mic-ptt')), 'pista', destino()); },
   });
+  const esLaTecla = (e) => !C.capturando() && preferencia() !== '0' && C.esAtajo('mic-ptt', e);
 
-  // Capture: antes de que xterm o un modal se coman el evento.
+  // In a text field the key waits to be a hold: writing also uses Alt.
+  let _enTexto = 0;
+  const soltarEspera = () => { const habia = !!_enTexto; clearTimeout(_enTexto); _enTexto = 0; return habia; };
+
+  // Capture: before xterm or a dialog takes the event.
   document.addEventListener('keydown', (e) => {
-    if (C.capturando()) return;       // Configuración está esperando una tecla
+    if (C.capturando()) return;       // Ajustes is waiting for a key
     if (e.code === 'Escape' && tecla.activa()) {
-      // Que este Esc no des-maximice una card, cierre algo ni llegue al PTY.
-      e.preventDefault(); e.stopImmediatePropagation();
+      e.preventDefault(); e.stopImmediatePropagation();     // this Esc closes nothing else
       _bip('fin');
       tecla.cancelar();
       return;
     }
-    if (!C.esAtajo('mic-ptt', e)) { tecla.otraTecla(); return; }
+    if (!esLaTecla(e)) { soltarEspera(); tecla.otraTecla(); return; }
     if (!tecla.activa()) {
-      if (document.querySelector('.dialog-scrim')) return;      // un diálogo es dueño del teclado
-      const enTexto = global.FocoHover.esEditable(e.target) && !e.target.closest?.('.terminal-card');
-      if (enTexto && !C.esModificadora(e.code)) return;
+      if (global.ui.hayDialogo()) return;
+      const enTexto = global.FocoHover.esEditable(e.target) && !e.target.classList?.contains('xterm-helper-textarea');
+      if (enTexto) {
+        if (C.esModificadora(e.code) && !e.repeat) { soltarEspera(); _enTexto = setTimeout(() => { _enTexto = 0; tecla.apretar(); }, P.TOQUE_MS); }
+        return;
+      }
     }
     e.preventDefault();
     if (!e.repeat) tecla.apretar();
   }, true);
   document.addEventListener('keyup', (e) => {
-    if (!tecla.activa() || !C.esAtajo('mic-ptt', e)) return;
-    // Sin esto, soltar Alt "suelto" abre el menú del navegador (Chrome/Edge en
-    // Windows lo decide en el keyup) y el foco se va de la página: el próximo
-    // Ctrl+A ya no le pega al chat donde acabás de dictar.
+    if (soltarEspera() || !tecla.activa() || !esLaTecla(e)) return;
+    // A lone Alt opens the browser's menu on Windows when it is released, and the focus leaves the page.
     e.preventDefault();
     tecla.soltar();
   }, true);
   document.addEventListener('mousedown', (e) => {
-    if (C.capturando() || !C.esAtajo('mic-ptt', e)) return;
-    // Izquierdo/medio/derecho: respetar lo que se puede clickear. Atrás/adelante
-    // no los usa nadie para otra cosa. (El textarea de xterm no cuenta: xterm lo pone
-    // debajo del cursor en cada click del medio o derecho.)
+    if (!esLaTecla(e)) return;
+    // Left, middle and right respect what can be clicked; back and forward are free. (xterm
+    // moves its own textarea under the cursor on every middle or right click.)
     const clickeable = e.target.closest?.('button, a, input, textarea:not(.xterm-helper-textarea), select, .dialog-scrim');
     if (!tecla.activa() && e.button < 3 && clickeable) return;
     e.preventDefault();
     tecla.apretar();
   }, true);
-  document.addEventListener('mouseup', (e) => { if (tecla.activa() && C.esAtajo('mic-ptt', e)) tecla.soltar(); }, true);
-  window.addEventListener('blur', () => tecla.irse({
+  document.addEventListener('mouseup', (e) => { if (tecla.activa() && esLaTecla(e)) tecla.soltar(); }, true);
+  window.addEventListener('blur', () => { soltarEspera(); tecla.irse({
     enIframe: document.activeElement?.tagName === 'IFRAME', huboVoz: !!actual?.vozTs,
-  }));
+  }); });
 
-  // Pestaña oculta o cerrada: un dictado fijo se termina (y se manda) ANTES de
-  // soltar el micrófono — cortarlo primero perdería lo dicho — y el micrófono se
-  // suelta en el acto: jamás tomado en segundo plano.
+  // Hidden or closed tab: a pinned dictation is finished (and sent) BEFORE letting go of the
+  // microphone, which is never held in the background.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'hidden') return;
     if (tecla.fija()) tecla.soltar();
@@ -118,64 +117,58 @@
   });
   window.addEventListener('pagehide', () => mic.soltar(true));
 
-  // ═══ El micrófono ═══
+  // ═══ The microphone ═══
   const mic = {
     stream: null, reloj: 0,
     async abrir() {
       clearTimeout(this.reloj);
       if (this.stream?.getAudioTracks().some((t) => t.readyState === 'live')) return this.stream;
-      // Constraints EXPLÍCITOS (no {audio:true}): con echoCancellation, Chrome enruta la
-      // captura por el pipeline "communications" de Windows (AEC + ducking), que
-      // monopoliza y degrada el mic para las demás apps. Sin AEC/NS/AGC no se bombea la
-      // ganancia ni se recorta el arranque de las palabras. OJO: AGC en true SE PROBÓ el
-      // 2026-07-09 y el dictado salió "pésimo": no volver a prenderlo sin medirlo.
+      // Explicit, not {audio: true}: with echo cancellation Chrome takes the microphone
+      // through Windows' «communications» path and degrades it for every other program. The
+      // three filters also clip the start of the words (measured: worse text with them).
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
       return this.stream;
     },
-    // Rearmar la ventana caliente: en cada dictado, y si vence a mitad de uno.
     enfriar() {
       clearTimeout(this.reloj);
       this.reloj = setTimeout(() => this.soltar(), MIC_CALIENTE_MS);
     },
     soltar(yaMismo) {
-      // JAMÁS con un dictado en curso: la ventana venciendo a mitad de uno largo
-      // cortaba el propio mic del usuario ("el micrófono se cortó", 2026-07-17).
-      if (!yaMismo && actual) { this.enfriar(); return; }
+      if (!yaMismo && actual) { this.enfriar(); return; }      // never in the middle of a dictation
       clearTimeout(this.reloj);
       this.stream?.getTracks().forEach((t) => t.stop());
       this.stream = null;
     },
   };
 
-  // ═══ ¿Se puede transcribir? ═══
-  // Se pregunta al primer apretón (y otra vez mientras no se pueda). Sin motor —ni el de
-  // esta computadora ni Groq— no se abre el micrófono: se ofrece cómo tener uno.
+  // ═══ Can it be transcribed? ═══
   let _listo = false;
-  async function motor() {        // 'listo', o por qué no: 'descargando' | 'sin_modelo' | 'sin_motor'
+  async function motor() {        // 'listo', or why not: 'descargando' | 'sin_modelo' | 'sin_motor'
     if (_listo) return 'listo';
     try {
       const r = await fetch('/api/voice/setup');
-      const d = r.ok ? await r.json() : { lista: true };    // si esto falla, que lo diga la transcripción
+      const d = r.ok ? await r.json() : { lista: true };    // if this fails, the transcription will say why
       _listo = d.lista === true;
       return _listo ? 'listo' : d.local;
     } catch { return 'listo'; }
   }
+  // Asked for by a click on a microphone: what is missing, and the way to have it.
   async function guia(falta) {
     const bajar = falta === 'sin_modelo';
     const v = await global.ui.dialogo({
       titulo: T('Falta un paso para dictar'), ancho: 'sm',
       descripcion: T(bajar
-        ? 'Tu voz se transcribe en esta computadora. La primera vez hay que bajar el motor (640 MB); después anda sin internet. Si preferís, Groq lo hace en sus servidores: es gratis y más rápido.'
-        : 'El motor de voz de esta computadora no está instalado. Groq transcribe en sus servidores: es gratis y alcanza con crear una clave.'),
+        ? 'Tu voz se transcribe en esta computadora. La primera vez hay que bajar el motor: 640 MB, una sola vez; después anda sin internet. Si preferís no bajarlo, Groq lo hace gratis en sus servidores.'
+        : 'El motor de voz de esta computadora no está instalado. Groq transcribe gratis en sus servidores: alcanza con crear una clave.'),
       acciones: [{ texto: T('Usar Groq'), valor: 'groq', primaria: !bajar },
         ...(bajar ? [{ texto: T('Bajar el motor'), valor: 'bajar', primaria: true }] : [])],
     });
     if (v === 'groq') global.JarvisGroqSetup?.abrir?.();
     if (v !== 'bajar') return;
     const r = await fetch('/api/voice/local', { method: 'POST' }).catch(() => null);
-    if (r?.ok) { global.toast?.(T('Bajando el motor de voz. Te aviso cuando esté.'), 'info', 6000); return; }   // evento `voz_motor`
+    if (r?.ok) { global.toast?.(T('Bajando el motor de voz. Te aviso cuando esté.'), 'info', 6000); return; }   // live event `voz_motor`
     const d = await r?.json().catch(() => null);
     global.toast?.(d?.detail || T('No se pudo empezar la descarga. Probá de nuevo.'), 'error', 9000);
   }
@@ -184,11 +177,11 @@
     global.toast?.(motivo, 'error', 12000,
       { accion: { texto: T('Usar Groq'), alHacer: () => global.JarvisGroqSetup?.abrir?.() } });
   }
-  // Mientras hablás, el server carga el modelo local (con Groq no hay nada que
-  // cargar). Si no va a poder, se corta acá y se dice por qué.
+  // The server loads the local model while the person speaks. If it won't be able to, stop
+  // here and say why.
   async function calentar(yo) {
     let d = null;
-    try { const r = await fetch('/api/voice/prewarm', { method: 'POST' }); if (r.ok) d = await r.json(); } catch { /* lo dirá la transcripción */ }
+    try { const r = await fetch('/api/voice/prewarm', { method: 'POST' }); if (r.ok) d = await r.json(); } catch { /* the transcription will say it */ }
     yo.frio = d?.estado === 'cargando';
     if (d?.estado !== 'error' || yo.descartado || yo !== actual) return;
     tecla.abortar();
@@ -196,50 +189,57 @@
     sinMotor(d.error || T('El motor de voz no arrancó.'));
   }
 
-  // ═══ Un dictado ═══
+  // ═══ One dictation ═══
+  const visible = (el) => !!el?.offsetParent;
+  // The entry box that has the caret, unless the mouse is over ANOTHER terminal.
+  function cajaConFoco() {
+    const a = document.activeElement;
+    if (!a || !(a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') || a.type === 'password' || a.classList?.contains('xterm-helper-textarea')) return null;
+    const h = global.FocoHover.hover();
+    if (h?.type === 'terminal' && !document.getElementById(`terminal-card-${h.id}`)?.contains?.(a)) return null;
+    return a;
+  }
   function destino() {
-    const h = H(), jarvis = h.jarvis.caja();
+    const h = H(), caja = pedido?.caja || cajaConFoco();
+    if (caja) return { type: 'caja', caja };
     return P.resolverDestino({
       agente:          !!h.agente.caja(),
       proyectoAbierto: !!h.proyecto(),
-      // Jarvis "visible" = el panel abierto en su pestaña (con Jarvis oculto la voz
-      // se la queda una terminal — bug histórico "Jarvis oculto seguía recibiendo").
       jarvisVisible:   h.jarvis.visible(),
       fijado:          global.FocoHover.fijado(),
       hover:           global.FocoHover.hover(),
       terminales:      h.terminales(),
       activaId:        h.activa(),
-      focoJarvis:      !!jarvis && !!document.activeElement?.closest?.('#orch-panel'),
     });
   }
   function nombreDe(d) {
     if (d.type === 'terminal') return H().nombre(d.id);
-    return d.type === 'agente' ? H().agente.nombre() : 'Jarvis';
+    return d.type === 'agente' ? H().agente.nombre() : d.type === 'jarvis' ? 'Jarvis' : T('Te escucho');
   }
   function lugarDe(d) {
+    if (d?.type === 'caja') return d.caja.closest('.cmp') || d.caja;
     if (d?.type === 'terminal') return document.getElementById(`terminal-card-${d.id}`);
     return document.getElementById(d?.type === 'agente' ? 'jw-agente-main' : 'orch-panel');
   }
-  // El chat muestra que te escucha / que está pensando. Solo se apaga lo que este
-  // dictado prendió: un toque no puede borrar el «pensando» de una consulta en curso.
-  function estadoJarvis(yo, s) {
-    if (yo.destino.type !== 'jarvis' || (s === 'idle' && !yo.enChat)) return;
-    yo.enChat = s !== 'idle';
-    H().jarvis.estado(s);
-  }
+  const avisar = (yo, grabando) => {
+    if (!!yo.anunciado === grabando) return;
+    yo.anunciado = grabando;
+    window.dispatchEvent(new CustomEvent('jw-voz', { detail: { grabando, caja: yo.destino.caja || null } }));
+  };
 
-  // false = no hay a quién hablarle (la tecla vuelve a estar libre).
+  // false = nobody to talk to (the key is free again).
   function empezar() {
-    actual?.cerrar?.();                 // la cola del anterior se cierra ya y sigue su camino
+    actual?.cerrar?.();                 // the tail of the previous one closes now and goes its way
     const d = destino();
+    if (d?.type !== 'caja' && global.JarvisPagina?.abierta?.()) return false;      // Ajustes or Memoria cover the rest
     if (!d) {
-      // Dos motivos distintos: sin proyecto abierto, o con VARIAS terminales y el
-      // cursor en el vacío (con el mouse encima de una, o con una sola, hay destino).
+      if (!pedido && preferencia() !== '1') return false;      // they haven't turned the key on: not a word
+      // Two different reasons: no project open, or SEVERAL terminals and the mouse on none.
       pildora.decir(T(H().proyecto() ? 'Poné el mouse sobre una terminal para hablarle'
                                      : 'Abrí un proyecto para hablarle a Jarvis'), 'avisa');
       return false;
     }
-    const yo = actual = { destino: d, partes: [], pico: 0, clips: 0, vozTs: 0, revividas: 0 };
+    const yo = actual = { destino: d, boton: !!pedido, partes: [], pico: 0, clips: 0, vozTs: 0, revividas: 0, desde: performance.now() };
     grabar(yo);
     return true;
   }
@@ -247,19 +247,26 @@
   async function grabar(yo) {
     if (!_listo) {
       const m = await motor();
+      if (!yo.boton && preferencia() === null && m !== 'descargando') recordar(m === 'listo' ? '1' : '0');
       if (yo.descartado) return;
       if (m !== 'listo') {
         tecla.abortar();
         descartar(yo);
-        if (m === 'descargando') pildora.decir(T('El motor de voz se está descargando. Te aviso cuando esté.'), 'avisa', yo.destino);
-        else guia(m);
+        if (yo.boton && m !== 'descargando') guia(m);
+        else if (yo.boton || preferencia() === '1') {
+          pildora.decir(T(m === 'descargando' ? 'El motor de voz se está descargando. Te aviso cuando esté.'
+            : 'Falta el motor de voz: bajalo en Ajustes → Avisos y voz.'), 'avisa', yo.destino);
+        }
         return;
       }
     }
-    pildora.grabar(yo.destino);
-    if (tecla.fija()) pildora.fijado();
+    yo.asoma = setTimeout(() => {
+      if (yo.descartado || yo.soltado) return;
+      pildora.grabar(yo);
+      if (tecla.fija()) pildora.fijado();
+      avisar(yo, true);
+    }, yo.boton ? 0 : Math.max(0, ASOMA_MS - (performance.now() - yo.desde)));
     calentar(yo);
-    if (quiere.traducir()) traductor();        // que esté listo cuando termines de hablar
     let stream;
     try { stream = await mic.abrir(); } catch (e) {
       tecla.abortar();
@@ -268,19 +275,17 @@
       return;
     }
     if (yo.descartado) { mic.enfriar(); return; }
-    if (yo.soltado) {      // soltó mientras el mic todavía se abría: no hay nada grabado
+    if (yo.soltado) {      // released while the microphone was still opening: nothing was recorded
       mic.enfriar();
       if (actual === yo) actual = null;
       pildora.decir(T('El micrófono recién se estaba abriendo. Probá de nuevo.'), 'avisa', yo.destino);
       return;
     }
     armar(yo, stream);
-    estadoJarvis(yo, 'recording');
-    // El tono espera a que esto deje de poder ser un toque.
-    yo.bip = setTimeout(() => { yo.bip = 0; _bip('inicio'); }, P.TOQUE_MS + 20);
+    yo.bip = setTimeout(() => { yo.bip = 0; _bip('inicio'); }, ASOMA_MS);      // once it can't be a tap
   }
 
-  // Arma el recorder sobre `stream`. Lo comparten el arranque y la resurrección.
+  // Puts a recorder on `stream`: at the start, and when the microphone comes back.
   function armar(yo, stream) {
     const trozos = [];
     const rec = yo.rec = new MediaRecorder(stream);
@@ -299,19 +304,18 @@
     medidor.empezar(yo, stream);
   }
 
-  // El recorder se detuvo SOLO con la tecla aún apretada (el track del mic cayó). No es
-  // soltar: se re-arma la captura y lo dicho hasta ahí queda en `partes`.
+  // The recorder stopped BY ITSELF with the key down (the device dropped). It isn't a
+  // release: it is armed again and what was said so far stays in `partes`.
   async function revivir(yo) {
     if (document.visibilityState === 'hidden') { tecla.soltar(); return; }
     let stream = null;
     if (++yo.revividas <= MAX_REVIVIDAS) {
-      console.warn(`[voz] el micrófono se cortó a mitad del dictado; reconectando (${yo.revividas}/${MAX_REVIVIDAS})`);
+      console.warn(`[voz] the microphone dropped in the middle; reconnecting (${yo.revividas}/${MAX_REVIVIDAS})`);
       mic.soltar(true);
-      try { stream = await mic.abrir(); } catch { /* sigue abajo */ }
+      try { stream = await mic.abrir(); } catch { /* below */ }
     }
-    if (yo.descartado || yo.soltado) { mic.enfriar(); return; }   // soltar ya mandó lo que había
+    if (yo.descartado || yo.soltado) { mic.enfriar(); return; }   // the release already sent what there was
     if (stream) { armar(yo, stream); return; }
-    // Reconectarlo es silencioso; no poder, no: el resto del dictado se pierde.
     pildora.decir(T('El micrófono se cortó. Al soltar se manda lo que llegaste a decir.'), 'avisa', yo.destino);
   }
 
@@ -319,17 +323,16 @@
     const yo = actual;
     if (!yo || yo.soltado) return;
     yo.soltado = true;
+    avisar(yo, false);
     if (yo.bip) { clearTimeout(yo.bip); yo.bip = 0; } else if (yo.rec) _bip('fin');
     if (!yo.rec) {
-      // El mic se estaba abriendo (grabar() lo dice) o se cayó y no volvió: mejor
-      // un dictado parcial que perderlo.
+      // The microphone was still opening (grabar() says so) or died and never came back:
+      // a partial dictation is better than none.
       if (yo.partes.length) transcribirYEntregar(yo);
       return;
     }
-    // Para el usuario el dictado terminó ACÁ: la píldora lo muestra ya, y la cola
-    // sigue capturando por abajo.
+    // For the person it ended HERE; the tail goes on underneath.
     pildora.pensar(yo);
-    estadoJarvis(yo, 'processing');
     const t0 = performance.now();
     const mirar = setInterval(() => {
       const ahora = performance.now();
@@ -340,41 +343,42 @@
       yo.cerrar = null;
       clearInterval(mirar);
       clearTimeout(tope);
-      // El envío lo hace el ONSTOP del recorder: recién ahí existe el audio.
-      try { yo.rec?.stop(); } catch { /* ya estaba parado */ }
-      setTimeout(() => transcribirYEntregar(yo), 1500);     // red: por si el onstop se pierde
+      // The recorder's onstop sends it: only then does the audio exist.
+      try { yo.rec?.stop(); } catch { /* already stopped */ }
+      setTimeout(() => transcribirYEntregar(yo), 1500);     // in case onstop never comes
     };
   }
 
-  // Frenar SIN transcribir ni enviar (un toque, un Alt+Tab, Esc).
+  // Stops WITHOUT sending (a tap, Alt+Tab, Esc).
   function descartar(yo) {
     if (!yo) return;
     yo.descartado = true;
     clearTimeout(yo.bip);
-    try { yo.rec?.stop(); } catch { /* ya parado */ }
+    clearTimeout(yo.asoma);
+    avisar(yo, false);
+    try { yo.rec?.stop(); } catch { /* already stopped */ }
     if (actual === yo) { actual = null; pildora.ocultar(); }
-    estadoJarvis(yo, 'idle');
     mic.enfriar();
   }
 
-  // ═══ Texto ═══
+  // ═══ Text ═══
   function transcribirYEntregar(yo) {
     if (yo.enviado || yo.descartado) return;
     yo.enviado = true;
     mic.enfriar();
-    const texto = transcribir(yo);       // sale ya; la entrega espera su turno
+    const texto = transcribir(yo);       // leaves now; the delivery waits for its turn
     entregas = entregas.then(async () => {
       let aviso = '';
       try { aviso = await entregar(yo, await texto); } catch (e) { aviso = T('No se pudo escribir lo que dictaste: {m}').replace('{m}', () => e.message); }
       if (actual === yo) { actual = null; pildora.ocultar(); }
       if (!aviso) return;
-      if (actual) global.toast?.(aviso, 'warning');      // ya está hablando de nuevo: la píldora es de ese
+      if (actual) global.toast?.(aviso, 'warning');      // already speaking again: the pill belongs to that one
       else pildora.decir(aviso, 'avisa', yo.destino);
     });
   }
 
-  // Cada parte va en su propio pedido (dos webm no se pueden concatenar crudos:
-  // ffmpeg solo leería el primero) y los textos se unen en orden. Nunca rechaza.
+  // Each part goes in its own request (two webm files can't be glued) and the texts are
+  // joined in order. Never rejects.
   async function transcribir(yo) {
     if (!yo.partes.length) return { texto: '' };
     const corte = new AbortController();
@@ -386,7 +390,7 @@
         const r = await fetch('/api/voice/transcribe', { method: 'POST', body: fd, signal: corte.signal });
         const d = await r.json().catch(() => ({}));
         if (r.ok) return { texto: (d.text || '').trim() };
-        // 503 = el modelo local no carga: el detalle dice por qué y cómo se arregla.
+        // 503 = the local model doesn't load: the detail says why and how to fix it.
         return r.status === 503 ? { sinMotor: d.detail } : { error: T('No se pudo transcribir. Probá de nuevo.') };
       } catch {
         return { error: T(corte.signal.aborted ? 'La transcripción tardó demasiado. Probá de nuevo.'
@@ -408,87 +412,58 @@
     bluetooth: 'Auricular Bluetooth en modo llamada: se escucha peor. Mejor uno con cable o USB.',
   };
 
-  // Deja el texto en su destino. Devuelve qué avisar ('' = nada).
+  // Leaves the text where it goes. Returns what to say ('' = nothing).
   async function entregar(yo, r) {
     const d = yo.destino;
-    estadoJarvis(yo, 'idle');       // Jarvis no acepta mensajes mientras "procesa"
     const diag = P.diagnosticoMic({
       picoDb: yo.pico > 0 ? 20 * Math.log10(yo.pico) : null, clips: yo.clips, etiqueta: yo.etiqueta,
     });
-    let texto = P.corregirJerga(r.texto);
+    const texto = P.corregirJerga(r.texto);
     if (!texto) {
       if (r.sinMotor) { sinMotor(r.sinMotor); return ''; }
-      // Si la captura estuvo mal, lo útil es decir eso, no «no te entendí».
+      // If the capture was bad, saying so is more useful than «I didn't get that».
       return r.error || T(_AVISO_MIC[diag] || 'No te entendí. Probá de nuevo.');
     }
-    if (quiere.traducir()) texto = await traducir(texto);
     if (d.type === 'terminal') {
-      const motivo = H().escribir(d.id, texto + ' ');      // para que el próximo no quede pegado
-      if (motivo) return T(motivo);
-    } else if (d.type === 'agente') {
-      const caja = H().agente.caja();
-      if (!caja) return T('El chat del agente ya no está abierto.');
-      anexar(caja, texto);
-    } else if (d.manosLibres) {
-      // Hablaste al aire, sin el chat a la vista: se manda derecho y el panel se abre
-      // para que veas la respuesta. No pasa por la caja de texto: pisaría un borrador
-      // que no estás viendo.
+      // A terminal seen as a chat has its own entry box.
+      const caja = document.getElementById(`terminal-card-${d.id}`)?.querySelector?.('textarea.cmp-ta');
+      if (visible(caja)) insertar(caja, texto);
+      else {
+        const motivo = H().escribir(d.id, texto + ' ');      // so the next one doesn't stick to this
+        if (motivo) return T(motivo);
+      }
+    } else if (d.type === 'jarvis' && d.manosLibres) {
+      // Nothing on screen but Jarvis to talk to: it is sent, and the panel opens to see the answer.
       H().jarvis.abrir();
       global.FocoHover.fijar({ type: 'jarvis' });
       H().jarvis.enviar(texto);
     } else {
-      anexar(H().jarvis.caja(), texto);
-      if (quiere.enviar()) H().jarvis.mandar();
+      const caja = d.type === 'caja' ? d.caja : H()[d.type].caja();
+      if (!caja?.isConnected) return T('El lugar donde ibas a escribir ya no está. Dijiste: «{x}»').replace('{x}', () => texto);
+      insertar(caja, texto);
     }
-    // Llegó bien, pero la captura recorta palabras: decirlo igual.
+    // It arrived, but the capture is eating words: say so all the same.
     if (diag === 'saturado') return T(_AVISO_MIC.saturado);
     if (diag === 'bluetooth' && !avisadoBluetooth) { avisadoBluetooth = true; return T(_AVISO_MIC.bluetooth); }
     return '';
   }
 
-  // El dictado se suma a lo que ya estaba escrito, nunca lo pisa. El evento `input`
-  // avisa a la caja (alto, botón de enviar, borrador).
-  function anexar(caja, texto) {
-    caja.value = caja.value.trim() ? caja.value.replace(/\s+$/, '') + ' ' + texto : texto;
-    caja.dispatchEvent(new Event('input', { bubbles: true }));
+  // At the caret, never over what was written, as if typed: Ctrl+Z undoes it and the box
+  // hears `input` (its height, its button, its draft).
+  function insertar(caja, texto) {
     caja.focus();
-    caja.setSelectionRange(caja.value.length, caja.value.length);
+    const antes = caja.value.slice(0, caja.selectionStart ?? caja.value.length);
+    const x = (antes && !/\s$/.test(antes) ? ' ' : '') + texto;
+    if (document.execCommand?.('insertText', false, x)) return;
+    const i = caja.selectionStart ?? caja.value.length, j = caja.selectionEnd ?? i;
+    caja.value = caja.value.slice(0, i) + x + caja.value.slice(j);
+    caja.setSelectionRange(i + x.length, i + x.length);
+    caja.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
-  // ═══ Traducir a inglés ═══
-  // Primero en el navegador (Chrome 138+: instantáneo, sin red; el paquete de idioma
-  // baja una vez) y si no, el server (~0,5 s). Si los dos fallan va en español:
-  // nunca te quedás sin el texto.
-  let _traductor = null;
-  function traductor() {
-    if (!_traductor) {
-      _traductor = (async () => {
-        const par = { sourceLanguage: 'es', targetLanguage: 'en' };
-        if (!global.Translator?.create || await global.Translator.availability(par) === 'unavailable') return null;
-        return global.Translator.create(par);
-      })().catch(() => null);
-    }
-    return _traductor;
-  }
-  async function traducir(texto) {
-    try {
-      const local = await (await traductor())?.translate(texto);
-      if (local?.trim()) return local.trim();
-    } catch { _traductor = Promise.resolve(null); }
-    try {
-      const r = await fetch('/api/voice/translate', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: texto }),
-      });
-      const d = r.ok ? await r.json() : null;
-      if (d?.text?.trim()) return d.text.trim();
-    } catch { /* sin red */ }
-    global.toast?.(T('No pude traducirlo: va en español.'), 'warning');
-    return texto;
-  }
-
-  // ═══ El medidor ═══
-  // Un AnalyserNode sobre el stream real: mueve las barras de la píldora, sabe cuándo
-  // dejaste de hablar (la cola) y qué tan bien entra el micrófono (el diagnóstico).
+  // ═══ The meter ═══
+  // Reads the real stream: moves the bars of the pill, knows when the person stopped
+  // talking (the tail) and how well the microphone is heard.
   const medidor = {
     ctx: null, cuadro: 0,
     empezar(yo, stream) {
@@ -500,7 +475,7 @@
         analizador.fftSize = 256;
         analizador.smoothingTimeConstant = 0.55;
         this.ctx.createMediaStreamSource(stream).connect(analizador);
-      } catch { this.ctx = null; return; }      // sin Web Audio: se dicta igual, sin barras
+      } catch { this.ctx = null; return; }      // no Web Audio: it dictates all the same, without bars
       const espectro = new Uint8Array(analizador.frequencyBinCount);
       const onda = new Float32Array(analizador.fftSize);
       const quieto = global.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -515,10 +490,9 @@
           if (a >= 0.99) yo.clips++;
         }
         if (max > yo.pico) yo.pico = max;
-        // ¿Este cuadro tiene VOZ? Umbral RELATIVO al pico del dictado (25%) con piso
-        // absoluto: anda igual con un mic bajo (picos ~0.02) que con uno sano. Piso
-        // 0.004 (≈-48dBFS, pedido 2026-07-17 "que me escuche más de lejos"): alineado
-        // con el recorte de silencio del server (-50dB, voice.py _RECORTE).
+        // Is there VOICE in this frame? Relative to the loudest of this dictation (25 %), with
+        // a floor of 0.004 (≈ -48 dBFS, in step with the silence trim of voice.py): works the
+        // same with a quiet microphone and from a distance.
         if (max > Math.max(0.004, yo.pico * 0.25)) yo.vozTs = performance.now();
         if (barras.length) {
           analizador.getByteFrequencyData(espectro);
@@ -539,17 +513,18 @@
     },
   };
 
-  // Dos notas suaves: suben al empezar, bajan al terminar.
+  // Two soft notes, up to start and down to finish: the person looks elsewhere while
+  // speaking. Silent with the sound off.
   function _bip(cual) {
-    if (!quiere.bip()) return;
-    global.JarvisSonido?.tocar(cual === 'inicio'
+    if (!global.JarvisSonido?.get?.()) return;
+    global.JarvisSonido.tocar(cual === 'inicio'
       ? [{ freq: 587.33, start: 0, dur: 0.07 }, { freq: 880.00, start: 0.06, dur: 0.11 }]
       : [{ freq: 784.00, start: 0, dur: 0.07 }, { freq: 523.25, start: 0.06, dur: 0.12 }], 'sine', 0.10);
   }
 
-  // ═══ La píldora ═══
-  // Aparece ENCIMA de quien te escucha (no abajo: taparía el renglón donde va a caer
-  // el texto) y dice a quién le hablás y cómo se termina.
+  // ═══ The pill ═══
+  // It sits ON TOP of whoever is listening (never below: it would cover the line where the
+  // text is going to land) and says who it is and how to finish.
   const pildora = {
     el: null, reloj: 0,
     armar() {
@@ -558,7 +533,7 @@
       el.id = 'jw-voz';
       el.className = 'voz';
       el.setAttribute('role', 'status');
-      el.setAttribute('data-i18n-skip', '');       // los textos llegan ya traducidos
+      el.setAttribute('data-i18n-skip', '');       // the texts arrive translated
       el.innerHTML = `<span class="voz-orbe">${global.icon('mic', 15)}</span>`
         + `<span class="voz-ondas" aria-hidden="true">${'<i></i>'.repeat(13)}</span>`
         + '<span class="voz-txt"></span><span class="voz-pista"></span>';
@@ -576,9 +551,8 @@
       this.encajar();
       el.classList.add('visible');
     },
-    // En una card angosta nada se corta a la mitad: primero se van las ondas, después
-    // el nombre (la píldora ya está encima de quien escucha) y recién al final cómo
-    // se termina.
+    // Nothing is cut in half on a narrow terminal: first the waves go, then the name (the
+    // pill is already on top of it) and only then how to finish.
     encajar() {
       const el = this.el, pista = el.querySelector('.voz-pista');
       el.dataset.sin = '';
@@ -587,23 +561,26 @@
         el.dataset.sin = sin;
       }
     },
-    // Centrada arriba de la card (o el chat) del destino; sin destino a la vista, abajo
-    // al centro de la ventana.
+    // Centred at the top of the terminal or chat; above an entry box; at the bottom of the
+    // window without a target in sight.
     ubicar(lugar) {
       const el = this.el, z = global.JarvisEscala?.zoom?.() || 1;
       const r = lugar?.offsetParent ? lugar.getBoundingClientRect() : null;
-      el.classList.toggle('sobre', !!r);
+      const caja = !!r && r.height < 260 && !/^(terminal-card-|jw-agente|orch-)/.test(lugar.id);
+      el.classList.toggle('sobre', !!r && !caja);
+      el.classList.toggle('arriba', caja);
       el.dataset.en = lugar?.id || '';
       el.style.left = r ? `${(r.left + r.width / 2) / z}px` : '';
       el.style.top = r ? `${r.top / z}px` : '';
       el.style.maxWidth = r ? `${Math.max(180, r.width / z - 16)}px` : '';
     },
-    grabar(d) {
-      this.mostrar('graba', nombreDe(d), T('soltá {k} para terminar').replace('{k}', () => C.label('mic-ptt')), lugarDe(d));
+    grabar(yo) {
+      this.mostrar('graba', nombreDe(yo.destino), T('soltá {k} para terminar').replace('{k}', () => C.label('mic-ptt')), lugarDe(yo.destino));
     },
     fijado() {
       if (!this.el || !actual) return;
-      this.el.querySelector('.voz-pista').textContent = T('{k} termina · Esc cancela').replace('{k}', () => C.label('mic-ptt'));
+      this.el.querySelector('.voz-pista').textContent = actual.boton ? T('Tocá el micrófono para terminar · Esc cancela')
+        : T('{k} termina · Esc cancela').replace('{k}', () => C.label('mic-ptt'));
       this.encajar();
     },
     pensar(yo) { this.mostrar('piensa', T(yo.frio ? 'Preparando el motor de voz…' : 'Transcribiendo…')); },
@@ -615,9 +592,15 @@
   };
 
   global.JarvisVoz = {
-    apretar: () => tecla.apretar(),
+    apretar: () => { if (preferencia() !== '0') tecla.apretar(); },
     soltar: () => tecla.soltar(),
-    alternar() { if (tecla.activa()) tecla.soltar(); else { tecla.apretar(); tecla.fijarYa(); } },
+    alternar(caja) {
+      if (tecla.activa()) { tecla.soltar(); return; }
+      pedido = { caja: caja || null };
+      tecla.apretar();
+      pedido = null;
+      tecla.fijarYa();
+    },
     cancelar: () => tecla.cancelar(),
     grabando: () => tecla.activa(),
     destino,

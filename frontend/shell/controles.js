@@ -270,6 +270,7 @@
   let _apretada = false;
   const _antesDeVoz = (e) => {
     if (root.JarvisVoz || !root.JarvisCargar || _captura || !esAtajo('mic-ptt', e)) return;
+    try { if (localStorage.getItem('jarvis.voz.tecla') === '0') return; } catch { /* no storage: voz.js decides */ }   // dictation is off
     _apretada = e.type === 'keydown' || e.type === 'mousedown';
     if (_apretada && !e.repeat) {
       e.preventDefault();

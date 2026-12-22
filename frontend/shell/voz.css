@@ -12,9 +12,9 @@
   transition: opacity var(--dur-1) var(--ease-out), visibility 0s var(--dur-1);
 }
 .voz.visible { opacity: 1; visibility: visible; transition: opacity var(--dur-1) var(--ease-out); }
-/* Just under the header of the card it belongs to. */
-.voz.sobre { bottom: auto; margin-top: calc(var(--h-md) + var(--sp-2)); }
-.voz.sobre[data-en="jw-agente-main"] { margin-top: calc(var(--h-lg) + var(--sp-5)); }   /* its header is taller */
+/* Just under the header of the terminal or chat it belongs to; above an entry box. */
+.voz.sobre { bottom: auto; margin-top: calc(var(--h-head) + var(--sp-2)); }
+.voz.arriba { bottom: auto; transform: translate(-50%, calc(-100% - var(--sp-2))); }
 
 .voz-orbe { flex: none; width: 26px; height: 26px; border-radius: var(--radius-sm);
   display: grid; place-items: center; color: var(--link); background: var(--accent-bg); }

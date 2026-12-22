@@ -2501,6 +2501,10 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Falta bajar el motor de voz: 640 MB, una sola vez. Después anda sin internet.": "The speech engine has to be downloaded: 640 MB, just once. Then it works offline.",
   "El motor de voz de esta computadora no está instalado. Groq es gratis y no necesita nada más.": "This computer's speech engine isn't installed. Groq is free and needs nothing else.",
   "Bajar": "Download",
+  "Transcribir con Groq": "Transcribe with Groq",
+  "Tu voz va a sus servidores en vez de quedar en esta computadora. Es gratis y no pide tarjeta.": "Your voice goes to its servers instead of staying on this computer. It's free and asks for no card.",
+  "Crear una clave en Groq": "Create a key at Groq",
+  "Pegala acá": "Paste it here",
   // Shortcuts
   "Las que podés cambiar": "The ones you can change",
   "Mantenela apretada mientras hablás. Dos toques la dejan fija y Esc cancela.": "Hold it while you speak. Two taps keep it on, Esc cancels.",
@@ -2589,6 +2593,25 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Lo que tienen que saber: una decisión, un comando, algo que ya salió mal…": "What they need to know: a decision, a command, something that already went wrong…",
   "Nota eliminada": "Note deleted",
   "No se pudo eliminar: {m}": "Couldn't delete it: {m}",
+  // Dictation (shell/voz.js)
+  "Falta un paso para dictar": "One step left before dictating",
+  "Tu voz se transcribe en esta computadora. La primera vez hay que bajar el motor: 640 MB, una sola vez; después anda sin internet. Si preferís no bajarlo, Groq lo hace gratis en sus servidores.": "Your voice is transcribed on this computer. The engine has to be downloaded first: 640 MB, just once; then it works offline. If you'd rather not, Groq does it for free on its servers.",
+  "El motor de voz de esta computadora no está instalado. Groq transcribe gratis en sus servidores: alcanza con crear una clave.": "This computer's speech engine isn't installed. Groq transcribes for free on its servers: you just need to create a key.",
+  "Falta el motor de voz: bajalo en Ajustes → Avisos y voz.": "The speech engine is missing: download it in Settings → Alerts and voice.",
+  "Te escucho": "Listening",
+  "Tocá el micrófono para terminar · Esc cancela": "Click the microphone to finish · Esc cancels",
+  "El lugar donde ibas a escribir ya no está. Dijiste: «{x}»": "The place you were writing in is gone. You said: “{x}”",
+  // Notices (shared/notify.js)
+  "{n} te espera": "{n} needs you",
+  "{n} tuvo un error": "{n} had an error",
+  "{n} terminó": "{n} finished",
+  "Sin conexión con Jarvis": "No connection to Jarvis",
+  "Ver cuentas": "See accounts",
+  "Cuenta conectada: {x}": "Account connected: {x}",
+  "{n} se quedó sin cuota. Conectá otra cuenta o esperá a que se renueve.": "{n} ran out of quota. Connect another account or wait until it renews.",
+  "{n} llegó al límite y pasó a tu cuenta «{a}».": "{n} hit the limit and moved to your account “{a}”.",
+  "{n} cambió de cuenta, pero no pudo seguir sola: {m}.": "{n} switched accounts but couldn't go on by itself: {m}.",
+  "La voz está lista.": "Voice is ready.",
 });
 
 // ── The frame: title bar, list, search, shortcuts, «Ejecutar» ──
