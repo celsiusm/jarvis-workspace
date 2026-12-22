@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import WebSocket, WebSocketDisconnect
 
-from plotspace.core import estaticos
+from plotspace.core import estaticos, idioma_ui
 from plotspace.core.database import init_db
 from plotspace.core.events import broadcaster
 from plotspace.routers import agentes, browser, cuentas, fs, live, memory, review, orchestrator, plugins, projects, projects_files, rutinas, system, tasks, terminals, voice, workspace
@@ -603,7 +603,23 @@ async def pagina_home(request: Request, evitar: str = ''):
 
 @app.get("/workspace")
 async def pagina_workspace(request: Request):
-    return await _workspace.responder(request.headers, request.method)
+    return await _workspace.responder(request.headers, request.method,
+                                      extra=cabeza_workspace(idioma_ui.actual(), request.query_params.get('id', '')))
+
+
+def cabeza_workspace(lang: str, project_id: str) -> str:
+    """What only the server knows, for the <head> of the workspace. PURE.
+    - the language it has for the texts born here: the page reports its own only
+      if it is another (one request less per load);
+    - what the page is going to ask for anyway, so it travels while the scripts
+      load: the project, the project list and, in English, the dictionary."""
+    partes = [f'<meta name="jw-idioma" content="{"en" if lang == "en" else "es"}">']
+    if project_id.isdigit():
+        partes += [f'<link rel="preload" as="fetch" crossorigin href="{u}">'
+                   for u in (f'/api/workspace/{int(project_id)}/state', '/api/projects')]
+    if lang == 'en':
+        partes.append('<link rel="preload" as="script" href="/static/shared/i18n-dict.js">')
+    return '\n  '.join(['', *partes]) + '\n'
 
 
 @app.get("/editor")

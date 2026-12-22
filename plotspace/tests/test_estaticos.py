@@ -163,3 +163,13 @@ def test_el_workspace_real(tmp_path):
     m = c.get('/manifest.webmanifest')
     assert m.status_code == 200 and m.headers['content-type'].startswith('application/manifest+json')
     assert c.get('/favicon.ico').headers['content-type'] == 'image/x-icon'
+
+
+def test_cabeza_del_workspace():
+    """What the server knows travels in the page; nothing from the URL is echoed raw."""
+    import plotspace.main as main
+    es = main.cabeza_workspace('es', '7')
+    assert 'content="es"' in es and '/api/workspace/7/state' in es and 'i18n-dict' not in es
+    assert 'i18n-dict.js' in main.cabeza_workspace('en', '7')
+    for raro in ('', 'x', '1"><script>', '-1'):
+        assert '/api/' not in main.cabeza_workspace('es', raro)
