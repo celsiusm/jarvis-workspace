@@ -219,7 +219,7 @@ test('panel: lugar y estado', () => {
   assert.strictEqual(P.estadoPanel({ estado_vivo: 'trabajando', proyecto: 'web' }).texto, 'Trabajando');
   assert.strictEqual(P.rutaCorta('/mnt/x/home/Jarvis/agentes/ana'), '~/Jarvis/agentes/ana');
   assert.deepStrictEqual(['computadora', 'proyectos', 'maquina', undefined].map((x) => P.queToca({ toca: x })),
-    ['Solo su computadora', 'Su computadora y los proyectos que le diste', 'Toda tu máquina', 'Solo su computadora']);
+    ['Solo su computadora', 'Su computadora y estos proyectos', 'Toda tu máquina', 'Solo su computadora']);
 });
 test('md: seguro (sin HTML del agente), código, negrita, links http', () => {
   const h = P.md('Hola <script>alert(1)</script> **ya** `x<y`\n\n```py\nprint("<b>")\n```\nver https://x.com/a?b=1 y javascript:alert(1)');

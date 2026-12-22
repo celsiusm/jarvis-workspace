@@ -2111,7 +2111,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "OpenCode no puede aislar sus comandos: por eso pregunta.": "OpenCode can't isolate its commands, so it asks.",
   // Agentes: qué puede tocar y sus ajustes
   "Toda tu máquina": "Your whole machine",
-  "Su computadora y los proyectos que le diste": "Its computer and the projects you gave it",
   "Solo su computadora": "Only its computer",
   "Su carpeta y su navegador. Tus archivos no existen para él.": "Its folder and its browser. Your files don't exist for it.",
   "Su computadora y estos proyectos": "Its computer and these projects",

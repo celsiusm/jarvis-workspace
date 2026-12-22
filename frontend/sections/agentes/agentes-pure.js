@@ -647,7 +647,7 @@
   function queToca(a, t) {
     t = t || ident;
     if (!a || a.toca === 'maquina') return t('Toda tu máquina');
-    return a.toca === 'proyectos' ? t('Su computadora y los proyectos que le diste') : t('Solo su computadora');
+    return a.toca === 'proyectos' ? t('Su computadora y estos proyectos') : t('Solo su computadora');
   }
 
   // ── Markdown mínimo y seguro ─────────────────────────────────────

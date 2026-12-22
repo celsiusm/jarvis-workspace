@@ -33,6 +33,7 @@ import secrets
 import shutil
 import sys
 import time
+import unicodedata
 from datetime import datetime
 from typing import Optional
 
@@ -87,7 +88,8 @@ def ahora_iso() -> str:
 
 
 def slug(nombre: str) -> str:
-    s = re.sub(r'[^a-z0-9]+', '-', str(nombre or '').lower()).strip('-')
+    plano = unicodedata.normalize('NFKD', str(nombre or '')).encode('ascii', 'ignore').decode()      # «Vigía» → vigia
+    s = re.sub(r'[^a-z0-9]+', '-', plano.lower()).strip('-')
     return s[:40] or 'agente'
 
 

@@ -206,6 +206,10 @@ def test_segundo_turno_retoma_la_sesion(entorno):
     assert len(ll) == 2 and ll[1]['argv'][ll[1]['argv'].index('--resume') + 1] == 'ses-fake'
 
 
+def test_la_carpeta_se_llama_como_el_agente():
+    assert [A.slug(x) for x in ('Vigía', 'Señor Ñandú 2', '日本', '')] == ['vigia', 'senor-nandu-2', 'agente', 'agente']
+
+
 def test_lo_suyo_no_pregunta_y_lo_tuyo_si(entorno):
     a = A.crear({'nombre': 'Ana'})
     assert a['permisos']['comandos'] == 'permitir'
