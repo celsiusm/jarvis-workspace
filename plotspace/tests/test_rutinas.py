@@ -668,7 +668,7 @@ def test_herramientas_rutina_del_agente(entorno):
     assert F.categoria_de('mcp__jarvis__rutina_pausar', {'id': 'x', 'pausada': False}) == 'automatizacion'
     assert F.categoria('mcp__jarvis__correo_leer') == 'lectura'
     assert F.paso_de('mcp__jarvis__rutina_crear', {'nombre': 'X'})['titulo'] == 'Creó una automatización'
-    assert F.paso_de('mcp__jarvis__rutina_pausar', {'pausada': False})['titulo'] == 'Reanudó una rutina'
+    assert F.paso_de('mcp__jarvis__rutina_pausar', {'pausada': False})['titulo'] == 'Reanudó una automatización'
     assert 'rutina_crear' in A.sistema_de(a, '/tmp/x')
 
     async def correr():
