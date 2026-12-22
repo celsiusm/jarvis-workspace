@@ -58,7 +58,7 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r plotspace/requirements.txt
 pip install -e .                       # the `jarvis` command
-python -m playwright install chromium  # Web Preview and the Agents' browser
+python -m playwright install chromium  # the browser panel and the Agents' computer
 
 # Optional: anti-secret git hooks
 bash scripts/setup-hooks.sh

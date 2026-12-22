@@ -41,7 +41,7 @@ body {
 .cli-logo        { display: inline-block; flex: none; border-radius: 4px; }
 .cli-logo-inv    { filter: invert(1) brightness(0.85); }
 .cli-logo-shell  { display: inline-flex; align-items: center; justify-content: center;
-                   font: 800 0.8em var(--font-mono); color: var(--ob-fg-3); }
+                   font: 800 0.9em var(--font-mono); color: var(--ob-fg-3); }
 
 /* ── No pointer events on iframes while a divider is dragged ── */
 body.jw-resizing iframe,

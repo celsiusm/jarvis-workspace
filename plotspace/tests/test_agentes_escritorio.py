@@ -1,187 +1,177 @@
 # plotspace/tests/test_agentes_escritorio.py
-"""El «Escritorio propio» de cada Agente (core/agentes_escritorio): capas puras
-(display, argv de Xvfb/import/xdotool, teclas y mouse de la persona), el gate
-cuando faltan Xvfb/xdotool/ImageMagick, la espera mientras la persona tiene el
-control, y —si la máquina tiene Xvfb + xdotool + import— una corrida REAL:
-arranca el display, captura, mueve el mouse, abre un programa, transmite
-frames por la vista en vivo con `fuente` y lo apaga."""
+"""La computadora de cada Agente: el escritorio (core/agentes_escritorio), su cliente
+X11 (agentes_x11), la vista en vivo (agentes_vista) y las páginas propias
+(agentes_paginas). Lo puro sin X; lo real, sólo si están Xvfb y openbox."""
 import asyncio
-import base64
+import io
 import os
-import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 import pytest
 
-from plotspace.core import agentes as A
-from plotspace.core import agentes_computadora as C
 from plotspace.core import agentes_escritorio as E
-from plotspace.core import agentes_flujo as F
-from plotspace.core import agentes_herramientas as H
-from plotspace.core import agentes_pc as PC
+from plotspace.core import agentes_paginas as P
+from plotspace.core import agentes_vista as VI
+from plotspace.core import agentes_x11 as X
 
 
-def test_puras():
-    assert E.display_de(3) == 103
-    assert E.argv_xvfb(103) == ['Xvfb', ':103', '-screen', '0', '1280x800x24', '-nolisten', 'tcp', '-noreset', '-br']
-    assert E.argv_captura(1280, 800, 55)[-1] == 'jpeg:-' and '1280x800!' in E.argv_captura(1280, 800)
-    assert E.argv_click(10, 20) == ['xdotool', 'mousemove', '10', '20', 'click', '1']
-    assert E.argv_click(1, 2, 'derecho', doble=True)[-4:] == ['2', '--delay', '80', '3']
-    assert E.argv_escribir('-hola') == ['xdotool', 'type', '--delay', '12', '--', '-hola']
-    assert E.argv_tecla('ctrl+s') == ['xdotool', 'key', '--clearmodifiers', 'ctrl+s']
-    assert E.argv_scroll(5, 6, 'arriba', 2)[-2:] == ['2', '4'] and E.argv_scroll(5, 6)[-1] == '5'
-    assert E.faltantes(lambda b: None) == ['Xvfb', 'xdotool', 'import']
-    assert E.faltantes(lambda b: '/x') == []
-    assert 'No hay ventanas' in E.texto_ventanas([]) and '«Calc»' in E.texto_ventanas(['Calc'])
+# ─── Teclado ──────────────────────────────────────────────────────────────────
+
+def test_keysyms_y_combinaciones():
+    assert X.keysym('ñ') == 0xf1 and X.keysym('Enter') == 0xff0d and X.keysym('F5') == 0xffc2
+    assert X.keysym('ArrowLeft') == 0xff51 and X.keysym('😀') == 0x0101f600
+    assert X.keysym('Dead') is None and X.keysym('') is None
+    assert X.combo('ctrl+shift+T') == (['ctrl', 'shift'], 't')
+    assert X.combo('ctrl++') == (['ctrl'], '+') and X.combo('enter') == ([], 'enter')
+    for malo in ('', 'hiper+a', 'ctrl+cualquiera'):
+        with pytest.raises(ValueError):
+            X.combo(malo)
 
 
-def test_teclas_y_mouse_de_la_persona():
-    T = E.argv_tecla_persona
-    assert T('a') == ['xdotool', 'type', '--', 'a']
-    assert T('ñ') == ['xdotool', 'type', '--', 'ñ'] and T('A', 8) == ['xdotool', 'type', '--', 'A']
-    assert T('c', 2) == ['xdotool', 'key', '--clearmodifiers', 'ctrl+c']
-    assert T('Enter') == ['xdotool', 'key', '--clearmodifiers', 'Return']
-    assert T('Tab', 8) == ['xdotool', 'key', '--clearmodifiers', 'shift+Tab']
-    assert T('ArrowLeft', 2 | 1) == ['xdotool', 'key', '--clearmodifiers', 'ctrl+alt+Left']
-    assert T('F5') == ['xdotool', 'key', '--clearmodifiers', 'F5']
-    assert T('Shift') is None and T('Control', 2) is None and T('Unidentified') is None
-    assert E.keysym_de(' ') == 'space' and E.keysym_de('PageDown') == 'Next'
-    M = E.argv_mouse_persona
-    assert M('move', 10.6, 3) == ['xdotool', 'mousemove', '10', '3']
-    assert M('down', 1, 2, 'right') == ['xdotool', 'mousemove', '1', '2', 'mousedown', '3']
-    assert M('up', 1, 2) == ['xdotool', 'mousemove', '1', '2', 'mouseup', '1'] and M('x', 1, 1) is None
-    R = E.argv_rueda_persona
-    assert R(5, 5, 0, 250)[-3:] == ['--repeat', '2', '5'] and R(5, 5, 0, -40)[-1] == '4'
-    assert R(5, 5, 300, 10)[-1] == '7' and R(0, 0, 0, 0) is None
+# ─── Vista: rectángulos y contrapresión ───────────────────────────────────────
+
+def test_espectador_lento_recibe_menos_no_mas_tarde():
+    e = VI.Espectador()
+    assert e.listo
+    e.cuadro(b'1')
+    e.cuadro(b'2')
+    assert not e.listo                       # dos sin confirmar: el próximo espera…
+    e.recibido()
+    assert e.listo                           # …hasta que confirma uno
+    assert VI.unir((0, 0, 16, 16), (32, 8, 48, 24)) == (0, 0, 48, 24) and VI.unir(None, None) is None
 
 
-def test_categorias_del_escritorio():
-    assert F.categoria('mcp__jarvis__escritorio_ver') == 'lectura'
-    assert F.categoria('mcp__jarvis__escritorio_click') == 'escritorio_propio'
-    assert F.categoria('mcp__jarvis__escritorio_abrir_app') == 'comandos'      # corre un programa
-    assert F.decidir(None, 'escritorio_propio') == 'permitir'                   # aislado: no pregunta
-    assert F.permisos_normalizados({'escritorio_propio': 'preguntar'})['escritorio_propio'] == 'preguntar'
-    p = F.paso_de('mcp__jarvis__escritorio_abrir_app', {'comando': 'xterm'})
-    assert p['tipo'] == 'escritorio' and p['detalle'] == 'xterm'
+def test_un_solo_control_para_toda_la_computadora():
+    from plotspace.core import agentes_pc as PC
+    nav, esc = PC.NavegadorAgente(901), E.EscritorioAgente(901)
+    nav.tomar()
+    assert esc.ctl.quien == 'persona' and nav.ctl is esc.ctl and nav.vista is esc.vista
+    assert VI.de(902)[1].quien == 'agente'   # el de al lado no se entera
+    VI.olvidar(901)
+    VI.olvidar(902)
 
 
-@pytest.fixture()
-def entorno(tmp_path, monkeypatch):
-    monkeypatch.setattr(A, 'CARPETA_BASE', str(tmp_path / 'agentes'))
-    monkeypatch.setattr(A, 'motor', A.Motor())
-    monkeypatch.setattr(C, 'ruta_data', lambda *p: str(tmp_path.joinpath('data', *p)))
+# ─── Qué falta y qué se limpia ────────────────────────────────────────────────
+
+def test_faltantes():
+    hay = lambda *bs: lambda b: b if b in bs else None
+    assert E.faltantes(hay('Xvfb', 'openbox'), lambda: True, 'linux') == []
+    assert E.faltantes(hay('openbox'), lambda: False, 'linux') == ['Xvfb', 'Pillow']
+    assert E.faltantes(hay(), lambda: True, 'darwin') == ['linux']
+
+
+def test_solo_se_reconocen_los_procesos_propios():
+    marca = '/dev/shm/jarvis-1000-abc-'
+    ps = [(1, ['Xvfb', ':100', '-fbdir', marca + '3/fb']), (2, ['Xvfb', ':101', '-fbdir', '/dev/shm/otra/fb']),
+          (3, ['chromium', '--user-data-dir=/x'])]
+    assert E.procesos_con(marca, ps) == [1]
+
+
+# ─── Páginas propias ──────────────────────────────────────────────────────────
+
+def test_pagina_de_inicio_y_busqueda():
+    h = P.html_inicio('Ana <b>', [{'url': 'https://a.com/x?y=1&z=2', 'titulo': 'Uno'}])
+    assert 'Ana &lt;b&gt;' in h and 'href="https://a.com/x?y=1&amp;z=2"' in h and 'Uno' in h
+    r = P.respuesta('https://inicio.jarvis/ir?q=precio+bici', 'Ana', [], [])
+    assert r['status'] == 302 and r['headers']['location'].endswith('search?q=precio%20bici')
+    assert P.destino_busqueda('github.com/x') == 'https://github.com/x'
+    assert P.destino_busqueda('localhost:5173') == 'http://localhost:5173'
+
+
+def test_archivos_no_sale_de_sus_carpetas(tmp_path):
+    casa, afuera = tmp_path / 'casa', tmp_path / 'afuera'
+    casa.mkdir()
+    afuera.mkdir()
+    (casa / 'nota ñ.txt').write_text('<b>hola</b>')
+    (casa / 'informe.html').write_text('<script>1</script>')
+    (afuera / 'clave.txt').write_text('secreto')
+    (casa / 'atajo').symlink_to(afuera)
+    pedir = lambda ruta: P.respuesta('https://archivos.jarvis' + ruta, 'Ana', [], [str(casa)])
+    assert 'nota ñ.txt' in pedir('/')['body'] and '← Volver' not in pedir('/')['body']
+    assert '&lt;b&gt;hola' in pedir(f'{casa}/nota%20%C3%B1.txt')['body']
+    for ruta in (f'{afuera}/clave.txt', f'{casa}/../afuera/clave.txt', f'{casa}/atajo/clave.txt', '/etc/passwd'):
+        r = pedir(ruta)
+        assert r['status'] == 404 and 'secreto' not in r['body']
+    assert 'sandbox' in pedir(f'{casa}/informe.html')['headers']['content-security-policy']
+    # Una página de internet no puede pedir tus archivos; nuestras páginas y la navegación, sí.
+    assert not P.pedido_valido('https://archivos.jarvis/x', 'image', 'https://malo.com/')
+    assert P.pedido_valido('https://archivos.jarvis/x', 'document', '') and P.pedido_valido('https://archivos.jarvis/x', 'image', P.ARCHIVOS)
+
+
+# ─── De verdad ────────────────────────────────────────────────────────────────
+
+@pytest.mark.skipif(bool(E.faltantes()), reason='sin Xvfb/openbox')
+def test_escritorio_real(tmp_path, monkeypatch):
+    """Prende, se escribe con tildes adonde está el foco, se pega, se ve sólo lo que
+    cambió y al apagar no queda nada: ni procesos, ni carpeta, ni candado."""
+    monkeypatch.setattr(E, '_raiz_run', lambda: str(tmp_path / 'run'))
     monkeypatch.setattr(E, 'ruta_data', lambda *p: str(tmp_path.joinpath('data', *p)))
-    monkeypatch.setattr(C, '_cache', None)
-    monkeypatch.setattr(E.escritorios, 'items', {})
-    return tmp_path
-
-
-def test_sin_xvfb_no_se_ofrece_y_avisa_que_instalar(entorno, monkeypatch):
-    monkeypatch.setattr(E, 'faltantes', lambda which=None: ['Xvfb', 'xdotool'])
-    a = A.crear({'nombre': 'Ana'})
-    assert not any(t['name'].startswith('escritorio_') for t in H.catalogo(a))
+    monkeypatch.setattr('plotspace.core.agentes.obtener', lambda aid: {'id': aid, 'nombre': 'Ana', 'toca': 'maquina',
+                                                                      'carpeta_propia': str(tmp_path / 'casa')})
+    (tmp_path / 'data' / 'agentes' / '77').mkdir(parents=True)
 
     async def correr():
-        r = await H.llamar(A.motor, a, 'escritorio_ver', {})
-        assert r['isError'] and 'apt install xvfb' in r['content'][0]['text']
-    asyncio.run(correr())
-    est = E.escritorios.estado(a['id'])
-    assert est['disponible'] is False and est['instalar'] == E.APT and est['activo'] is False
-
-
-def test_con_el_control_de_la_persona_espera(entorno, monkeypatch):
-    monkeypatch.setattr(PC, 'ESPERA_CONTROL_S', 0.3)
-    a = A.crear({'nombre': 'Ana'})
-    e = E.escritorios.de(a['id'])
-    hechas = []
-
-    async def accion(tipo, args):
-        hechas.append(tipo)
-        return 'ok'
-    monkeypatch.setattr(e, 'accion', accion)
-    e.tomar()
-
-    async def correr():
-        r = await E.llamar(a, 'escritorio_click', {'x': 1, 'y': 1})
-        assert r['isError'] and 'control' in r['content'][0]['text'] and hechas == []
-        monkeypatch.setattr(PC, 'ESPERA_CONTROL_S', 5)
-        eventos = []
-
-        async def emitir(d):
-            eventos.append(d)
-        monkeypatch.setattr(A.motor, 'emitir', emitir)
-        t = asyncio.create_task(E.llamar(a, 'escritorio_tecla', {'tecla': 'enter'}))
-        await asyncio.sleep(0.3)
-        assert e.esperando_control and not t.done()
-        # Esperar el control que tomó la persona cuenta como «te espera» (fila ámbar, Bandeja).
-        assert A.motor.estado(a['id']) == 'esperando' and A.motor.control_esperado(a['id']) == 'escritorio'
-        assert any(x['type'] == 'agente_estado' and x['control'] == 'escritorio' for x in eventos)
-        e.devolver()
-        r = await asyncio.wait_for(t, 3)
-        assert r['content'][0]['text'] == 'ok' and hechas == ['tecla']
-        assert A.motor.estado(a['id']) == 'libre' and A.motor.control_esperado(a['id']) is None
-        assert eventos[-1]['type'] == 'agente_estado' and eventos[-1]['control'] is None
-        e.tomar()
-        t = asyncio.create_task(E.llamar(a, 'escritorio_tecla', {'tecla': 'enter'}))
-        await asyncio.sleep(0.3)
-        e.acciones_persona += 1                     # la persona hizo algo
-        e.devolver()
-        r = await asyncio.wait_for(t, 3)
-        assert 'usó tu escritorio' in r['content'][0]['text'] and hechas == ['tecla']
-    asyncio.run(correr())
-
-
-_HAY_X = all(shutil.which(b) for b in ('Xvfb', 'xdotool', 'import'))
-
-
-@pytest.mark.skipif(not _HAY_X, reason='sin Xvfb/xdotool/ImageMagick en esta máquina')
-def test_escritorio_real(entorno, monkeypatch):
-    aid = 880 + (os.getpid() % 100)           # un display alto que nadie usa (:980…:1079)
-    a = {'id': aid, 'nombre': 'Ana', 'directorio': str(entorno)}
-    e = E.escritorios.de(aid)
-
-    async def correr():
+        from PIL import Image
+        e = E.EscritorioAgente(77)
+        await e.asegurar()
         try:
-            img, texto = await e.ver()
-            raw = base64.b64decode(img)
-            assert raw[:2] == b'\xff\xd8' and f':{E.display_de(aid)}' in texto and '1280×800' in texto
-            assert e.activo and os.path.exists(f'/tmp/.X11-unix/X{E.display_de(aid)}')
-            r = await E.llamar(a, 'escritorio_click', {'x': 300, 'y': 200})
-            assert not r.get('isError')
-            pos = e._run(['xdotool', 'getmouselocation'])
-            assert 'x:300 y:200' in pos
-            # Un programa propio: una ventanita de ImageMagick (`display`) si está.
-            if shutil.which('display'):
-                r = await E.llamar(a, 'escritorio_abrir_app', {'comando': 'display -title Prueba -size 200x100 xc:gray'})
-                assert 'Abrí' in r['content'][0]['text'], r
-                for _ in range(30):
-                    if 'Prueba' in ' '.join(e._ventanas()):
+            candado = f'/tmp/.X{e.n}-lock'
+            assert e.n >= 100 and os.path.exists(candado)
+            env = e.env()
+            assert env['HOME'] == str(tmp_path / 'casa') and not any('TOKEN' in k or 'KEY' in k for k in env)
+            with pytest.raises(X.ErrorX):
+                X.X11(e.n)                    # sin la cookie nadie entra a esta pantalla
+            v = VI.Espectador()
+            e.vista.espectadores.add(v)
+            await e._repartir(None, True)
+            entero = v.cola.get_nowait()
+            assert Image.open(io.BytesIO(entero[16:])).size == (1280, 800)
+            v.recibido()
+            await asyncio.to_thread(e.x.fondo, 0xff0000)
+            await asyncio.sleep(0.2)
+            assert e.pantalla.cambio() == (0, 0, 1280, 800) and e.pantalla.cambio() is None
+            assert Image.open(io.BytesIO(e.pantalla.jpeg())).getpixel((900, 700))[0] > 240
+            with pytest.raises(RuntimeError):
+                await e.abrir_comando('no-existe-este-programa')
+            if E.shutil.which('xterm'):
+                await e.abrir_comando(f'xterm -u8 -e "bash -c \'head -n 2 > {tmp_path}/salida.txt\'"')
+                assert [E.app_de_clase(w['clase']) for w in e.ventanas()] == ['terminal'] and not e.en_navegador()
+                e.ctl.tomar()
+                for c in 'ñandú é ¿? @':
+                    await e.input_persona({'t': 'texto', 'x': c})
+                await e.input_persona({'t': 'key', 'key': 'Enter'})
+                await e.input_persona({'t': 'pegar', 'x': 'pegado: «ñoño»'})
+                await e.input_persona({'t': 'key', 'key': 'Enter'})
+                for _ in range(50):
+                    await asyncio.sleep(0.1)
+                    if (tmp_path / 'salida.txt').exists() and (tmp_path / 'salida.txt').read_text().count('\n') == 2:
                         break
-                    await asyncio.sleep(0.2)
-                assert any('Prueba' in v for v in e._ventanas())
-            # Vista en vivo: frames con su fuente; con el control, la persona mueve el mouse.
-            cola = asyncio.Queue(maxsize=8)
-            await e.mirar(cola)
-            vistos = {}
-            for _ in range(6):
-                it = await asyncio.wait_for(cola.get(), 5)
-                vistos[it['t']] = it
-                if 'frame' in vistos:
-                    break
-            assert vistos['frame']['fuente'] == 'escritorio' and vistos['frame']['w'] == 1280
-            e.tomar()
-            await e.input_persona({'t': 'mouse', 'a': 'down', 'x': 40, 'y': 50, 'b': 'left'})
-            await e.input_persona({'t': 'mouse', 'a': 'up', 'x': 40, 'y': 50, 'b': 'left'})
-            assert 'x:40 y:50' in e._run(['xdotool', 'getmouselocation'])
-            assert e.acciones_persona == 2
-            e.devolver()
-            await e.dejar_de_mirar(cola)
+                assert (tmp_path / 'salida.txt').read_text() == 'ñandú é ¿? @\npegado: «ñoño»\n'
+            pid = e.xvfb.pid
         finally:
             await e.detener()
-        assert not e.activo
+        assert not os.path.exists(candado) and not os.path.isdir(e.dir) and not E._vivo(pid)
     asyncio.run(correr())
+
+
+@pytest.mark.skipif(bool(E.faltantes()), reason='sin Xvfb/openbox')
+def test_lo_que_dejo_un_jarvis_muerto_se_limpia(tmp_path, monkeypatch):
+    monkeypatch.setattr(E, '_raiz_run', lambda: str(tmp_path / 'run'))
+    monkeypatch.setattr(E, 'ruta_data', lambda *p: str(tmp_path.joinpath('data', *p)))
+    d = tmp_path / 'run-5'
+    (d / 'fb').mkdir(parents=True)
+    (d / 'xauth').write_bytes(b'')
+    n = X.display_libre(300)
+    p = subprocess.Popen(E.argv_xvfb(n, str(d)), stderr=subprocess.DEVNULL)
+    try:
+        assert E.limpiar_restos() == 1
+        assert p.wait(5) is not None and not d.exists() and not os.path.exists(f'/tmp/.X{n}-lock')
+    finally:
+        if p.poll() is None:
+            p.kill()
 
 
 if __name__ == '__main__':

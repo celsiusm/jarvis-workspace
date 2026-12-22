@@ -258,10 +258,14 @@ def argv_opencode(agente: dict, binario_: str = 'opencode', directorio: str = ''
     return argv
 
 
-def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: str, proveedores: dict = None) -> dict:
+def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: str, proveedores: dict = None,
+                    donde: list = None) -> dict:
     """La config inline del turno: el puente MCP de Jarvis, el plugin de permisos,
     las instrucciones del agente y los proveedores locales/compatibles conectados.
-    OpenCode ya no pregunta nada por su cuenta (el plugin lo hace con las tarjetas de Jarvis)."""
+    OpenCode ya no pregunta nada por su cuenta (el plugin lo hace con las tarjetas de Jarvis).
+    `donde` = las carpetas de un agente encerrado: con `external_directory` OpenCode niega
+    las rutas de afuera que nombran sus herramientas (verificado con 1.19.6). No es un
+    sandbox: por eso sus comandos además preguntan (agentes.Motor.permiso)."""
     cfg = {
         '$schema': 'https://opencode.ai/config.json',
         'mcp': {'jarvis': {'type': 'local', 'command': list(mcp_cmd), 'environment': dict(mcp_env), 'enabled': True}},
@@ -272,6 +276,8 @@ def config_opencode(mcp_cmd: list, mcp_env: dict, plugin: str, instrucciones: st
         # modelo sólo servía para que inventara tarjetas de aprobación sueltas.
         'tools': {'jarvis_permiso': False},
     }
+    if donde is not None:
+        cfg['permission']['external_directory'] = {'*': 'deny', **{f'{d.rstrip("/")}/*': 'allow' for d in donde}}
     if proveedores:
         cfg['provider'] = dict(proveedores)
     return cfg

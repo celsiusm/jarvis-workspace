@@ -1,28 +1,39 @@
-// frontend/sections/settings/__tests__/computadora.test.js — lógica pura de ⚙ → Computadora.
+// ⚙ → Agentes: the pure part (what this machine gives, what agents may use).
 'use strict';
 const assert = require('assert');
 const C = require('../computadora.js');
 
 const ok = (n, f) => { f(); console.log('  ok ', n); };
+const listo = { computadora: { modo: 'escritorio', faltan: [], instalar: null }, aislamiento: { ok: true, faltan: [], instalar: null, motivo: '' },
+  terminales: { ok: true, instalar: null }, partes: { computadora: true, terminales: true } };
 
-ok('resumen del sistema: distro, WSL y arquitectura', () => {
-  assert.strictEqual(C.resumenHost({ so: 'Linux', version: '6.6', distro: 'Ubuntu 24.04.1 LTS', wsl: true, arquitectura: 'x86_64' }), 'Ubuntu 24.04.1 LTS · WSL · x86_64');
-  assert.strictEqual(C.resumenHost({ so: 'Linux', version: '6.6' }), 'Linux 6.6');
-  assert.strictEqual(C.resumenHost({}), 'Sistema desconocido');
-  assert.strictEqual(C.resumenHost(null), '');
+ok('everything ready: two green rows, nothing to install', () => {
+  const f = C.queHay(listo);
+  assert.deepStrictEqual(f.map((x) => x.nivel), ['run', 'run']);
+  assert.ok(f.every((x) => !x.comando));
 });
 
-ok('estado de una parte: apagada > falta instalar > lista', () => {
-  assert.deepStrictEqual(C.estadoParte({ activa: false, disponible: true }), { texto: 'Apagada', nivel: 'off' });
-  assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: false, instalar: 'sudo apt install -y xvfb' }), { texto: 'Falta instalar', nivel: 'work' });
-  assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: false, instalar: null, faltan: [{ id: 'display' }] }), { texto: 'No disponible', nivel: 'work' });
-  assert.deepStrictEqual(C.estadoParte({ activa: true, disponible: true }), { texto: 'Lista para usar', nivel: 'run' });
+ok('browser only: says what is missing and the one command', () => {
+  const f = C.queHay({ ...listo, computadora: { modo: 'navegador', faltan: ['Xvfb', 'openbox'], instalar: 'sudo apt install xvfb openbox xterm' } });
+  assert.strictEqual(f[0].nivel, 'work');
+  assert.strictEqual(f[0].texto, 'Por ahora, solo un navegador. Falta: Xvfb, openbox.');
+  assert.strictEqual(f[0].comando, 'sudo apt install xvfb openbox xterm');
+  // macOS: there is nothing to install, so it is not a warning
+  assert.strictEqual(C.queHay({ ...listo, computadora: { modo: 'navegador', faltan: [], instalar: null } })[0].nivel, 'run');
+  assert.strictEqual(C.queHay({ ...listo, computadora: { modo: 'no', faltan: ['Chromium'], instalar: 'x' } })[0].nivel, 'err');
 });
 
-ok('lo que falta y el diagnóstico (lo que falla primero)', () => {
-  assert.strictEqual(C.faltanTexto({ faltan: [{ id: 'display', nombre: 'DISPLAY' }, { id: 'xdotool', nombre: 'xdotool' }] }), 'Falta: DISPLAY, xdotool');
-  assert.strictEqual(C.faltanTexto({ faltan: [] }), '');
-  assert.deepStrictEqual(C.ordenarChecks([{ id: 'a', ok: true }, { id: 'b', ok: false }, { id: 'c', ok: true }]).map((c) => c.id), ['b', 'a', 'c']);
+ok('no isolation: honest, whether it can be installed or the system forbids it', () => {
+  const sin = C.queHay({ ...listo, aislamiento: { ok: false, faltan: ['bubblewrap'], instalar: 'sudo apt install bubblewrap socat', motivo: '' } })[1];
+  assert.ok(sin.texto.startsWith('Falta: bubblewrap.') && sin.texto.includes('preguntan antes de cada comando'));
+  const no = C.queHay({ ...listo, aislamiento: { ok: false, faltan: [], instalar: null, motivo: 'bwrap: no permitido' } })[1];
+  assert.ok(no.texto.includes('no deja aislar') && !no.comando);
+});
+
+ok('the two switches; an unknown part counts as on', () => {
+  assert.deepStrictEqual(C.quePueden({ partes: { computadora: false } }).map((p) => [p.id, p.activa]), [['computadora', false], ['terminales', true]]);
+  assert.strictEqual(C.quePueden({ ...listo, terminales: { ok: false, instalar: 'sudo apt install tmux' } })[1].comando, 'sudo apt install tmux');
+  assert.strictEqual(C.queHay(null).length, 2);
 });
 
 console.log('computadora: todo ok');

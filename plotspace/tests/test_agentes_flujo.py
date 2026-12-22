@@ -108,7 +108,8 @@ def test_categorias_y_decision():
     assert F.categoria('mcp__jarvis__navegador_escribir') == 'navegador'
     assert F.categoria('mcp__jarvis__navegador_ver') == 'lectura'
     assert F.categoria('mcp__jarvis__recordar') == 'lectura'
-    assert F.categoria('mcp__jarvis__pantalla_ver') == 'escritorio'
+    assert F.categoria('mcp__jarvis__escritorio_ver') == 'lectura' and F.categoria('mcp__jarvis__pull_requests') == 'lectura'
+    assert F.categoria('mcp__jarvis__escritorio_click') == 'navegador' and F.categoria('mcp__jarvis__escritorio_abrir_app') == 'comandos'
     assert F.categoria('Read') == 'lectura'
     assert F.decidir({}, 'comandos') == 'preguntar'
     assert F.decidir({'comandos': 'permitir'}, 'comandos') == 'permitir'
@@ -127,7 +128,7 @@ def test_categorias_y_decision():
 def test_paso_de_es_legible():
     assert F.paso_de('Read', {'file_path': '/a/b.py'})['detalle'] == '/a/b.py'
     assert F.paso_de('mcp__jarvis__navegador_click', {'ref': 4})['detalle'] == '[4]'
-    assert F.paso_de('mcp__jarvis__pantalla_escribir', {'texto': 'hola'})['tipo'] == 'pantalla'
+    assert F.paso_de('mcp__jarvis__escritorio_escribir', {'texto': 'hola'})['tipo'] == 'escritorio'
     largo = F.paso_de('Bash', {'command': 'x' * 900})['detalle']
     assert len(largo) == 300 and largo.endswith('…')
     assert F.paso_de('Raro', {})['tipo'] == 'otro'

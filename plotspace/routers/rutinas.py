@@ -42,7 +42,7 @@ def _agente(aid: int) -> dict:
 def _rutina(rid: str) -> dict:
     r = R.obtener(rid)
     if not r:
-        raise HTTPException(404, L('No existe esa rutina.', 'No such routine.'))
+        raise HTTPException(404, L('No existe esa automatización.', 'No such automation.'))
     return r
 
 
@@ -279,8 +279,8 @@ async def borrar_conexion(cid: str, forzar: bool = False):
     usan = CO.rutinas_de_conexion(cid)
     if usan and not forzar:
         return JSONResponse(status_code=409, content={
-            'detail': L('Hay rutinas que vigilan este correo: borralas o pasá ?forzar=1 (se pausan).',
-                        'Some routines watch this mailbox: delete them or pass ?forzar=1 (they get paused).'),
+            'detail': L('Hay automatizaciones que vigilan este correo: borralas o pasá ?forzar=1 (se pausan).',
+                        'Some automations watch this mailbox: delete them or pass ?forzar=1 (they get paused).'),
             'rutinas': usan})
     for u in usan:
         R.set_rutina(u['id'], activa=0, estado='sin_conexion',
@@ -316,7 +316,7 @@ async def hook(token: str, request: Request):
     if not r:
         raise HTTPException(404, 'Not found')
     if not r['activa']:
-        raise HTTPException(409, 'Routine paused')
+        raise HTTPException(409, 'Automation paused')
     largo = request.headers.get('content-length')
     if largo and largo.isdigit() and int(largo) > MAX_WEBHOOK_BYTES:
         raise HTTPException(413, 'Body too large')

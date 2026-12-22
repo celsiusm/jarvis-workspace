@@ -135,6 +135,30 @@ instalar_paquetes() {
 log "Installing system packages (python, tmux, git, curl, ffmpeg)…"
 instalar_paquetes
 
+# Each agent's own computer: a screen with a browser and a terminal, kept away
+# from your files. Optional — without it the agents use a browser with no screen
+# and ask before each command (⚙ shows the command) — so it never stops the install.
+instalar_computadora() {
+  local cmd
+  if command -v apt-get >/dev/null 2>&1; then
+    cmd=(apt-get install -y xvfb openbox xterm bubblewrap socat)
+  elif command -v dnf >/dev/null 2>&1; then
+    cmd=(dnf install -y xorg-x11-server-Xvfb openbox xterm bubblewrap socat)
+  elif command -v pacman >/dev/null 2>&1; then
+    cmd=(pacman -S --needed --noconfirm xorg-server-xvfb openbox xterm bubblewrap socat)
+  else
+    return 0   # macOS: nothing to install
+  fi
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "[dry-run] ${cmd[*]}"
+    return 0
+  fi
+  if command -v sudo >/dev/null 2>&1; then cmd=(sudo "${cmd[@]}"); fi
+  "${cmd[@]}" || log "Note: the agents' computer is not complete; Settings → Agents shows what is missing."
+}
+log "Installing the agents' computer (a virtual screen and its sandbox)…"
+instalar_computadora
+
 # ── Python 3.11+ ─────────────────────────────────────────────────────────
 elegir_python() {
   local c ver

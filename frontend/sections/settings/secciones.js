@@ -9,7 +9,7 @@
     { id: 'voz', label: 'Voz', icon: 'mic', sub: 'Hablale a una terminal, a un agente o a Jarvis: el texto va a donde apunta el mouse.' },
     { id: 'atajos', label: 'Atajos', icon: 'keyboard' },
     { id: 'cuentas', label: 'Cuentas y modelos', icon: 'key', sub: 'La inteligencia artificial con la que trabajan tus terminales y agentes.' },
-    { id: 'agentes', label: 'Agentes', icon: 'monitor', sub: 'Qué pueden usar tus agentes en esta computadora.' },
+    { id: 'agentes', label: 'Agentes', icon: 'monitor', sub: 'La computadora propia de cada agente y qué pueden usar.' },
     { id: 'memoria', label: 'Memoria del proyecto', icon: 'brain', sub: 'Lo que tus agentes saben de este proyecto y leen antes de trabajar.' },
   ];
 
@@ -48,7 +48,7 @@
     ['cuentas', 'Tus suscripciones', 'cuenta claude chatgpt codex gemini grok cursor login sesión uso cuota límite plan account subscription usage quota'],
     ['cuentas', 'Al llegar al límite', 'rotación automática cuota cambiar seguir auto rotate switch limit'],
     ['cuentas', 'Otras compañías', 'modelos anthropic openai google gemini xai deepseek openrouter groq mistral ollama lm studio opencode clave api key provider free gratis'],
-    ['agentes', 'Agentes', 'computadora navegador pantalla escritorio virtual permisos computer browser screen desktop'],
+    ['agentes', 'Agentes', 'computadora navegador terminal aislado permisos carpetas computer browser sandbox permissions'],
     ['memoria', 'Memoria del proyecto', 'notas conocimiento memory notes'],
   ];
 

@@ -18,6 +18,7 @@ import pytest
 from plotspace.core import agentes as A
 from plotspace.core import agentes_herramientas as H
 from plotspace.core import agentes_pc as PC
+from plotspace.core import agentes_vista as VI
 
 PAGINA = b"""<!doctype html><html><head><title>Prueba</title></head><body>
 <h1>Hola agente</h1>
@@ -50,6 +51,9 @@ def servidor(monkeypatch, tmp_path):
     if not os.environ.get('JARVIS_CHROMIUM') and os.path.exists('/opt/pw-browsers/chromium'):
         monkeypatch.setenv('JARVIS_CHROMIUM', '/opt/pw-browsers/chromium')   # la del contenedor
     monkeypatch.setattr(PC, 'ruta_data', lambda *p: str(tmp_path.joinpath(*p)))
+    # Acá se prueba el navegador solo (sin ventana); adentro del escritorio: test_agentes_escritorio.
+    from plotspace.core.agentes_escritorio import Escritorios
+    monkeypatch.setattr(Escritorios, 'disponible', staticmethod(lambda: False))
     # Cada test corre en su propio event loop: el driver de Playwright de otro test no sirve.
     from plotspace.core import remote_browser as rb
     monkeypatch.setattr(rb, '_pool', rb._Pool())
@@ -98,18 +102,27 @@ def test_navegador_del_agente_de_punta_a_punta(servidor):
             await nav.click(x=(caja['x'] + 10) * 0.8, y=(caja['y'] + 10) * 0.8)
             assert await nav.page.text_content('#r') == 'Saludos, Ana'
 
-            cola = asyncio.Queue(maxsize=8)
-            await nav.mirar(cola)
+            e = VI.Espectador()
+            await nav.mirar(e)
             vistos = set()
-            for _ in range(4):
-                item = await asyncio.wait_for(cola.get(), 5)
-                vistos.add(item['t'])
-                if item['t'] == 'frame':
-                    assert item['fuente'] == 'navegador'
-                if item['t'] == 'pestanas':
+            while 'cuadro' not in vistos:
+                item = await asyncio.wait_for(e.cola.get(), 5)
+                vistos.add('cuadro' if isinstance(item, bytes) else item['t'])
+                if isinstance(item, bytes):
+                    assert item[:2] == b'J1' and item[16:18] == b'\xff\xd8'       # cabecera + JPEG
+                elif item['t'] == 'pestanas':
                     assert item['pestanas'][0]['activa'] and item['pestanas'][0]['titulo'] == 'Prueba'
-            assert {'control', 'nav', 'frame', 'pestanas'} <= vistos
-            await nav.dejar_de_mirar(cola)
+            assert {'control', 'nav', 'estado', 'pestanas'} <= vistos
+            await nav.dejar_de_mirar(e)
+
+            # Se duerme y vuelve donde estaba; lo que se visitó queda en su página de inicio.
+            await nav.cerrar()
+            await nav.asegurar()
+            await nav.page.wait_for_url(servidor)
+            await nav.abrir(PC.PAG.INICIO)
+            assert '«127.0.0.1»' not in await nav.page.title() and 'Prueba' in await nav.page.inner_text('ul')
+            with pytest.raises(RuntimeError):
+                await nav.abrir('file:///etc/passwd')
         finally:
             await nav.cerrar()
     asyncio.run(correr())
@@ -143,27 +156,26 @@ def test_con_el_control_de_la_persona_el_agente_espera(servidor, monkeypatch):
     se rechaza); si no se lo devuelven a tiempo, recién ahí falla."""
     nav = PC.NavegadorAgente(8)
     monkeypatch.setitem(PC.computadoras.navs, 8, nav)
-    monkeypatch.setattr(PC, 'ESPERA_CONTROL_S', 0.4)
+    monkeypatch.setattr(VI, 'ESPERA_CONTROL_S', 0.4)
     nav.tomar()
-    ag = {'id': 8, 'computadora': False}
+    ag = {'id': 8}
 
     async def correr():
         r = await H.llamar(A.motor, ag, 'navegador_click', {'ref': 1})
         assert r['isError'] and 'tiene el control' in r['content'][0]['text']
         assert not nav.esperando_control
-        nav.devolver()
-        assert not nav.persona_tiene_control()
+        await nav.devolver()
+        assert not nav.ctl.de_la_persona()
     asyncio.run(correr())
-    nav.control_ts = 0
     nav.tomar()
-    nav.control_ts -= PC.CONTROL_VUELVE_S + 1
-    assert not nav.persona_tiene_control()                # vuelve sola tras 5 min quieta
+    nav.ctl.ts -= VI.CONTROL_VUELVE_S + 1
+    assert not nav.ctl.de_la_persona()                    # vuelve sola tras 5 min quieta
 
 
 def test_la_accion_espera_y_sigue_o_cuenta_lo_que_cambio(servidor, monkeypatch):
     """Devuelto sin tocar nada → la acción se hace; si la persona navegó
     mientras lo tenía → el agente se entera de dónde quedó y no actúa a ciegas."""
-    monkeypatch.setattr(PC, 'ESPERA_CONTROL_S', 10)
+    monkeypatch.setattr(VI, 'ESPERA_CONTROL_S', 10)
 
     async def correr():
         nav = PC.NavegadorAgente(11)
@@ -173,25 +185,26 @@ def test_la_accion_espera_y_sigue_o_cuenta_lo_que_cambio(servidor, monkeypatch):
                 await nav.asegurar()
             except Exception as e:
                 pytest.skip(f'Chromium no disponible: {e}')
-            ag = {'id': 11, 'computadora': False}
+            ag = {'id': 11}
             await nav.abrir(servidor)
             await nav.ver()                                   # numera los elementos
             nav.tomar()
             t = asyncio.create_task(H.llamar(A.motor, ag, 'navegador_escribir', {'ref': 1, 'texto': 'Leo'}))
             await asyncio.sleep(0.6)
             assert not t.done() and nav.esperando_control     # esperando, no rechazado
-            nav.devolver()
+            await nav.devolver()
             r = await asyncio.wait_for(t, 10)
             assert not r.get('isError') and 'Escribí 3' in r['content'][0]['text']
 
             nav.tomar()
             t = asyncio.create_task(H.llamar(A.motor, ag, 'navegador_click', {'ref': 2}))
             await asyncio.sleep(0.4)
-            await nav.input_persona({'t': 'nav', 'url': servidor + 'otra'})
-            nav.devolver()
+            nav.ctl.acciones += 1                              # la persona tocó algo
+            await nav.page.goto(servidor + 'otra')
+            await nav.devolver()
             r = await asyncio.wait_for(t, 10)
             texto = r['content'][0]['text']
-            assert 'usó tu navegador' in texto and '/otra' in texto and not r.get('isError')
+            assert 'usó tu computadora' in texto and '/otra' in texto and not r.get('isError')
             assert await nav.page.text_content('#r') == 'sin saludo'    # no hizo el clic
         finally:
             await nav.cerrar()

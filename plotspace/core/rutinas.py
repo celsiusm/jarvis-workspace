@@ -277,8 +277,8 @@ def motivo_frecuencia(c) -> str:
     """'' si el horario respeta MIN_INTERVALO_MIN; si no, por qué no (ES/EN)."""
     if C.intervalo_minimo(c) >= MIN_INTERVALO_MIN:
         return ''
-    return L(f'Una rutina puede correr como mucho cada {MIN_INTERVALO_MIN} minutos.',
-             f'A routine can run at most every {MIN_INTERVALO_MIN} minutes.')
+    return L(f'Una automatización puede correr como mucho cada {MIN_INTERVALO_MIN} minutos.',
+             f'An automation can run at most every {MIN_INTERVALO_MIN} minutes.')
 
 
 def _proxima_de(disparador, cron_expr, zona, en, desde) -> datetime:
@@ -299,15 +299,15 @@ def validar(datos: dict, actual: dict = None, desde: datetime = None) -> dict:
     parcial = actual is not None
     disp = actual['disparador'] if parcial else str(datos.get('disparador') or 'horario').strip()
     if parcial and 'disparador' in datos and str(datos['disparador']) != disp:
-        raise ValueError(L('El disparador de una rutina no se puede cambiar: creá otra.',
-                           "A routine's trigger can't be changed: create a new one."))
+        raise ValueError(L('El disparador de una automatización no se puede cambiar: creá otra.',
+                           "An automation's trigger can't be changed: create a new one."))
     if disp not in DISPARADORES:
         raise ValueError(L(f'Disparador desconocido: {disp}.', f'Unknown trigger: {disp}.'))
     out = {}
     if 'nombre' in datos or not parcial:
         nombre = str(datos.get('nombre') or '').strip()
         if not nombre:
-            raise ValueError(L('La rutina necesita un nombre.', 'The routine needs a name.'))
+            raise ValueError(L('La automatización necesita un nombre.', 'The automation needs a name.'))
         out['nombre'] = nombre[:MAX_NOMBRE]
     if 'prompt' in datos or not parcial:
         out['prompt'] = str(datos.get('prompt') or '').strip()[:MAX_PROMPT]
@@ -379,8 +379,8 @@ def crear(aid, datos: dict, creada_por: str = 'persona', desde: datetime = None)
     if not agente:
         raise LookupError(L('No existe ese agente.', 'No such agent.'))
     if len(listar(aid)) >= MAX_RUTINAS:
-        raise ValueError(L(f'Un agente puede tener hasta {MAX_RUTINAS} rutinas.',
-                           f'An agent can have up to {MAX_RUTINAS} routines.'))
+        raise ValueError(L(f'Un agente puede tener hasta {MAX_RUTINAS} automatizaciones.',
+                           f'An agent can have up to {MAX_RUTINAS} automations.'))
     v = validar(datos, desde=desde)
     disp = str(datos.get('disparador') or 'horario').strip()
     rid = _nuevo_id()
@@ -409,7 +409,7 @@ def crear(aid, datos: dict, creada_por: str = 'persona', desde: datetime = None)
 def actualizar(rid, datos: dict, desde: datetime = None) -> dict:
     actual = obtener(rid)
     if not actual:
-        raise LookupError(L('No existe esa rutina.', 'No such routine.'))
+        raise LookupError(L('No existe esa automatización.', 'No such automation.'))
     v = validar(datos, actual, desde=desde)
     if v:
         if 'activa' in v and v['activa'] and actual['estado'] in ('bloqueada', 'error', 'sin_conexion'):
@@ -433,7 +433,7 @@ MAX_SILENCIO_MIN = 7 * 24 * 60
 def silenciar(rid, minutos: int = 60, desde: datetime = None) -> dict:
     actual = obtener(rid)
     if not actual:
-        raise LookupError(L('No existe esa rutina.', 'No such routine.'))
+        raise LookupError(L('No existe esa automatización.', 'No such automation.'))
     try:
         minutos = int(minutos)
     except (TypeError, ValueError):
@@ -481,7 +481,7 @@ def borrar(rid) -> bool:
 def regenerar_webhook(rid) -> str:
     r = obtener(rid)
     if not r or r['disparador'] != 'webhook':
-        raise LookupError(L('Esa rutina no tiene URL.', 'That routine has no URL.'))
+        raise LookupError(L('Esa automatización no tiene URL.', 'That automation has no URL.'))
     token = secrets.token_urlsafe(32)
     set_rutina(rid, webhook_hash=hash_token(token), webhook_pista=token[-4:])
     return token
@@ -654,7 +654,7 @@ def prompt_de(r: dict, disparo: str, payload=None, importa: str = None) -> str:
     if d in VIGILANCIAS and r.get('accion') == 'si_importa':
         if importa:
             partes.append(f'Un filtro rápido marcó esto como importante: «{_escapar(importa)[:300]}». Contale a '
-                          'la persona en una o dos líneas qué llegó y por qué importa, y hacé lo que pida la rutina.')
+                          'la persona en una o dos líneas qué llegó y por qué importa, y hacé lo que pida la automatización.')
         else:
             partes.append(TRIAJE)
     if d == 'webhook':
@@ -721,7 +721,7 @@ def lote_triaje(disparador: str, payload) -> str:
 def prompt_triaje(r: dict, lote: str) -> str:
     partes = []
     if str(r.get('prompt') or '').strip():
-        partes.append(f'Lo que la persona le pidió a la rutina «{r["nombre"]}»: {_recorte(r["prompt"], 1000)}')
+        partes.append(f'Lo que la persona le pidió a la automatización «{r["nombre"]}»: {_recorte(r["prompt"], 1000)}')
     partes.append('Llegaron correos nuevos:' if r['disparador'] == 'correo' else 'Cambió una página:')
     partes.append(f'<datos>\n{_escapar(lote)}\n</datos>')
     partes.append('¿Algo de esto le importa a la persona? Respondé exactamente NADA si nada importa; si algo '
@@ -946,11 +946,11 @@ class _Observador:
         await emitir_cambio(aid)
         nombre = meta.get('rutina') or ''
         if estado == 'error':
-            texto = L(f'La rutina «{nombre}» falló', f'Routine “{nombre}” failed')
+            texto = L(f'La automatización «{nombre}» falló', f'Automation “{nombre}” failed')
         elif mmeta.get('tipo') == 'nada_importante':
             texto = L(f'«{nombre}»: nada importante', f'“{nombre}”: nothing important')
         else:
-            texto = L(f'Corrió la rutina «{nombre}»', f'Ran routine “{nombre}”')
+            texto = L(f'Corrió la automatización «{nombre}»', f'Ran automation “{nombre}”')
         await actividad(aid, 'rutina', texto)
 
     async def descartado(self, aid, entrada):
