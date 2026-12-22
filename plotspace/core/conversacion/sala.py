@@ -65,7 +65,7 @@ class Sala:
         self.estado_cli, self.pantalla, self.cerrada = None, '', False
         self.caida, self._archivo_cli, self._puerta = False, None, asyncio.Lock()
         self._t_pantalla = self._t_vinculo = self._sin_pantalla_hasta = 0.0
-        self._sin_caja = 0                   # looks in a row without its prompt box in sight
+        self._sin_caja = 0                   # looks in a row at a screen we don't know
 
     # ── what the clients get ────────────────────────────────────────────
 
@@ -221,6 +221,7 @@ class Sala:
         elif time.monotonic() >= self._sin_pantalla_hasta and not self.caida:
             p = bandeja.pantalla_bloqueante(self.pantalla)
             if p:
+                self._sin_caja = 0
                 nuevo = {'id': caja.firma(p), 'via': 'teclas', 'clase': 'panel' if p.get('tipo') == 'panel' else 'menu', 'titulo': p.get('pregunta') or '',
                          'detalle': p.get('contexto') or '', 'opciones': p.get('opciones') or [], 'mas': 0,
                          'paso_id': next((i for i, it in items.items() if it.get('estado') == 'corriendo'
