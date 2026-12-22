@@ -18,40 +18,41 @@
 }
 .jw-bar [hidden] { display: none !important; }
 .jw-bar-izq { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.jw-bar-right { justify-self: end; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-/* Mount points: the running project · changes and publish. An empty host takes no room. */
-.jw-bar-host { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.jw-bar-host:empty { display: none; }
-.jw-bar-tools { display: flex; align-items: center; }
-.jw-bar .oculto, body.jw-modo-agente .jw-vista { display: none; }
+.jw-bar-right { justify-self: end; display: flex; align-items: center; gap: var(--sp-1_5); }
+/* Mount points: running the project · saving and publishing. An empty host takes no room. */
+.jw-bar-host { display: flex; align-items: center; gap: var(--sp-1); }
+.jw-bar-host:empty, body.jw-modo-agente .jw-vista { display: none; }
 
 /* The original mark, untouched. */
 .jw-marca { flex: none; display: grid; place-items: center; width: var(--h-md); height: var(--h-md); }
 .jw-marca svg { width: 22px; height: 22px; display: block; overflow: visible; }
 
-.jw-crumb { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
-.jw-crumb-proy, .jw-crumb-ag { display: inline-flex; align-items: center; gap: var(--sp-1_5); min-width: 0; overflow: hidden; }
-.jw-crumb-t { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text);
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 32ch; }
-.jw-crumb-sub { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--muted);
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.jw-crumb-sep { color: var(--muted); flex: none; }
-.jw-crumb-sep:has(+ .jw-crumb-sub:empty) { display: none; }
-.jw-crumb-btn { height: var(--h-sm); padding: 0 var(--sp-1); border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--muted); font: inherit; cursor: default; }
-.jw-crumb-btn:hover { background: var(--hover); color: var(--text); }
-.jw-crumb-lnk { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.jw-donde { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); height: var(--h-sm); padding: 0 var(--sp-1_5);
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--text); font: 600 var(--text-base)/var(--leading-base) var(--font-ui); cursor: default; }
+.jw-donde:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+.jw-donde > svg { flex: none; width: 12px; height: 12px; color: var(--muted); }
+.jw-donde-t { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jw-rama { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); }
+.jw-rama--texto { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.jw-rama:not(:empty)::before { content: "/"; margin-right: var(--sp-1_5); }
 
-/* Search: one field in the middle, for files, terminals and actions (Ctrl+K). */
+/* Search: a field in the middle; what it finds opens under it (Ctrl+K). */
 .jw-buscar { display: flex; align-items: center; gap: var(--sp-2); width: min(360px, 28vw); height: 26px; padding: 0 var(--sp-2);
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--content); color: var(--muted);
   font: 400 var(--text-base)/1 var(--font-ui); text-align: left; cursor: default; }
 .jw-buscar:hover { border-color: var(--edge); color: var(--text); }
 .jw-buscar > svg { flex: none; width: 14px; height: 14px; }
 .jw-buscar > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 900px) {
-  .jw-buscar { width: var(--h-md); padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+@media (max-width: 960px) {
+  .jw-bar { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-1_5); }
+  .jw-buscar { width: var(--h-md); padding: 0; justify-content: center; border-color: transparent; background: none; }
   .jw-buscar > span { display: none; }
 }
+
+/* WS state: only when NOT connected, as quiet text (ws-status.js sets title). */
+.jw-ws-dot { flex: none; margin-left: var(--sp-2); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--wait); white-space: nowrap; }
+.jw-ws-dot::after { content: attr(title); }
+.jw-ws-dot[data-estado="caido"] { color: var(--err); }
 
 /* ── Regions ───────────────────────────────────────────────────── */
 /* Width changes are instant: animating them would reflow every xterm. */
@@ -73,12 +74,6 @@ body.jw-rail .jw-strip { width: var(--jw-rail-w); }
   overflow: hidden;
 }
 body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
-
-/* WS state: only when NOT connected, as quiet text (ws-status.js sets title). */
-.jw-ws-dot { font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--wait); white-space: nowrap; margin-left: var(--sp-2); }
-.jw-ws-dot[hidden] { display: none; }
-.jw-ws-dot::after { content: attr(title); }
-.jw-ws-dot[data-estado="caido"] { color: var(--err); }
 
 /* ── Content row: editor · terminals · agent host · splitter · dock ── */
 .jw-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: var(--content); }
@@ -164,11 +159,6 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 .pal-foot { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--h-lg); padding: 0 var(--sp-4);
   border-top: 1px solid var(--line); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
 .pal-foot .kbd { margin-right: var(--sp-1); }
-
-/* In agent mode the project rows step back: no selection, no nested terminals. */
-body.jw-modo-agente .sb-row.activo { background: transparent; }
-body.jw-modo-agente .sb-row.activo .sb-row-name { font-weight: 400; color: var(--text); }
-body.jw-modo-agente .sb-terms { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .terminals-empty, .jw-welcome, .pal-scrim, .pal { animation: none; }

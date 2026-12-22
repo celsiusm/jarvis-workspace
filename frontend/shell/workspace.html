@@ -38,11 +38,10 @@
   <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
 </head>
 <body>
-  <!-- Pre-paint state (runs synchronously as <body> opens): the sidebar is born
-       collapsed if it was, and the opt-in light terminal is set before any card
-       reads the terminal tokens. Same keys as shell/workspace.js. -->
+  <!-- Before the first paint: the list is born folded if it was (sidebar/plegado.js), and a
+       light terminal is light before any card reads its colors. -->
   <script>try {
-    if (localStorage.getItem('jarvis.strip.hidden') === '1') document.body.classList.add('jw-rail');
+    if (localStorage.getItem('jarvis.strip.hidden') === '1' || innerWidth < 720) document.body.classList.add('jw-rail');
     if (localStorage.getItem('jarvis.terminal.clara') === '1') document.documentElement.setAttribute('data-terminal', 'clara');
   } catch (e) {}</script>
   <script src="/static/shared/themes.js"></script>
@@ -64,11 +63,12 @@
     "nueva": ["@composer", "/static/sections/terminals/quick-picker.css", "/static/sections/terminals/quick-picker.js", "/static/sections/terminals/arranque.js"],
     "proyecto": ["/static/sections/proyecto-nuevo/proyecto-nuevo.css", "/static/sections/proyecto-nuevo/proyecto-nuevo.js"],
     "paleta": ["/static/sections/settings/secciones.js", "/static/shell/paleta.js"],
-    "ajustes": ["/static/sections/memory/memory.css", "/static/sections/settings/settings.css", "/static/sections/settings/modelos.css",
-      "/static/sections/settings/computadora.css", "/static/sections/settings/secciones.js", "/static/sections/settings/uso-cuentas.js",
-      "/static/sections/settings/cuentas.js", "/static/sections/settings/modelos.js", "/static/sections/settings/computadora.js",
-      "/static/sections/memory/memory-meta.js", "/static/sections/memory/memory.js", "/static/sections/settings/settings.js",
-      "/static/sections/settings/groq-setup.js"],
+    "pagina": ["/static/sections/settings/pagina.css", "/static/sections/settings/pagina.js"],
+    "ajustes": ["@pagina", "/static/sections/settings/settings.css", "/static/sections/settings/computadora.css",
+      "/static/sections/settings/secciones.js", "/static/sections/settings/uso-cuentas.js", "/static/sections/settings/cuentas.js",
+      "/static/sections/settings/modelos.js", "/static/sections/settings/computadora.js", "/static/sections/settings/groq-setup.js",
+      "/static/sections/settings/settings.js"],
+    "memoria": ["@pagina", "/static/sections/memory/memory.css", "/static/sections/memory/memory-meta.js", "/static/sections/memory/memory.js"],
     "agentes": ["/static/sections/agentes/agentes.css", "/static/sections/agentes/agentes-rutinas-pure.js", "/static/sections/agentes/agentes-rutinas.js",
       "/static/sections/agentes/agentes-plantillas.js", "/static/sections/agentes/agentes-compu.js", "/static/sections/agentes/agentes.js"],
     "novedades": ["/static/sections/panel/updater.js"]
@@ -94,7 +94,8 @@
       puente('JarvisPaleta', 'paleta', { carga: ['abrir'], teclas: ['abrir'], fijo: { abierta: no, cerrar: nada } });
       puente('JarvisSettings', 'ajustes', { carga: ['open'], recuerda: ['init', 'onProjectChanged'],
         fijo: { close: nada, refrescar: nada, onCuentaAgregada: nada } });
-      puente('JarvisMemory', 'ajustes', { recuerda: ['init', 'onProjectChanged'] });
+      puente('JarvisMemory', 'memoria', { carga: ['abrir'], recuerda: ['init', 'onProjectChanged'] });
+      puente('JarvisPagina', 'pagina', { fijo: { abierta: () => null, cerrar: nada } });
       puente('JarvisGroqSetup', 'ajustes', { carga: ['abrir'] });
       puente('JarvisAgentes', 'agentes', { carga: ['abrir', 'cerrar', 'nuevo'], recuerda: ['init', 'montar'],
         fijo: { agentes: () => [], evento: nada, TIPOS_WS: new Set() } });
@@ -127,18 +128,11 @@
       </g>
       </svg>
       </span>
-      <nav class="jw-crumb" id="jw-crumb" aria-label="Ubicación">
-        <span class="jw-crumb-proy" id="jw-crumb-proy">
-          <b class="jw-crumb-t" id="project-title" data-i18n-skip></b>
-          <span class="jw-crumb-sep" aria-hidden="true">/</span>
-          <span class="jw-crumb-sub" id="project-path" data-i18n-skip></span>
-        </span>
-        <span class="jw-crumb-ag" id="jw-crumb-ag" hidden>
-          <button class="jw-crumb-btn" id="jw-crumb-agentes" type="button"><span class="jw-crumb-lnk">Agentes</span></button>
-          <span class="jw-crumb-sep" aria-hidden="true">/</span>
-          <b class="jw-crumb-t" id="jw-crumb-ag-t" data-i18n-skip></b>
-        </span>
-      </nav>
+      <button class="jw-donde" id="jw-donde" type="button" aria-haspopup="menu" hidden data-i18n-skip>
+        <span class="jw-donde-t" id="jw-donde-n"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <span class="jw-rama" id="jw-rama" data-i18n-skip></span>
       <span class="jw-ws-dot" id="jw-ws-dot" hidden></span>
     </div>
     <button class="jw-buscar" id="jw-buscar" type="button" aria-label="Buscar">
@@ -148,69 +142,47 @@
       <div class="jw-bar-right" id="jw-bar-right">
         <div class="jw-bar-host" id="jw-servicios"></div>
         <div class="jw-bar-host" id="jw-publicar"></div>
-        <div class="jw-bar-tools">
         <div class="seg jw-vista" id="jw-vista" role="radiogroup" aria-label="Cómo ver las terminales" hidden>
-          <button type="button" role="radio" data-vista="mosaico" aria-checked="true" aria-label="Mosaico" data-tip="Mosaico: todas a la vista" data-tip-kbd="Ctrl Shift F">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="7.5" height="16" rx="1.5"/><rect x="14" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="14" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>
-          </button>
-          <button type="button" role="radio" data-vista="foco" aria-checked="false" aria-label="Foco" data-tip="Foco: una a la vez, en grande" data-tip-kbd="Ctrl Shift F">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="1.5"/><path d="M3.5 9h17M8.5 4v5"/></svg>
-          </button>
+          <button type="button" role="radio" data-vista="todas" aria-checked="true" data-tip="Todas a la vista" data-tip-kbd="Ctrl Shift F">Todas</button>
+          <button type="button" role="radio" data-vista="una" aria-checked="false" data-tip="Una a la vez, en grande" data-tip-kbd="Ctrl Shift F">Una</button>
         </div>
-        <button class="btn-icon btn-icon--sm" id="jw-layout-btn" type="button" aria-label="Disposición" data-tip="Disposición de las terminales" aria-haspopup="menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--chrome)"/><circle cx="15" cy="12" r="2" fill="var(--chrome)"/><circle cx="8" cy="18" r="2" fill="var(--chrome)"/></svg>
-        </button>
-        <button class="btn-icon btn-icon--sm" id="jw-strip-hide" type="button" aria-label="Barra lateral" data-tip="Barra lateral" data-tip-kbd="Ctrl B">
+        <button class="btn-icon btn-icon--sm" id="jw-plegar" type="button" aria-label="Lista" data-tip="Plegar o desplegar la lista" data-tip-kbd="Ctrl Shift B">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
         </button>
-        <button class="btn-icon btn-icon--sm" id="jw-dock-toggle" type="button" aria-label="Panel" data-tip="Panel" data-tip-kbd="Ctrl P">
+        <button class="btn-icon btn-icon--sm" id="jw-dock-toggle" type="button" aria-label="Panel" data-tip="Mostrar u ocultar el panel" data-tip-kbd="Ctrl Shift E">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
           <span class="dot dot--accent" id="jw-dock-badge" hidden></span>
         </button>
-        </div>
       </div>
       </header>
 
-  <!-- ── Sidebar (sections/sidebar/): «Nueva terminal» · Buscar · Bandeja ·
-       Proyectos (the current one with its live terminals) · Agentes · update row ·
-       account + settings. The project list is painted by workspace.js
-       (renderSidebar); the rest by sidebar.js. ── -->
-  <aside class="jw-strip" id="jw-strip" role="navigation" aria-label="Barra lateral">
-    <button class="btn sb-nueva" id="sb-nuevo" type="button" aria-label="Nueva terminal" data-tip="Nueva terminal" data-tip-kbd="Ctrl \" data-tip-side="right">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      <span class="sb-lbl">Nueva terminal</span><span class="kbd" data-i18n-skip>Ctrl \</span>
+  <!-- ── The list (sections/sidebar/): projects with the terminals of the open one,
+       agents, and at the foot the update row, the account and Ajustes. ── -->
+  <aside class="jw-strip" id="jw-strip" role="navigation" aria-label="Proyectos y agentes">
+    <button class="btn sb-nueva" id="sb-nuevo" type="button" data-tip="Nueva terminal" data-tip-kbd="Ctrl \" data-tip-side="right">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="sb-n">Nueva terminal</span><span class="kbd" data-i18n-skip>Ctrl \</span>
     </button>
-    <div class="sb-scroll" id="sb2-scroll">
-      <section class="sb-sec" id="sb-sec-proyectos" aria-label="Proyectos">
-        <div class="sb-sh">
-          <button class="sb-sh-t" type="button" data-plegar="proyectos" aria-expanded="true">
-            <span>Proyectos</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <button class="btn-icon btn-icon--sm sb-sh-add" id="sb2-nuevo-proy" type="button" aria-label="Nuevo proyecto" data-tip="Nuevo proyecto" data-tip-kbd="Ctrl T">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
+    <div class="sb-scroll" id="sb-scroll">
+      <section class="sb-sec" aria-label="Proyectos">
+        <div class="sb-cab">
+          <button class="sb-titulo" type="button" data-plegar="proyectos" aria-expanded="true"><span>Proyectos</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button class="btn-icon btn-icon--sm" id="sb-abrir" type="button" aria-label="Abrir proyecto" data-tip="Abrir proyecto" data-tip-kbd="Ctrl Shift O"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
         <div class="sb-list" id="sidebar-nav" data-i18n-skip></div>
       </section>
-      <section class="sb-sec" id="sb-sec-agentes" aria-label="Agentes">
-        <div class="sb-sh">
-          <button class="sb-sh-t" type="button" data-plegar="agentes" aria-expanded="true">
-            <span>Agentes</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-          </button>
-          <button class="btn-icon btn-icon--sm sb-sh-add" id="sb-nuevo-bot" type="button" aria-label="Crear agente" data-tip="Crear agente">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
+      <section class="sb-sec" aria-label="Agentes">
+        <div class="sb-cab">
+          <button class="sb-titulo" type="button" data-plegar="agentes" aria-expanded="true"><span>Agentes</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button class="btn-icon btn-icon--sm" id="sb-crear-agente" type="button" aria-label="Crear agente" data-tip="Crear agente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
         <div class="sb-list" id="sb-agentes" data-i18n-skip></div>
       </section>
     </div>
-    <!-- «Actualizar Jarvis» / «Optimizar tipeo» rows (updater.js) -->
     <div class="jw-strip-bottom" id="jw-strip-bottom"></div>
-    <div class="sb-foot">
-      <button class="sb-cuenta" id="sb2-cuenta" type="button" hidden aria-haspopup="dialog"></button>
-      <button class="btn-icon btn-icon--sm sb-config" id="sb-config" type="button" aria-label="Configuración" data-tip="Configuración" data-tip-kbd="Ctrl ,">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.8l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-        <span class="sb-lbl">Configuración</span>
+    <div class="sb-pie">
+      <button class="sb-ir" id="sb-cuenta" type="button" hidden aria-haspopup="dialog" data-tip-side="right" data-i18n-skip></button>
+      <button class="sb-ir" id="sb-ajustes" type="button" data-tip="Ajustes" data-tip-kbd="Ctrl ," data-tip-side="right">
+        <span class="sb-cara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.8l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="sb-n">Ajustes</span>
       </button>
     </div>
     <input type="file" id="fx-file" multiple hidden>
@@ -301,9 +273,6 @@
     </div>
   </div>
 
-  <!-- Settings screen (sections/settings) -->
-  <section class="jw-settings" id="jw-settings" role="dialog" aria-modal="true" aria-label="Configuración" hidden></section>
-
   <!-- «Nuevo proyecto» (sections/proyecto-nuevo/), «Nueva terminal»
        (sections/terminals/quick-picker.js) and the palette (shell/paleta.js)
        build their own DOM when opened. -->
@@ -363,6 +332,7 @@
   <script src="/static/shared/atencion.js"></script>
   <script src="/static/shared/sonido-fin.js"></script>
   <script src="/static/shell/eventos.js"></script>
+  <script src="/static/shell/estados.js"></script>
   <script src="/static/sections/orchestrator/orchestrator-pure.js"></script>
   <script src="/static/sections/orchestrator/orchestrator.js"></script>
   <script src="/static/sections/orchestrator/transporte.js"></script>
@@ -382,19 +352,22 @@
   <script src="/static/sections/terminals/terminal-aura.js"></script>
   <script src="/static/sections/terminals/terminal-tarjeta.js"></script>
   <script src="/static/sections/terminals/terminal-vista.js"></script>
-  <script src="/static/sections/panel/strip.js"></script>
   <script src="/static/sections/panel/panel.js"></script>
   <script src="/static/sections/panel/launcher-state.js"></script>
   <script src="/static/sections/sidebar/sidebar-pure.js"></script>
+  <script src="/static/sections/sidebar/proyectos.js"></script>
   <script src="/static/sections/sidebar/sidebar.js"></script>
+  <script src="/static/sections/sidebar/cuenta.js"></script>
+  <script src="/static/sections/sidebar/plegado.js"></script>
   <script src="/static/sections/agentes/agentes-avatar.js"></script>
   <script src="/static/sections/agentes/agentes-pure.js"></script>
   <script src="/static/sections/servicios/servicios-pure.js"></script>
   <script src="/static/sections/servicios/servicios.js"></script>
   <script src="/static/shell/controles.js"></script>
   <script src="/static/shell/foco-hover.js"></script>
-  <!-- JarvisShell (code ⇄ agents) and the command palette: before workspace.js, which reads them at load. -->
   <script src="/static/shell/modo.js"></script>
+  <script src="/static/shell/barra.js"></script>
+  <script src="/static/shell/teclas.js"></script>
   <script src="/static/shell/workspace.js"></script>
   <script src="/static/shared/abrir-rapido.js"></script>
   <script src="/static/sections/publicar/publicar-pure.js"></script>

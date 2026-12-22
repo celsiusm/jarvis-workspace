@@ -65,6 +65,8 @@
     'panel-right':   '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
     'dots-h':        '<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
     'copy':          '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    'mail':          '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>',
+    'link':          '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     'globe':         '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20"/>',
     'monitor':       '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
     'sparkles':      '<path d="M12 3l1.9 5.7a2 2 0 0 0 1.4 1.4L21 12l-5.7 1.9a2 2 0 0 0-1.4 1.4L12 21l-1.9-5.7a2 2 0 0 0-1.4-1.4L3 12l5.7-1.9a2 2 0 0 0 1.4-1.4Z"/>',
@@ -208,6 +210,11 @@
     }
     programar();
     return el;
+  }
+
+  /** Text → HTML, safe inside attributes too (quotes escaped). */
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
   /** A modal dialog is on screen and owns the keyboard: global shortcuts stand down.
@@ -706,5 +713,5 @@
   window.apiFetch = apiFetch;
   window.cliLogo = cliLogo;
   // The primitives namespace (shared/DESIGN.md): ui.menu / ui.popover / ui.dialogo…
-  window.ui = Object.assign(window.ui || {}, { icon, toast, confirmar, pedirTexto, dialogo, hayDialogo, menu, popover, cliLogo });
+  window.ui = Object.assign(window.ui || {}, { esc, icon, toast, confirmar, pedirTexto, dialogo, hayDialogo, menu, popover, cliLogo });
 })();

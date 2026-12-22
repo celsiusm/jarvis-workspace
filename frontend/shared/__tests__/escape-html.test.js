@@ -39,10 +39,10 @@ for (const f of fuentes) {
 }
 assert.deepStrictEqual(flojos, [], 'helpers de escape sin comillas: ' + flojos.join(', '));
 
-// 3) El esc() del shell (window.esc, el que más se usa en atributos) neutraliza un atributo inyectado.
-const ws = fuentes.find(f => f.p === path.join('shell', 'workspace.js')).s;
-const def = ws.match(/function esc\(str\) \{[\s\S]*?\n\}/);
-assert.ok(def, 'no encontré function esc(str) en shell/workspace.js');
+// 3) ui.esc() (el que se comparte) neutraliza un atributo inyectado.
+const ws = fuentes.find(f => f.p === path.join('shared', 'ui.js')).s;
+const def = ws.match(/function esc\(s\) \{[\s\S]*?\n {2}\}/);
+assert.ok(def, 'no encontré function esc(s) en shared/ui.js');
 const esc = new Function(def[0] + '; return esc;')();
 const malo = 'x" onmouseover="alert(1)\' y <img>&';
 const salida = esc(malo);
