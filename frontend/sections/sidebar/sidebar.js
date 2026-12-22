@@ -245,8 +245,6 @@
   global.JarvisSidebar = {
     pintarTerminales: () => pintarProyectos(), marcarAgente, bots,
     onProjectChanged: () => pintarProyectos(),
-    refrescar: () => global.JarvisEstados.refrescar(),
-    agentes: () => global.JarvisEstados.filas(),
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(window);

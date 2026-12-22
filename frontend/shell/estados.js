@@ -60,7 +60,6 @@
         _filas = aplicarNivel(d.agentes, _edges, inicio);
         for (const [k, e] of _edges) if (e.ts <= inicio) _edges.delete(k);
         _avisar();
-        global.dispatchEvent(new CustomEvent('jw-agentes-vivos', { detail: { agentes: _filas } }));
       })
       .catch(() => { /* the server is restarting: the next one brings it */ })
       .finally(() => { _pedido = null; });
