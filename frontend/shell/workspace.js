@@ -1670,12 +1670,18 @@ async function _sbSubir(id, fileList) {
       rechazados += (d.rechazados || []).length;
       if (!primero && d.subidos?.[0]) primero = d.subidos[0];
     }
-    if (subidos) window.toast?.(`${subidos} ${_sbT('archivo(s) subido(s)')}`, 'ok');
-    if (rechazados) window.toast?.(`${rechazados} ${_sbT('rechazado(s)')}`, 'info');
+    _sbAvisarSubida(subidos, rechazados);
     _sbRefrescarArbol(id);
     // abrir en el editor SOLO si fue un archivo único (con una carpeta sería ruido)
     if (subidos === 1 && primero) _sbAbrirArchivo(id, primero);
   } catch (_) { window.toast?.(_sbT('No se pudo subir'), 'error'); }
+}
+
+function _sbAvisarSubida(n, rechazados, carpeta) {
+  const cuantos = (k, uno, varios) => _sbT(k === 1 ? uno : varios).replace('{n}', k);
+  if (n) window.toast?.(cuantos(n, 'Se agregó 1 archivo', 'Se agregaron {n} archivos') + (carpeta ? ` · ${carpeta}/` : ''), 'ok');
+  if (rechazados) window.toast?.(cuantos(rechazados, 'No se pudo agregar 1 archivo', 'No se pudieron agregar {n} archivos'), 'info');
+  if (!n && !rechazados) window.toast?.(_sbT('No había archivos para agregar'), 'info');
 }
 
 // Sube un .zip y el backend lo extrae EN MODO CARPETA (envuelto en <nombre-del-zip>/
@@ -1688,10 +1694,7 @@ async function _sbSubirZip(id, file) {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/files/upload-zip`, { method: 'POST', body: fd });
     if (!res.ok) { const e = await res.json().catch(() => ({})); window.toast?.(e.detail || _sbT('No se pudo extraer el ZIP'), 'error'); return; }
     const d = await res.json();
-    const n = (d.subidos || []).length;
-    if (n) window.toast?.(`${n} ${_sbT('archivo(s) extraído(s) en')} ${d.carpeta ? d.carpeta + '/' : '/'}`, 'ok');
-    else window.toast?.(_sbT('El ZIP no tenía archivos extraíbles'), 'info');
-    if ((d.rechazados || []).length) window.toast?.(`${d.rechazados.length} ${_sbT('rechazado(s)')}`, 'info');
+    _sbAvisarSubida((d.subidos || []).length, (d.rechazados || []).length, d.carpeta);
     _sbRefrescarArbol(id);
   } catch (_) { window.toast?.(_sbT('No se pudo extraer el ZIP'), 'error'); }
 }
@@ -1719,10 +1722,7 @@ async function _sbExtraerZip(id, path) {
     });
     if (!res.ok) { const e = await res.json().catch(() => ({})); window.toast?.(e.detail || _sbT('No se pudo extraer el ZIP'), 'error'); return; }
     const d = await res.json();
-    const n = (d.subidos || []).length;
-    if (n) window.toast?.(`${n} ${_sbT('archivo(s) extraído(s) en')} ${d.carpeta ? d.carpeta + '/' : '/'}`, 'ok');
-    else window.toast?.(_sbT('El ZIP no tenía archivos extraíbles'), 'info');
-    if ((d.rechazados || []).length) window.toast?.(`${d.rechazados.length} ${_sbT('rechazado(s)')}`, 'info');
+    _sbAvisarSubida((d.subidos || []).length, (d.rechazados || []).length, d.carpeta);
     _sbRefrescarArbol(id);
   } catch (_) { window.toast?.(_sbT('No se pudo extraer el ZIP'), 'error'); }
 }
@@ -1799,14 +1799,12 @@ function _sbCablearDropSubida(zona, id) {
     if (resto.length) await _sbSubir(pid, resto);
   });
 }
-// Eliminar archivo/carpeta CON confirmación (modal glass). tipo: 'file' | 'dir'.
+// Eliminar archivo/carpeta CON confirmación. tipo: 'file' | 'dir'.
 async function _sbEliminar(id, path, tipo, name) {
   const esDir = tipo === 'dir';
-  const cuerpo = esDir ? _sbT('Se eliminará esta carpeta y todo su contenido. Esta acción no se puede deshacer.')
-                       : _sbT('Se eliminará este archivo. Esta acción no se puede deshacer.');
   const ok = await window.confirmar?.(
-    `"${name}"\n${cuerpo}`,
-    { titulo: _sbT(esDir ? 'Eliminar carpeta' : 'Eliminar archivo'), confirmText: _sbT('Eliminar'), cancelText: _sbT('Cancelar'), peligro: true }
+    _sbT(esDir ? 'Se borra con todo lo que tiene adentro. No se puede deshacer.' : 'No se puede deshacer.'),
+    { titulo: _sbT('¿Eliminar «{n}»?').replace('{n}', name), confirmText: _sbT('Eliminar'), cancelText: _sbT('Cancelar'), peligro: true }
   );
   if (!ok) return;
   try {

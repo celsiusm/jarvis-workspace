@@ -2363,4 +2363,12 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Copiar la ruta": "Copy the path",
   "Extraer acá": "Extract here",
   "Ver cambios": "See changes",
+  "Se agregó 1 archivo": "1 file added",
+  "Se agregaron {n} archivos": "{n} files added",
+  "No se pudo agregar 1 archivo": "1 file couldn't be added",
+  "No se pudieron agregar {n} archivos": "{n} files couldn't be added",
+  "No había archivos para agregar": "There were no files to add",
+  "Se borra con todo lo que tiene adentro. No se puede deshacer.": "It's deleted with everything inside. This can't be undone.",
+  "¿Eliminar «{n}»?": "Delete “{n}”?",
+  "No se puede deshacer.": "This can't be undone.",
 });
