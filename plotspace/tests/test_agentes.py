@@ -12,6 +12,7 @@ import os
 import stat
 import sys
 import textwrap
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -230,6 +231,28 @@ def test_una_conversacion_perdida_sigue_en_otra(entorno):
     assert len(ll) == 2 and '--resume' in ll[0]['argv'] and '--resume' not in ll[1]['argv']
     assert 'Kenia AA' in ll[1]['prompt'] and ll[1]['prompt'].rstrip().endswith('hola')
     assert A.mensajes(a['id'])[-1]['estado'] == 'ok' and A.obtener(a['id'])['sesion'] == 'ses-fake'
+
+
+def test_un_turno_huerfano_se_corta_al_arrancar_y_se_cuenta(entorno, monkeypatch):
+    import psutil
+    import subprocess
+    a, b = A.crear({'nombre': 'Ana'}), A.crear({'nombre': 'Beto'})
+    p = subprocess.Popen(['sleep', '60'])
+    A._anotar_turno(a['id'], p.pid)
+    ficha = A._ficha_turno(b['id'])         # a recycled pid: it is somebody else's process now
+    A._anotar_turno(b['id'], os.getpid())
+    d = json.load(open(ficha))
+    json.dump({**d, 'nacio': d['nacio'] - 500}, open(ficha, 'w'))
+    json.dump({'pid': p.pid, 'nacio': psutil.Process(p.pid).create_time()}, open(A._ficha_turno(a['id']), 'w'))
+    assert A.cortar_turnos_huerfanos() == 0 and psutil.pid_exists(p.pid)       # a turn of THIS Jarvis
+    monkeypatch.setattr(A, '_ARRANQUE', time.time() + 1)
+    A._anotar_turno(b['id'], os.getpid())
+    json.dump({**d, 'nacio': d['nacio'] - 500}, open(ficha, 'w'))
+    assert A.cortar_turnos_huerfanos() == 1 and not psutil.pid_exists(p.pid)
+    assert not os.path.exists(ficha) and not os.path.exists(A._ficha_turno(a['id']))
+    m = A.mensajes(a['id'])[-1]
+    assert m['rol'] == 'aviso' and m['estado'] == 'error'
+    assert A.cortar_turnos_huerfanos() == 0
 
 
 def test_cola_quitar_y_parar(entorno):

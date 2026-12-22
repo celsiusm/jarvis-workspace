@@ -161,6 +161,8 @@ def cerrar_para_reexec():
     """«Actualizar» replaces this process in place (os.execv): its children would stay as
     zombies of the new server. Tabs are already on disk (saved on every navigation)."""
     import psutil
+    from plotspace.core import agentes as A
+    A.cortar_turnos_huerfanos(avisar=False)     # the next boot tells it in the chat
     limpiar_restos()
     hijos = [p for p in psutil.Process().children() if any('playwright' in a for a in _argv_de(p))]
     for p in hijos:

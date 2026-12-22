@@ -596,6 +596,65 @@ def prefacio_puente(items: list) -> str:
     return '\n\n'.join(partes) + '\n\n'
 
 
+# ─── Un turno que quedó corriendo sin Jarvis ─────────────────────────────────
+# El CLI de un turno es hijo del server, pero sobrevive a un kill -9 (y al re-exec de
+# «Actualizar»): seguiría gastando cuota sin que nadie lea lo que hace. Se anota mientras
+# corre, y el próximo arranque lo termina y lo cuenta en el chat.
+
+_ARRANQUE = time.time()
+
+
+def _ficha_turno(aid) -> str:
+    from plotspace.core.datadir import ruta_data
+    return ruta_data('agentes', str(int(aid)), 'turno.json')
+
+
+def _anotar_turno(aid, pid: Optional[int]) -> None:
+    ruta = _ficha_turno(aid)
+    try:
+        if pid is None:
+            os.unlink(ruta)
+            return
+        import psutil
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        with open(ruta, 'w', encoding='utf-8') as f:
+            json.dump({'pid': pid, 'nacio': psutil.Process(pid).create_time()}, f)
+    except Exception:
+        pass        # sin ficha el turno corre igual
+
+
+def cortar_turnos_huerfanos(avisar: bool = True) -> int:
+    """Termina los CLI anotados (sólo si son EL mismo proceso) y, con `avisar`, lo dice en
+    el chat y borra la ficha. → cuántos seguían vivos."""
+    import glob
+    import psutil
+    from plotspace.core.datadir import ruta_data
+    n = 0
+    for ruta in glob.glob(os.path.join(glob.escape(ruta_data('agentes')), '*', 'turno.json')):
+        try:
+            with open(ruta, encoding='utf-8') as f:
+                d = json.load(f)
+            aid = int(os.path.basename(os.path.dirname(ruta)))
+        except (OSError, ValueError):
+            continue
+        if avisar and float(d.get('nacio') or 0) > _ARRANQUE:
+            continue                                # lo empezó este Jarvis
+        try:
+            p = psutil.Process(int(d['pid']))
+            if abs(p.create_time() - float(d['nacio'])) < 1:
+                p.kill()
+                psutil.wait_procs([p], timeout=2)
+                n += 1
+        except (psutil.Error, KeyError, TypeError, ValueError):
+            pass
+        if avisar:
+            _anotar_turno(aid, None)
+            if obtener(aid):
+                guardar_mensaje(aid, 'aviso', L('Jarvis se reinició y esta tarea quedó a la mitad. Escribile «seguí» para que la retome.',
+                                                'Jarvis restarted and this task was cut halfway. Write “go on” to pick it up.'), estado='error')
+    return n
+
+
 def _conversacion_perdida(fin: dict, crudo: list) -> bool:
     """¿El CLI no encontró la conversación que le pedimos retomar?"""
     if fin and fin.get('ok'):
@@ -1083,6 +1142,9 @@ class Motor:
                 registrar_sistema(aid, sesion, sistema)
         dur = int((time.time() - inicio) * 1000)
         if turno.get('parado'):
+            for p in turno['pasos']:
+                if p['estado'] == 'corriendo':      # lo cortó la persona: no «falló»
+                    p.update(estado='parado', fin=time.time())
             F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
             estado, texto = 'parado', turno['texto']
         elif fin is None:
@@ -1122,6 +1184,7 @@ class Motor:
             stderr=asyncio.subprocess.STDOUT, cwd=directorio if os.path.isdir(directorio) else None,
             env=env, limit=8 * 1024 * 1024)
         self._procs[aid] = proc
+        _anotar_turno(aid, proc.pid)
         try:
             proc.stdin.write(prompt.encode('utf-8'))
             await proc.stdin.drain()
@@ -1171,6 +1234,7 @@ class Motor:
         finally:
             if proc.returncode is None:
                 proc.kill()
+            _anotar_turno(aid, None)
         # Motores sin evento final (OpenCode): el fin sale del código de salida.
         if fin is None and not turno.get('parado') and proc.returncode is not None:
             fin = lector.cerrar(proc.returncode)

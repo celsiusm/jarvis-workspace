@@ -392,9 +392,9 @@ async def mcp_llamar(aid: int, request: Request, datos: dict = Body(...)):
 async def al_arrancar():
     """Lo que un Jarvis que murió dejó prendido (escritorios, navegadores) se apaga."""
     from plotspace.core.agentes_escritorio import limpiar_restos
-    n = await asyncio.to_thread(limpiar_restos)
+    n = await asyncio.to_thread(limpiar_restos) + await asyncio.to_thread(A.cortar_turnos_huerfanos)
     if n:
-        print(f'[agentes] cerré {n} procesos de computadoras que habían quedado abiertas')
+        print(f'[agentes] cerré {n} procesos que habían quedado de antes')
 
 
 async def cerrar_todo():
