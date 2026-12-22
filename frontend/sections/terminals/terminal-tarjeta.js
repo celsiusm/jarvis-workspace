@@ -175,6 +175,7 @@
     card.querySelectorAll('.t-vista [data-v]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === cual)));
     if (chat && !card._chat) _montarChat(card, id, pie);
     if (card._chat) card._chat.host.hidden = !chat;
+    root.refitTerminal?.(Number(id), true);           // under a chat it may be bigger than its tile
     V()?.pintar?.(true);
     root.dispatchEvent(new CustomEvent('jw-vista-terminal', { detail: { id: Number(id), vista: cual, host: card._chat?.host || null } }));
   }

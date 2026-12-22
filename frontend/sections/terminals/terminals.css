@@ -135,8 +135,9 @@
 .terminal-chat { position: absolute; inset: var(--h-head) 0 0 0; z-index: 2; background: var(--content); }
 .terminal-chat[hidden] { display: none; }
 .terminals-grid.en-una .terminal-chat { top: 0; }
-/* The terminal stays connected and at its size underneath. */
-.terminal-card[data-vista="chat"]:not(:has(> .es-pie)) > .terminal-body { visibility: hidden; }
+/* The terminal stays connected underneath, and never smaller than about 90 × 30: the chat reads
+   the CLI's own menus from its screen, and in a small tile they came cut off. */
+.terminal-card[data-vista="chat"]:not(:has(> .es-pie)) > .terminal-body { visibility: hidden; min-width: 700px; min-height: 600px; }
 /* A CLI with no conversation to read: the box to write goes under its terminal, and grows upward. */
 .terminal-chat.es-pie { position: relative; inset: auto; flex: none; height: 92px; z-index: 5; background: var(--screen); }
 
