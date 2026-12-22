@@ -325,8 +325,10 @@
       if (t.dataset.f) { if (t.checked) c.sel.add(t.dataset.f); else c.sel.delete(t.dataset.f); }
       else if (t.dataset.g) {
         const g = grupos.find((y) => y.id === t.dataset.g);
-        const marcar = g.archivos.some((f) => !c.sel.has(f.path));
-        g.archivos.forEach((f) => (marcar && f.estado !== 'U' ? c.sel.add(f.path) : c.sel.delete(f.path)));
+        const juntos = P.deUnClic(g);             // what may hold a key is ticked one by one
+        const marcar = juntos.some((x) => !c.sel.has(x));
+        g.archivos.forEach((f) => c.sel.delete(f.path));
+        if (marcar) juntos.forEach((x) => c.sel.add(x));
       }
       const foco = t.dataset.f ? `[data-f="${CSS.escape(t.dataset.f)}"]` : `[data-g="${CSS.escape(t.dataset.g)}"]`;
       archivos(); pie();

@@ -50,6 +50,7 @@ const grupos = [
 ];
 const sel = P.seleccionInicial(grupos);
 assert.deepStrictEqual([...sel], ['app.js', 't.js', 'x.md']);
+assert.deepStrictEqual(P.deUnClic(grupos[0]), ['app.js'], 'ticking a group never ticks what may hold a key');
 assert.deepStrictEqual(P.excluidos(grupos, sel), []);
 assert.deepStrictEqual(P.excluidos(grupos, new Set(['app.js'])), [7]);
 

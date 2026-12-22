@@ -72,13 +72,10 @@
   /** The files that start ticked: everything still to publish, except what looks
    *  like a password file and what tools generate. */
   function seleccionInicial(grupos) {
-    const s = new Set();
-    for (const g of grupos || []) {
-      if (g.id === 'gen' || String(g.id).startsWith('pr:')) continue;
-      for (const f of g.archivos) if (!f.secreto && f.estado !== 'U') s.add(f.path);
-    }
-    return s;
+    return new Set((grupos || []).filter((g) => g.id !== 'gen' && !String(g.id).startsWith('pr:')).flatMap(deUnClic));
   }
+  /** What ticking a whole group ticks. */
+  const deUnClic = (g) => g.archivos.filter((f) => !f.secreto && f.estado !== 'U').map((f) => f.path);
 
   /** Agents whose group is entirely unticked: in a file they share with someone
    *  who does go in, their lines stay out. */
@@ -183,7 +180,7 @@
     return pendiente ? 20000 : 0;
   }
 
-  const pure = { slugRama, ramaLibre, barra, mensajeDeArchivos, firmaDe, seleccionInicial, excluidos, prQueCorresponde, destinos, destinoInicial,
+  const pure = { slugRama, ramaLibre, barra, mensajeDeArchivos, firmaDe, seleccionInicial, deUnClic, excluidos, prQueCorresponde, destinos, destinoInicial,
     frases, verbo, duracion, esperaChecks };
   global.JarvisPublicarPure = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
