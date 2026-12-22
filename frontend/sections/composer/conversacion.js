@@ -424,7 +424,7 @@
     function _alBox() {
       const cerrado = act.fase === 'cerrado', espera = completo && act.fase === 'esperando' && !pend;
       _pintarControles(); _pintarTareas();
-      c.estado({ trabajando: activo(), bloqueado: cerrado, motivo: cerrado ? con('{x} se cerró en esta terminal.', { x: quien() }) : '' });
+      c.estado({ trabajando: activo(), bloqueado: cerrado, motivo: cerrado ? t('La IA se cerró en esta terminal.') : '', accion: enlace('Ir a la terminal') });
       // It asks something nobody could read: say where to answer.
       if (espera) c.nota(t('Te pregunta algo que se contesta en la terminal.'), { accion: enlace('Ir a la terminal') });
       else if (_avisado) c.nota('');

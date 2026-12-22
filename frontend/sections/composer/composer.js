@@ -26,7 +26,7 @@
 //   });
 //   c.el · c.foco() · c.texto() · c.poner(t) · c.insertar(t)            (undo keeps working)
 //   c.controles([…]) · c.control(id, { valor })
-//   c.estado({ trabajando, bloqueado, motivo })     bloqueado: it can't be sent now, and why
+//   c.estado({ trabajando, bloqueado, motivo, accion })     bloqueado: it can't be sent now, why, and what to do
 //   c.nota(texto, { tono: 'err', accion: { texto, alHacer } })          one line under the box
 //   c.preguntar({ titulo, detalle, codigo, diff, paso, varias, opciones: [{ valor, texto, detalle,
 //     pideTexto: 'placeholder', vacioOk }], atras() {}, cancelar() {}, enlace: { texto, alHacer }, responder(valor, texto) {} })
@@ -156,7 +156,7 @@
       ir.setAttribute('aria-busy', String(ocupado > 0));
     }
     function _pintarNota() {
-      const n = nota || (est.bloqueado && est.motivo ? { texto: est.motivo } : null)
+      const n = nota || (est.bloqueado && est.motivo ? { texto: est.motivo, accion: est.accion } : null)
         || (!q && _accion() === 'encolar' ? { texto: t('Se envía cuando termine') } : null);
       const clave = n ? `${n.tono || ''}|${n.texto}|${n.accion?.texto || ''}` : '';
       if (notaEl.dataset.clave === clave) return;
