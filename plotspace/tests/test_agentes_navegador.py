@@ -128,6 +128,65 @@ def test_navegador_del_agente_de_punta_a_punta(servidor):
     asyncio.run(correr())
 
 
+@pytest.fixture()
+def proxy_de_la_maquina(monkeypatch):
+    """The machine goes out through a proxy: notes the first line of each connection and refuses it."""
+    pedidos, s = [], socket.socket()
+    s.bind(('127.0.0.1', 0))
+    s.listen(32)
+
+    def atender():
+        while True:
+            try:
+                c, _ = s.accept()
+            except OSError:
+                return
+            with c:
+                c.settimeout(2)
+                try:
+                    pedidos.append(c.recv(4096).split(b'\r\n')[0].decode('latin-1'))
+                    c.sendall(b'HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n')
+                except OSError:
+                    pass
+    threading.Thread(target=atender, daemon=True).start()
+    for k in ('no_proxy', 'NO_PROXY'):
+        monkeypatch.delenv(k, raising=False)
+    for k in ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'):
+        monkeypatch.setenv(k, f'http://127.0.0.1:{s.getsockname()[1]}')
+    yield pedidos
+    s.close()
+
+
+def abrir_las_paginas_propias(pedidos, aid=11):
+    """Opens, reloads and leaves Jarvis' own pages; returns what reached the proxy."""
+    async def correr():
+        nav = PC.NavegadorAgente(aid)
+        try:
+            try:
+                await nav.asegurar()
+            except Exception as e:
+                pytest.skip(f'Chromium no disponible: {e}')
+            await nav.page.wait_for_url(PC.PAG.INICIO)
+            await nav.page.wait_for_selector('input')          # it works with nothing outside answering
+            await nav.page.reload()
+            await nav.ver_archivos()
+            otra = await nav.ctx.new_page()
+            await otra.goto(PC.PAG.INICIO)
+            await asyncio.sleep(1.5)                           # favicons and preconnections come late
+            await nav.cerrar()
+            await nav.asegurar()                               # wakes up with its tabs
+            await asyncio.sleep(1.5)
+        finally:
+            await nav.cerrar()
+    asyncio.run(correr())
+    return pedidos
+
+
+def test_las_paginas_propias_nunca_salen_de_la_maquina(servidor, proxy_de_la_maquina):
+    pedidos = abrir_las_paginas_propias(proxy_de_la_maquina)
+    assert not [p for p in pedidos if '.jarvis' in p], pedidos
+
+
 def test_perfil_tomado_por_un_chromium_huerfano(servidor):
     """Tras un re-exec el Chromium viejo queda vivo con el perfil: el nuevo lo cierra y arranca."""
     async def correr():

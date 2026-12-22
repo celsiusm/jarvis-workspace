@@ -262,7 +262,8 @@ def _procesos() -> list:
 
 def limpiar_perfil(perfil: str):
     """No stale locks, the profile «closed well» (no «Restore pages») and no bar offering to translate each
-    page."""
+    page. No early connections either: Chromium opens them BEFORE the request guard sees the request, so the
+    names of our own pages would go out through the machine's proxy."""
     for n in ('SingletonLock', 'SingletonCookie', 'SingletonSocket'):
         try:
             os.unlink(os.path.join(perfil, n))
@@ -278,10 +279,15 @@ def limpiar_perfil(perfil: str):
             d = {}
         d.setdefault('profile', {}).update(exit_type='Normal', exited_cleanly=True)
         d['translate'] = {'enabled': False}
+        d['net'] = {**(d.get('net') or {}), 'network_prediction_options': 2}
         with open(prefs, 'w', encoding='utf-8') as f:
             json.dump(d, f)
     except (OSError, ValueError, AttributeError):
         pass
+
+
+# Our own pages are answered from memory: nobody asks the network for their name.
+SIN_DNS = '--host-resolver-rules=MAP *.jarvis ~NOTFOUND'
 
 
 def args_ventana(idioma: str) -> list:
@@ -291,7 +297,7 @@ def args_ventana(idioma: str) -> list:
             f'--window-size={ANCHO},{ALTO}', '--window-position=0,0', f'--lang={idioma}', '--no-default-browser-check',
             '--hide-crash-restore-bubble', '--disable-session-crashed-bubble', '--force-device-scale-factor=1',
             '--disable-blink-features=AutomationControlled',
-            '--host-resolver-rules=MAP *.jarvis ~NOTFOUND']      # our own pages never ask the network for their name
+            SIN_DNS]
 
 
 def matar_huerfanos(perfil: str) -> int:
@@ -414,7 +420,7 @@ class NavegadorAgente:
                 env=self.escritorio.env(LANGUAGE=idioma[:2]), args=args_ventana(idioma),
                 ignore_default_args=['--enable-automation'], downloads_path=self.escritorio.dir_bajadas)
         else:
-            opciones = dict(headless=True, args=rb._args_chromium(), viewport={'width': ANCHO, 'height': ALTO},
+            opciones = dict(headless=True, args=rb._args_chromium() + [SIN_DNS], viewport={'width': ANCHO, 'height': ALTO},
                             user_agent=rb._UA, locale=idioma, device_scale_factor=1)
             if exe:
                 self.ctx = await pw.chromium.launch_persistent_context(self.dir_perfil, executable_path=exe, **opciones)
