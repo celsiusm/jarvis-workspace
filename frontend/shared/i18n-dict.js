@@ -70,7 +70,6 @@
     "Guardado": "Saved",
     "Guardar": "Save",
     "Hablar": "Speak",
-    "Hecho": "Done",
     "Historial": "History",
     "Hoy": "Today",
     "Idioma": "Language",
@@ -125,9 +124,7 @@
     "Usuario": "User",
     "Vista": "View",
     "agentes activos": "active agents",
-    "archivo(s)": "file(s)",
     "borrar": "delete",
-    "completado": "completed",
     "conversación": "conversation",
     "detalle": "detail",
     "duplicar": "duplicate",
@@ -413,7 +410,6 @@
     "rack": "rack", "rotación": "rotation",
     "recientes": "recent",
     "lecciones": "lessons", "archivo": "archive", "historial": "history",
-    "push-to-talk": "push-to-talk",
     "la carpeta": "the folder",
     // Voz
     "escuchar": "listen", "transcribir": "transcribe", "terminal activa": "active terminal",
@@ -445,7 +441,6 @@
     "Agente": "Agent",
     "Nota": "Note",
     "Único": "Single",
-    "2 columnas": "2 columns",
     "2 filas": "2 rows",
     "Principal": "Main",
     "Modo": "Mode",
@@ -568,13 +563,9 @@
     "parcial": "partial",
     "tus": "your",
     // ── Terminales, swarm, updater, launcher (barrido i18n 2026-09) ──
-    "clipboard sin archivo": "clipboard has no file",
-    "Imagen base64 inválida: {e}": "Invalid base64 image: {e}",
-    "Error guardando imagen: {e}": "Error saving image: {e}",
     "Retomar acá": "Take over here",
     "escritura": "write",
     "escrituras": "writes",
-    "pantalla completa": "full screen",
     // ── Mensajes del backend (errores, detalles, estados) (barrido i18n 2026-09) ──
     "Cuerpo demasiado grande": "Request body too large",
     "Origin no permitido": "Origin not allowed",
@@ -677,7 +668,6 @@
   });
   // Section «Agentes»: persistent agents
   window.JarvisI18n.agregar({
-    "En terminales": "In terminals",
     "Ver": "View",
     "Escribile a {x}": "Message {x}",
     "Crear un agente": "Create an agent",
@@ -830,7 +820,6 @@
     "Acción necesaria": "Action needed",
     "Le pasó la tarea a {x}": "Handed the task to {x}",
     "Todavía no hay agentes": "No agents yet",
-    "{n} mensajes": "{n} messages",
     "Forma": "Shape",
     "Resumime los correos nuevos de «{x}».": "Summarize the new emails from «{x}» for me.",
     "Cambió la página de «{x}»": "The page of «{x}» changed",
@@ -986,7 +975,6 @@
     "Nombre del proyecto": "Project name",
     "Renombrar proyecto": "Rename project",
     "Cerrar las demás": "Close the others",
-    "en modo claro": "in light mode",
     // command palette (Ctrl+K) and ⚙ → Teclado
     "Acciones": "Actions",
     "Mostrar u ocultar el panel": "Show or hide the panel",
@@ -1175,7 +1163,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Abrí el pull request desde la página del repositorio.": "Open the pull request from the repository's page.",
   "PR {n} actualizado": "PR {n} updated",
   "PR {n} abierto": "PR {n} opened",
-  "Quedó guardado": "It's saved",
   "Quedaron afuera": "Left out",
   "Terminar en GitHub": "Finish on GitHub",
   "Lo que ya se hizo queda hecho: no se pierde nada.": "What was already done stays done: nothing is lost.",
