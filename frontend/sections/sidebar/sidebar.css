@@ -3,7 +3,7 @@
    shell/shell.css. A row says ONE thing on its right. */
 
 .jw-strip { padding: var(--sp-1_5); }
-.sb-nueva { flex: none; width: 100%; justify-content: flex-start; margin-bottom: var(--sp-2); padding: 0 var(--sp-2); text-align: left; }
+.sb-nueva { flex: none; width: 100%; justify-content: flex-start; margin-bottom: var(--sp-2); padding: 0 calc(var(--sp-2) - 1px); text-align: left; }
 .sb-scroll { flex: 1; min-height: 0; overflow: hidden auto; }
 
 /* ── Sections ──────────────────────────────────────────────────── */

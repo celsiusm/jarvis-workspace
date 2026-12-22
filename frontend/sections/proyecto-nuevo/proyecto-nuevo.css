@@ -7,7 +7,7 @@
 .pn .field { display: grid; gap: var(--sp-1_5); }
 
 /* First screen: three ways, same weight */
-.pn-ops { display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-3) var(--sp-4); }
+.pn-ops { display: grid; gap: var(--sp-1); padding: var(--sp-3) var(--sp-2) var(--sp-3); }
 .pn-op { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: 10px var(--sp-3);
   border: 0; border-radius: var(--radius); background: transparent; color: inherit; font: inherit; text-align: left; cursor: default;
   transition: background var(--dur-1) var(--ease-out); }
