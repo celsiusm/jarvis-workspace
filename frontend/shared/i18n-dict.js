@@ -2838,4 +2838,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "¿Edita {x}?": "Edit {x}?",
   "¿Usa {x}?": "Use {x}?",
   "en la terminal": "in the terminal",
+  "Cerrarla y seguir acá": "Close it and go on here",
+  "Hay otra pantalla abierta en la terminal": "Another screen is open in the terminal",
+  "Mientras esté abierta no lee mensajes.": "While it is open it doesn't read messages.",
 });

@@ -197,6 +197,7 @@
       if (!pend || !qs.length) { c.preguntar(null); return; }
       const q = qs[Math.min(qi, qs.length - 1)], esta = pend;
       c.preguntar({ ...q, codigo: q.codigo || P.cambio(q.cambio), diff: !!q.cambio, enlace: enlace(), atras: qi ? () => { qi--; _preguntar(); } : null,
+        cancelar: esta.via === 'teclas' && esta.clase !== 'panel' ? () => _contestar(esta, { tecla: 'esc' }) : null,
         async responder(valor, texto) {
           let cuerpo;
           if (esta.clase === 'pregunta' && q.clave !== 'teclas') {
@@ -206,10 +207,13 @@
           } else if (q.clave === 'teclas') cuerpo = texto ? { texto } : { tecla: valor };
           else if (valor === 'negar') cuerpo = { decision: 'negar', mensaje: texto || '' };
           else cuerpo = q.clave === 'plan' ? { decision: 'permitir', modo: valor } : { decision: valor };
-          try { await _post('responder', { pendiente_id: esta.id, ...cuerpo }); }
-          catch (e) { if (e.status !== 409) { c.nota(e.message, { tono: 'err', accion: enlace() }); return; } }      // 409: answered elsewhere
-          if (pend === esta) { pend = null; _preguntar(); }
+          await _contestar(esta, cuerpo);
         } });
+    }
+    async function _contestar(esta, cuerpo) {
+      try { await _post('responder', { pendiente_id: esta.id, ...cuerpo }); }
+      catch (e) { if (e.status !== 409) { c.nota(e.message, { tono: 'err', accion: enlace() }); return; } }      // 409: answered elsewhere
+      if (pend === esta) { pend = null; _preguntar(); }
     }
 
     // ── Paint ───────────────────────────────────────────────────

@@ -110,4 +110,5 @@ assert.deepStrictEqual(P.preguntas(null), []);
   assert.ok(dos[0].opciones[1].pideTexto, 'you can always answer something else');
   assert.deepStrictEqual(P.preguntas({ via: 'teclas', clase: 'menu', titulo: 'Switch model?', opciones: [{ tecla: '1', texto: 'Yes' }] })[0].opciones, [{ valor: '1', texto: 'Yes' }]);
 }
+assert.deepStrictEqual(P.preguntas({ id: 'pantalla', via: 'teclas', clase: 'panel', titulo: '', opciones: [] })[0].opciones.map((o) => o.valor), ['esc'], 'a screen nobody can read can at least be closed');
 console.log('conversacion.test.js OK');

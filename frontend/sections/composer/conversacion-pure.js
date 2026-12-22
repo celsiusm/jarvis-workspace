@@ -219,6 +219,9 @@
         detalle: p.que || '', codigo: editar ? '' : p.detalle, cambio: p.cambio || null,
         opciones: [{ valor: 'permitir', texto: t('Sí') }, ...(siempre ? [siempre] : []), { valor: 'negar', texto: t('No'), pideTexto: t('Qué tiene que hacer en cambio (opcional)'), vacioOk: true }] }];
     }
+    if (p.clase === 'panel') {
+      return [{ clave: 'teclas', titulo: t('Hay otra pantalla abierta en la terminal'), detalle: t('Mientras esté abierta no lee mensajes.'), opciones: [{ valor: 'esc', texto: t('Cerrarla y seguir acá') }] }];
+    }
     // Read off the screen: its own words and its own keys.
     return [{ clave: 'teclas', titulo: p.titulo || t('Te pregunta'), detalle: p.detalle || '',
       opciones: (p.opciones || []).map((o) => ({ valor: o.tecla, texto: o.texto })) }];

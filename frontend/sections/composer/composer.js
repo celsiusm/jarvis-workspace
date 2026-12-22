@@ -29,7 +29,7 @@
 //   c.estado({ trabajando, bloqueado, motivo })     bloqueado: it can't be sent now, and why
 //   c.nota(texto, { tono: 'err', accion: { texto, alHacer } })          one line under the box
 //   c.preguntar({ titulo, detalle, codigo, diff, paso, varias, opciones: [{ valor, texto, detalle,
-//     pideTexto: 'placeholder', vacioOk }], atras() {}, enlace: { texto, alHacer }, responder(valor, texto) {} })
+//     pideTexto: 'placeholder', vacioOk }], atras() {}, cancelar() {}, enlace: { texto, alHacer }, responder(valor, texto) {} })
 //                                 the question takes the place of the text; null → it comes back
 //                                 (diff: `codigo` is made of + and − lines)
 //   c.destruir()
@@ -439,10 +439,10 @@
         <div class="cmp-q-libre" hidden><textarea class="textarea" rows="2"></textarea></div>
         <div class="cmp-q-pie">
           ${q.enlace ? `<button type="button" class="link" data-q="enlace">${esc(q.enlace.texto)}</button>` : ''}
-          <span class="cmp-fin">${q.atras ? `<button type="button" class="btn btn--ghost" data-q="atras">${esc(t('Atrás'))}</button>` : ''}
+          <span class="cmp-fin">${q.cancelar ? `<button type="button" class="btn btn--ghost" data-q="cancelar">${esc(t('Cancelar'))}</button>` : ''}${q.atras ? `<button type="button" class="btn btn--ghost" data-q="atras">${esc(t('Atrás'))}</button>` : ''}
           <button type="button" class="btn btn--primary" data-q="listo" ${q.varias ? '' : 'hidden'}>${esc(t('Listo'))}</button></span>
         </div>`;
-      preg.querySelector('.cmp-q-pie').hidden = !q.enlace && !q.atras && !q.varias;
+      preg.querySelector('.cmp-q-pie').hidden = !q.enlace && !q.atras && !q.varias && !q.cancelar;
       _pintarNota();
       if (tenia) _focoPregunta();
     }
@@ -484,7 +484,7 @@
       const b = e.target.closest('.cmp-q-op');
       if (b) { _opcion(Number(b.dataset.i)); return; }
       const a = e.target.closest('[data-q]')?.dataset.q;
-      if (a === 'enlace') q.enlace.alHacer(); else if (a === 'atras') q.atras(); else if (a === 'listo') _listo();
+      if (a === 'enlace') q.enlace.alHacer(); else if (a === 'atras') q.atras(); else if (a === 'cancelar') q.cancelar(); else if (a === 'listo') _listo();
     });
     preg.addEventListener('keydown', (e) => {
       if (!q || e.isComposing) return;
@@ -502,6 +502,7 @@
       if (e.key === ' ' && !q.varias) { e.preventDefault(); return; }
       const n = P.numero(e.key, q.opciones.length);
       if (n != null) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) _opcion(n); return; }
+      if (e.key === 'Escape' && q.cancelar) { e.preventDefault(); e.stopPropagation(); q.cancelar(); return; }
       const bs = _ops(), i = bs.indexOf(document.activeElement);
       const m = P.mover(i, e.key, bs.length);
       if (m != null) { e.preventDefault(); bs[m].focus(); return; }
