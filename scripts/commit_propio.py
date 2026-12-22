@@ -261,6 +261,12 @@ def main():
         if ajeno_staged:
             _git(raiz, 'reset', '-q', '--', *ajeno_staged)
             print('jv commit: unstaged what is not yours: ' + ', '.join(ajeno_staged[:6]))
+        # A shared file that somebody staged whole goes back too, to pick its lines again.
+        enteros = [f for f in ya if modo.get(f) == 'hunk']
+        if enteros:
+            _git(raiz, 'reset', '-q', '--', *enteros)
+            nuevos = _untracked(raiz)
+            modo.update({f: 'archivo' for f in enteros if f in nuevos})
 
         for f in candidatos:
             ok, motivo = (_stage_entero(raiz, f) if modo[f] == 'archivo'

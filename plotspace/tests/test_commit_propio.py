@@ -212,6 +212,23 @@ def test_archivo_compartido_solo_mis_lineas_tambien_con_crlf(repo, monkeypatch):
     assert b'cambio que es de otro' in (repo / 'w.txt').read_bytes()
 
 
+@pytest.mark.parametrize('rel', ['w.txt', 'nuevo.txt'])
+def test_un_archivo_compartido_que_ya_estaba_en_el_indice_no_viaja_entero(repo, monkeypatch, rel):
+    """Somebody ran `git add w.txt` before: the index already had both agents' lines."""
+    (repo / 'w.txt').write_text('\n'.join(f'linea numero {i}' for i in range(12)) + '\n')
+    _git(repo, 'add', '.')
+    _git(repo, 'commit', '-qm', 'w')
+    (repo / 'mio.txt').write_text('a')
+    con = [f'linea numero {i}' for i in range(12)]
+    con[1], con[9] = 'cambio que es mio', 'cambio que es de otro'
+    (repo / rel).write_text('\n'.join(con) + '\n')
+    _git(repo, 'add', rel)
+    assert _correr(monkeypatch, repo, archivos=['mio.txt', rel], mios={rel: ['cambio que es mio']},
+                   ajenos={rel: ['cambio que es de otro']}) == 0
+    assert _ultimo(repo) == ['mio.txt', rel]
+    assert ('de otro' in _git(repo, 'show', f'HEAD:{rel}')) is (rel == 'nuevo.txt')      # a new file has no «mine»
+
+
 def test_lo_que_otro_dejo_en_el_indice_no_viaja(repo, monkeypatch, capsys):
     (repo / 'mio.txt').write_text('a')
     (repo / 'su yo.txt').write_text('b')
