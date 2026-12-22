@@ -37,7 +37,8 @@ def _bajar_modelo(raiz):
 
 def test_sin_groq_ni_modelo_no_esta_lista(pc):
     c, raiz = pc
-    assert c.get('/api/voice/setup').json() == {'groq': False, 'motor': 'parakeet', 'local': 'sin_modelo', 'lista': False}
+    assert c.get('/api/voice/setup').json() == {
+        'groq': False, 'clave_groq': False, 'motor': 'parakeet', 'local': 'sin_modelo', 'lista': False}
     _bajar_modelo(raiz)
     r = c.get('/api/voice/setup').json()
     assert r['local'] == 'listo' and r['lista'] is True      # the local engine is enough: no Groq key needed

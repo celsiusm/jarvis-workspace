@@ -4,11 +4,11 @@ Test: motor STT remoto Groq (STT_MOTOR=groq) en /api/voice/transcribe.
 Groq corre whisper-large-v3-turbo en sus LPUs: la transcripción sale de la CPU
 local (cero carga de modelo, cero RAM) y el motor local queda como FALLBACK si
 la llamada falla (sin red, 5xx, timeout). Cubrimos:
-  1. _stt_motor() acepta 'groq' y _plan_inferencia lo mapea (traducción por texto).
+  1. _stt_motor() acepta 'groq'.
   2. core/stt_groq: armado del form y parseo de la respuesta (puras).
   3. _groq_habilitado(): exige STT_MOTOR=groq Y GROQ_API_KEY presente.
   4. /transcribe usa Groq primero SIN tocar el motor local; si Groq falla cae
-     al camino local; translate=1 traduce el TEXTO (Groq transcribe español).
+     al camino local.
   5. /prewarm con Groq activo es no-op (ni worker ni modelo local).
 """
 import os
@@ -30,13 +30,6 @@ def test_stt_motor_acepta_groq(monkeypatch):
     assert voice._stt_motor() == "groq"
     monkeypatch.setenv("STT_MOTOR", "basura")
     assert voice._stt_motor() == "parakeet"
-
-
-def test_plan_inferencia_groq_traduce_por_texto():
-    # Groq transcribe SIEMPRE español (turbo no tiene task=translate): si el
-    # pedido era traducir, se traduce el TEXTO después (camino rápido).
-    assert voice._plan_inferencia("groq", False) == {"motor": "groq", "traducir_texto": False}
-    assert voice._plan_inferencia("groq", True) == {"motor": "groq", "traducir_texto": True}
 
 
 def test_clave_parece_groq():
@@ -104,8 +97,29 @@ def test_armar_form_transcripcion_es():
     assert form["temperature"] == "0"
 
 
-def test_armar_form_sin_prompt():
+def test_armar_form_sin_prompt_y_en_otro_idioma():
     assert "prompt" not in stt_groq.armar_form("whisper-large-v3-turbo", None)
+    # With the interface in English the person may dictate in any language: don't force one.
+    assert "language" not in stt_groq.armar_form("whisper-large-v3-turbo", None, 'en')
+
+
+def test_elegir_quien_transcribe(monkeypatch, tmp_path):
+    from plotspace.core import datadir
+    monkeypatch.setattr(datadir, 'ruta_data', lambda n: str(tmp_path / n))
+    monkeypatch.setattr(stt_groq, 'ruta_env_local', lambda: str(tmp_path / 'paquete.env'))
+    monkeypatch.setenv('STT_MOTOR', 'parakeet')
+    monkeypatch.delenv('GROQ_API_KEY', raising=False)
+    c = _app_client()
+    assert c.post('/api/voice/motor', json={'motor': 'groq'}).status_code == 409      # no key yet
+    assert c.post('/api/voice/groq-key', json={'key': FAKE_KEY}).status_code == 200
+    monkeypatch.setenv('GROQ_API_KEY', FAKE_KEY)                                       # (undone at the end)
+    assert c.get('/api/voice/setup').json()['groq'] is True
+    r = c.post('/api/voice/motor', json={'motor': 'local'}).json()
+    assert r['groq'] is False and r['clave_groq'] is True                             # the key stays, for coming back
+    assert c.post('/api/voice/motor', json={'motor': 'groq'}).json()['groq'] is True
+    assert c.post('/api/voice/motor', json={'motor': 'x'}).status_code == 400
+    guardado = (tmp_path / '.env').read_text()
+    assert guardado.count('STT_MOTOR=groq') == 1 and guardado == (tmp_path / 'paquete.env').read_text()
 
 
 def test_parsear_respuesta_robusta_ante_basura():
@@ -194,27 +208,6 @@ def test_transcribe_groq_falla_cae_al_motor_local(monkeypatch):
     )
     assert r.status_code == 200, r.text
     assert r.json()["text"] == "hola local"
-
-
-def test_transcribe_groq_translate_traduce_el_texto(monkeypatch):
-    _entorno_groq(monkeypatch)
-
-    async def _fake_groq(wav):
-        return "hola mundo"
-    monkeypatch.setattr(voice, "_transcribir_groq", _fake_groq)
-
-    async def _fake_http(texto, sl="es", tl="en"):
-        assert texto == "hola mundo"
-        return "hello world"
-    monkeypatch.setattr(voice, "_http_google_translate", _fake_http)
-
-    r = _app_client().post(
-        "/api/voice/transcribe",
-        files={"audio": ("a.webm", b"x" * 64, "audio/webm")},
-        data={"translate": "1"},
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()["text"] == "hello world"
 
 
 def test_transcribe_sin_key_va_directo_al_motor_local(monkeypatch):

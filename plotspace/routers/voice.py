@@ -10,10 +10,11 @@ import time
 import wave
 from concurrent.futures import ThreadPoolExecutor
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from plotspace.core import stt_groq, stt_proc
+from plotspace.core.idioma_ui import L
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
@@ -77,18 +78,6 @@ def _groq_habilitado() -> bool:
     con STT_MOTOR=groq resuelve a parakeet (todo != whisper cae ahí)."""
     return _stt_motor() == "groq" and stt_groq.api_key() is not None
 
-
-def _plan_inferencia(motor: str, translate: bool) -> dict:
-    """Cómo cumplir el pedido con el motor dado. PURA y testeable.
-    Whisper trae task=translate nativo (el modelo ya devuelve inglés); parakeet
-    y groq no — transcriben en español y el TEXTO se traduce después por el
-    mismo camino rápido que usa el frontend (_traducir_es_en, ~0.5s).
-    (El turbo de Groq NO soporta el endpoint /translations — texto siempre.)"""
-    if motor == "whisper":
-        return {"motor": "whisper", "traducir_texto": False}
-    if motor == "groq":
-        return {"motor": "groq", "traducir_texto": bool(translate)}
-    return {"motor": "parakeet", "traducir_texto": bool(translate)}
 
 # STT = faster-whisper (CTranslate2, int8): mismos pesos que openai-whisper pero
 # 3-4× más rápido en CPU y sin torch (adiós al segfault de libtorch bajo Py3.14
@@ -221,13 +210,13 @@ def _cargar_whisper():
     return _whisper_model
 
 
-def _inferir_wav(modelo, tmp_wav: str, translate: bool):
+def _inferir_wav(modelo, tmp_wav: str):
     """(motor, texto) de un WAV con el modelo dado. BLOQUEANTE — corre en el
     hilo del executor (modo in-proc) o dentro del worker STT (default).
     Despacho por capacidad, no por env: si el modelo tiene .transcribe es
     faster-whisper (o su fake en tests); parakeet (onnx-asr) expone .recognize."""
     if hasattr(modelo, "transcribe"):
-        kwargs = _whisper_kwargs(translate)
+        kwargs = _whisper_kwargs()
         chunk = _chunk_length_para(_duracion_wav(tmp_wav))
         if chunk:
             kwargs["chunk_length"] = chunk
@@ -289,7 +278,6 @@ def _estado_local() -> str:
 def mensaje_error_carga(codigo: str, detalle: str = '') -> str:
     """What a person reads when the local speech model could not load (the UI
     shows it as is). Carries the command that fixes it when there is one."""
-    from plotspace.core.idioma_ui import L
     if codigo == 'sin_whisper':
         return L(MSG_SIN_WHISPER_ES, MSG_SIN_WHISPER_EN)
     if codigo == 'sin_motor_local':
@@ -455,11 +443,8 @@ async def prewarm():
     return {"estado": "cargando"}
 
 
-# Sesga el decoder hacia la jerga del workspace (Whisper small en español suele
-# errar los nombres técnicos). Solo para task=transcribe: el prompt es español
-# y en task=translate (salida en inglés) contaminaría el idioma de salida.
-# El frontend además post-corrige la jerga en el texto final (shared/stt-jerga.js),
-# que cubre lo que este bias no alcanza — mantener ambas listas en sintonía.
+# Leans the decoder towards the words of this app (small models miss technical names).
+# shell/voz-pure.js corrects in the final text what this doesn't reach: keep both in step.
 _VOCABULARIO_DOMINIO = (
     "Jarvis, Claude Code, Codex, Gemini, qwen, opencode, antigravity, tmux, "
     "terminal, orquestador, commit, merge, push, "
@@ -467,95 +452,21 @@ _VOCABULARIO_DOMINIO = (
 )
 
 
-def _whisper_kwargs(translate: bool) -> dict:
-    """Kwargs de decode para modelo.transcribe() de faster-whisper. PURA y testeable.
-
-    - Decode RÁPIDO para dictado corto: greedy (beam_size=1) + temperature 0 FIJA
-      (desactiva el fallback que re-corre la inferencia) + sin condicionar en texto
-      previo (más rápido y sin loops de repetición en clips cortos).
-    - task: 'translate' usa el modo de Whisper que devuelve SIEMPRE inglés (traduce
-      desde el idioma hablado); 'transcribe' devuelve el idioma original (español).
-    - OJO: nada de kwargs de openai-whisper acá (`fp16` etc.) — faster-whisper los
-      rechaza con TypeError; la precisión se fija al cargar (compute_type)."""
+def _whisper_kwargs() -> dict:
+    """Decode options for a short dictation: greedy, no retries, no memory of the previous
+    text (faster, and no loops on short clips). PURE. No openai-whisper kwargs here
+    (`fp16`…): faster-whisper refuses them."""
     return {
         "language": "es",
         "beam_size": 1,
         "temperature": 0.0,
         "condition_on_previous_text": False,
-        "task": "translate" if translate else "transcribe",
-        "initial_prompt": None if translate else _VOCABULARIO_DOMINIO,
+        "task": "transcribe",
+        "initial_prompt": _VOCABULARIO_DOMINIO,
     }
 
 
-# ─── Modelos ──────────────────────────────────────────────────────────────────
-
-class TranslateRequest(BaseModel):
-    # `text` = the dictation to translate («Traducir a inglés», opt-in in ⚙ → Voz).
-    # (The batch `texts` mode for the updater's release notes is gone: commit
-    # subjects are shown as they are, nothing is sent to Google for them.)
-    text: str | None = None
-    sl: str | None = None
-
-
-# ─── Traducción de TEXTO (rápida) ───────────────────────────────────────────────
-# El dictado "Traducir a inglés" transcribe rápido en español (SpeechRecognition del
-# browser) y traduce el TEXTO acá, en vez de re-correr Whisper en task=translate
-# (que en CPU tardaba 15-20s). Una frase se traduce en ~400-700ms.
-
-_MAX_TRAD_CHARS = 2000   # el GET de Google tiene tope de URL; un dictado nunca llega
-
-
-def _parse_google_translate(data) -> str:
-    """Extrae el texto traducido del array anidado de translate_a/single
-    ([[[trad, orig, ...], ...], ...]) uniendo los segmentos. PURA y tolerante a basura."""
-    try:
-        segs = data[0]
-        return ''.join(s[0] for s in segs if s and s[0]).strip()
-    except (TypeError, IndexError, KeyError):
-        return ''
-
-
-async def _http_google_translate(texto: str, sl: str = "es", tl: str = "en") -> str:
-    """Llama al endpoint gratuito translate_a/single de Google y devuelve la traducción.
-    Aislada para poder mockearla en los tests."""
-    import httpx
-    async with httpx.AsyncClient(timeout=8) as client:
-        r = await client.get(
-            "https://translate.googleapis.com/translate_a/single",
-            params={"client": "gtx", "sl": sl, "tl": tl, "dt": "t", "q": texto},
-            headers={"User-Agent": "Mozilla/5.0"},
-        )
-        r.raise_for_status()
-        return _parse_google_translate(r.json())
-
-
-async def _traducir_es_en(texto: str, sl: str = "es") -> str:
-    texto = (texto or "").strip()[:_MAX_TRAD_CHARS]
-    if not texto:
-        return ""
-    return await _http_google_translate(texto, sl=sl)
-
-
 # ─── Endpoints ────────────────────────────────────────────────────────────────
-
-@router.post("/translate")
-async def traducir_texto(req: TranslateRequest):
-    """Traduce el dictado español → inglés (rápido, vía Google) — only when the
-    person turned «Traducir a inglés» on. `sl='auto'` detecta el idioma origen
-    (allowlist: es|auto)."""
-    sl = req.sl if req.sl in ("es", "auto") else "es"
-    texto = (req.text or "").strip()
-    if not texto:
-        return {"text": ""}
-    try:
-        en = await _traducir_es_en(texto, sl=sl)
-        if not en:
-            raise RuntimeError("traducción vacía")
-        return {"text": en}
-    except Exception as e:
-        print(f"[voice/translate] Error traduciendo: {e}")
-        raise HTTPException(status_code=502, detail="No se pudo traducir")
-
 
 class GroqKeyIn(BaseModel):
     key: str = ""
@@ -566,7 +477,8 @@ def voice_setup():
     """Can this Jarvis transcribe right now? `lista` = yes: the voice key asks once,
     before opening the microphone. `groq` / `local` say with what (see _estado_local)."""
     groq, local = _groq_habilitado(), _estado_local()
-    return {"groq": groq, "motor": _stt_motor(), "local": local, "lista": groq or local == "listo"}
+    return {"groq": groq, "clave_groq": stt_groq.api_key() is not None, "motor": _stt_motor(),
+            "local": local, "lista": groq or local == "listo"}
 
 
 @router.post("/local")
@@ -583,33 +495,49 @@ async def usar_motor_local():
     return {"local": _estado_local()}
 
 
-@router.post("/groq-key")
-def guardar_groq_key(body: GroqKeyIn):
-    """Guarda GROQ_API_KEY + STT_MOTOR=groq en .env y en el proceso. Sin restart."""
-    key = (body.key or "").strip()
-    if not stt_groq.clave_parece_groq(key):
-        raise HTTPException(status_code=400, detail="La clave de Groq empieza con gsk_")
-    # Dos lugares: plotspace/.env (instalación desde el repo) y data/.env (el
-    # volumen de datos: es lo ÚNICO que sobrevive a un update del contenedor, y en
-    # Docker no-root el código es de solo lectura). Basta con que UNO funcione.
+def _guardar_env(valores: dict) -> None:
+    """Writes the voice settings where they survive (the package's .env and the data
+    volume: the only one that outlives a container) and in this process, without a restart.
+    One of the two places is enough."""
     from plotspace.core import datadir
-    destinos = [stt_groq.ruta_env_local()]
-    extra = datadir.ruta_data(".env")
-    if os.path.abspath(extra) != os.path.abspath(destinos[0]):
-        destinos.append(extra)
+    destinos = {os.path.abspath(p) for p in (stt_groq.ruta_env_local(), datadir.ruta_data(".env"))}
     escritos = 0
     for path in destinos:
         try:
-            stt_groq.upsert_env(path, "GROQ_API_KEY", key)
-            stt_groq.upsert_env(path, "STT_MOTOR", "groq")
+            for k, v in valores.items():
+                stt_groq.upsert_env(path, k, v)
             escritos += 1
         except OSError:
             pass
     if not escritos:
-        raise HTTPException(status_code=500, detail="No se pudo guardar la clave (sin permiso de escritura)")
-    os.environ["GROQ_API_KEY"] = key
-    os.environ["STT_MOTOR"] = "groq"
+        raise HTTPException(status_code=500, detail=L("No se pudo guardar: no hay permiso para escribir.",
+                                                      "Couldn't save: no permission to write."))
+    os.environ.update(valores)
+
+
+@router.post("/groq-key")
+def guardar_groq_key(body: GroqKeyIn):
+    """Saves the Groq key and starts using it."""
+    key = (body.key or "").strip()
+    if not stt_groq.clave_parece_groq(key):
+        raise HTTPException(status_code=400, detail=L("La clave de Groq empieza con gsk_.", "Groq keys start with gsk_."))
+    _guardar_env({"GROQ_API_KEY": key, "STT_MOTOR": "groq"})
     return {"groq": True, "motor": "groq"}
+
+
+class MotorIn(BaseModel):
+    motor: str = ""
+
+
+@router.post("/motor")
+def elegir_motor(body: MotorIn):
+    """«Quién transcribe»: this computer or Groq (whose key is already saved)."""
+    if body.motor not in ("local", "groq"):
+        raise HTTPException(status_code=400, detail="motor: local | groq")
+    if body.motor == "groq" and not stt_groq.api_key():
+        raise HTTPException(status_code=409, detail=L("Falta la clave de Groq.", "The Groq key is missing."))
+    _guardar_env({"STT_MOTOR": "groq" if body.motor == "groq" else "parakeet"})
+    return voice_setup()
 
 
 # Recorta el silencio de PUNTA y FINAL antes de Whisper → menos audio = transcribe
@@ -638,10 +566,8 @@ _RECORTE = (
 
 
 async def _transcribir_groq(tmp_wav: str) -> str:
-    """Transcripción remota vía Groq con el sesgo de jerga del workspace.
-    Módulo-level para que los tests puedan monkeypatchearla (mismo patrón que
-    _http_google_translate). Levanta ante cualquier fallo — el endpoint decide
-    el fallback al motor local."""
+    """With Groq, leaning towards the words of this app. Raises on any failure: the endpoint
+    falls back to the local engine. (Module level so the tests can replace it.)"""
     return await stt_groq.transcribir(tmp_wav, prompt=_VOCABULARIO_DOMINIO)
 
 
@@ -660,10 +586,8 @@ async def _convertir_a_wav(tmp_webm: str, tmp_wav: str, filtro: str | None):
 
 
 @router.post("/transcribe")
-async def transcribir(audio: UploadFile = File(...), translate: bool = Form(False)):
-    """Recibe audio webm, convierte a WAV 16 kHz con ffmpeg y transcribe con Whisper.
-
-    translate=True → Whisper devuelve el dictado traducido a inglés (task=translate)."""
+async def transcribir(audio: UploadFile = File(...)):
+    """A webm recording → 16 kHz WAV (ffmpeg) → text, with the engine in use."""
     if not audio:
         raise HTTPException(status_code=400, detail="No se recibió archivo de audio")
 
@@ -735,7 +659,7 @@ async def transcribir(audio: UploadFile = File(...), translate: bool = Form(Fals
                 # event loop (era el freeze post-update). Serializar igual:
                 # una inferencia a la vez, mismo contrato que el executor.
                 async with _whisper_lock:
-                    motor_usado, texto = await _worker_stt.transcribir(tmp_wav, translate)
+                    motor_usado, texto = await _worker_stt.transcribir(tmp_wav)
                 _whisper_ultimo_uso = time.monotonic()
             else:
                 # Modo in-proc viejo (STT_WORKER=off): todo dentro del hilo del
@@ -745,20 +669,12 @@ async def transcribir(audio: UploadFile = File(...), translate: bool = Form(Fals
                 loop = asyncio.get_event_loop()
 
                 def _inferir():
-                    return _inferir_wav(_cargar_whisper(), tmp_wav, translate)
+                    return _inferir_wav(_cargar_whisper(), tmp_wav)
 
                 # Serializar: una sola inferencia a la vez (ver _whisper_executor).
                 async with _whisper_lock:
                     motor_usado, texto = await loop.run_in_executor(_whisper_executor, _inferir)
             texto = texto.strip()
-
-            # parakeet no tiene task=translate: si el pedido era traducir, se
-            # traduce el TEXTO (mismo camino rápido que el frontend, ~0.5s).
-            if _plan_inferencia(motor_usado, translate)["traducir_texto"] and texto:
-                try:
-                    texto = (await _traducir_es_en(texto)) or texto
-                except Exception:
-                    pass  # degradación elegante: mejor devolver español que fallar
         except asyncio.CancelledError:
             raise
         except stt_proc.CargaFallida as e:
