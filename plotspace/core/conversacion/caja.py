@@ -18,17 +18,32 @@ def limpia(pantalla: str) -> str:
     return _ANSI.sub('', pantalla or '')
 
 
+def _lineas(pantalla: str) -> list:
+    return limpia('\n'.join(_FANTASMA.sub('', x) for x in (pantalla or '').split('\n'))).rstrip().splitlines()
+
+
+def cortada(pantalla: str) -> bool:
+    """The pane is so short that it ends at the top rule of the box: there is a prompt, but not in sight."""
+    l = _lineas(pantalla)
+    return bool(l) and bool(_REGLA.match(l[-1]))
+
+
 def caja(pantalla: str):
     """The text in the prompt box: '' = empty, None = there is no prompt box on screen (a menu, another program).
     `pantalla` is a capture WITH colors: they are what tells a placeholder from a draft."""
-    l = limpia('\n'.join(_FANTASMA.sub('', x) for x in (pantalla or '').split('\n'))).rstrip().splitlines()
+    l = _lineas(pantalla)
     r = [i for i, x in enumerate(l) if _REGLA.match(x)]
-    if not r or len(l) - r[-1] > 6:
+    if not r:
         return None
-    if len(r) < 2 or r[-1] - r[-2] < 2:          # a prompt taller than the pane: its top rule scrolled away
-        return '\n'.join(x.strip() for x in l[:r[-1]]).strip() or None
-    dentro = [x.strip().strip('│┃') for x in l[r[-2] + 1:r[-1]]]
+    dentro = [x.strip().strip('│┃') for x in l[r[-2] + 1:r[-1]]] if len(r) > 1 else []
     m = _ENTRADA.match(dentro[0]) if dentro else None
+    if not m and r[-1] + 1 < len(l) and l[r[-1] + 1].lstrip()[:1] in ('❯', '›'):       # a short pane: its lower rule is cut off
+        dentro = l[r[-1] + 1:]
+        m = _ENTRADA.match(dentro[0])
+    elif not dentro:                             # a prompt taller than the pane: its top rule scrolled away
+        return '\n'.join(x.strip() for x in l[:r[-1]]).strip() or None if 0 < len(l) - 1 - r[-1] < 6 else None
+    elif len(l) - r[-1] > 6:
+        return None
     if not m:
         return None
     return '\n'.join([m.group(1)] + [x.strip() for x in dentro[1:]]).strip()

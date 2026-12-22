@@ -36,6 +36,7 @@ import threading
 import time
 import uuid
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Set, Tuple
 
@@ -193,6 +194,12 @@ class TerminalBackend(ABC):
     def preparar_servidor(self) -> None:
         """Configuración global del motor (estilos, bindings). Opcional: los
         motores que no tienen estado global la dejan en no-op."""
+
+    @contextmanager
+    def con_alto(self, terminal_id: int, filas: int, si_menos_de: int):
+        """While it lasts, a pane shorter than `si_menos_de` rows has `filas`. Yields whether
+        it grew."""
+        yield False
 
     def sanear_sesion(self, nombre: str) -> None:
         """Re-aplica la configuración obligatoria a una sesión que sobrevivió
@@ -389,6 +396,26 @@ class TmuxBackend(TerminalBackend):
                                       timeout=TIMEOUT_CONTROL).returncode == 0 for args, entrada in ordenes)
         except (OSError, subprocess.SubprocessError):
             return False
+
+    @contextmanager
+    def con_alto(self, terminal_id: int, filas: int, si_menos_de: int):
+        ventana = self._pane_exacto(terminal_id)
+
+        def tmux(*args) -> str:
+            try:
+                return subprocess.run(['tmux', *args], capture_output=True, text=True, timeout=TIMEOUT_CONTROL).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                return ''
+        alto = tmux('display-message', '-p', '-t', ventana, '#{window_height}')
+        crece = alto.isdigit() and int(alto) < si_menos_de
+        if crece:
+            tmux('resize-window', '-t', ventana, '-y', str(filas))
+        try:
+            yield crece
+        finally:
+            if crece:                       # resize-window pins the size: `latest` gives it back to whoever is looking
+                tmux('resize-window', '-t', ventana, '-y', alto)
+                tmux('set-option', '-w', '-t', ventana, 'window-size', 'latest')
 
     # ── lectura ──────────────────────────────────────────────────────────
     def capturar(self, terminal_id: int, lineas: Optional[int] = None,

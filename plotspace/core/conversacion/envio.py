@@ -7,6 +7,7 @@ import asyncio
 import os
 import re
 import time
+from contextlib import contextmanager
 
 from plotspace.core import bandeja
 from plotspace.core.conversacion import caja as _caja
@@ -19,6 +20,7 @@ SOLO_LA_PERSONA = ('setup', 'seleccion', 'continuar')       # screens no model a
 OTRA_PANTALLA = 'pantalla'         # stands for the `firma` of a screen we can't read: it can only be closed
 ESPERA_CAJA_S = 1.5                # for the paste to show up
 ESPERA_ACUSE_S = 3.0
+FILAS_JUSTAS, FILAS_COMODAS = 14, 24
 PAUSA_TECLAS_S = 0.15              # between a key and the next, or the CLI takes the Enter as part of a paste
 _MAX_TROZOS = 400                  # beyond this the folding is fine: it is a file, not a sentence
 _IMAGEN = re.compile(r'\.(png|jpe?g|gif|webp)$', re.I)
@@ -63,6 +65,19 @@ def _esperar(condicion, segundos: float, paso: float = 0.05) -> bool:
         if condicion():
             return True
     return False
+
+
+@contextmanager
+def _a_la_vista(pane):
+    """In a tile of a few rows a CLI cuts its own prompt box off: gives it room while we write."""
+    from plotspace.core import agent_watch
+    with pane.motor.con_alto(pane.tid, FILAS_COMODAS, si_menos_de=FILAS_JUSTAS) as crecio:
+        if crecio:
+            agent_watch.registrar_resize(pane.tid)       # its repaint is not work
+            _esperar(lambda: _caja.caja(pane.ver()) is not None, 1.0)
+        yield
+    if crecio:
+        agent_watch.registrar_resize(pane.tid)
 
 
 def _bloquea(pantalla: str):
@@ -231,13 +246,15 @@ async def enviar(terminal_id: int, texto: str, *, comando: bool = False, adjunto
 def _enviar_ya(terminal_id: int, cli: str, cuerpo: str, imagenes, comando: bool) -> dict:
     pane = Pane(terminal_id)
     if cli not in CON_CAJA:
-        return _escribir_a_ciegas(pane, cuerpo)
+        with _a_la_vista(pane):
+            return _escribir_a_ciegas(pane, cuerpo)
     from plotspace.core.conversacion import vinculo
     en_transcripcion = vinculo.testigo(terminal_id, cli)
 
     def acuse(desde):
         return _prompts.get(terminal_id, 0) >= desde or en_transcripcion()
-    return _escribir(pane, cli, cuerpo, imagenes, comando, acuse)
+    with _a_la_vista(pane):
+        return _escribir(pane, cli, cuerpo, imagenes, comando, acuse)
 
 
 # ─── Answers to what is on screen ────────────────────────────────────────────
@@ -288,9 +305,15 @@ async def interrumpir(terminal_id: int) -> dict:
 
 
 def _poner_modo(terminal_id: int, modo: str) -> dict:
+    pane = Pane(terminal_id)
+    with _a_la_vista(pane):
+        return _girar_hasta(pane, modo)
+
+
+def _girar_hasta(pane, modo: str) -> dict:
     """Shift+Tab goes round the modes; which ones there are depends on the account and the version. So: press, read
     the footer, and give up after a whole turn."""
-    pane, vistos = Pane(terminal_id), []
+    vistos = []
     for _ in range(8):
         p = pane.ver()
         if _bloquea(p) or _caja.caja(p) is None:

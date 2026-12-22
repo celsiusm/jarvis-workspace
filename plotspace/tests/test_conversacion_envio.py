@@ -1,6 +1,7 @@
 """Typing in a CLI: only at its empty prompt box, one Enter, and never into a question."""
 import asyncio
 import os
+from contextlib import contextmanager
 
 import pytest
 
@@ -23,12 +24,20 @@ class Cli:
         self.texto, self.guardado, self.menu = borrador, None, None
         self.enviados, self.teclas, self.pegados = [], [], []
         self.tras_enter, self.guarda, self.traga_enter = tras_enter, guarda, traga_enter
+        self.alto = 30
 
     def capturar(self, tid, lineas=None, con_escapes=False, unir=False):
-        return self.menu or pantalla(self.texto)
+        return self.menu or (pantalla(self.texto) if self.alto > 8 else f'● Listo.\n\n{R}\n')
 
     async def capturar_async(self, tid, lineas=None, unir=False):
         return self.capturar(tid)
+
+    @contextmanager
+    def con_alto(self, tid, filas, si_menos_de):
+        antes, crece = self.alto, self.alto < si_menos_de
+        self.alto = filas if crece else antes
+        yield crece
+        self.alto = antes
 
     def existe(self, tid):
         return True
@@ -201,6 +210,20 @@ def test_la_caja():
     assert caja.caja('  una\n  larga\n' + R + '\n  pie\n') == 'una\nlarga'        # taller than the pane
     assert caja.caja('$ ls\napp.js\n$ ') is None
     assert caja.caja(f'╭{R}╮\n│ > hola   │\n╰{R}╯\n  ? for shortcuts\n') == 'hola'
+
+
+def test_la_caja_de_un_pane_de_pocas_filas():
+    arriba = '● Hola. ¿En qué te ayudo?\n\n✻ Baked for 0s · done 3:37 PM\n\n'
+    assert caja.caja(f'{arriba}{R}\n❯ \n{R}\n') == ''
+    assert caja.caja(f'{arriba}{R}\n❯ \n') == '' and caja.caja(f'{arriba}{R}\n❯ mi idea') == 'mi idea'
+    assert caja.caja(f'{arriba}{R}\n') is None and caja.cortada(f'{arriba}{R}\n')
+    assert not caja.cortada(pantalla()) and not caja.cortada('') and not caja.cortada('Do you want to proceed?\n❯ 1. Yes')
+
+
+def test_con_pocas_filas_se_le_da_lugar_mientras_se_escribe(cli):
+    c = cli()
+    c.alto = 5
+    assert enviar('hola')['ok'] and c.enviados == ['hola'] and c.alto == 5
 
 
 def test_un_texto_de_ejemplo_no_es_un_borrador():

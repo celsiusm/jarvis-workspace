@@ -185,7 +185,7 @@ class Sala:
             if m and m != self.estado.get('modo'):
                 self.estado['modo'] = m
                 self._decir({'type': 'ops', 'ops': [{'op': 'estado', 'estado': {'modo': m}}]})
-        self._sin_caja = self._sin_caja + 1 if caja.caja(self.pantalla) is None else 0
+        self._sin_caja = self._sin_caja + 1 if caja.caja(self.pantalla) is None and not caja.cortada(self.pantalla) else 0
         cmd = (await asyncio.to_thread(liveness.panes_ahora) or {}).get(self.tid)
         self.caida = bool(cmd) and liveness.resolver(None, self.cli, cmd, True) == 'caido'
 
