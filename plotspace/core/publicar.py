@@ -606,6 +606,35 @@ def _avanzar(cwd: str, head: str, nuevo: str, llegan: dict, aceptar: List[str], 
         raise t
 
 
+# ─── What changed ────────────────────────────────────────────────────────────
+
+_de_jarvis: dict = {}          # (folder, file, mtime, HEAD) → bool
+
+
+def cambios(cwd: str) -> Tuple[int, List[dict]]:
+    """git_estado.cambios without the files where the only change is the block Jarvis
+    writes: that is nothing the person did or has to save."""
+    from plotspace.core import protocolo_proyecto as pp
+    rc, filas = git_estado.cambios(cwd)
+    if not any(f['path'] in pp.ARCHIVOS for f in filas):
+        return rc, filas
+
+    def suyo(f):
+        if f['path'] not in pp.ARCHIVOS:
+            return False
+        try:
+            mtime = os.stat(os.path.join(cwd, f['path'])).st_mtime_ns
+        except OSError:
+            mtime = 0
+        clave = (cwd, f['path'], mtime, G.sha(cwd, 'HEAD'))
+        if clave not in _de_jarvis:
+            if len(_de_jarvis) > 200:
+                _de_jarvis.clear()
+            _de_jarvis[clave] = pp.es_de_jarvis(cwd, f['path'])
+        return _de_jarvis[clave]
+    return rc, [f for f in filas if not suyo(f)]
+
+
 # ─── Keys and passwords that must not leave ──────────────────────────────────
 
 _NOMBRE_SECRETO = re.compile(r'(^|/)(\.env(\..+)?|.*\.(pem|key|p12|pfx)|id_(rsa|ed25519|dsa|ecdsa)|'
@@ -977,25 +1006,10 @@ def en_espanol(asuntos: List[str], defecto: bool) -> bool:
     return sum(1 for c in cuerpos if _ES.search(c)) * 2 >= len(cuerpos)
 
 
-def mensaje_de_archivos(filas: List[dict], es: bool) -> str:
-    """The message without an AI: what kind of files and which ones. PURE."""
-    if not filas:
-        return ''
-    paths = [f['path'] for f in filas]
-    nombres = [p.rstrip('/').split('/')[-1] for p in paths]
-    nuevos = all(f.get('estado') == 'A' for f in filas)
-    borrados = all(f.get('estado') == 'D' for f in filas)
-    docs = all(re.search(r'\.(md|mdx|rst|txt|adoc)$', p, re.I) for p in paths)
-    tests = all(re.search(r'(^|/)(tests?|__tests__|spec)/|[._-](test|spec)\.', p, re.I) for p in paths)
-    tipo = 'docs' if docs else 'test' if tests else 'feat' if nuevos else 'chore'
-    verbo = (('agrega' if es else 'add') if nuevos else ('borra' if es else 'remove') if borrados
-             else ('actualiza' if es else 'update'))
-    y = ' y ' if es else ' and '
-    if len(nombres) <= 3:
-        lista = nombres[0] if len(nombres) == 1 else ', '.join(nombres[:-1]) + y + nombres[-1]
-    else:
-        lista = ', '.join(nombres[:2]) + y + (f'{len(nombres) - 2} archivos más' if es else f'{len(nombres) - 2} more files')
-    return f'{tipo}: {verbo} {lista}'
+def con_tipos(asuntos: List[str]) -> bool:
+    """Does this project write «feat: …», «fix(x): …»? PURE."""
+    propios = [a for a in asuntos if a and not a.startswith(('Merge ', 'init:'))]
+    return sum(1 for a in propios if _CONV.match(a)) * 2 > len(propios)
 
 
 SISTEMA_MENSAJE = (

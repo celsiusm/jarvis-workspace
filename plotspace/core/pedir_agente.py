@@ -98,26 +98,16 @@ def _fila(pid, tid) -> Optional[dict]:
 
 
 async def enviar(pid: int, tid: int, texto: str) -> Tuple[bool, str, str]:
-    """(delivered, terminal name, reason if not)."""
-    from plotspace.routers import orchestrator as orq
-    from plotspace.core import orq_contexto
+    """(delivered, terminal name, reason if not). A draft the person had in that box is
+    never sent with it (core/conversacion/envio)."""
+    from plotspace.core.conversacion import envio
     fila = await asyncio.to_thread(_fila, pid, tid)
     if not fila:
         return False, '', L('esa terminal ya no está abierta', 'that terminal is no longer open')
-    nombre = fila.get('nombre') or f'#{tid}'
     if (fila.get('tipo_ia') or '') in _SHELLS:
-        return False, nombre, L('es una consola, no un agente', 'it is a shell, not an agent')
-    try:
-        info = await asyncio.to_thread(orq_contexto.info_terminal, pid, fila)
-        motivo = orq._motivo_rechazo_envio(info, False, nombre)
-    except Exception as e:
-        print(f'[pedir_agente] sin estado vivo de #{tid}: {e}')
-        motivo = ''
-    if motivo:
-        return False, nombre, motivo
-    if not await orq.send_to_agent(tid, texto):
-        return False, nombre, orq._motivos_no_entrega.pop(tid, '') or L('su sesión no responde', 'its session is not responding')
-    return True, nombre, ''
+        return False, fila.get('nombre') or f'#{tid}', L('es una terminal sola, sin IA', 'it is a plain terminal, with no AI')
+    r = await envio.enviar(tid, texto)
+    return r['ok'], r['nombre'] or fila.get('nombre') or f'#{tid}', r['motivo']
 
 
 async def abrir_con_tarea(pid: int, cli: str, nombre: str, tarea: str) -> Tuple[Optional[dict], str]:

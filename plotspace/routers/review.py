@@ -263,7 +263,7 @@ def listar(project_id: int, cwd: str) -> dict:
     open PR of ours whose content they already are ({pr, rama}), and 'gen' (tool
     output). n/mas/menos count what is still to publish."""
     from plotspace.core import autoria, publicar_flujo
-    rc, filas = git_estado.cambios(cwd) if git_repo.es_repo(cwd) else (1, [])
+    rc, filas = P.cambios(cwd) if git_repo.es_repo(cwd) else (1, [])
     if rc != 0:
         return {'git': False, 'grupos': [], 'n': 0, 'mas': 0, 'menos': 0}
     # Authorship of what is no longer changed goes away — only with git answering
@@ -325,7 +325,7 @@ def ver_cambios(project_id: int):
     if d['git']:
         from plotspace.core import publicar_flujo
         r = publicar_flujo.refs(cwd)
-        d.update(rama=r['rama'], base=r['base'], ultimo=r['ultimo'])
+        d.update(rama=r['rama'], base=r['base'], descarte=_descarte(cwd, project_id))
     return d
 
 
@@ -426,26 +426,28 @@ def ignorar(project_id: int, body: dict = Body(default=None)):
     return {"ok": True}
 
 
+def _autores_de(project_id: int, rels: list) -> dict:
+    """{path: {tid, nombre}} of what is about to be discarded."""
+    out = {}
+    for d in _duenos_para(project_id):
+        for p in d['archivos']:
+            if any(p == r.rstrip('/') or p.startswith(r.rstrip('/') + '/') for r in rels):
+                out.setdefault(p, {'tid': d['terminal_id'], 'nombre': d['nombre']})
+    return out
+
+
 @router.post("/projects/{project_id}/review/revert")
 def revertir_archivos(project_id: int, body: dict = Body(default=None)):
-    """Descarta los cambios de SOLO los archivos indicados y los deja como en
-    HEAD. Tracked: `git restore --source=HEAD --staged --worktree` (un archivo
-    agregado al índice que no está en HEAD se borra). Untracked: `git clean -fd`
-    acotado a esos paths (nunca toca ignorados ni tracked).
-
-    ANTES de tocar nada saca una foto del árbol sucio (refs/jarvis/wip/<ts>,
-    índice temporal: no toca el de los agentes) y la devuelve en `respaldo`:
-    /review/deshacer restaura desde ahí. Si la foto no sale, NO se descarta
-    nada (antes era irreversible y podía llevarse trabajo de otro agente)."""
-    body = body or {}
+    """Discard the changes of ONLY those files: as in HEAD, and the new ones go away.
+    A copy is saved first (core/descartes); without it nothing is discarded.
+    → {ok, descarte: {id, ts, n, archivo}}."""
     cwd = _ruta_proyecto(project_id)
-
     _repo_o_400(cwd)
-    rels = _rels_seguros(cwd, body.get('archivos'))
+    rels = _rels_seguros(cwd, (body or {}).get('archivos'))
 
-    from plotspace.core import wip_snapshots
-    respaldo = wip_snapshots.snapshot_wip(cwd)
-    if not respaldo and wip_snapshots.ultimo_fallo():
+    from plotspace.core import descartes, wip_snapshots
+    ident = descartes.guardar(cwd, project_id, rels, _autores_de(project_id, rels))
+    if not ident and wip_snapshots.ultimo_fallo():
         return {"ok": False,
                 "error": L("No pude guardar una copia antes de descartar, así que no descarté nada: ",
                            "I couldn't save a copy before discarding, so I discarded nothing: ")
@@ -454,49 +456,60 @@ def revertir_archivos(project_id: int, body: dict = Body(default=None)):
     nuevos = _untracked(cwd)
     limpiar = [r for r in rels if r.rstrip('/') in nuevos]
     restaurar = [r for r in rels if r.rstrip('/') not in nuevos]
-
-    if restaurar:
-        rc, out, err = _git_full(cwd, 'restore', '--source=HEAD', '--staged',
-                                 '--worktree', '--', *restaurar)
-        if rc != 0:
-            return {"ok": False, "error": git_repo.error_git(out, err, "git restore falló")}
+    rc, out, err = 0, '', ''
+    if restaurar and git_repo.sha(cwd, 'HEAD'):
+        rc, out, err = _git_full(cwd, 'restore', '--source=HEAD', '--staged', '--worktree', '--', *restaurar)
+    elif restaurar:                            # nothing was ever saved: «as it was» is not being there
+        rc, out, err = _git_full(cwd, 'rm', '-r', '-q', '-f', '--', *restaurar)
+    if rc != 0:
+        return {"ok": False, "error": git_repo.error_git(out, err, "git restore")}
     if limpiar:
         rc, out, err = _git_full(cwd, 'clean', '-f', '-d', '-q', '--', *limpiar)
         if rc != 0:
-            return {"ok": False, "error": git_repo.error_git(out, err, "git clean falló")}
+            return {"ok": False, "error": git_repo.error_git(out, err, "git clean")}
+    return {"ok": True, "descarte": _descarte(cwd, project_id)}
 
-    return {"ok": True, "revertidos": restaurar, "borrados": limpiar, "respaldo": respaldo}
+
+def _descarte(cwd: str, project_id: int):
+    """The last discard that can be undone, for the line at the top of the list."""
+    from plotspace.core import descartes
+    d = descartes.ultimo(cwd, project_id)
+    return {'id': d['id'], 'ts': d['ts'], 'n': len(d['archivos']), 'archivo': d['archivos'][0]} if d else None
 
 
-_RE_RESPALDO = re.compile(r'^refs/jarvis/wip/\d{8}-\d{6}$')
+def _descarte_o_404(cwd: str, project_id: int, body: dict) -> dict:
+    from plotspace.core import descartes
+    d = descartes.buscar(cwd, project_id, str((body or {}).get('id') or ''))
+    if not d:
+        raise HTTPException(status_code=404, detail=L("Esa copia ya no está", "That copy is gone"))
+    return d
 
 
 @router.post("/projects/{project_id}/review/deshacer")
 def deshacer_descarte(project_id: int, body: dict = Body(default=None)):
-    """Deshace un "Descartar": restaura los archivos indicados desde la foto que
-    sacó /review/revert (`respaldo`). Solo acepta refs de Jarvis
-    (refs/jarvis/wip/<ts>) y paths dentro del proyecto. Los archivos que no
-    estaban en la foto se dejan como están."""
-    body = body or {}
+    """Undo a discard. body: {id, igual?}. If somebody changed one of those files since,
+    nothing is touched and `pisaria` names them; `igual` goes ahead (with a copy)."""
+    from plotspace.core import descartes, wip_snapshots
     cwd = _ruta_proyecto(project_id)
-    respaldo = str(body.get('respaldo') or '')
-    if not _RE_RESPALDO.match(respaldo):
-        raise HTTPException(status_code=400, detail="Respaldo inválido")
-    rc, _ = _git(cwd, 'rev-parse', '--verify', '--quiet', respaldo + '^{commit}')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail="Ese respaldo ya no existe")
-    rels = _rels_seguros(cwd, body.get('archivos'))
-    # Solo lo que la foto tiene (un path ausente haría fallar el restore entero).
-    rc, listado = _git(cwd, '-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only',
-                       respaldo, '--', *rels)
-    presentes = {l.strip() for l in listado.splitlines() if l.strip()}
-    restaurar = [r for r in rels
-                 if any(p == r.rstrip('/') or p.startswith(r.rstrip('/') + '/') for p in presentes)]
-    if restaurar:
-        rc, out, err = _git_full(cwd, 'restore', f'--source={respaldo}', '--worktree', '--', *restaurar)
-        if rc != 0:
-            return {"ok": False, "error": git_repo.error_git(out, err, "git restore falló")}
-    return {"ok": True, "restaurados": restaurar}
+    d = _descarte_o_404(cwd, project_id, body)
+    pisaria = descartes.cambiados_despues(cwd, d)
+    if pisaria and (body or {}).get('igual') is not True:
+        return {"ok": False, "pisaria": pisaria}
+    if pisaria:
+        wip_snapshots.snapshot_wip(cwd)
+    try:
+        return {"ok": True, "restaurados": descartes.restaurar(cwd, project_id, d)}
+    except (RuntimeError, OSError) as e:
+        return {"ok": False, "error": str(e)}
+
+
+@router.post("/projects/{project_id}/review/olvidar")
+def olvidar_descarte(project_id: int, body: dict = Body(default=None)):
+    """The person closed the «You discarded…» line."""
+    from plotspace.core import descartes
+    cwd = _ruta_proyecto(project_id)
+    descartes.soltar(cwd, _descarte_o_404(cwd, project_id, body))
+    return {"ok": True}
 
 
 # ─── Editor: gutter de cambios + blame por línea ─────────────────────────────

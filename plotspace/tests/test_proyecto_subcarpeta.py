@@ -125,7 +125,7 @@ def test_descartar_y_deshacer(mono):
     r = a.post('/review/revert', archivos=['a.js', 'nuevo.txt'])
     assert r['ok'], r
     assert mono.leer('a.js') == 'uno\ndos\ntres\n' and not os.path.exists(os.path.join(mono.d, 'nuevo.txt'))
-    assert a.post('/review/deshacer', respaldo=r['respaldo'], archivos=['a.js', 'nuevo.txt'])['ok']
+    assert a.post('/review/deshacer', id=r['descarte']['id'])['ok']
     assert mono.leer('a.js') == 'cambio\n' and mono.leer('nuevo.txt') == 'n\n'
     assert git(mono.raiz, 'status', '--porcelain', '--', 'api').strip() == 'M api/x.py'
 

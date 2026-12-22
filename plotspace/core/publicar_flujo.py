@@ -209,14 +209,25 @@ def _vista(p: dict) -> dict:
     return v
 
 
+def _hay_algo(cwd: str) -> bool:
+    """A folder without git: is anything in it besides what Jarvis writes?"""
+    from plotspace.core import protocolo_proyecto as pp
+    try:
+        nombres = os.listdir(cwd)
+    except OSError:
+        return False
+    return any(n not in ('.jarvis', '.workspace', '.DS_Store') and not (n in pp.ARCHIVOS and pp.es_de_jarvis(cwd, n)) for n in nombres)
+
+
 def estado(pid, cwd: str) -> dict:
     """The poll. Never talks to the network."""
     repo = G.es_repo(cwd)
-    rc, filas = git_estado.cambios(cwd) if repo else (1, [])
+    rc, filas = P.cambios(cwd) if repo else (1, [])
     if rc != 0:
-        # `nuevo` = it can start saving versions. Not when git just failed to answer.
+        # `nuevo` = nothing was ever saved here (not when git just failed to answer);
+        # `n` = is there anything of the person's to save?
         nuevo = not repo and os.path.isdir(cwd)
-        return {'git': False, 'n': 0, 'nuevo': nuevo, 'prs': [], 'huella': 'sin-git'}
+        return {'git': False, 'n': int(nuevo and _hay_algo(cwd)), 'nuevo': nuevo, 'prs': [], 'huella': 'sin-git'}
     r = refs(cwd)
     prs = registro(pid)
     for p in list(prs):
@@ -355,7 +366,12 @@ def mezclar(pid, cwd: str, numero: int, sha: str) -> dict:
               timeout=G.TIMEOUT_RED, red=True)
     anotar(pid, fila['rama'], estado='MERGED')
     P.bajar(cwd, r['remoto'])
-    return {'numero': numero, 'estado': estado(pid, cwd)}
+    # Bring it too, unless it would step on something not saved: then «Traer» stays there.
+    try:
+        traidos = traer(pid, cwd)['traidos']
+    except Traba:
+        traidos = None
+    return {'numero': numero, 'traidos': traidos, 'estado': estado(pid, cwd)}
 
 
 def traer(pid, cwd: str) -> dict:

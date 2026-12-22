@@ -12,7 +12,7 @@ from functools import wraps
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from plotspace.core import git_estado, github
+from plotspace.core import agentes_motores, github
 from plotspace.core import git_repo as G
 from plotspace.core import pedir_agente
 from plotspace.core import publicar as P
@@ -73,6 +73,7 @@ def preparar(project_id: int):
     ramas = G.salida(cwd, 'for-each-ref', '--format=%(refname)', 'refs/heads', f"refs/remotes/{r['remoto'] or 'origin'}").split('\n')
     quitar = ('refs/heads/', f"refs/remotes/{r['remoto'] or 'origin'}/")
     nombres = {n[len(q):] for n in ramas for q in quitar if n.startswith(q)} - {'HEAD'}
+    asuntos = [a for a in G.salida(cwd, 'log', '-n', '10', '--no-merges', '--format=%s').split('\n') if a]
     info = github._infos.get(r['host']['gh_repo'])[1] if r['host'] and r['host']['gh_repo'] in github._infos else {}
     raiz, pre = G.lugar(cwd)
     locales = G.cambiados_entre(raiz, G.salida(cwd, 'merge-base', 'HEAD', f"refs/remotes/{r['remoto']}/{r['base']}") or 'HEAD', 'HEAD') \
@@ -80,7 +81,9 @@ def preparar(project_id: int):
     locales = [a[len(pre):] for a in locales if a.startswith(pre)]
     return {**base, 'grupos': review.listar(project_id, cwd)['grupos'], 'commits': commits, 'archivos_locales': locales[:2000],
             'prs': F.abiertas(project_id, cwd), 'ramas': sorted(nombres)[:2000], 'en_curso': G.operacion_en_curso(cwd),
-            'publico': info.get('publico')}
+            'publico': info.get('publico'), 'con_claude': agentes_motores.instalado('claude'),
+            # How this project writes its messages: the language, and «feat: …» or plain words.
+            'mensajes': {'es': P.en_espanol(asuntos, actual() == 'es'), 'tipos': P.con_tipos(asuntos)}}
 
 
 @router.get('/visibilidad')
@@ -95,9 +98,8 @@ def visibilidad(project_id: int):
 
 @router.post('/sugerir')
 async def sugerir(project_id: int, body: dict = Body(default=None)):
-    """A commit message from the real diff. Only on click: it spends a little of
-    the Claude subscription (one short tool-less call to the small model). With
-    no Claude CLI, a plain one from the file names. → {mensaje, ia}"""
+    """A commit message from the real diff. Only on click: it spends a little of the
+    Claude subscription (one short tool-less call to the small model). → {mensaje}"""
     cwd = await asyncio.to_thread(review._ruta_proyecto, project_id)
 
     def armar():
@@ -105,26 +107,23 @@ async def sugerir(project_id: int, body: dict = Body(default=None)):
         if not rels:
             raise Traba('nada', L('Elegí al menos un archivo.', 'Choose at least one file.'))
         asuntos = G.salida(cwd, 'log', '-n', '10', '--no-merges', '--format=%s').split('\n')
-        es = P.en_espanol(asuntos, actual() == 'es')
-        elegidos = set(rels)
-        filas = [f for f in git_estado.cambios(cwd)[1] if f['path'] in elegidos]
-        return P.prompt_mensaje(cwd, rels, es), P.mensaje_de_archivos(filas, es)
+        return P.prompt_mensaje(cwd, rels, P.en_espanol(asuntos, actual() == 'es'))
 
     try:
-        prompt, sencillo = await asyncio.to_thread(armar)
+        prompt = await asyncio.to_thread(armar)
     except Traba as t:
         return {'ok': False, 'error': t.dict()}
-    from plotspace.core import agentes, agentes_motores
-    if agentes_motores.instalado('claude'):
-        try:
-            r = await agentes.consulta_breve({'id': 0, 'cli': 'claude'}, P.SISTEMA_MENSAJE, prompt, timeout=60)
-        except Exception as e:
-            r = {'ok': False, 'error': str(e)}
-        texto = P.limpiar_mensaje(r.get('texto')) if r.get('ok') else ''
-        if texto:
-            return {'ok': True, 'mensaje': texto, 'ia': True}
-        print(f"[publicar] la sugerencia no salió: {r.get('error') or 'respuesta vacía'}")
-    return {'ok': True, 'mensaje': sencillo, 'ia': False}
+    from plotspace.core import agentes
+    try:
+        r = await agentes.consulta_breve({'id': 0, 'cli': 'claude'}, P.SISTEMA_MENSAJE, prompt, timeout=60)
+    except Exception as e:
+        r = {'ok': False, 'error': str(e)}
+    texto = P.limpiar_mensaje(r.get('texto')) if r.get('ok') else ''
+    if texto:
+        return {'ok': True, 'mensaje': texto}
+    print(f"[publicar] no message from Claude: {r.get('error') or 'empty answer'}")
+    return {'ok': False, 'error': Traba('sin_ia', L('Claude no pudo escribirlo.', "Claude couldn't write it."),
+                                        L('Quedó el mensaje que había.', 'The message stays as it was.')).dict()}
 
 
 @router.post('')
