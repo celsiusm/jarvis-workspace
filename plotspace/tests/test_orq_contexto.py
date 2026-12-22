@@ -239,7 +239,7 @@ def test_stream_sse_emite_contexto_progreso_reinicio_y_done(tmp_path, monkeypatc
 
     async def procesar(*a, **k):
         return {'response': 'listo', 'actions': [], 'created_terminals': [],
-                'closed_all': False}
+                'cerradas': []}
     monkeypatch.setattr(orch, '_procesar_respuesta_orquestador', procesar)
 
     async def correr():
@@ -250,4 +250,4 @@ def test_stream_sse_emite_contexto_progreso_reinicio_y_done(tmp_path, monkeypatc
     assert tipos[0] == 'contexto' and 'Estado actual' in evs[0]['bloques']
     assert {'type': 'progreso', 'herramienta': 'Read', 'detalle': 'main.py'} in evs
     assert tipos.index('reinicio') < len(tipos) - 1
-    assert tipos[-1] == 'done'
+    assert tipos[-2:] == ['done', 'fin']

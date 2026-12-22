@@ -2,7 +2,7 @@
 """B1: el orquestador NO le pega texto a un CLI que no está en su prompt.
 
 Repro original: HOME nuevo → Claude Code en su selector de tema → «agregá un
-/health» en el chat → Jarvis: «On it, sir. Se lo mando a Claude Code #2». El
+/health» en el chat → Jarvis: «On it. Se lo mando a Claude Code #2». El
 Enter del pegado eligió un tema, el trust quedó en «❯ No, exit» y la tarea se
 perdió. Acá se fija, con panes REALES de Claude Code 2.1.346:
   · es_libre / el rechazo de enviar_prompt (también es_respuesta);
@@ -180,9 +180,9 @@ def test_tarea_lanzada_a_un_cli_en_su_setup_avisa_y_no_miente(monkeypatch):
     ok = asyncio.run(orch._entregar_tarea_cuando_listo(1, 9, 'Claude Code #2', 'tarea'))
     assert ok is False and enviados == []
     assert esperas == [30.0, 0.01], 'espera a la persona antes de rendirse'
-    assert chat[0].startswith('⚠️ Claude Code #2 is on its setup screen')
+    assert chat[0].startswith('Claude Code #2 is on its setup screen')
     assert 'finish it there first' in chat[0]
-    assert "didn't deliver the task to Claude Code #2" in chat[1]
+    assert "didn't hand the task to Claude Code #2" in chat[1]
 
 
 def test_tarea_que_llega_cuando_la_persona_termina_el_setup(monkeypatch):
@@ -209,7 +209,7 @@ def test_tarea_que_llega_cuando_la_persona_termina_el_setup(monkeypatch):
     monkeypatch.setattr(orch, 'send_to_agent', send)
     assert asyncio.run(orch._entregar_tarea_cuando_listo(1, 9, 'Claude Code #2', 'tarea')) is True
     assert enviados == [(9, 'tarea')]
-    assert len(chat) == 1 and 'as soon as it reaches its prompt' in chat[0]
+    assert len(chat) == 1 and "as soon as it's ready" in chat[0]
 
 
 # ─── El trust: elegir «Yes, I trust», nunca un Enter a ciegas ────────────────

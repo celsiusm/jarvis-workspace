@@ -13,8 +13,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from plotspace.core.database import get_db
+from plotspace.core import cierre
 from plotspace.core import clis
 from plotspace.core import logs as _logs
+from plotspace.core import orq_turno
 from plotspace.core import idioma_ui
 from plotspace.core.idioma_ui import L
 from plotspace.core.terminal_backend import backend
@@ -69,7 +71,7 @@ The system appends the agent's files and how to close the task (done or blocked)
 - An attached image: describe it in one line and plan from it.
 
 ## Tone of `message`
-JARVIS from Iron Man: concise, direct, technical, no filler, never asking for approval. Start right away ("Done.", "Launching Backend.", or the plan). Confirmations: one sentence. Plans and reports: one line per agent. Questions: ONE concrete question, never a list ("Postgres or SQLite?"). If the doubt is reasonable, assume the stack's usual choice and say so in one line ("Assuming pytest — tell me if you want another."). Language: the one the [Idioma] block names; without it, the user's.
+Concise, direct, technical, plain words, no filler, no emojis, no forms of address («sir»), never asking for approval. Start right away ("Done.", "Launching Backend.", or the plan). Confirmations: one sentence. Plans and reports: one line per agent. Questions: ONE concrete question, never a list ("Postgres or SQLite?"). If the doubt is reasonable, assume the stack's usual choice and say so in one line ("Assuming pytest — tell me if you want another."). Language: the one the [Idioma] block names; without it, the user's.
 
 ## Output
 Your FINAL message is ONLY a JSON object — no fences, no text around it — with `message` (to the user, first) and `actions` ([{"type":"none"}] for a conversational answer). A JSON Schema checks the shape; you get the meaning right. Action types (nothing else):
@@ -82,7 +84,7 @@ ia_type: __IA_TYPES__. At most __MAX_TERMINALES__ terminals in total (active + n
 
 ## Examples (their paths are illustrative: use the ones in [Mapa del proyecto])
 User: "abrí 2 claude"
-{"message":"Two Claude Code terminals, sir.","actions":[{"type":"spawn_terminal","name":"Claude Code","ia_type":"claude","count":2}]}
+{"message":"Opening two Claude Code terminals.","actions":[{"type":"spawn_terminal","name":"Claude Code","ia_type":"claude","count":2}]}
 
 User: "construí un módulo de notas: API + UI simple"
 {"message":"Two agents in parallel: backend and frontend.","actions":[{"type":"spawn_terminal","name":"Backend","ia_type":"claude","archivos":["app/routers/notes.py","app/main.py"],"tarea":"Goal: CRUD /api/notes on SQLite (id, body, created_at).\nYou may edit: app/routers/notes.py (new), app/main.py (only to register the router).\nDo not touch: web/*.\nDone when: GET/POST/DELETE /api/notes answer 200 with JSON and a TestClient test passes."},{"type":"spawn_terminal","name":"Frontend","ia_type":"claude","archivos":["web/notes/*"],"tarea":"Goal: a notes page that lists, creates and deletes through /api/notes (assume it exists), following the frontend's conventions.\nYou may edit: web/notes/* (new).\nDo not touch: app/*.\nDone when: the list shows and create/delete work.\nPreview: start the dev server in the background on a free port (never 3000)."}]}
@@ -99,7 +101,7 @@ def _bloque_idioma() -> str:
     fijo sigue siendo cacheable y el cambio de idioma aplica al instante)."""
     if idioma_ui.actual() == 'en':
         return ("[Idioma]\nEnglish — the user's interface is in English: write your "
-                "`message` in English (address the user as \"sir\"). Tasks for the "
+                "`message` in English. Tasks for the "
                 "agents can stay in whatever language fits the project.")
     return "[Idioma]\nEspañol — la interfaz del usuario está en español: tu `message` va en español."
 
@@ -116,6 +118,8 @@ class ChatRequest(BaseModel):
     # Idioma de la interfaz ('es'|'en'): el orquestador responde en ese idioma
     # y los avisos que arma el server también (core/idioma_ui).
     lang: Optional[str] = None
+    # The page's id for this question: with it, it finds the answer after a reload.
+    turno: Optional[str] = None
 
 
 # ─── Endpoints: chat ──────────────────────────────────────────────────────────
@@ -129,7 +133,7 @@ RESPONDER_SCHEMA = {
     "properties": {
         "message": {
             "type": "string",
-            "description": "To the user, JARVIS tone (concise, direct). Goes FIRST: it is streamed.",
+            "description": "To the user: concise and direct. Goes FIRST: it is streamed.",
         },
         "actions": {
             "type": "array",
@@ -216,11 +220,23 @@ def _sanitizar_respuesta(parsed, raw_text):
     return (msg, acts)
 
 
+def _con_nota(mensaje: str, nota: str) -> str:
+    """What Jarvis couldn't do, in its own paragraph after its answer. PURE."""
+    return f"{(mensaje or '').strip()}\n\n{nota}".strip()
+
+
+def _no_entregue(quien: str, por_que: str) -> str:
+    """A task that didn't reach a terminal: always says which one and why. PURE."""
+    por_que = (por_que or '').strip().rstrip('.') or L('no responde', "it isn't responding")
+    if not quien:
+        return L(f'No le pasé la tarea a la terminal: {por_que}.', f"I didn't hand the task to the terminal: {por_que}.")
+    if quien in por_que:                                        # the reason already names it
+        return L(f'No le pasé la tarea. {por_que}.', f"I didn't hand it the task. {por_que}.")
+    return L(f'No le pasé la tarea a {quien}: {por_que}.', f"I didn't hand the task to {quien}: {por_que}.")
+
+
 async def _procesar_respuesta_orquestador(raw_text, usage, project, req, terminals_activas, stop_reason=None):
-    """Parsea la respuesta del modelo (JSON) y ejecuta las actions. `usage` se
-    acepta por compatibilidad de firma y no se guarda. Devuelve el dict de
-    respuesta. COMPARTIDO por /chat y
-    /chat-stream → fuente ÚNICA de la lógica de ejecución (sin drift)."""
+    """The model's answer (JSON) → its actions carried out → what the page needs to know."""
     # Con tool-use el raw es JSON PURO (re-serializado del tool input) → parsear DIRECTO.
     # NO strippear fences acá: si 'message' contiene un ``` de código (Jarvis explicándole
     # código a un dev), el split partiría el JSON serializado → json.loads falla → se perdería
@@ -259,12 +275,12 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                            or (a['type'] == 'spawn_terminal' and a.get('tarea')))]
         if len(actions) != antes:
             actions = actions or [{"type": "none"}]
-            jarvis_message = (jarvis_message + L(
-                " (me corté por longitud, señor — repetime la orden más acotada).",
-                " (I got cut off by length, sir — give me the order again, narrower).")).strip()
+            jarvis_message = _con_nota(jarvis_message, L(
+                "La respuesta era demasiado larga y se cortó: no abrí nada. Pedímelo en partes.",
+                "The answer was too long and got cut off: I opened nothing. Ask me in parts."))
 
     created_terminals = []
-    closed_all        = False
+    cerradas          = []
     # Objetivo corto de esta orden: agrupa en el monitor de Tasks a los agentes
     # que Jarvis lanzó (o re-instruyó) por el mismo pedido.
     orquestacion = _objetivo_orquestacion(req.message)
@@ -294,34 +310,31 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                     orquestacion, orquestacion_ts)
                 origen_escrito = True
             elif tarea:
-                jarvis_message = (jarvis_message + L(
-                    f" ⚠️ No lancé a {action.get('name') or 'un agente'}: tope de "
-                    f"{MAX_TERMINALES} terminales.",
-                    f" ⚠️ I didn't launch {action.get('name') or 'an agent'}: "
-                    f"{MAX_TERMINALES}-terminal limit reached.")).strip()
+                quien = action.get('name') or L('la terminal', 'the terminal')
+                jarvis_message = _con_nota(jarvis_message, L(
+                    f"No abrí {quien}: ya hay {MAX_TERMINALES} terminales, el máximo. Cerrá alguna y pedímelo de nuevo.",
+                    f"I didn't open {quien}: there are already {MAX_TERMINALES} terminals, the maximum. "
+                    "Close one and ask me again."))
             created_terminals.extend(nuevas)
 
         elif atype == "close_all":
-            trabajando = await _cerrar_todas(req.project_id)
+            ids, trabajando = await _cerrar_todas(req.project_id)
+            cerradas += ids
             if trabajando:
-                # Guard: hay agentes a mitad de tarea → no se cerró NADA (todo-o-
-                # nada) y closed_all queda False (true borra TODAS las cards).
-                jarvis_message = (jarvis_message + L(
-                    " ⚠️ No cerré nada: {q} está(n) trabajando ahora mismo. Si igual "
-                    "querés cerrarlas, repetime la orden.",
-                    " ⚠️ I didn't close anything: {q} is/are working right now. If you "
-                    "still want them closed, repeat the order.",
-                ).replace('{q}', ", ".join(trabajando))).strip()
-            else:
-                closed_all = True
+                quienes = ", ".join(trabajando)
+                varias = len(trabajando) > 1
+                jarvis_message = _con_nota(jarvis_message, L(
+                    f"No cerré ninguna: {quienes} {'están' if varias else 'está'} trabajando. Si igual querés cerrarlas, pedímelo otra vez.",
+                    f"I closed none: {quienes} {'are' if varias else 'is'} working. If you still want them closed, ask me again."))
 
         elif atype == "close_terminal":
             tid = _entero(action.get("terminal_id"), None)
             if tid:
                 motivo = await _cerrar_terminal(tid, req.project_id)
                 if motivo:
-                    jarvis_message = (jarvis_message + L(f" ⚠️ Ojo: {motivo}.",
-                                                         f" ⚠️ Heads up: {motivo}.")).strip()
+                    jarvis_message = _con_nota(jarvis_message, motivo)
+                else:
+                    cerradas.append(tid)
 
         elif atype == "enviar_prompt":
             # Mandarle una tarea (o la respuesta a una pregunta en pantalla) a
@@ -329,6 +342,7 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
             activas_ids = {t['id'] for t in terminals_activas}
             tid, motivo = _validar_enviar_prompt(action, activas_ids)
             es_respuesta = action.get('es_respuesta') is True
+            quien = next((t.get('nombre') or '' for t in terminals_activas if t['id'] == tid), '')
             if not motivo:
                 # La regla "nunca a una ocupada" la decide el estado VIVO
                 # (trabajando, pregunta en pantalla, CLI caído).
@@ -342,9 +356,7 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                 except Exception as e:
                     print(f'[enviar_prompt] sin estado vivo de #{tid}: {e}')
             if motivo:
-                jarvis_message = (jarvis_message + L(
-                    f" ⚠️ No envié el prompt: {motivo}.",
-                    f" ⚠️ I didn't send the prompt: {motivo}.")).strip()
+                jarvis_message = _con_nota(jarvis_message, _no_entregue(quien, motivo))
             else:
                 texto = action['prompt'].strip()
                 if es_respuesta:
@@ -353,13 +365,7 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
                     ok = await send_to_agent(tid, texto + CIERRE_TAREA)
                 if ok is False:
                     por_que = _motivos_no_entrega.pop(tid, '')
-                    jarvis_message = (jarvis_message + (L(
-                        f" ⚠️ No envié el prompt: {por_que}.",
-                        f" ⚠️ I didn't send the prompt: {por_que}.") if por_que else L(
-                        f" ⚠️ No pude entregar el prompt a la terminal #{tid} (su "
-                        "sesión no responde).",
-                        f" ⚠️ I couldn't deliver the prompt to terminal #{tid} (its "
-                        "session isn't responding)."))).strip()
+                    jarvis_message = _con_nota(jarvis_message, _no_entregue(quien, por_que))
                 else:
                     _logs.evento('prompt_directo', terminal_id=tid,
                                  project_id=req.project_id,
@@ -377,7 +383,7 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
         "response":          jarvis_message,
         "actions":           actions,
         "created_terminals": created_terminals,
-        "closed_all":        closed_all,
+        "cerradas":          cerradas,
     }
 
 
@@ -396,8 +402,7 @@ def _en_fondo(coro) -> asyncio.Task:
 
 def _entero(valor, default):
     """int() tolerante para campos que escribe el modelo ("2", 2.0, "dos"):
-    un ValueError a mitad de las acciones cortaba el resto, y el frontend
-    reintentaba por /chat repitiendo las que ya se habían ejecutado."""
+    un ValueError a mitad de las acciones cortaba el resto."""
     try:
         return int(valor)
     except (TypeError, ValueError):
@@ -586,7 +591,7 @@ def _formatear_dev_servers(project_id: int) -> str:
 
 
 async def _preparar_contexto_chat(req):
-    """Contexto COMPARTIDO por /chat y /chat-stream: trae el proyecto + terminales,
+    """El contexto de una pregunta: trae el proyecto + terminales,
     arma el prompt con contexto y valida que el CLI exista. Lanza HTTPException
     404/409. Devuelve (project, terminals_activas, mensajes)."""
     if getattr(req, 'lang', None):
@@ -728,115 +733,87 @@ def _mensaje_error_orq(e) -> str:
     return L("Jarvis no pudo contestar: ", "Jarvis couldn't answer: ") + crudo
 
 
-async def _consultar_cli(mensajes: list, project: dict):
-    """Una consulta completa al motor suscripción (drena el stream). Devuelve
-    (raw_text, usage_namespace, stop_reason) con la MISMA forma que espera
-    _procesar_respuesta_orquestador — el pipeline de parseo/ejecución no
-    distingue motores."""
+async def _turno_del_chat(req, project, terminals_activas, mensajes):
+    """One question, as events: what Jarvis looks at, its `message` as it writes it and, at
+    the end, `done` (its actions already carried out) or `error`."""
     from types import SimpleNamespace
     from plotspace.core import orq_cli
-    prompt = orq_cli.prompt_desde_mensajes(mensajes)
-    resultado = None
-    async for ev in orq_cli.stream(prompt, _system_prompt_cli(), ORQUESTADOR_MODEL,
-                                   cwd=(project.get('ruta') or None),
-                                   schema=RESPONDER_SCHEMA):
-        if ev['tipo'] == 'resultado':
-            resultado = ev
-    if resultado is None or resultado['error']:
-        raise orq_cli.error_de_resultado(resultado)
-    usage = SimpleNamespace(input_tokens=resultado['input_tokens'],
-                            output_tokens=resultado['output_tokens'])
-    return resultado['texto'], usage, 'end_turn'
+    yield {"type": "contexto", "bloques": _titulos_contexto(mensajes)}
 
-
-@router.post("/chat")
-async def chat_orquestador(req: ChatRequest):
-    """Procesa mensaje del usuario, llama a Claude y ejecuta sus acciones."""
-    project, terminals_activas, mensajes = await _preparar_contexto_chat(req)
-    from plotspace.core.orq_cli import OrqCliError
+    raw, emitido, resultado = "", 0, None
     try:
-        raw_text, usage, stop = await _consultar_cli(mensajes, project)
-    except OrqCliError as e:
-        raise HTTPException(status_code=502, detail={"error": e.codigo, "message": _mensaje_error_orq(e)})
-    # Post-procesado (parse JSON + ejecutar actions) en un helper COMPARTIDO
-    # con /chat-stream, así no hay drift en la lógica crítica.
-    return await _procesar_respuesta_orquestador(
-        raw_text, usage, project, req, terminals_activas, stop_reason=stop)
+        async for ev in orq_cli.stream(
+                orq_cli.prompt_desde_mensajes(mensajes), _system_prompt_cli(), ORQUESTADOR_MODEL,
+                cwd=(project.get('ruta') or None), schema=RESPONDER_SCHEMA):
+            if ev['tipo'] == 'reinicio':
+                # A new message of the assistant (after reading something): only the LAST one
+                # is the answer.
+                if emitido:
+                    yield {"type": "reinicio"}
+                raw, emitido = "", 0
+            elif ev['tipo'] == 'herramienta':
+                yield {"type": "progreso", "herramienta": ev['nombre'], "detalle": ev['detalle']}
+            elif ev['tipo'] == 'delta':
+                raw += ev['texto']
+                msg = _extraer_message_parcial(raw)
+                if len(msg) > emitido:
+                    yield {"type": "token", "chunk": msg[emitido:]}
+                    emitido = len(msg)
+            elif ev['tipo'] == 'resultado':
+                resultado = ev
+        if resultado is None or resultado['error']:
+            raise orq_cli.error_de_resultado(resultado)
+    except orq_cli.OrqCliError as e:
+        yield {"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo}
+        return
+    usage = SimpleNamespace(input_tokens=resultado['input_tokens'], output_tokens=resultado['output_tokens'])
+    try:
+        # Stopped halfway, the actions finish all the same: half the terminals opened, or
+        # opened without their task, is worse than all of them.
+        res = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
+            resultado['texto'], usage, project, req, terminals_activas, stop_reason='end_turn')))
+    except Exception as e:
+        yield {"type": "error", "codigo": "otro",
+               "detail": L("Error procesando la respuesta: ", "Error processing the response: ") + str(e)}
+        return
+    yield {"type": "done", **res}
+
+
+def _seguir(turno) -> StreamingResponse:
+    async def sse():
+        async for ev in turno.seguir():
+            yield "data: " + json.dumps(ev, ensure_ascii=False) + "\n\n"
+    return StreamingResponse(sse(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.post("/chat-stream")
 async def chat_orquestador_stream(req: ChatRequest):
-    """Igual que /chat pero STREAMEA el 'message' token a token (SSE) para que la
-    respuesta aparezca en vivo. Las actions se ejecutan AL FINAL con el
-    MISMO helper que /chat (cero drift). Si el front falla con esto, cae a /chat."""
+    """Asks Jarvis and follows the answer (SSE). The question goes on if the page leaves:
+    GET /chat-stream/{project}/{turno} picks it up from the beginning."""
+    if orq_turno.en_curso(req.project_id):
+        raise HTTPException(status_code=409, detail={"error": "ocupado", "message": L(
+            "Jarvis todavía está contestando lo anterior.", "Jarvis is still answering the previous one.")})
     project, terminals_activas, mensajes = await _preparar_contexto_chat(req)
+    if orq_turno.en_curso(req.project_id):       # two windows asked at once
+        raise HTTPException(status_code=409, detail={"error": "ocupado", "message": L(
+            "Jarvis todavía está contestando lo anterior.", "Jarvis is still answering the previous one.")})
+    return _seguir(orq_turno.lanzar(req.project_id, (req.turno or uuid.uuid4().hex)[:64],
+                                    lambda: _turno_del_chat(req, project, terminals_activas, mensajes)))
 
-    async def gen():
-        def sse(obj):
-            return "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n"
 
-        # Qué vio el orquestador (los bloques de contexto de este turno): el
-        # usuario lo ve mientras espera, en vez de tres puntitos mudos.
-        yield sse({"type": "contexto", "bloques": _titulos_contexto(mensajes)})
+@router.get("/chat-stream/{project_id}/{turno}")
+async def retomar_chat(project_id: int, turno: str):
+    t = orq_turno.buscar(project_id, turno)
+    if not t:
+        raise HTTPException(status_code=404, detail=L("Esa respuesta ya no está.", "That answer is gone."))
+    return _seguir(t)
 
-        # Streamear el 'message' desde los deltas del
-        # claude -p. En 'reinicio' (mensaje nuevo del asistente, p.ej. tras
-        # una tool de lectura) el acumulador arranca de cero: solo el
-        # ÚLTIMO mensaje es la respuesta JSON.
-        from types import SimpleNamespace
-        from plotspace.core import orq_cli
-        raw_cli, emitido_cli, resultado = "", 0, None
-        try:
-            prompt = orq_cli.prompt_desde_mensajes(mensajes)
-            async for ev in orq_cli.stream(
-                    prompt, _system_prompt_cli(), ORQUESTADOR_MODEL,
-                    cwd=(project.get('ruta') or None),
-                    schema=RESPONDER_SCHEMA):
-                if ev['tipo'] == 'reinicio':
-                    # El cliente también resetea: antes seguía acumulando
-                    # y el texto se veía duplicado hasta el 'done'.
-                    if emitido_cli:
-                        yield sse({"type": "reinicio"})
-                    raw_cli, emitido_cli = "", 0
-                elif ev['tipo'] == 'herramienta':
-                    yield sse({"type": "progreso", "herramienta": ev['nombre'],
-                               "detalle": ev['detalle']})
-                elif ev['tipo'] == 'delta':
-                    raw_cli += ev['texto']
-                    msg = _extraer_message_parcial(raw_cli)
-                    if len(msg) > emitido_cli:
-                        yield sse({"type": "token", "chunk": msg[emitido_cli:]})
-                        emitido_cli = len(msg)
-                elif ev['tipo'] == 'resultado':
-                    resultado = ev
-        except orq_cli.OrqCliError as e:
-            yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
-            return
-        if resultado is None or resultado['error']:
-            # Con el texto REAL del CLI: «sin sesión», «sin cuota»… — antes
-            # todo llegaba como «sin resultado utilizable».
-            e = orq_cli.error_de_resultado(resultado)
-            yield sse({"type": "error", "detail": _mensaje_error_orq(e), "codigo": e.codigo})
-            return
-        usage_cli = SimpleNamespace(input_tokens=resultado['input_tokens'],
-                                    output_tokens=resultado['output_tokens'])
-        try:
-            # Blindado: si el usuario cancela o se corta la conexión a mitad
-            # de las acciones, un enjambre a medio spawnear queda peor que
-            # uno terminado — las acciones se completan igual.
-            res = await asyncio.shield(_en_fondo(_procesar_respuesta_orquestador(
-                resultado['texto'], usage_cli, project, req,
-                terminals_activas, stop_reason='end_turn')))
-        except Exception as e:
-            yield sse({"type": "error", "detail": L("Error procesando la respuesta: ", "Error processing the response: ") + str(e)})
-            return
-        yield sse({"type": "done", **res})
 
-    return StreamingResponse(
-        gen(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+@router.post("/chat-stream/{project_id}/parar")
+async def parar_chat(project_id: int):
+    t = orq_turno.en_curso(project_id)
+    return {"ok": bool(t and t.cancelar())}
 
 
 # ─── Entrega de tareas a los agentes ─────────────────────────────────────────
@@ -1111,30 +1088,19 @@ async def _entregar_tarea_cuando_listo(project_id: int, terminal_id: int,
             from plotspace.core.bandeja import motivo_bloqueo
             await _avisar_chat(
                 project_id,
-                f"⚠️ {motivo_bloqueo(pant, quien)}. Le paso la tarea apenas llegue a su prompt.",
-                f"⚠️ {motivo_bloqueo(pant, quien)}. I'll hand it the task as soon as it "
-                "reaches its prompt.")
+                f"{motivo_bloqueo(pant, quien)}. Le paso la tarea apenas esté lista.",
+                f"{motivo_bloqueo(pant, quien)}. I'll hand it the task as soon as it's ready.")
             if not await _esperar_agente_listo(terminal_id, timeout=ESPERA_PANTALLA_S):
                 await _avisar_chat(
                     project_id,
-                    f"⚠️ No le entregué la tarea a {quien}: su CLI nunca llegó a su prompt. "
-                    "Pedímela de nuevo cuando esté listo.",
-                    f"⚠️ I didn't deliver the task to {quien}: its CLI never reached its "
-                    "prompt. Ask me again once it's ready.")
+                    f"No le pasé la tarea a {quien}: sigue en esa pantalla. Pedímelo de nuevo cuando termine.",
+                    f"I didn't hand the task to {quien}: it's still on that screen. Ask me again once it's done.")
                 await _avisar_agentes(project_id)
                 return False
     ok = (await send_to_agent(terminal_id, texto)) is not False
     if not ok:
-        por_que = _motivos_no_entrega.pop(terminal_id, '')
-        if por_que:
-            await _avisar_chat(project_id,
-                               f"⚠️ No le entregué la tarea: {por_que}.",
-                               f"⚠️ I didn't deliver the task: {por_que}.")
-        else:
-            await _avisar_chat(project_id,
-                               f"⚠️ No pude entregarle la tarea a {quien} (su sesión no responde).",
-                               f"⚠️ I couldn't deliver the task to {quien} (its session "
-                               "isn't responding).")
+        nota = _no_entregue(quien, _motivos_no_entrega.pop(terminal_id, ''))
+        await _avisar_chat(project_id, nota, nota)
     await _avisar_agentes(project_id)
     return ok
 
@@ -1401,9 +1367,10 @@ async def _spawn_terminales(project_id: int, name: str, ia_type: str,
     finally:
         conn.close()
 
-    # Push instantáneo a Agents Live: los agentes que spawnea el orquestador
-    # (spawn_terminal) aparecen YA en la pestaña Live, sin esperar
-    # el backstop de 2s ni a que toquen un archivo. Fire-and-forget (no propaga).
+    # Every window of the project gets its card now, also the one that didn't ask.
+    from plotspace.core.events import broadcaster
+    for t in creadas:
+        await broadcaster.broadcast(project_id, {'type': 'terminal_creada', 'project_id': project_id, 'terminal': t})
     if creadas:
         from plotspace.core import agent_live
         await agent_live.publicar_roster(project_id)
@@ -1444,13 +1411,9 @@ def _fase_terminal(terminal_id: int) -> str:
         return ''
 
 
-async def _cerrar_todas(project_id: int) -> list:
-    """Cierra las terminales activas del proyecto. TODO-O-NADA: si alguna está
-    'trabajando' (y no hay insistencia previa) no se cierra NINGUNA y se
-    devuelven los nombres bloqueantes — `closed_all` borra todas las cards en el
-    frontend, así que un cierre parcial desincronizaría la UI. Devuelve [] si
-    cerró (el caller usa la lista para armar el aviso y el flag closed_all)."""
-    from plotspace.routers.terminals import teardown_terminal
+async def _cerrar_todas(project_id: int) -> tuple:
+    """(closed ids, names that stopped it). All or nothing: with one at work, and unless the
+    person insists, none is closed. They can be undone (core/cierre)."""
     conn = get_db()
     try:
         rows = [dict(r) for r in conn.execute(
@@ -1460,7 +1423,7 @@ async def _cerrar_todas(project_id: int) -> list:
     finally:
         conn.close()
     if not rows:
-        return []
+        return [], []
 
     clave = ('all', project_id)
     if not _insistencia_cierre(clave):
@@ -1469,23 +1432,10 @@ async def _cerrar_todas(project_id: int) -> list:
             _sellar_rechazo_cierre(clave)
             _logs.evento('cierre_rechazado', nivel='warn', project_id=project_id,
                          accion='close_all', trabajando=trabajando)
-            return trabajando
+            return [], trabajando
     _cierres_rechazados.pop(clave, None)
 
-    # IDs ANTES de marcarlas inactivas: hay que matarles la sesión tmux
-    # (antes solo se ponía activa=0 y los agentes seguían vivos para siempre).
-    conn = get_db()
-    try:
-        conn.execute(
-            'UPDATE terminals SET activa = 0 WHERE project_id = ? AND activa = 1',
-            (project_id,)
-        )
-        conn.commit()
-    finally:
-        conn.close()
-    for r in rows:
-        await teardown_terminal(r['id'])
-    return []
+    return [r['id'] for r in rows if await cierre.cerrar(r['id'])], []
 
 
 async def _cerrar_terminal(terminal_id: int, project_id: int = None):
@@ -1494,7 +1444,6 @@ async def _cerrar_terminal(terminal_id: int, project_id: int = None):
     Guardas: existencia + pertenencia al proyecto del chat (`project_id` no-None;
     un terminal_id alucinado no puede matar una terminal de OTRO proyecto) y el
     guard de 'trabajando' con insistencia."""
-    from plotspace.routers.terminals import teardown_terminal
     conn = get_db()
     try:
         fila = conn.execute(
@@ -1504,34 +1453,20 @@ async def _cerrar_terminal(terminal_id: int, project_id: int = None):
     finally:
         conn.close()
     if fila is None or not fila['activa']:
-        return L(f"no encontré la terminal #{terminal_id} activa",
-                 f"I couldn't find an active terminal #{terminal_id}")
+        return L("Esa terminal ya no está abierta.", "That terminal is no longer open.")
     if project_id is not None and fila['project_id'] != project_id:
         _logs.evento('cierre_rechazado', nivel='warn', terminal_id=terminal_id,
                      accion='close_terminal', motivo='otro_proyecto',
                      project_id=project_id)
-        return L(f"no cerré la terminal #{terminal_id} ({fila['nombre']}): "
-                 "pertenece a OTRO proyecto",
-                 f"I didn't close terminal #{terminal_id} ({fila['nombre']}): "
-                 "it belongs to ANOTHER project")
+        return L(f"No cerré {fila['nombre']}: es de otro proyecto.", f"I didn't close {fila['nombre']}: it belongs to another project.")
 
     clave = ('t', terminal_id)
     if _fase_terminal(terminal_id) == 'trabajando' and not _insistencia_cierre(clave):
         _sellar_rechazo_cierre(clave)
         _logs.evento('cierre_rechazado', nivel='warn', terminal_id=terminal_id,
                      accion='close_terminal', motivo='trabajando')
-        return L(f"no cerré {fila['nombre']}: está TRABAJANDO ahora mismo — "
-                 "si igual querés cerrarla, repetime la orden",
-                 f"I didn't close {fila['nombre']}: it's WORKING right now — "
-                 "if you still want it closed, repeat the order")
+        return L(f"No cerré {fila['nombre']}: está trabajando. Si igual querés cerrarla, pedímelo otra vez.",
+                 f"I didn't close {fila['nombre']}: it's working. If you still want it closed, ask me again.")
     _cierres_rechazados.pop(clave, None)
-
-    conn = get_db()
-    try:
-        conn.execute('UPDATE terminals SET activa = 0 WHERE id = ?', (terminal_id,))
-        conn.commit()
-    finally:
-        conn.close()
-    # Teardown real: matar el agente tmux, no solo marcar activa=0.
-    await teardown_terminal(terminal_id)
+    await cierre.cerrar(terminal_id)
     return None

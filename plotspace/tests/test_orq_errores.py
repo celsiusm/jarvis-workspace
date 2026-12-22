@@ -103,16 +103,20 @@ def test_stream_sin_sesion_dice_por_que_y_trae_codigo(tmp_path, monkeypatch):
     assert 'cuenta de Claude' in err[0]['detail'] or 'Claude account' in err[0]['detail']
 
 
-def test_chat_sin_stream_devuelve_detalle_estructurado(tmp_path, monkeypatch):
+def test_stream_sin_cuota_dice_cuando_se_renueva(tmp_path, monkeypatch):
     fresh_db()
     pid = _proyecto(tempfile.mkdtemp())
     c = _cliente(monkeypatch, _claude_falso(tmp_path, {
         'type': 'result', 'is_error': True,
         'result': "You've hit your limit · resets 3pm", 'usage': {}}))
-    r = c.post('/api/orchestrator/chat', json={'project_id': pid, 'message': 'hola'})
-    assert r.status_code == 502
-    det = r.json()['detail']
-    assert det['error'] == 'limite' and '3pm' in det['message']
+    r = c.post('/api/orchestrator/chat-stream', json={'project_id': pid, 'message': 'hola', 'turno': 'abc'})
+    eventos = [json.loads(l[5:]) for l in r.text.split('\n\n') if l.startswith('data:')]
+    err = next(e for e in eventos if e['type'] == 'error')
+    assert err['codigo'] == 'limite' and '3pm' in err['detail']
+    # The answer is still there for a page that reloads; another id is not found.
+    assert c.get(f'/api/orchestrator/chat-stream/{pid}/abc').text == r.text
+    assert c.get(f'/api/orchestrator/chat-stream/{pid}/otro').status_code == 404
+    assert c.post(f'/api/orchestrator/chat-stream/{pid}/parar').json() == {'ok': False}
 
 
 def test_cli_no_instalado_es_el_409_no_cli(monkeypatch):

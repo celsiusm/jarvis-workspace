@@ -96,8 +96,7 @@ def test_conserva_las_reglas():
     p = SYSTEM_PROMPT
     for regla in ('INDEPENDENT', 'EXCLUSIVE', 'Reuse before creating', 'SEQUENTIAL',
                   'es_respuesta', 'ONE concrete question', '[Idioma]', 'Port 3000',
-                  'run menu', 'Never escalate without diagnosing', 'image',
-                  'JARVIS from Iron Man', 'sir'):
+                  'run menu', 'Never escalate without diagnosing', 'image', 'no emojis'):
         assert regla in p, regla
 
 
