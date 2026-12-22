@@ -1,6 +1,8 @@
 """Whoever does not come straight from this machine's own browser needs the token,
 even when Jarvis listens on 127.0.0.1 only: a tunnel or a reverse proxy reaches it
 through loopback, so the bind address says nothing about who is asking."""
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
@@ -108,7 +110,10 @@ def test_la_pagina_pide_el_token_y_su_css_se_ve(app):
     assert r.status_code == 401
     assert '<form' in r.text and 'action="/acceso"' in r.text and 'value="/workspace?id=3"' in r.text
     assert 'no-store' in r.headers['cache-control']
-    assert c.get('/static/shared/tokens.css', headers=TUNEL).status_code == 200
+    css = c.get('/static/shared/tokens.css', headers=TUNEL)
+    assert css.status_code == 200
+    faltan = {v for v in re.findall(r'var\((--[a-z0-9-]+)', r.text) if f'{v}:' not in css.text}
+    assert not faltan, 'the page would lose its colors'
     # The page says where the token is: the file must exist by then.
     assert (open(auth._RUTA_TOKEN).read().strip()) == auth.token_actual()
 

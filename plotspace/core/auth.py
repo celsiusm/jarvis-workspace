@@ -398,15 +398,16 @@ def pagina_login_html(ir: str = '/', error: bool = False) -> str:
     return f"""<!doctype html><html lang="{actual()}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Jarvis</title>
 <link rel="stylesheet" href="/static/shared/tokens.css">
-<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--ob-bg-0);
-color:var(--ob-fg-0);font:15px/1.5 var(--font-ui)}}main{{width:min(400px,90vw)}}h1{{font-size:20px;margin:0 0 6px}}
-p{{color:var(--ob-fg-2);margin:0 0 18px}}label{{display:block;margin:0 0 6px;font-weight:600}}
-input{{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;
-border:1px solid var(--ob-line-2);background:var(--ob-bg-1);color:inherit;font:inherit}}
-input:focus{{outline:none;border-color:var(--ob-accent)}}button:focus-visible{{outline:2px solid var(--ob-fg-0);outline-offset:2px}}
-button{{margin-top:12px;width:100%;padding:10px;border:0;border-radius:8px;background:var(--ob-accent);
-color:var(--ob-on-accent);font:600 15px var(--font-ui);cursor:pointer}}.error{{color:var(--ob-err);margin:10px 0 0}}
-small{{display:block;margin-top:16px;color:var(--ob-fg-2)}}</style>
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--chrome);
+color:var(--text);font:var(--text-md)/var(--leading-md) var(--font-ui)}}main{{width:min(360px,90vw)}}
+h1{{font-size:var(--text-lg);line-height:var(--leading-lg);margin:0 0 8px}}p{{color:var(--muted);margin:0 0 20px}}
+label{{display:block;margin:0 0 6px;font-weight:600}}input,button{{width:100%;box-sizing:border-box;height:var(--h-lg);
+border-radius:var(--radius-sm);font:inherit}}input{{padding:0 10px;border:1px solid var(--control);background:var(--field);
+color:inherit}}input:focus{{outline:none;border-color:var(--accent-line)}}button{{margin-top:12px;border:0;
+background:var(--accent);color:var(--on-accent);font-weight:600;cursor:pointer}}button:hover{{background:var(--accent-hover)}}
+button:focus-visible{{outline:2px solid var(--accent-line);outline-offset:2px}}.error{{color:var(--err);margin:8px 0 0}}
+small{{display:block;margin-top:16px;font-size:var(--text-sm);line-height:var(--leading-sm);color:var(--muted)}}</style>
+<script src="/static/shared/themes.js"></script><script>window.JarvisThemes?.init?.()</script>
 </head><body><main><h1>{L("Escribí el token de acceso", "Type the access token")}</h1>
 <p>{L("Entrás desde afuera de la computadora donde corre Jarvis. Es una sola vez por navegador.",
       "You are coming in from outside the computer that runs Jarvis. Once per browser is enough.")}</p>
