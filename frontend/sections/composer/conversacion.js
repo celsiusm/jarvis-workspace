@@ -354,10 +354,10 @@
       try {
         const r = await fetch(`${url}?antes=${antes}`);
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const d = await r.json(), desdeAbajo = cnv.scrollHeight - cnv.scrollTop;
+        const d = await r.json(), quieto = _sostener();
         m.anteponer(d.items); antes = d.antes || 0; abajo = false;
         _pintarYa();
-        cnv.scrollTop = cnv.scrollHeight - desdeAbajo;         // you keep reading the same line
+        quieto();
       } catch { global.toast?.(t('No se pudo leer lo anterior'), 'error'); }
       _antesEl.removeAttribute('aria-busy');
     }
@@ -375,6 +375,20 @@
     }
 
     // ── Scroll ──────────────────────────────────────────────────
+    /** Holds the turn you are reading where it is while things are added above it. Off
+     *  screen turns have an estimated height, so it is checked again as they are measured. */
+    function _sostener() {
+      const arriba = cnv.getBoundingClientRect(), escala = arriba.height / cnv.offsetHeight || 1;
+      const t0 = [...col.children].find((x) => x.classList.contains('cnv-turno') && x.getBoundingClientRect().bottom > arriba.top);
+      const y = t0?.getBoundingClientRect().top;
+      const fijar = (n) => {
+        if (!t0?.isConnected) return;
+        const dy = (t0.getBoundingClientRect().top - y) / escala;
+        if (Math.abs(dy) >= 1) cnv.scrollTop += dy;
+        if (n) requestAnimationFrame(() => fijar(n - 1));
+      };
+      return () => fijar(3);
+    }
     const _lejos = () => cnv.scrollHeight - cnv.scrollTop - cnv.clientHeight;
     function _alFinal() { cnv.scrollTop = cnv.scrollHeight; _pintarIr(); }
     function _pintarIr() { irFin.hidden = _lejos() < 160; irFin.innerHTML = `${ABAJO}${esc(t('Ir al final'))}`; }
