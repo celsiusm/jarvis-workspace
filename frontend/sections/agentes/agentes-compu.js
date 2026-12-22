@@ -68,7 +68,7 @@
     V = v;
 
     const enviar = (x) => { if (v.ws && v.ws.readyState === 1) v.ws.send(JSON.stringify(x)); };
-    const mensaje = (html) => { msg.innerHTML = html || ''; msg.hidden = !html; };
+    const mensaje = (html) => { msg.innerHTML = html || ''; msg.hidden = !html; if (html) g.clearRect(0, 0, lienzo.width, lienzo.height); };
 
     // What it says and what can be pressed.
     v.pintar = () => {
@@ -125,7 +125,7 @@
         if (d.t === 'control') { const antes = v.quien; v.quien = d.quien; v.esperando = !!d.esperando; if (antes !== d.quien) alCambiarControl(); }
         else if (d.t === 'estado') {
           v.estado = d;
-          if (d.activo === false) { v.conImagen = false; dormida(); }
+          if (d.activo === false) { if (v.conImagen) C.computadora(v.a.id, false); v.conImagen = false; dormida(); }
           else if (d.ancho && (lienzo.width !== d.ancho || lienzo.height !== d.alto)) { lienzo.width = d.ancho; lienzo.height = d.alto; v.medir(); }
         } else if (d.t === 'nav') v.nav = { url: d.url, titulo: d.titulo };
         else if (d.t === 'necesita') v.necesita = d.necesita;
@@ -155,7 +155,7 @@
       if (!img || ws !== v.ws) return;
       g.drawImage(img, x, y);
       img.close();
-      if (!v.conImagen) { v.conImagen = true; v.reintento = 0; mensaje(''); v.pintar(); }
+      if (!v.conImagen) { v.conImagen = true; v.reintento = 0; mensaje(''); v.pintar(); C.computadora(v.a.id, true); }
     };
     const soltar = () => { clearTimeout(v.tr); const ws = v.ws; v.ws = null; if (ws) { try { ws.close(); } catch (_) {} } };
     const dormida = () => mensaje(`<p>${esc(fill(t('La computadora de {x} está apagada.'), { x: v.a.nombre }))}</p><button class="btn" type="button" data-l="otra">${esc(t('Prender'))}</button>`);

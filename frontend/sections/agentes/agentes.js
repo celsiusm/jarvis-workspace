@@ -1619,6 +1619,13 @@
     const ctx = {
       api: _api, t, avatar: _avatar, irA: _irA, agente: _ag, det: () => S.det, toast: _toast,
       repintar: () => { _pintarDock(); if (_enChat()) _pintarTr(); },
+      // Mirarla la prende (y se apaga sola): el punto de «Computadora» y el panel lo cuentan.
+      computadora: (id, prendida) => {
+        if (!S.det || S.det.id !== id) return;
+        S.det.computadora = Object.assign({}, S.det.computadora, { prendida });
+        _pintarEsquina();
+        PC().cargar(id).then(_pintarDockPronto);
+      },
       enviar: (txt) => _enviar(txt), verMensaje: _verChatMensaje, irTerminal: _irATerminal,
       agentes: () => S.agentes,
     };
