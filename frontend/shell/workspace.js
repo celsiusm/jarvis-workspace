@@ -250,19 +250,21 @@ async function abrirTerminal(tipo, tarea, op = {}) {
   if (_lleno()) return false;
   try {
     if (window.JarvisShell.modo() === 'agente') await window.JarvisShell.abrirProyecto();
+    const pid = projectId;
     const nueva = { nombre: op.nombre || await window.QuickPicker.nombreInicial(tipo, tarea), tipo_ia: tipo, tarea: tarea || null };
     if (op.reanudar) nueva.reanudar = op.reanudar;
     if (op.adjuntos?.length) nueva.adjuntos = op.adjuntos;
-    const res = await fetch(`/api/projects/${projectId}/terminals/batch`, {
+    const res = await fetch(`/api/projects/${pid}/terminals/batch`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ terminales: [nueva] }),
     });
     const d = await res.json();
     if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${res.status}`);
     if (op.vista) for (const x of d) try { localStorage.setItem(`jarvis.terminal.vista.${x.id}`, op.vista); } catch { /* the default view */ }
+    window.JarvisEstados.pedir();
+    if (pid !== projectId) return true;       // you went to another project meanwhile: it is in the list, in its own
     d.forEach(agregarTarjetaTerminal);
     actualizarVista();
-    window.JarvisEstados.pedir();
-    window.JarvisIrATerminal(projectId, d[0].id);
+    window.JarvisIrATerminal(pid, d[0].id);
     return true;
   } catch (err) {
     toast(_t('No se pudo crear la terminal: {m}').replace('{m}', () => _t(err.message)), 'error', 12000,
