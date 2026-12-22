@@ -59,14 +59,12 @@
   }
 
   // ── What each message does ─────────────────────────────────────────
-  const _nombre = (d) => d.terminal_nombre || global.JarvisTarjetas?.nombre?.(d.terminal_id) || `Terminal ${d.terminal_id}`;
   const _chequearVersion = () => global.JarvisUpdater?.chequear?.();
   // Something happened in a terminal the person may not be looking at.
   function _aviso(tid, tipo, evento) {
     global.TerminalAura?.notificar?.(evento, tid);
     global.JarvisTarjetas?.evento?.(tid, tipo);
   }
-  const _notificar = (d, tipo) => global.JarvisNotify?.avisar?.({ tipo, nombre: _nombre(d), sonidoOn: global.JarvisSonido?.get() });
 
   // The server restarted (an update): reload once it has its tmux sessions back; before
   // that the terminals would come back black.
@@ -88,21 +86,16 @@
 
   on('task_event', (d) => {
     const bien = d.event === 'TASK_DONE';
-    if (bien) global.JarvisSonido?.termino(d.terminal_id); else global.JarvisSonido?.evento(d.event);
     if (d.terminal_id == null) return;
     if (bien) global.JarvisDock?.notify?.('review', 1);
     _aviso(d.terminal_id, bien ? 'fin' : 'error', d.event);
   });
   on('agente_termino', (d) => {
-    global.JarvisSonido?.termino(d.terminal_id);
     _aviso(d.terminal_id, 'fin', d.type);
-    _notificar(d, 'termino');
     _chequearVersion();                 // the last one at work may have been holding the update back
   });
   on('agente_espera', (d) => {
-    global.JarvisSonido?.evento('TASK_BLOCKED');
     _aviso(d.terminal_id, 'espera', d.type);
-    _notificar(d, 'espera');
   });
   on('agente_trabajando', (d) => {
     global.TerminalAura?.apagar?.(d.terminal_id);
@@ -111,22 +104,9 @@
   });
   on('mailbox_aviso', (d) => _aviso(d.terminal_id, 'mensaje', d.type));
 
-  on('limite_sin_cuenta', (d) => {
-    global.JarvisSonido?.evento('TASK_BLOCKED');
-    _aviso(d.terminal_id, 'espera', 'agente_espera');
-    global.toast?.(t('{n} llegó al límite de uso y no hay otra cuenta de {cli} para rotar. Sumá una en Ajustes → Cuentas o esperá el reset.')
-      .replace('{n}', () => _nombre(d)).replace('{cli}', () => d.tipo_ia || 'CLI'), 'warning', 9000);
-  });
-  on('cuenta_rotada', (d) => {
-    global.toast?.(t(d.seguira ? '{n} llegó al límite de uso: rotado de {de} a {a}. Sigue solo con la cuenta nueva.'
-      : '{n} llegó al límite de uso: rotado de {de} a {a}.')
-      .replace('{n}', () => _nombre(d)).replace('{de}', () => d.de_label || '?').replace('{a}', () => d.a_label || '?'), 'info', 6000);
-  });
-  on('agente_no_siguio', (d) => {
-    _aviso(d.terminal_id, 'espera', 'agente_espera');
-    global.toast?.(t('{n} cambió de cuenta pero no pudo seguir solo: {m}. Escribile vos.')
-      .replace('{n}', () => _nombre(d)).replace('{m}', () => d.motivo || '?'), 'warning', 9000);
-  });
+  // Out of quota, or stopped after switching accounts. (What is said about it, the sounds and
+  // the notices: shared/notify.js.)
+  onVarios(['limite_sin_cuenta', 'agente_no_siguio'], (d) => _aviso(d.terminal_id, 'espera', 'agente_espera'));
 
   // Terminals that come and go without this tab asking: an agent handed over a task, the
   // API, another window, `exit`, «Deshacer».
@@ -146,15 +126,6 @@
 
   on('sistema_huerfanos', (d) => global.toast?.(t('⚠ {n} proceso(s) huérfano(s) comiendo CPU en tus proyectos (sin terminal). Revisalos con ps.')
     .replace('{n}', (d.procesos || []).length), 'warning', 9000));
-  on('voz_motor', (d) => (d.ok
-    ? global.toast?.(t('La voz está lista: mantené {k} y hablá.').replace('{k}', () => global.JarvisControls.label('mic-ptt')), 'success', 9000)
-    : global.toast?.(d.error, 'error', 12000)));
-
-  on('cuenta_agregada', (d) => {
-    global.toast?.(t('✓ Cuenta agregada: {label}').replace('{label}', () => d.label || d.email || d.tipo), 'success');
-    global.JarvisSettings?.onCuentaAgregada?.(d);
-  });
-  onVarios(['cuenta_agregada', 'cuenta_watch_timeout', 'cuentas_update'], () => global.JarvisSettings?.refrescar?.('cuentas'));
 
   global.JarvisEventos = { on, conectar, recibir, pedirNiveles };
 })(window);
