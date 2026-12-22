@@ -209,6 +209,7 @@
   const cerrar = () => _abierto?.(null);
 
   function avisoTarea(d) {
+    global.dispatchEvent(new CustomEvent('jw-terminal-tarea', { detail: d }));      // its Chat, if it is open
     if (d.estado === 'esperando') {
       global.toast?.(`${d.motivo}. ${t('Le paso la tarea apenas esté listo.')}`, 'warning', 10000,
         { accion: { texto: t('Ir'), alHacer: () => global.JarvisIrATerminal?.(null, d.terminal_id) } });

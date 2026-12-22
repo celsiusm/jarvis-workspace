@@ -2,8 +2,9 @@
 // The server reads the CLI's transcript (plotspace/core/conversacion) and sends neutral
 // items; what you write in the box goes to the CLI's prompt. Nothing restarts when you
 // switch between Terminal and Chat.
-//   JarvisConversacion.montar(host, { id, tipo, nombre, projectId, modo }) →
-//     { foco(), mostrar(si), destruir() }        modo 'pie' = only the box, under the terminal
+//   JarvisConversacion.montar(host, { id, tipo, nombre, projectId, modo, tarea, creada }) →
+//     { foco(), mostrar(si), destruir() }        modo 'pie' = only the box, under the terminal;
+//     tarea, creada = what it was born with: shown at once while its CLI starts
 //   JarvisConversacion.soporte(tipo) → 'completo' | 'pie' | null (its stand-in answers it)
 //   JarvisConversacion.persona({ texto, ts }) / .ia({ md, ts }) → an element with the look of
 //     conversacion.css, for other chats
@@ -21,6 +22,7 @@
   const ABAJO = svg('<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>');
   const crearEl = (html) => { const d = document.createElement('template'); d.innerHTML = html.trim(); return d.content.firstElementChild; };
   const LARGO = 12;                      // lines of a message of yours before «Ver todo»
+  const NACE_MS = 180_000;               // a terminal this young may still be on its way to its task
 
   // ── Pieces ────────────────────────────────────────────────────
   function _hora(ts) {
@@ -88,13 +90,14 @@
   }
 
   // ── One Chat ──────────────────────────────────────────────────
-  function montar(host, { id, tipo, nombre, projectId, modo }) {
+  function montar(host, { id, tipo, nombre, projectId, modo, tarea, creada }) {
     const completo = modo !== 'pie';
     const quien = () => nombre || t('la IA');
     const m = P.crear();
     let est = {}, act = { fase: 'libre', texto: '' }, antes = 0, soporte = null, sesion = null;
     let pend = null, qi = 0, resp = {};             // the open question, which of its parts, what was answered
-    let local = null;                               // what you just sent, until the CLI has it
+    const nace = !!tarea && Math.abs(Date.now() - Date.parse(creada)) < NACE_MS;
+    let local = nace ? { id: 'local', tipo: 'persona', texto: tarea, nace } : null;        // what you just sent, until the CLI has it
     let vivo = '';                                  // what it is saying, before it is in the transcript
     let visible = false, destruido = false, ws = null, intento = 0, tWs = 0, reloj = 0, cuadro = 0;
     let abajo = true;                               // reading the end: new things keep you there
@@ -235,7 +238,8 @@
       m.sucios.clear();
       // What has no place in the talk yet: waiting its turn, or just sent.
       const cola = m.cola.map((x) => ({ k: 'persona', id: x.id, item: x }));
-      if (local) cola.push({ k: 'persona', id: 'local', item: corre ? { ...local, entrega: 'en_cola' } : local });
+      if (local) cola.push({ k: 'persona', id: 'local', item: corre && !local.nace ? { ...local, entrega: 'en_cola' } : local });
+      if (local?.nace) cola.push({ k: 'trabajo', id: 'nace', items: [], vivo: true, abre: true });
       if (cola.length) {
         let n = nodos.get('cola');
         if (!n) { n = { el: crearEl('<section class="cnv-turno"></section>'), bloques: new Map() }; nodos.set('cola', n); }
@@ -288,7 +292,7 @@
     function _trabajo(b) {
       const abierto = abiertos.has(b.id), hay = b.items.length > 0, espera = b.vivo && act.fase === 'esperando';
       if (espera && !hay) return vivo ? [ia({ md: vivo })] : [];             // the box below is asking
-      const texto = espera ? t('Espera tu respuesta') : (b.vivo ? (act.texto || (vivo ? t('Escribiendo') : P.ahora(b.items, t))) : P.resumen(b.items, t));
+      const texto = b.abre ? t('Abriendo') : espera ? t('Espera tu respuesta') : (b.vivo ? (act.texto || (vivo ? t('Escribiendo') : P.ahora(b.items, t))) : P.resumen(b.items, t));
       const linea = crearEl(`<${hay ? 'button type="button"' : 'div'} class="cnv-trabajo" ${hay ? `aria-expanded="${abierto}"` : ''} data-i18n-skip>${b.vivo && !espera ? '<span class="spinner"></span>' : (hay ? CHEV : '')}<span>${esc(texto)}</span><span class="cnv-ms"${b.vivo && !espera ? ' data-reloj' : ''}>${esc(espera ? '' : (b.vivo ? _corre() : P.tiempo(b.ms)))}</span></${hay ? 'button' : 'div'}>`);
       const out = b.vivo && vivo ? [ia({ md: vivo }), linea] : [linea];
       if (hay) linea.addEventListener('click', () => { if (abierto) abiertos.delete(b.id); else abiertos.add(b.id); abajo = false; m.sucios.add(m.de.get(b.items[0].id)?.id); _pintarYa(); });
@@ -439,7 +443,7 @@
       m.vaciar(); est = {}; vivo = d.vivo || '';
       nodos.forEach((n) => n.el.remove()); nodos.clear();
       const its = d.items || [];
-      if (local && its.slice(-20).some((x) => x.tipo === 'persona' && x.texto.trim() === local.texto)) local = null;
+      if (local?.nace ? its.some((x) => x.tipo === 'persona') : local && its.slice(-20).some((x) => x.tipo === 'persona' && x.texto.trim() === local.texto)) local = null;
       its.forEach(m.poner);
       _estado(d.estado); _actividad(d.actividad); _pendiente(d.pendiente);
       const arriba = cnv?.scrollTop;
@@ -486,6 +490,9 @@
       _pintar(); _alBox(); _preguntar();
     }
     global.addEventListener('jarvis:lang', _idioma);
+    // The task it was born with never got there: it goes back to the box.
+    const _tarea = (e) => { if (e.detail.terminal_id === id && e.detail.estado === 'no_entregada' && local) { local = null; if (!c.texto()) c.poner(e.detail.tarea || ''); _pintar(); } };
+    global.addEventListener('jw-terminal-tarea', _tarea);
     _idioma();
 
     return {
@@ -504,7 +511,7 @@
         if (destruido) return;
         visible = false; _desconectar(); _reloj();
         destruido = true; ro?.disconnect(); cancelAnimationFrame(cuadro);
-        global.removeEventListener('jarvis:lang', _idioma);
+        global.removeEventListener('jarvis:lang', _idioma); global.removeEventListener('jw-terminal-tarea', _tarea);
         c.destruir(); el.remove();
       },
       _mensaje,

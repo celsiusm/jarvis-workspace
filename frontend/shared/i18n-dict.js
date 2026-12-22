@@ -2285,4 +2285,5 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Hay otra pantalla abierta en la terminal": "Another screen is open in the terminal",
   "Mientras esté abierta no lee mensajes.": "While it is open it doesn't read messages.",
   "La IA se cerró en esta terminal.": "The AI closed in this terminal.",
+  "Abriendo": "Opening",
 });
