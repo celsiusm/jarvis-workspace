@@ -1281,7 +1281,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   // Settings · Appearance
   "De toda la app, terminales incluidas.": "The whole app, terminals included.",
   "Terminales claras": "Light terminals",
-  "Para programas que ya usan su tema claro.": "For programs already using their light theme.",
+  "Solo si tu IA usa su tema claro: con el oscuro, parte del texto no se ve.": "Only if your AI uses its light theme: with the dark one, some text can't be seen.",
   // Settings · Voice and shortcuts
   "Cambiar la clave": "Change the key",
   "Volver a la original": "Back to the original",

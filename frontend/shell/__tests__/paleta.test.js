@@ -36,6 +36,10 @@ const items = [
   { grupo: 'Acciones', titulo: 'Nuevo proyecto', inicio: true },
 ];
 assert.deepStrictEqual(P.rankear(items, '', { porGrupo: 2 }).map((x) => x.titulo), ['jarvis-demo', 'landing-web', 'Nuevo proyecto']);
+// something has it as written: rows that only have the letters scattered stay out
+assert.deepStrictEqual(P.rankear([{ titulo: 'Ir a un archivo' }, { titulo: 'Aurora' }], 'aur').map((x) => x.titulo), ['Aurora']);
+assert.deepStrictEqual(P.rankear([{ titulo: 'Nueva terminal' }], 'nvterm').map((x) => x.titulo), ['Nueva terminal']);
+assert.deepStrictEqual(P.rankear([{ titulo: 'Cómo preferís trabajar' }], 'cerrar'), []);
 // with a query: best first; title beats the secondary text
 assert.deepStrictEqual(P.rankear(items, 'nuevo').map((x) => x.titulo), ['Nuevo agente', 'Nuevo proyecto']);
 assert.strictEqual(P.rankear(items, 'hero')[0].titulo, 'landing-web', 'matches on the search text');

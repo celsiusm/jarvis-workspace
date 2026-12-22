@@ -13,6 +13,7 @@
     return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   }
   const SEP = ' /-_.·:';
+  const DIFUSO_MAX = 200;      // the best a scattered match can score
 
   /** How well `q` matches `texto`: null = no match; otherwise {s, pos} where a
    *  higher s is better and pos are the matched character indexes.
@@ -44,8 +45,8 @@
       if (prev >= 0) huecos += f - prev - 1;
       pos.push(f); prev = f; ti = f + 1;
     }
-    if (huecos > pos.length * 3) return null;
-    return { s: Math.max(1, 200 - huecos * 4 - pos[0]), pos };
+    if (huecos > pos.length * 1.5) return null;
+    return { s: Math.max(1, DIFUSO_MAX - huecos * 4 - pos[0]), pos };
   }
 
   /** Items {grupo, titulo, buscar?} ranked for q. Without q: the ones marked `inicio`, in
@@ -73,7 +74,9 @@
       out.push(Object.assign({}, it, { score: Math.max(sa, sb), pos: sa >= sb ? a.pos : [], _i: i }));
     });
     out.sort((x, y) => (y.score - x.score) || (x._i - y._i));
-    return out.slice(0, max);
+    // The letters are there as written: the ones that only have them scattered are noise.
+    const exactas = out.filter((it) => it.score > DIFUSO_MAX);
+    return (exactas.length ? exactas : out).slice(0, max);
   }
 
   /** Ranked rows → [{grupo, items}]; groups in the order their best row appears
@@ -180,6 +183,8 @@
     (global.JarvisSidebar?.bots?.() || []).forEach((a) => out.push({ grupo: 'Agentes', titulo: a.nombre, buscar: a.instrucciones || '',
       icono: global.JarvisAgentesAvatar?.svg?.(a, { size: 16 }) || ico('message'), accion: () => S.abrirAgente(a.id) }));
 
+    out.push({ grupo: 'Ajustes', titulo: t('Ajustes'), buscar: 'configuración preferencias opciones settings', icono: ico('settings'), kbd: 'Ctrl ,',
+      accion: () => global.JarvisSettings?.open?.() });
     const C = global.JarvisSettingsSecciones;
     (C ? C.buscables(t) : []).forEach((f) => out.push({ grupo: 'Ajustes', titulo: f.titulo, meta: f.meta || '', buscar: f.buscar,
       icono: ico(C.SECCIONES.find((x) => x.id === f.sec)?.icon || 'sliders'), accion: () => global.JarvisSettings?.open?.(f.sec, f.fila) }));

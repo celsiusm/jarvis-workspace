@@ -163,7 +163,7 @@
         seg('sx-vista', 'Cómo preferís trabajar', [['terminal', 'Terminal'], ['chat', 'Chat']], _ls.get(K_VISTA) === 'chat' ? 'chat' : 'terminal'))) +
     grupo('Apariencia',
       fila('Modo', '', seg('sx-modo', 'Modo', T.MODOS.map((m) => [m, nombre('modo', m)]), ap.modo)) +
-      fila('Terminales claras', 'Para programas que ya usan su tema claro.', sw('sx-clara', T.terminalClara(), 'Terminales claras')) +
+      fila('Terminales claras', 'Solo si tu IA usa su tema claro: con el oscuro, parte del texto no se ve.', sw('sx-clara', T.terminalClara(), 'Terminales claras')) +
       fila('Color', '', seg('sx-color', 'Color', T.ACENTOS.map((a) => [a, nombre('acento', a), muestra(a)]), ap.acento)) +
       fila('Más contraste', '', sw('sx-contraste', ap.contraste === 'high', 'Más contraste')) +
       fila('Tamaño', 'De toda la app, terminales incluidas.', `<span class="sx-paso">
