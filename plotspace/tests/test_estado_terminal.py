@@ -159,6 +159,17 @@ def test_working_from_the_first_second_and_finished_when_the_prompt_is_back(corr
     assert c.marca == 'fin' and len(c.oyo('agente_termino')) == 1
 
 
+@pytest.mark.parametrize('tecla', ['\x1b', '\x03'])
+def test_stopping_it_yourself_is_not_news(corrida, tecla):
+    c = corrida().ver(LISTO, 2).teclear('hacelo').teclear('\r').ver(girando, 3)
+    c.teclear(tecla).ver(LISTO, 2)
+    assert c.marca == '' and not c.oyo('agente_termino')
+    c.ver(LISTO, 20)
+    assert c.marca == '' and not c.oyo('agente_termino')
+    c.teclear('otra').teclear('\r').ver(girando, 3).ver(LISTO, 2)
+    assert c.marca == 'fin' and len(c.oyo('agente_termino')) == 1, 'the next end is'
+
+
 def test_a_long_silent_step_is_still_work(corrida):
     c = corrida().ver(girando, 3).ver(girando(3), 20)
     assert c.marca == 'trabajando' and not c.oyo('agente_termino')
@@ -221,9 +232,10 @@ def test_a_turn_that_ends_right_after_the_answer_leaves_its_mark(corrida):
 def test_seen_clears_it_and_it_survives_a_restart_until_then(corrida):
     c = corrida().ver(girando, 5).ver(LISTO, 3)
     assert c.marca == 'fin'
+    antes = len(c.oyo('terminal_estado'))
     et.reiniciar(); et.cargar()                       # the server restarted
     c.ver(LISTO, 1)
-    assert c.marca == 'fin'
+    assert c.marca == 'fin' and len(c.oyo('terminal_estado')) == antes, 'old news: the browser would ring again'
     asyncio.run(et.visto(c.tid))
     assert c.marca == '' and c.oyo('terminal_estado')[-1]['marca'] == ''
     et.reiniciar(); et.cargar()

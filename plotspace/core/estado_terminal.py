@@ -159,6 +159,9 @@ def cargar() -> None:
     """At startup: what finished before the server restarted and nobody has seen."""
     conn = get_db()
     try:
-        _fin.update(r['id'] for r in conn.execute('SELECT id FROM terminals WHERE activa = 1 AND fin_sin_ver = 1'))
+        for r in conn.execute('SELECT id, project_id, nombre FROM terminals WHERE activa = 1 AND fin_sin_ver = 1'):
+            _fin.add(r['id'])
+            # Already told before the restart: as a change it would ring again in the browser.
+            _publicado[r['id']] = dict(NADA, marca='fin', pid=r['project_id'], nombre=r['nombre'])
     finally:
         conn.close()
