@@ -2150,7 +2150,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "1 acción": "1 action",
   "Todavía no usó su computadora.": "It hasn't used its computer yet.",
   "{x} espera que le devuelvas el control": "{x} is waiting for you to give the control back",
-  "En pausa: tenés el control": "Paused: you have the control",
+  "En pausa: tenés el control": "Paused: you're in control",
   "{x} no la está usando": "{x} isn't using it",
   "{x} te está esperando": "{x} is waiting for you",
   "{x} está buscando en Google": "{x} is searching Google",
