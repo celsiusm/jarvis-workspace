@@ -221,3 +221,46 @@ def test_lo_que_es_de_todo_el_repositorio_se_niega_con_una_frase(mono):
     r = a.publicar(destino='subir', archivos=['a.js'], mensaje='x', repo={'nombre': 'web', 'privado': True})
     assert r['error']['codigo'] == 'anidado' and not mono.llamadas('repo create')
     assert a.post('/publicar/remoto', url='https://github.com/acme/web')['error']['codigo'] == 'anidado'
+
+
+# ─── What older versions left: a repository inside the person's ──────────────
+
+@pytest.fixture
+def con_repo_de_mas(mono, tmp_path, monkeypatch):
+    """What opening `web/` did before: `git init` and an empty commit there."""
+    from plotspace.core import papelera
+    monkeypatch.setattr(papelera, 'ruta_data', lambda *p: str(tmp_path.joinpath('data', *p)))
+    git(mono.d, 'init', '-q')
+    git(mono.d, '-c', 'user.email=jarvis@local', '-c', 'user.name=JARVIS', 'commit', '-q', '--allow-empty', '-m', 'init: JARVIS workspace')
+    wip_snapshots.snapshot_wip(mono.d)
+    gitutil.olvidar_ubicacion()
+    return mono
+
+
+def test_el_repo_que_dejo_una_version_vieja_adentro_del_de_la_persona_se_va(con_repo_de_mas):
+    m = con_repo_de_mas
+    assert gitutil.ubicar(m.d) == (m.d, '')
+    _en(m.d, 'a.js', 'uno\ndos\ncambio\n')
+    terminals._preparar_proyecto_sync(m.d)
+    assert not os.path.exists(os.path.join(m.d, '.git')) and gitutil.ubicar(m.d) == (os.path.realpath(m.raiz), 'web/')
+    assert open(os.path.join(m.d, 'a.js')).read() == 'uno\ndos\ncambio\n'
+    assert [f['path'] for f in P.cambios(m.d)[1]] == ['a.js']
+
+
+@pytest.mark.parametrize('suyo', ['commit', 'rama', 'remoto', 'otra carpeta'])
+def test_un_repo_adentro_de_otro_que_tiene_algo_de_la_persona_no_se_toca(con_repo_de_mas, suyo):
+    m = con_repo_de_mas
+    d = m.d
+    if suyo == 'commit':
+        git(d, 'add', 'a.js')
+        git(d, 'commit', '-qm', 'mio')
+    elif suyo == 'rama':
+        git(d, 'branch', 'mia')
+    elif suyo == 'remoto':
+        git(d, 'remote', 'add', 'origin', 'https://example.com/x.git')
+    else:                                                 # a folder the bigger repository doesn't follow
+        d = os.path.join(m.raiz, 'nueva')
+        os.makedirs(d)
+        os.rename(os.path.join(m.d, '.git'), os.path.join(d, '.git'))
+    terminals._preparar_proyecto_sync(d)
+    assert os.path.isdir(os.path.join(d, '.git'))

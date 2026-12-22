@@ -481,6 +481,7 @@ def _asegurar_git(project_path: str):
     worktree, a submodule and a folder of a bigger repository already have one.
     Jarvis never commits: the first version is the person's (Publicar)."""
     from plotspace.core import git_repo, gitutil
+    git_repo.quitar_repo_de_mas(project_path)
     if gitutil.ubicar(project_path) is None and not gitutil.git_ilegible(project_path):
         git_repo.iniciar(project_path)
 
