@@ -40,7 +40,7 @@
   <link rel="stylesheet" href="/static/sections/terminals/quick-picker.css?v=22">
   <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css?v=6">
   <link rel="stylesheet" href="/static/sections/agentes/agentes.css?v=8">
-  <link rel="stylesheet" href="/static/sections/proyecto-nuevo/proyecto-nuevo.css?v=2">
+  <link rel="stylesheet" href="/static/sections/proyecto-nuevo/proyecto-nuevo.css?v=3">
   <link rel="stylesheet" href="/static/sections/preview/dev-servers.css?v=12">
   <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
        del CDN): las terminales no dependen de internet para renderizar. -->
@@ -191,11 +191,10 @@
             <div class="es">
               <img class="es-mark" src="/static/shared/icons/jarvis-mark.png?v=1" alt="" aria-hidden="true">
               <h2 class="es-title">Este proyecto no tiene terminales todavía</h2>
-              <p class="es-desc">Abrí una terminal con el agente que quieras. También podés pedírselo a Jarvis.</p>
+              <p class="es-desc">En cada terminal trabaja un agente: abrí una, contale qué hacer y seguí con otra cosa. O pedíselo a Jarvis y él las abre.</p>
               <div class="es-actions">
                 <button class="btn btn--primary" id="terminals-empty-cta" type="button">Nueva terminal <span class="kbd" id="tea-kbd-term" data-i18n-skip>Ctrl \</span></button>
                 <button class="btn btn--ghost" id="tea-card-jarvis" type="button">Hablar con Jarvis <span class="kbd" data-i18n-skip>Ctrl J</span></button>
-                <button class="btn btn--ghost" id="tea-card-editor" type="button">Abrir editor <span class="kbd" data-i18n-skip>Ctrl E</span></button>
               </div>
               <p class="es-hint"><span>Mantené</span> <span class="kbd" id="tea-ptt-key" data-i18n-skip>Alt</span> <span>para dictar</span></p>
             </div>
@@ -205,10 +204,9 @@
             <div class="es">
               <img class="es-mark" src="/static/shared/icons/jarvis-mark.png?v=1" alt="" aria-hidden="true">
               <h2 class="es-title es-title--xl">Abrí tu primer proyecto</h2>
-              <p class="es-desc">Jarvis orquesta agentes de IA en paralelo sobre tu código. Elegí la carpeta del proyecto o pegá un link de GitHub.</p>
+              <p class="es-desc">Un proyecto es una carpeta de tu computadora. Adentro trabajan los agentes que quieras, todos a la vez: Claude Code, Codex, OpenCode y más.</p>
               <div class="es-actions">
-                <button class="btn btn--primary btn--lg" id="jw-welcome-cta" type="button">Elegir carpeta <span class="kbd" data-i18n-skip>Ctrl T</span></button>
-                <button class="btn btn--lg" id="jw-welcome-git" type="button">Pegar link de GitHub</button>
+                <button class="btn btn--primary btn--lg" id="jw-welcome-cta" type="button">Elegir proyecto</button>
               </div>
             </div>
           </div>
@@ -367,7 +365,7 @@
   <script src="/static/sections/agentes/agentes-rutinas.js?v=3"></script>
   <script src="/static/sections/agentes/agentes-compu.js?v=2"></script>
   <script src="/static/sections/agentes/agentes.js?v=10"></script>
-  <script src="/static/sections/proyecto-nuevo/proyecto-nuevo.js?v=4"></script>
+  <script src="/static/sections/proyecto-nuevo/proyecto-nuevo.js?v=5"></script>
   <script src="/static/sections/browser/browser.js?v=14"></script>
   <script src="/static/sections/preview/dev-servers.js?v=11"></script>
   <script src="/static/sections/settings/secciones.js?v=1"></script>

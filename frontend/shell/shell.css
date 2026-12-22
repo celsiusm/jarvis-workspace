@@ -114,6 +114,8 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
   animation: ob-fade-in var(--dur-3) var(--ease-out);
 }
 .terminals-empty.oculto, .jw-welcome.oculto { display: none; }
+/* First run: nothing to open a terminal in, nothing for the top bar to act on. */
+.jw-sin-proyecto :is(#sb-nuevo, #jw-bar-right) { display: none; }
 .es { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
   max-width: 420px; text-align: center; }
 /* The original Jarvis mark (owner decision: keep it exactly). Static; while

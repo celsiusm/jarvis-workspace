@@ -43,11 +43,7 @@ const elSidebarNav     = document.getElementById('sidebar-nav');
 document.getElementById('terminals-empty-cta')?.addEventListener('click', () => {
   _abrirQuickPicker();
 });
-// Las otras cards del "Arranque" (rediseño 2026-07-10): Jarvis / Editor.
 document.getElementById('tea-card-jarvis')?.addEventListener('click', () => window.JarvisDock?.setTab?.('jarvis'));
-document.getElementById('tea-card-editor')?.addEventListener('click', () => _abrirEditorWorkspace());
-// Welcome without projects: «Pegar link de GitHub» opens «Nuevo proyecto» on the link field.
-document.getElementById('jw-welcome-git')?.addEventListener('click', () => window.JarvisProyectoNuevo?.abrir?.({ modo: 'git' }));
 // Keycaps vivas del Arranque: reflejan la tecla CONFIGURADA (no la de fábrica).
 // _prettyKeyLabel es function declaration (hoisted). Bindings en localStorage
 // jarvis.control.<id> con shape {type:'key'|'mouse', value}.
@@ -911,20 +907,15 @@ async function reproducirBienvenida() {
 
 // ─── Inicialización ───────────────────────────────────────────────
 
-// Bootstrap: sin proyectos todavía. No cargamos workspace; abrimos «Nuevo
-// proyecto». Al terminar, JarvisIrAProyecto navega a /workspace?id=<nuevo>.
+// First run: no project yet. The welcome explains and has one button («Nuevo
+// proyecto»); what needs a project (new terminal, top bar tools) isn't there.
 if (_bootstrapNuevo && !projectId) {
   window.addEventListener('DOMContentLoaded', () => {
-    // Bienvenida de fondo (antes quedaba el empty de terminales + "cargando"):
-    // si el usuario cierra el launcher sin crear nada, ve un estado con sentido
-    // y un CTA que lo reabre.
+    document.body.classList.add('jw-sin-proyecto');
     document.getElementById('terminals-empty')?.classList.add('oculto');
     document.getElementById('jw-welcome')?.classList.remove('oculto');
     document.getElementById('jw-welcome-cta')?.addEventListener('click', () => abrirLauncher());
-    const _saludo = () => { if (elTitulo) elTitulo.textContent = window.JarvisI18n?.t?.('Bienvenido') ?? 'Bienvenido'; };
-    _saludo();
-    window.addEventListener('jarvis:lang', _saludo);  // #project-title es zona i18n-skip
-    setTimeout(() => abrirLauncher(), 150);
+    document.getElementById('jw-welcome-cta')?.focus();
   });
 } else {
   inicializar();
