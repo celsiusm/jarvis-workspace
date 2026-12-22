@@ -107,6 +107,8 @@
 .btn-icon:disabled { opacity: .5; }
 .btn-icon--sm { --bi: var(--h-sm); }
 .btn-icon--sm > svg { width: 15px; height: 15px; }
+/* Drawn smaller than --h-sm somewhere (a tab's ✕, a split button): it is still pressed as 24. */
+.btn-icon::after { content: ""; position: absolute; inset: min(0px, calc((100% - var(--h-sm)) / 2)); }
 /* Status dot on an icon button (never a number). */
 .btn-icon > .dot:last-child { position: absolute; top: 3px; right: 3px; box-shadow: 0 0 0 2px var(--btn-icon-ring, var(--chrome)); }
 
@@ -174,8 +176,11 @@
   font: 500 var(--text-sm)/1 var(--font-ui);
   white-space: nowrap;
   cursor: default;
+  position: relative;
   transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
+/* The whole height of the control presses, in a header where it is drawn lower too. */
+.seg > :is(button, [role="radio"], [role="tab"])::before { content: ""; position: absolute; inset: calc((100% - var(--h-md)) / 2) 0; }
 .seg > :is(button, [role="radio"], [role="tab"]):hover { color: var(--text); }
 .seg > :is(button, [role="radio"], [role="tab"]) > svg { width: 14px; height: 14px; }
 .seg > :is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"], .on) {
@@ -211,6 +216,7 @@
   transition: transform var(--dur-2) var(--ease-out);
 }
 :root[data-mode="light"] .switch::before { box-shadow: 0 1px 2px rgb(0 0 0 / .2); }
+.switch::after { content: ""; position: absolute; inset: -5px -4px; }     /* 28 px to press, 18 to see */
 .switch:checked { background: var(--accent); }
 .switch:checked::before { transform: translateX(12px); background: var(--on-accent); }
 .switch:disabled { opacity: .5; }
@@ -393,7 +399,7 @@ button.row { width: 100%; }
 }
 .menu {
   display: flex; flex-direction: column;
-  min-width: 190px; max-width: 340px;
+  min-width: 190px; max-width: min(440px, calc(var(--jw-vw, 100vw) - 16px));
   max-height: calc(var(--jw-vh, 100vh) * .6);
   padding: 4px;
   overflow-y: auto;
@@ -421,7 +427,8 @@ button.row { width: 100%; }
 .menu__item > .menu__icon { width: 16px; height: 16px; flex: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
 .menu__item > .menu__icon > svg, .menu__item > .menu__icon > img { width: 16px; height: 16px; }
 .menu__label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.menu__hint { margin-left: 16px; color: var(--muted); font-size: var(--text-sm); flex: none; }
+/* What explains the option gives way before its name does. */
+.menu__hint { margin-left: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--text-sm); flex: 0 9999 auto; }
 .menu__kbd { margin-left: 16px; color: var(--muted); font-size: var(--text-sm); flex: none; font-variant-numeric: tabular-nums; }
 .menu__check { width: 16px; height: 16px; flex: none; color: var(--text); display: inline-flex; }
 .menu__chev { width: 14px; height: 14px; flex: none; margin-left: 8px; color: var(--muted); }
