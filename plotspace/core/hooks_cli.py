@@ -37,6 +37,8 @@ import shlex
 import tempfile
 from typing import Optional
 
+from plotspace.core.escritura import escribir_atomico
+
 NOMBRE_SCRIPT = 'jarvis_ops_hook.py'
 
 # Timeout corto y explícito: si Jarvis se cuelga, el agente sigue trabajando.
@@ -53,6 +55,24 @@ _EVENTOS = (
     # la campanita (el heurístico de quietud del pane tardaba ~16 s).
     ('Stop', None),
 )
+
+
+def leer_settings(ruta: str) -> Optional[dict]:
+    """The settings of a CLI: {} if there is no file yet, None if it can't be
+    understood (a comma too many, half written by its owner). None = don't write: it
+    is the person's configuration."""
+    try:
+        with open(ruta, encoding='utf-8') as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def escribir_settings(ruta: str, data: dict) -> None:
+    escribir_atomico(ruta, json.dumps(data, indent=2, ensure_ascii=False).encode('utf-8'))
 
 
 def _es_nuestro(comando) -> bool:
@@ -109,16 +129,8 @@ def asegurar_hooks_provenance(settings_path: str, hook_cmd: str, eventos=None) -
     Best-effort absoluto: cualquier error devuelve False sin tocar el archivo
     (nunca rompe el arranque del server ni la config del usuario)."""
     try:
-        data = {}
-        if os.path.exists(settings_path):
-            try:
-                with open(settings_path, encoding='utf-8') as f:
-                    data = json.load(f)
-            except (OSError, ValueError):
-                # Ilegible: NO lo pisamos — preferimos no instalar el hook antes
-                # que borrarle la configuración al usuario.
-                return False
-        if not isinstance(data, dict):
+        data = leer_settings(settings_path)
+        if data is None:
             return False
 
         hooks = data.setdefault('hooks', {})
@@ -133,11 +145,7 @@ def asegurar_hooks_provenance(settings_path: str, hook_cmd: str, eventos=None) -
         if not cambio:
             return False
 
-        destino_dir = os.path.dirname(settings_path)
-        if destino_dir:
-            os.makedirs(destino_dir, exist_ok=True)
-        with open(settings_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        escribir_settings(settings_path, data)
         return True
     except Exception:
         return False

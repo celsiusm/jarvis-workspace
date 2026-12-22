@@ -329,18 +329,12 @@ from plotspace.core import hooks_cli as _hooks_cli
 
 def asegurar_session_hook(settings_path: str, hook_cmd: str) -> bool:
     """Instala el SessionStart hook de claude en settings_path (idempotente,
-    preservando todo lo demás). Devuelve True si lo agregó, False si ya estaba.
-    Se llama al boot con ~/.claude/settings.json. Best-effort: cualquier IO/JSON
-    roto se traga (nunca rompe el arranque del server)."""
+    preservando todo lo demás). Devuelve True si lo agregó, False si ya estaba o si
+    el archivo no se entiende. Nunca rompe el arranque del server."""
     try:
-        import json as _json
-        try:
-            with open(settings_path, encoding='utf-8') as f:
-                data = _json.load(f)
-        except (OSError, ValueError):
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
+        data = _hooks_cli.leer_settings(settings_path)
+        if data is None:
+            return False
         hooks = data.setdefault('hooks', {})
         grupos = hooks.setdefault('SessionStart', [])
         # ¿ya está el comando EXACTO? Nada que hacer.
@@ -363,9 +357,7 @@ def asegurar_session_hook(settings_path: str, hook_cmd: str) -> bool:
                     reemplazado = True
         if not reemplazado:
             grupos.append({'hooks': [{'type': 'command', 'command': hook_cmd}]})
-        os.makedirs(os.path.dirname(settings_path), exist_ok=True)
-        with open(settings_path, 'w', encoding='utf-8') as f:
-            _json.dump(data, f, indent=2, ensure_ascii=False)
+        _hooks_cli.escribir_settings(settings_path, data)
         return True
     except Exception:
         return False
