@@ -117,10 +117,10 @@ def resultado_texto(nombre: str, cli: str, tid: int, proyecto: str, estado: str,
     palabra = {'hecha': 'TERMINADA', 'bloqueada': 'BLOQUEADA', 'error': 'CON ERROR'}.get(estado, estado.upper())
     out = [f'«{nombre}» ({NOMBRES_CLI.get(cli, cli)}, terminal #{tid} en «{proyecto}») cerró la tarea: {palabra}.']
     if motivo:
+        out.append(f'Motivo: {motivo}')
     if archivos:
         out.append('Archivos que cambió (la persona los revisa en Cambios): ' + ', '.join(archivos[:20])
                    + (f' (+{len(archivos) - 20})' if len(archivos) > 20 else ''))
-        out.append(f'Motivo: {motivo}')
     if commits:
         out.append('Commits nuevos:\n' + '\n'.join(f'- {c}' for c in commits))
     if cola:
@@ -222,11 +222,11 @@ def _commits_desde(ruta: str, inicio: float, n: int = 8) -> list:
     except Exception:
         return []
 
+
 def archivos_de(tid: int) -> list:
     """The files that terminal edited, as its CLI reported them."""
     from plotspace.core import provenance
     return sorted({e['path'] for e in provenance.ediciones(tid=tid)})
-
 
 
 async def _cola_pane(tid: int, lineas: int = 20) -> list:
