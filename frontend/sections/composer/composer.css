@@ -1,6 +1,6 @@
 /* The entry box (composer.js). One surface: the text, then one row of quiet controls.
    It never animates its height: it can sit next to a live terminal. */
-.cmp { position: relative; width: 100%; min-width: 0; text-align: left; }
+.cmp { container-type: inline-size; position: relative; width: 100%; min-width: 0; text-align: left; }
 .cmp-caja {
   position: relative;
   border: 1px solid var(--control);
@@ -24,12 +24,15 @@
 html[data-kbd] .cmp-ta:focus-visible { box-shadow: none; }
 
 .cmp-pie { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-1) var(--sp-2) var(--sp-2); }
-.cmp-controles { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; }
-.cmp-ctl { min-width: 0; height: var(--h-md); font-weight: 400; }
+.cmp-controles { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 1 1 0; }
+.cmp-ctl { flex: 0 1 auto; min-width: 0; height: var(--h-md); font-weight: 400; }
+.cmp-ctl:first-child { flex-shrink: .2; }
 .cmp-ctl > span:not(.cli-logo) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cmp-ctl > :is(img, .cli-logo) { width: 16px; height: 16px; flex: none; }
 .cmp-ctl > svg:last-child { width: 12px; height: 12px; color: var(--muted); }
 .cmp-dato { padding: 0 var(--sp-1_5); color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); white-space: nowrap; }
+/* In a narrow tile the chips shorten, and what is only information goes. */
+@container (max-width: 440px) { .cmp-dato { display: none; } .cmp-ctl { padding: 0 var(--sp-1_5); } }
 .cmp-seg { padding: 0; background: none; }
 .cmp-seg > button { height: var(--h-md); }
 .cmp-seg > button[aria-checked="true"] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--edge); }
