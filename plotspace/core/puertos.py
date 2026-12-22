@@ -57,6 +57,15 @@ def pids_en_puerto(port) -> set:
         return set()
 
 
+def quien_usa(port) -> str:
+    """The program listening on `port` («node», «python3»), '' when it can't be told."""
+    try:
+        import psutil
+        return next((psutil.Process(pid).name() for pid in pids_en_puerto(port)), '')
+    except Exception:
+        return ''
+
+
 def matar_puerto(port) -> dict:
     """Termina (SIGTERM) el/los proceso(s) que escuchan en `port`.
     NUNCA mata el 3000 (Jarvis) ni el propio proceso. Devuelve

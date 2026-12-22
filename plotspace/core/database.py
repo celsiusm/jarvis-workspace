@@ -91,12 +91,17 @@ def init_db():
     # runs in the background (not in the grid, not one of its 12 slots);
     # `comando` + `carpeta` (relative to the project) → the command Jarvis runs
     # in it and can restart. Rows with activa=0 are the per-project history of
-    # commands «Otro comando…» offers again.
+    # commands «Ejecutar» offers again.
     if 'segundo_plano' not in cols_t:
         cursor.execute("ALTER TABLE terminals ADD COLUMN segundo_plano INTEGER NOT NULL DEFAULT 0")
     for col in ('comando', 'carpeta'):
         if col not in cols_t:
             cursor.execute(f"ALTER TABLE terminals ADD COLUMN {col} TEXT")
+    # A command that got to run (it opened a port, or stayed alive): only those are
+    # remembered. The ones from before the column are taken as good.
+    if 'sirvio' not in cols_t:
+        cursor.execute("ALTER TABLE terminals ADD COLUMN sirvio INTEGER NOT NULL DEFAULT 0")
+        cursor.execute("UPDATE terminals SET sirvio = 1 WHERE COALESCE(comando, '') <> ''")
     # It finished and the person hasn't looked at it yet (core/estado_terminal.py).
     if 'fin_sin_ver' not in cols_t:
         cursor.execute("ALTER TABLE terminals ADD COLUMN fin_sin_ver INTEGER NOT NULL DEFAULT 0")

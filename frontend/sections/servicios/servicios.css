@@ -1,34 +1,29 @@
-/* JARVIS — «Servicios»: the chip of the top bar and its popover (run · open ·
-   log · restart · stop). Tokens and primitives only. */
+/* «Ejecutar» in the title bar and its list: open · log · stop, and what else can be run. */
 
 body.jw-modo-agente #jw-servicios { display: none; }
-
-.sv-chip { max-width: 220px; }
-.sv-chip__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#jw-servicios { gap: 0; }
+.sv-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn.sv-chip.sv-chip--err, .btn.sv-chip.sv-chip--err:hover:not(:disabled) { color: var(--err); }
 .sv-chip[aria-expanded="true"] { background: var(--selected); }
+.sv-mas { width: 18px; margin-left: -4px; }
+@media (max-width: 960px) { .sv-chip-t, .sv-mas { display: none; } }
 
-.popover.sv-pop { width: min(460px, calc(var(--jw-vw, 100vw) - 16px)); max-width: none; overflow: hidden; display: flex; }
+.popover.sv-pop { width: min(480px, calc(var(--jw-vw, 100vw) - 16px)); max-width: none; overflow: hidden; display: flex; }
 .sv { flex: 1; min-width: 0; display: flex; flex-direction: column; max-height: min(620px, calc(var(--jw-vh, 100vh) - 72px)); }
-.sv-lista { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2); }
-.sv-h { margin: 0; padding: var(--sp-1_5) var(--sp-2) var(--sp-1); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
-.sv-item + .sv-h, .sv-cmd + .sv-h { margin-top: var(--sp-1_5); }
-.sv-cargando, .sv-nada { padding: var(--sp-4) var(--sp-2); margin: 0; color: var(--muted); }
-.sv-cargando { display: grid; place-items: center; }
+.sv-lista { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1); }
+.sv-h { margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-1); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
+.sv-nada { margin: 0; padding: var(--sp-3) var(--sp-2); color: var(--muted); }
 
-/* One thing running: state · name + what it is · actions */
-.sv-item { border-radius: var(--radius-sm); }
-.sv-fila { display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); }
-.sv-punto, .sv-logo { flex: none; width: 16px; display: grid; place-items: center; }
-.sv-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
-.sv-tx b { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
-.sv-tx small { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); font-variant-numeric: tabular-nums; }
-.sv-tx b, .sv-tx small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sv-tx code { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--muted); }
-.sv-acts { flex: none; display: flex; align-items: center; gap: 1px; }
-.sv-acts .btn { margin-right: var(--sp-1); }
-.sv-error { margin: 0 var(--sp-2) var(--sp-2) 32px; font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--err);
-  overflow-wrap: anywhere; user-select: text; }
+/* One thing running: state · name and where · actions */
+.sv-item + .sv-item { border-top: 1px solid var(--line); }
+.sv-fila { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); }
+.sv-marca { flex: none; width: 14px; display: grid; place-items: center; }
+.sv-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sv-tx b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-tx small { font-size: var(--text-sm); line-height: var(--leading-sm); color: var(--muted); overflow-wrap: anywhere; user-select: text; }
+.sv-tx .sv-porque { color: var(--err); }
+.sv-acts { flex: none; display: flex; align-items: center; gap: var(--sp-0_5); }
+.sv-acts [aria-pressed="true"] { background: var(--selected); }
 
 /* Its log is a screen: same surface and colors as a terminal, in both modes. */
 .sv-log { margin: 0 var(--sp-2) var(--sp-2); height: 220px; padding: var(--sp-2) var(--sp-3); overflow: auto; overscroll-behavior: contain;
@@ -46,15 +41,15 @@ body.jw-modo-agente #jw-servicios { display: none; }
 .an-white { color: var(--term-white); } .an-white-b { color: var(--term-white-b); }
 
 /* What can be run: the whole row is the button */
-.sv-cmd { display: flex; align-items: center; border-radius: var(--radius-sm); }
-.sv-cmd:hover { background: var(--hover); }
-.sv-cmd__b { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: var(--sp-1) var(--sp-2);
-  border: 0; border-radius: inherit; background: none; color: var(--muted); cursor: default; }
-.sv-cmd__b > svg, .sv-cmd__b > .spinner { flex: none; margin: 0 1px; }
-.sv-cmd:hover .sv-cmd__b > svg { color: var(--text); }
-.sv-cmd > .btn-icon { margin-right: var(--sp-1); opacity: 0; }
-.sv-cmd:hover > .btn-icon, .sv-cmd:focus-within > .btn-icon { opacity: 1; }
+.sv-cmd { display: flex; align-items: center; border-radius: var(--radius-xs); }
+.sv-cmd:hover { background: var(--raised-hover); }
+.sv-cmd-b { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: var(--h-lg); padding: 0 var(--sp-2);
+  border: 0; border-radius: inherit; background: none; color: var(--text); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left; cursor: default; }
+.sv-cmd-b > :is(svg, .spinner) { flex: none; color: var(--muted); }
+.sv-cmd-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-cmd-b code { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--muted); }
+.sv-cmd > .btn-icon { margin-right: var(--sp-1); }
 
-.sv-otro { flex: none; display: flex; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-3); border-top: 1px solid var(--line); }
-.sv-otro .input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-sm); }
+.sv-otro { flex: none; display: flex; gap: var(--sp-2); margin: 0; padding: var(--sp-2); border-top: 1px solid var(--line); }
+.sv-otro .input { flex: 1; min-width: 0; height: var(--h-sm); font-family: var(--font-mono); font-size: var(--text-sm); }
 .sv-otro .input::placeholder { font-family: var(--font-ui); }
