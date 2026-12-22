@@ -7,8 +7,7 @@
   <link rel="icon" href="/favicon.ico" sizes="48x48">
   <link rel="icon" href="/static/shared/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/static/shared/apple-touch-icon.png">
-  <!-- PWA: instalá Jarvis como app (Chrome ⋮ → Instalar). En modo standalone no
-       hay chrome del navegador ni el botón ✕ nativo de salir de pantalla completa. -->
+  <!-- Installable as an app: its own window, without the browser around it. -->
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#17191c">
   <meta name="mobile-web-app-capable" content="yes">
@@ -24,7 +23,7 @@
   <!-- Primitives (.btn, .btn-icon, .input, .seg, .switch, tabs, .row, badge, menu,
        popover, tooltip, toast, dialog): after base.css, before every section. -->
   <link rel="stylesheet" href="/static/shared/controls.css">
-  <!-- Shell frame (bar, empty states, voice HUD, palette) + terminal cards. -->
+  <!-- The frame, and what the first paint needs from each section. -->
   <link rel="stylesheet" href="/static/shell/shell.css">
   <link rel="stylesheet" href="/static/sections/terminals/terminals.css">
   <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css">
@@ -33,8 +32,6 @@
   <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css">
   <link rel="stylesheet" href="/static/sections/agentes/agentes-avatar.css">
   <link rel="stylesheet" href="/static/sections/servicios/servicios.css">
-  <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
-       del CDN): las terminales no dependen de internet para renderizar. -->
   <link rel="stylesheet" href="/static/vendor/xterm/xterm.css">
 </head>
 <body>
@@ -45,8 +42,7 @@
     if (localStorage.getItem('jarvis.terminal.clara') === '1') document.documentElement.setAttribute('data-terminal', 'clara');
   } catch (e) {}</script>
   <script src="/static/shared/themes.js"></script>
-  <!-- Escala de la app (⚙→Apariencia): zoom global de la interfaz. Va acá
-       arriba, junto al tema, para que la app nazca ya escalada (sin salto). -->
+  <!-- The size of the app (Ajustes): here, so it is born at its size. -->
   <script src="/static/shared/escala.js"></script>
   <script>window.JarvisThemes?.init?.(); window.JarvisEscala?.init?.();</script>
   <!-- Parts that load the first time they're used (shared/cargar.js). -->
@@ -191,7 +187,6 @@
     </div>
   </aside>
 
-  <!-- ── Main column: top bar + content row ──────────────────────── -->
   <div class="jw-main">
 
     <!-- Content row: terminals (or the agent's chat) · splitter · panel -->
@@ -202,7 +197,7 @@
         <div class="panel-terminales-content">
           <!-- A project without terminals (sections/terminals/arranque.js) -->
           <div class="terminals-empty oculto" id="terminals-empty"></div>
-          <!-- Welcome without a workspace (bootstrap ?launcher=nuevo with no project) -->
+          <!-- The first visit: no project yet (?launcher=nuevo) -->
           <div class="jw-welcome oculto" id="jw-welcome">
             <div class="es">
               <img class="es-mark" src="/static/shared/icons/jarvis-mark.png" alt="" aria-hidden="true">
@@ -217,8 +212,7 @@
         </div>
       </main>
 
-      <!-- Agent mode host (contract shell ⇄ agentes): JarvisAgentes renders the
-           agent's chat here; the shell only shows/hides it. -->
+      <!-- An agent's conversation: JarvisAgentes paints it, shell/modo.js shows it. -->
       <section class="jw-agente-main" id="jw-agente-main" hidden aria-label="Agente"></section>
 
       <div class="jw-dock-splitter" id="jw-dock-splitter" hidden></div>
@@ -258,15 +252,11 @@
             <aside class="panel-orquestador" id="orch-panel"></aside>
           </div>
         </div>
-        <!-- Agent mode: the agent's context (details · live · memory), rendered by JarvisAgentes. -->
+        <!-- The same for what the agent has: automations, computer, memory. -->
         <div class="jw-agente-dock" id="jw-agente-dock" hidden></div>
       </aside>
     </div>
   </div>
-
-  <!-- «Nuevo proyecto» (sections/proyecto-nuevo/), «Nueva terminal»
-       (sections/terminals/quick-picker.js) and the palette (shell/paleta.js)
-       build their own DOM when opened. -->
 
   <!-- The panel before the first paint: if it was open in this project it is born open,
        with its tab and width (keys of panel.js, which then confirms or corrects). -->
@@ -289,15 +279,13 @@
   </script>
   <script src="/static/vendor/xterm/xterm.js"></script>
   <script src="/static/vendor/xterm/xterm-addon-fit.js"></script>
-  <!-- Canvas renderer: con 9 agentes en vivo el renderer DOM default de xterm
-       se ahoga (redibuja nodos por frame × 9 TUIs). WebGL is a diagnostic
-       opt-in (?webgl=1, see terminal.js): only then it is downloaded. -->
+  <!-- Canvas renderer: with many terminals alive xterm's DOM one can't keep up. WebGL is
+       for diagnosis (?webgl=1, see terminal.js): only then it is downloaded. -->
   <script>if (new URLSearchParams(location.search).has('webgl')) document.write('<script src="/static/vendor/xterm/xterm-addon-webgl.js"><\/script>');</script>
   <script src="/static/vendor/xterm/xterm-addon-canvas.js"></script>
   <script src="/static/vendor/xterm/xterm-addon-web-links.js"></script>
-  <!-- unicode11@0.6.0: los emoji miden 2 columnas como en bash/tmux/glibc — sin
-       esto, las tablas U6 default desalinean el cursor en los redibujos de
-       readline (el historial "se tragaba" el prompt, bug 2026-07-17) -->
+  <!-- unicode11: emoji are 2 columns wide, as in bash, tmux and glibc; with xterm's own
+       tables the cursor drifts when readline redraws. -->
   <script src="/static/vendor/xterm/xterm-addon-unicode11.js"></script>
   <!-- Tooltip engine BEFORE ui.js. -->
   <script src="/static/shared/tip.js"></script>

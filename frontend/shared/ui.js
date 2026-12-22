@@ -79,7 +79,7 @@
   /**
    * icon('trash')          → string SVG 16px
    * icon('trash', 20)      → string SVG 20px
-   * Hereda color del contexto (stroke: currentColor).
+   * Takes the color of the text around it (stroke: currentColor).
    */
   function icon(nombre, size = 16) {
     const paths = ICONS[nombre];
@@ -361,7 +361,7 @@
       document.addEventListener('keydown', onKey, true);
       document.body.appendChild(scrim);
       opts.alMontar?.(terminar);   // a body that closes its own dialog: terminar(value)
-      const foco = caja.querySelector('[autofocus], .dialog__body input, .dialog__body textarea') || (primaria && primaria.btn) || caja;
+      const foco = caja.querySelector('[autofocus]') || caja.querySelector('.dialog__body input, .dialog__body textarea') || (primaria && primaria.btn) || caja;
       foco.focus();
       if (foco.select && foco.tagName === 'INPUT') foco.select();
     });
@@ -706,7 +706,7 @@
   }
 
   /* ── Logos de CLIs (SVGs vendoreados de @lobehub/icons-static-svg@1.91.0) ── */
-  // 'manual' (shell) no tiene logo: devuelve un $ tipográfico.
+  // A plain shell ('manual') has no logo: a «$».
   const CLI_LOGOS = { claude: 'claude-color', codex: 'codex-color', opencode: 'opencode', qwen: 'qwen-color', antigravity: 'antigravity', grok: 'grok', cursor: 'cursor', pi: 'pi' };
   function cliLogo(tipo, size = 16) {
     const f = CLI_LOGOS[tipo];

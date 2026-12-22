@@ -13,25 +13,19 @@
 
 (function (root) {
 
-  // Botones laterales del mouse (3=atrás, 4=adelante): el browser navega con
-  // ellos, así que su acción default se cancela SIEMPRE mientras la app vive.
+  // Side buttons of the mouse (3 = back, 4 = forward): the browser would leave the page.
   function esBotonLateral(button) { return button === 3 || button === 4; }
 
-  // ¿Este mousedown se guarda como binding?
-  //   button      — e.button (0=izq, 1=medio, 2=der, 3=atrás, 4=adelante)
-  //   enBotonBind — el apretón cayó sobre el botón que abre la captura
-  //   enUiCaptura — cayó sobre el reset / cerrar (la UI que sigue viva mientras capturamos)
-  // → 'bindear' | 'ignorar'
+  /** Is this mousedown the new binding? `enBotonBind`: on the button that opens the capture;
+   *  `enUiCaptura`: on the controls that stay alive during it. → 'bindear' | 'ignorar' */
   function decisionMouse({ button, enBotonBind, enUiCaptura }) {
-    if (button !== 0) return 'bindear';                    // medio/der/atrás/adelante: donde sea
-    if (enBotonBind || enUiCaptura) return 'ignorar';      // el click izq es la UI, no un binding
+    if (button !== 0) return 'bindear';                    // any other than left: anywhere
+    if (enBotonBind || enUiCaptura) return 'ignorar';      // a left click there operates the capture
     return 'bindear';
   }
 
-  // ¿Hay que comerse este mouseup/auxclick/click?
-  //   capturado — ya tomamos el mousedown de ESTE apretón: sus eventos de cierre
-  //               todavía vienen en camino y le pegarían al botón de reasignar,
-  //               reabriendo la captura recién cerrada.
+  /** Swallow this mouseup/auxclick/click? `capturado`: the rest of the press that was just
+   *  taken, which would hit the button and open the capture again. */
   function debeTragar({ button, capturado }) {
     return !!capturado || esBotonLateral(button);
   }
@@ -50,10 +44,8 @@
   // A key you type with: as the voice key (held) it would start dictation mid-word.
   const _ESCRITURA = /^(?:Key[A-Z]|Digit\d|Space|Enter|Tab|Backspace|Delete|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|IntlBackslash|IntlRo|IntlYen|Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
 
-  // ¿Este keydown se guarda como binding?
-  //   code — e.code · modo — 'press' (Ctrl + tecla: «Nueva terminal rápida») | 'hold' (voz)
-  // → { accion: 'bindear' } | { accion: 'esperar' } (seguir escuchando)
-  //   | { accion: 'rechazar', motivo: 'ocupado', atajo } | { accion: 'rechazar', motivo: 'escritura' }
+  /** Is this keydown the new binding? `modo`: 'press' (Ctrl + key) | 'hold' (voice).
+   *  → {accion: 'bindear' | 'esperar'} | {accion: 'rechazar', motivo: 'ocupado' | 'escritura', atajo} */
   function decisionTecla({ code, modo }) {
     if (!code || code === 'Unidentified') return { accion: 'esperar' };
     if (modo === 'press') {
@@ -67,14 +59,11 @@
 
   function esModificadora(code) { return /^(Alt|Control|Shift|Meta)(Left|Right)?$/.test(code || ''); }
 
-  // ¿`eventCode` es la tecla `bindingCode`? Un modificador vale de los dos lados.
+  /** Is `eventCode` the key `bindingCode`? A modifier counts on both sides. */
   function coincide(bindingCode, eventCode) {
     if (bindingCode === eventCode) return true;
     if (!esModificadora(bindingCode) || !esModificadora(eventCode)) return false;
-    // AltGr (AltRight) es tecla de ESCRITURA en teclados latinos (en Windows
-    // dispara ControlLeft+AltRight). No debe matchear por familia un binding
-    // AltLeft, sino interrumpe el tipeo de símbolos como @ } { etc. Quien
-    // elija AltRight explícito sigue funcionando por el match exacto de arriba.
+    // AltGr (AltRight) types symbols on many keyboards: it is the voice key only if it was chosen itself.
     if (eventCode === 'AltRight') return false;
     const fam = (c) => c.replace(/(Left|Right)$/, '');
     return fam(bindingCode) === fam(eventCode);
@@ -87,15 +76,14 @@
     ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
   };
   const _BOTONES = ['Click izquierdo', 'Click medio', 'Click derecho', 'Mouse · atrás', 'Mouse · adelante'];
-  // Cómo se lee un binding (en español; quien lo muestra lo traduce).
+  /** How a binding reads, in Spanish (whoever shows it translates it). */
   function etiqueta(b) {
     if (!b) return 'Sin asignar';
     if (b.type === 'mouse') return _BOTONES[b.value] || `Mouse · botón ${b.value}`;
     return _TECLAS[b.value] || String(b.value).replace(/^(Key|Digit)/, '');
   }
 
-  // Lo guardado → binding. Corrupto o ausente → el de fábrica; `null` guardado
-  // = la persona lo dejó sin atajo.
+  /** What is stored → binding. Broken or missing: the default; a stored `null`: no shortcut. */
   function leer(crudo, fabrica) {
     if (!crudo) return { ...fabrica };
     try {
@@ -109,7 +97,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined') return;
 
-  // ═══ El registro ═══
+  // ── The two of them ───────────────────────────────────────────────
   const CONTROLES = [
     { id: 'mic-ptt', label: 'Hablar', mode: 'hold', fabrica: { type: 'key', value: 'AltLeft' },
       desc: 'Mantenela apretada y hablá. Dos toques dejan el dictado fijo; Esc lo cancela.' },
@@ -122,7 +110,7 @@
   const _bindings = {};
   for (const c of CONTROLES) {
     let crudo = null;
-    try { crudo = localStorage.getItem(_clave(c.id)); } catch { /* storage bloqueado: el de fábrica */ }
+    try { crudo = localStorage.getItem(_clave(c.id)); } catch { /* no storage: the default */ }
     _bindings[c.id] = leer(crudo, c.fabrica);
   }
 
@@ -133,10 +121,10 @@
   }
   function _avisar() {
     JarvisControls.onCambio?.();
-    window.dispatchEvent(new Event('jw-controles'));   // las teclas dibujadas en la pantalla de inicio
+    window.dispatchEvent(new Event('jw-controles'));
   }
 
-  // ¿Este evento (keydown/keyup/mousedown/mouseup) es el atajo `id`?
+  /** Is this event (keydown/keyup/mousedown/mouseup) the shortcut `id`? */
   function esAtajo(id, e) {
     const b = _bindings[id];
     if (!b) return false;
@@ -144,23 +132,20 @@
                              : b.type === 'mouse' && e.button === b.value;
   }
 
-  // ═══ La captura («Cambiar») ═══
-  // Selectores de la UI de captura: el botón que la abre y los controles que
-  // tienen que seguir respondiendo al click izquierdo mientras se espera.
+  // ── The capture («Cambiar») ───────────────────────────────────────
+  // The button that opens it, and the controls that still answer a left click meanwhile.
   const _SEL_BOTON_BIND = '.set-keybind, .control-keybind, .kb-k';
   const _SEL_UI_CAPTURA = '.set-keybind-reset, .control-clear, .settings-close, .gq-btn, .gq-mouse';
 
-  let _captura = null;     // terminar() de la captura en curso (una por vez)
+  let _captura = null;     // the one under way (one at a time): its terminar()
 
   function capturar(id) {
     const ctrl = _de(id);
     if (!ctrl) return;
-    // Reabrir la captura (segundo click en el botón) desarma la anterior: sin esto
-    // quedaban dos juegos de listeners escuchando el mismo apretón.
+    // Opened again: the previous one's listeners go first.
     _captura?.();
 
-    // Si no hay botón visible la captura igual procede: el binding se guarda y
-    // onCambio() repinta la fila.
+    // Without a button on screen it works the same: whoever shows the row repaints it.
     const btn = document.querySelector(`.set-keybind[data-id="${id}"], .control-keybind[data-id="${id}"]`);
     if (btn) {
       btn.classList.add('capturando');
@@ -168,14 +153,13 @@
       btn.children[0].textContent = T('Apretá tecla o botón del mouse…');
       btn.children[1].textContent = T('Esc cancela');
     }
-    // Un control 'press' (Ctrl + tecla) solo admite teclado: un botón del mouse
-    // guardaría un binding que no dispara nunca.
+    // Ctrl + a mouse button would never fire.
     const conMouse = ctrl.mode !== 'press';
-    let tomado = false;     // ya tomamos un mousedown: su mouseup/click vienen en camino
+    let tomado = false;     // a mousedown was taken: its mouseup and click are on their way
 
     const onKey = (e) => {
       e.preventDefault();
-      e.stopPropagation();       // Esc cancela la captura, no cierra Configuración
+      e.stopPropagation();       // Esc cancels the capture, it doesn't close Ajustes
       if (e.key === 'Escape') { terminar(); _avisar(); return; }
       // The Ctrl of «Ctrl + Y» is not the key; a chord the workspace already uses
       // or a key you type with is refused with the reason, and it keeps listening.
@@ -202,14 +186,13 @@
       terminar();
       _poner(id, { type: 'mouse', value: e.button });
     };
-    // Después del mousedown, el browser dispara mouseup + auxclick + click. Los de
-    // atrás/adelante navegan; y el click del apretón que ACABAMOS de tomar volvería
-    // a pegarle al botón de reasignar, reabriendo la captura.
+    // After the mousedown come mouseup, auxclick and click: back/forward would navigate, and
+    // the click would hit the button again and reopen the capture.
     const _COLA = ['mouseup', 'auxclick', 'click', 'contextmenu'];
     const soltarCola = () => _COLA.forEach((t) => document.removeEventListener(t, silenciar, true));
     const silenciar = (e) => {
       if (debeTragar({ button: e.button, capturado: tomado })) { e.preventDefault(); e.stopPropagation(); }
-      if (tomado && e.type === 'mouseup') setTimeout(soltarCola, 50);   // el click llega justo detrás
+      if (tomado && e.type === 'mouseup') setTimeout(soltarCola, 50);   // the click comes right behind
     };
     const reloj = setTimeout(() => { terminar(); _avisar(); }, 15000);
     const terminar = () => {
@@ -218,7 +201,7 @@
       clearTimeout(reloj);
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('mousedown', onMouse, true);
-      if (!tomado) soltarCola();     // si no, la suelta el mouseup de ese apretón
+      if (!tomado) soltarCola();     // otherwise that press's mouseup does it
     };
     _captura = terminar;
     document.addEventListener('keydown', onKey, true);
@@ -238,35 +221,31 @@
     cancelarCaptura: () => { if (_captura) { _captura(); _avisar(); } },
     setBinding: (id, b) => {
       if (!_de(id) || !b?.type || (b.type === 'mouse' && !Number.isFinite(Number(b.value)))) return;
-      // Un chip del picker elige el botón sin pasar por el mousedown de captura:
-      // hay que cortar la escucha para que el botón deje de decir "Apretá…".
+      // Chosen from a list, without a press: stop listening.
       _captura?.();
       _poner(id, b.type === 'mouse' ? { type: 'mouse', value: Number(b.value) } : { type: 'key', value: b.value });
     },
     reset: (id) => {
       const c = _de(id);
       if (!c) return;
-      try { localStorage.removeItem(_clave(id)); } catch { /* nada guardado */ }
+      try { localStorage.removeItem(_clave(id)); } catch { /* nothing stored */ }
       _bindings[id] = { ...c.fabrica };
       _avisar();
     },
-    onCambio: null,   // la fila de Configuración que se repinta sola
+    onCambio: null,   // Ajustes repaints its row
     _pure: api,
   };
   root.JarvisControls = JarvisControls;
 
-  // ═══ Atrás/adelante del mouse ═══
-  // SIEMPRE preventDefault mientras la app está abierta: no hay navegación
-  // accidental, y el apretón llega a la tecla de voz si está en esos botones.
-  // Capture: antes que cualquier otro listener. ('click': algunos navegadores
-  // también lo disparan para estos botones.)
+  // ── Back and forward of the mouse ─────────────────────────────────
+  // Always stopped, so nobody leaves by accident and the voice key can be one of them.
+  // (Some browsers also fire `click` for them.)
   for (const t of ['mousedown', 'mouseup', 'auxclick', 'click']) {
     document.addEventListener(t, (e) => { if (esBotonLateral(e.button)) { e.preventDefault(); e.stopPropagation(); } }, true);
   }
 
-  // ═══ La voz llega después de las terminales ═══
-  // shell/voz.js se carga con la página quieta. Si aprietan la tecla antes, se
-  // trae en ese momento y, si sigue apretada, empieza a grabar.
+  // ── The voice loads after the terminals ───────────────────────────
+  // If its key is pressed before, it is fetched then and starts recording if still pressed.
   let _apretada = false;
   const _antesDeVoz = (e) => {
     if (root.JarvisVoz || !root.JarvisCargar || _captura || !esAtajo('mic-ptt', e)) return;

@@ -1,44 +1,29 @@
-/* ════════════════════════════════════════════════════════════════
-   Jarvis i18n — traductor de interfaz español ⇆ inglés.
-
-   La app está escrita en español (en el HTML y en los strings de JS). En vez de
-   etiquetar cientos de strings en cada archivo, este motor traduce el DOM en
-   runtime contra un diccionario es→en y observa los cambios (las secciones que
-   re-renderizan se traducen solas). Cambiar de idioma NO recarga la página.
-
-   - lang 'es' = original (no se toca nada). 'en' = traduce contra DICT.
-   - Se respeta el contenido del USUARIO / dinámico: subárboles con
-     [data-i18n-skip], terminales (.xterm),
-     <textarea>, <canvas>, <script>, <style> y los iframes (no se entra) quedan
-     intactos.
-   - Persistencia: localStorage 'jarvis.lang' (default 'en').
-   - This file runs right after <body> opens. In English the dictionary
-     (i18n-dict.js) follows it, so the page is translated while it is parsed; in
-     Spanish it isn't downloaded, and setLang('en') loads it before changing
-     anything (never half a page in each language).
-═══════════════════════════════════════════════════════════════ */
+// JARVIS — window.JarvisI18n: the interface in Spanish ⇆ English. The app is written in
+// Spanish; in English this engine translates the page against a dictionary as it is painted
+// and watches what changes, so sections don't call it. Changing the language doesn't reload.
+//
+// It leaves alone what isn't the interface: [data-i18n-skip], terminals, <textarea>, <canvas>,
+// scripts and iframes. It runs right after <body> opens: in English the dictionary
+// (i18n-dict.js) follows it, so the page is translated while it is parsed; in Spanish it isn't
+// downloaded, and setLang('en') loads it before changing anything (never half of each).
+// The choice is in localStorage 'jarvis.lang'; until there is one, the browser's language.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.JarvisI18n = factory();
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // Diccionario es→en. Se completa con las frases de toda la UI (ver final del
-  // archivo, sección DICT). Clave = frase en español NORMALIZADA (espacios
-  // colapsados, sin espacios al borde).
+  // Spanish phrase, normalized (single spaces, none at the ends) → English.
   var DICT = {};
 
-  // Atributos de texto a traducir además del contenido.
-  // data-tip: the tooltip text of shared/tip.js (it moves button titles there).
+  // Attributes that are read by a person. data-tip: shared/tip.js moves titles there.
   var ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip'];
 
   function normalizar(s) { return (s == null ? '' : String(s)).replace(/\s+/g, ' ').trim(); }
 
-  // PURA: compila las claves con {marcadores} del dict a plantillas regex.
-  // Así un texto con valores adentro ("hace 5 min", "Error en Backend: …",
-  // los avisos del backend al chat) se traduce sin que cada sitio del código
-  // tenga que llamar a t() antes de interpolar. Una clave sin texto fijo
-  // ("{a} {b}") se ignora: matchearía cualquier cosa.
+  // PURE: the keys with {markers} become patterns, so a text with values inside («hace 5
+  // min») is translated without its author calling t() first. A key with no fixed text
+  // («{a} {b}») would match anything: ignored.
   var _RE_MARCA = /\{([A-Za-z_][\w]*)\}/g;
   function _escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function compilarPlantillas(dict) {
@@ -54,20 +39,18 @@
       }
       if (!/[A-Za-zÀ-ÿ¿¡]/.test(ancla) || ancla.trim().length < 2) continue;
       var fijo = k.replace(_RE_MARCA, '').length;
-      // Poco texto fijo ("hace {t}", "en {branch}") = plantilla genérica que
-      // también calzaría con contenido del usuario ("hace falta el login"):
-      // solo vale si cada valor capturado trae un número ("hace 5 min").
+      // Little fixed text («hace {t}») would also match what a person wrote («hace falta
+      // el login»): it counts only if every value has a number.
       out.push({ clave: k, re: new RegExp(re + '$'), nombres: nombres, ancla: ancla, en: dict[k],
                  fijo: fijo, conNumero: fijo < 6 });
     }
-    // Más texto fijo primero: la plantilla más específica gana.
+    // The most specific one first.
     out.sort(function (a, b) { return b.fijo - a.fijo; });
     return out;
   }
 
-  // PURA: traducción de una frase a `lang` contra `dict` (y, si vienen, sus
-  // plantillas compiladas), o null si no aplica (idioma es, frase vacía, sin
-  // entrada, o traducción == original).
+  // PURE: a phrase in `lang` against `dict` (and its compiled patterns), or null when there
+  // is nothing to change.
   function traducir(texto, lang, dict, pats) {
     if (lang !== 'en') return null;
     var k = normalizar(texto);
@@ -92,8 +75,7 @@
     return null;
   }
 
-  // PURA: parte un valor de texto en (pre-espacios, núcleo, post-espacios) para
-  // poder traducir el núcleo conservando el whitespace que lo rodea.
+  // PURE: a text and the white space around it, which translating must keep.
   function partes(valor) {
     var m = String(valor == null ? '' : valor).match(/^(\s*)([\s\S]*?)(\s*)$/);
     return { pre: m[1], core: m[2], post: m[3] };
@@ -109,12 +91,9 @@
     return actual === traducir(guardado.title, lang, dict, pats) ? guardado.title : null;
   }
 
-  // PURA: qué valor ORIGINAL (en español) usar para un atributo. `guardado`
-  // es el original que se recordó al traducirlo; `actual`, lo que tiene ahora.
-  // Si `actual` no es ni el original ni su traducción, lo cambió la APP (p.ej.
-  // el botón Enviar que pasa a Detener): ese es el nuevo original. Antes se
-  // restauraba siempre el guardado y ningún aria-label/title dinámico
-  // sobrevivía en inglés.
+  // PURE: the Spanish original of an attribute. `guardado`: the one remembered when it was
+  // translated; `actual`: what it has now. If that is neither the original nor its
+  // translation, the app changed it (Enviar → Detener) and it is the new original.
   function origenAtributo(guardado, actual, lang, dict, pats) {
     if (guardado == null) return actual;
     if (actual === guardado || actual === traducir(guardado, lang, dict, pats)) return guardado;
@@ -132,15 +111,15 @@
     return 'en';
   }
 
-  // ── Motor DOM (solo navegador) ───────────────────────────────────────────
+  // ── On the page ───────────────────────────────────────────
   if (typeof document !== 'undefined') {
     var _lang = (function () {
       var v = null;
       try { v = localStorage.getItem('jarvis.lang'); } catch (e) { /* no storage */ }
       return idiomaInicial(v, navigator.languages || [navigator.language]);
     })();
-    var _pats = null;          // plantillas compiladas (null = recompilar)
-    var _cache = new Map();    // frase -> traducción|null (se vacía al agregar)
+    var _pats = null;          // compiled patterns (null = compile again)
+    var _cache = new Map();    // phrase → translation | null
     function _tr(s) {
       if (_lang !== 'en') return null;
       if (_cache.has(s)) return _cache.get(s);
@@ -154,9 +133,7 @@
     var WM_ATTR = new WeakMap();  // element  -> { attr: valorOriginal }
     var _obs = null;
     var _SKIP_TAGS = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, CANVAS: 1, NOSCRIPT: 1 };
-    // Para ATRIBUTOS (placeholder/title/aria-label) NO excluimos <textarea>: su
-    // CONTENIDO es dato del usuario (y eso sí lo salta el walker de texto), pero
-    // su placeholder/aria-label son chrome de UI y deben traducirse.
+    // What is inside a <textarea> is the person's; its placeholder and label are ours.
     var _SKIP_TAGS_ATTR = { SCRIPT: 1, STYLE: 1, CANVAS: 1, NOSCRIPT: 1 };
 
     function _enZonaExcluidaPor(el, tags) {
@@ -201,7 +178,7 @@
           if (her != null) { guard[a] = her; WM_ATTR.set(el, guard); }
         }
         var orig = origenAtributo((a in guard) ? guard[a] : null, actual, 'en', DICT, _pats);
-        if ((a in guard) && orig !== guard[a]) delete guard[a];   // lo cambió la app
+        if ((a in guard) && orig !== guard[a]) delete guard[a];   // the app changed it
         if (_lang === 'en') {
           var tr = _tr(orig);
           if (tr != null) {
@@ -217,13 +194,11 @@
 
     function _recorrer(root) {
       if (!root) return;
-      // Atributos: el root y sus descendientes elementos.
       if (root.nodeType === 1) {
         _traducirAttrs(root);
         var els = root.querySelectorAll('[placeholder],[title],[aria-label],[data-tip]');
         for (var i = 0; i < els.length; i++) _traducirAttrs(els[i]);
       }
-      // Texto: TreeWalker de nodos de texto.
       var base = root.nodeType === 1 ? root : root.parentElement;
       if (!base) { if (root.nodeType === 3) _traducirTexto(root); return; }
       var tw = document.createTreeWalker(base, NodeFilter.SHOW_TEXT, null);
@@ -302,12 +277,10 @@
         _pats = null; _cache.clear();
       },
     };
-    // El IIFE externo asigna root.JarvisI18n = factory(); acá solo retornamos
-    // (la factory no tiene `root` en su scope — referirlo tiraba ReferenceError).
     return api;
   }
 
-  // ── Export para Node (tests de la lógica pura) ─────────────────────────────
+  // ── For the Node tests ─────────────────────────────
   return {
     _pure: { idiomaInicial: idiomaInicial, traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, originalHeredado: originalHeredado, compilarPlantillas: compilarPlantillas },
     DICT: DICT,
