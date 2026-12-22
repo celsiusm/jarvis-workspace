@@ -31,6 +31,7 @@ import shutil
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Optional
@@ -40,11 +41,12 @@ from plotspace.core import agentes_pc as PC
 from plotspace.core import agentes_vista as VI
 from plotspace.core import agentes_x11 as X
 from plotspace.core.datadir import ruta_data
+from plotspace.core.idioma_ui import L
 
 ANCHO, ALTO = PC.ANCHO, PC.ALTO
 FONDO = 0x2B3036                 # the desk: a quiet slate, like Jarvis' own
-APT = 'sudo apt install xvfb openbox xterm'
-PIP = 'python -m pip install pillow'
+PAQUETES = ('xvfb', 'openbox', 'xterm')
+PIP = f'{sys.executable} -m pip install pillow'
 APPS = ('navegador', 'terminal', 'archivos')
 
 
@@ -57,7 +59,6 @@ def _hay_pillow() -> bool:
 
 def faltantes(which=shutil.which, pillow=_hay_pillow, plataforma: str = None) -> list:
     """What this machine lacks to have desktops ([] = ready)."""
-    import sys
     if (plataforma or sys.platform) != 'linux':
         return ['linux']
     return [b for b in ('Xvfb', 'openbox') if not which(b)] + ([] if pillow() else ['Pillow'])
@@ -286,7 +287,9 @@ class EscritorioAgente:
     def _iniciar(self):
         falta = faltantes()
         if falta:
-            raise RuntimeError(f'A esta máquina le falta {", ".join(falta)} para la computadora de los agentes: {APT}')
+            que, como = ', '.join(falta), I.comando_instalar(*PAQUETES)
+            raise RuntimeError(L(f'A esta máquina le falta {que} para la computadora de los agentes: {como}',
+                                 f'This machine lacks {que} for the agents\' computer: {como}'))
         self._detener()
         limpiar_restos(self.aid)
         os.makedirs(os.path.join(self.dir, 'fb'), mode=0o700)
@@ -315,10 +318,10 @@ class EscritorioAgente:
             if self.x:
                 break
             if self.xvfb.poll() is None:
-                raise RuntimeError('La computadora tardó demasiado en arrancar.')
+                raise RuntimeError(L('La computadora tardó demasiado en arrancar.', 'The computer took too long to start.'))
             self.n = X.display_libre(self.n + 1)    # someone took that number first
         if not self.x:
-            raise RuntimeError('No pude prender la computadora del agente.')
+            raise RuntimeError(L('No pude prender la computadora del agente.', "I couldn't turn on the agent's computer."))
         self.x.fondo(FONDO)
         self.wm = subprocess.Popen(['openbox', '--sm-disable', '--config-file', os.path.join(self.dir, 'rc.xml')],
                                    env=dict(self.env(), HOME=self.dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -404,7 +407,8 @@ class EscritorioAgente:
             await asyncio.to_thread(self._al_frente, 'navegador')
         elif app == 'terminal':
             if not shutil.which('xterm'):
-                raise RuntimeError(f'Falta una terminal en esta máquina: {APT}')
+                como = I.comando_instalar('xterm')
+                raise RuntimeError(L(f'Falta una terminal en esta máquina: {como}', f'This machine has no terminal program: {como}'))
             if not await asyncio.to_thread(self._al_frente, 'terminal'):
                 await asyncio.to_thread(self._abrir_programa, argv_terminal('Terminal', os.path.join(self.dir, 'bashrc')))
                 for _ in range(30):

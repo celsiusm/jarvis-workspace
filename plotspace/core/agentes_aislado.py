@@ -31,7 +31,16 @@ from plotspace.core.datadir import ruta_data
 
 MODOS = ('computadora', 'proyectos', 'maquina')
 MODO_NUEVOS = 'computadora'
-INSTALAR = 'sudo apt install bubblewrap socat'
+# Package names that are not the same everywhere (the rest are).
+_NOMBRES = {'dnf': {'xvfb': 'xorg-x11-server-Xvfb'}, 'pacman': {'xvfb': 'xorg-server-xvfb'}}
+
+
+def comando_instalar(*paquetes, which=shutil.which) -> str:
+    """The one command that installs these system packages on THIS distribution."""
+    for gestor, orden in (('apt', 'sudo apt install'), ('dnf', 'sudo dnf install'), ('pacman', 'sudo pacman -S')):
+        if which(gestor):
+            return ' '.join([orden] + [_NOMBRES.get(gestor, {}).get(p, p) for p in paquetes])
+    return ' '.join(['sudo apt install'] + list(paquetes))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # What a program needs from the system. Everything else (home folders, other disks,
 # /mnt with Windows' drives, sockets in /run) simply isn't there.
@@ -145,7 +154,7 @@ def estado_de(plataforma: str, which, probar) -> dict:
         return {'ok': True, 'faltan': [], 'instalar': None, 'motivo': ''}
     faltan = [n for n, b in (('bubblewrap', 'bwrap'), ('socat', 'socat')) if not which(b)]
     if faltan:
-        return {'ok': False, 'faltan': faltan, 'instalar': INSTALAR, 'motivo': ''}
+        return {'ok': False, 'faltan': faltan, 'instalar': comando_instalar('bubblewrap', 'socat', which=which), 'motivo': ''}
     motivo = probar()
     return {'ok': not motivo, 'faltan': [], 'instalar': None, 'motivo': motivo}
 

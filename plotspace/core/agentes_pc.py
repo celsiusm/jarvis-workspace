@@ -293,7 +293,8 @@ def args_ventana(idioma: str) -> list:
     return ['--no-sandbox', '--test-type', '--disable-gpu', '--disable-dev-shm-usage', '--start-maximized',
             f'--window-size={ANCHO},{ALTO}', '--window-position=0,0', f'--lang={idioma}', '--no-default-browser-check',
             '--hide-crash-restore-bubble', '--disable-session-crashed-bubble', '--force-device-scale-factor=1',
-            '--disable-blink-features=AutomationControlled']
+            '--disable-blink-features=AutomationControlled',
+            '--host-resolver-rules=MAP *.jarvis ~NOTFOUND']      # our own pages never ask the network for their name
 
 
 def matar_huerfanos(perfil: str) -> int:
@@ -330,6 +331,7 @@ class NavegadorAgente:
         self.caida = False                  # la pestaña se colgó o crasheó
         self.necesita: Optional[dict] = None  # {tipo: verificacion|login, motivo} de la página actual
         self._enganchadas: set = set()      # id() de las páginas con sus eventos ya puestos
+        self._elementos: dict = {}          # número → «botón «Enviar»», de la última lista
         self._escala = escala_ver(ANCHO)    # la de la última captura de navegador_ver (x, y del modelo)
         self._guardar_t: Optional[asyncio.TimerHandle] = None
         self._quien: dict = {'nombre': '', 'raices': []}
@@ -944,7 +946,19 @@ class NavegadorAgente:
             if self.dialogo:
                 return self.texto_dialogo()
             return f'{hecho} Ahora: {self._url()}. Mirá con navegador_ver.'
+        self._anotar(snap)
         return texto_estado(snap, hecho) + self._nota_necesidad()
+
+    def _anotar(self, snap: dict):
+        self._elementos = {e['ref']: f'«{e["nombre"]}»' if e.get('nombre') else e.get('rol') or ''
+                           for e in snap.get('elementos') or []}
+
+    def elemento(self, ref) -> str:
+        """Cómo se llama lo que el agente quiere tocar (para la tarjeta de permiso)."""
+        try:
+            return self._elementos.get(int(ref), '')
+        except (TypeError, ValueError):
+            return ''
 
     async def _captura_ver(self) -> tuple:
         """(jpeg base64, ancho, alto) de lo visible, achicado a ≤MAX_ANCHO_VER de ancho
@@ -981,6 +995,7 @@ class NavegadorAgente:
             self._on_caida(self.page)
             raise RuntimeError('La página no responde: la marqué como detenida (la próxima acción abre '
                                'una pestaña nueva) y le avisé a la persona.')
+        self._anotar(snap)
         self._marcar_necesidad(snap.get('url') or self._url(), snap.get('titulo') or '',
                                snap.get('texto') or '', bool(snap.get('password')))
         return img, (texto_snapshot(snap) + f'\n\nCaptura de {w}×{h}: las x, y de navegador_click son las de '

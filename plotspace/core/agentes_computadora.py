@@ -32,7 +32,6 @@ _DEFECTO = {'computadora': True, 'terminales': True}
 _cache: Optional[dict] = None
 
 INSTALAR_CHROMIUM = 'python -m playwright install chromium'
-APT_TMUX = 'sudo apt install tmux'
 
 RECIBOS_MAX_TURNOS = 20       # por agente: los más viejos se borran
 RECIBOS_MAX_ACCIONES = 80     # por turno
@@ -121,19 +120,20 @@ def estado_de(plataforma: str, which, chromium: Optional[str], pillow: bool, ais
     → {computadora: {modo: escritorio|navegador|no, faltan, instalar}, aislamiento: {ok, faltan,
        instalar, motivo}, terminales: {ok, instalar}, partes}"""
     from plotspace.core import agentes_escritorio as E
+    from plotspace.core.agentes_aislado import comando_instalar
     faltan = E.faltantes(which, lambda: pillow, plataforma)
     if not chromium:
         comp = {'modo': 'no', 'faltan': ['Chromium'], 'instalar': INSTALAR_CHROMIUM}
     elif not faltan:
         comp = {'modo': 'escritorio', 'faltan': [], 'instalar': None}
         if not which('xterm'):
-            comp.update(faltan=['xterm'], instalar='sudo apt install xterm')
+            comp.update(faltan=['xterm'], instalar=comando_instalar('xterm', which=which))
     elif faltan == ['linux']:
         comp = {'modo': 'navegador', 'faltan': [], 'instalar': None}      # macOS: no hay qué instalar
     else:
-        comp = {'modo': 'navegador', 'faltan': faltan, 'instalar': E.PIP if faltan == ['Pillow'] else E.APT}
+        comp = {'modo': 'navegador', 'faltan': faltan, 'instalar': E.PIP if faltan == ['Pillow'] else comando_instalar(*E.PAQUETES, which=which)}
     return {'computadora': comp, 'aislamiento': aislamiento,
-            'terminales': {'ok': bool(which('tmux')), 'instalar': None if which('tmux') else APT_TMUX},
+            'terminales': {'ok': bool(which('tmux')), 'instalar': None if which('tmux') else comando_instalar('tmux', which=which)},
             'partes': dict(activas)}
 
 

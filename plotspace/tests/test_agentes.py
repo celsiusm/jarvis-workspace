@@ -32,6 +32,11 @@ FAKE = textwrap.dedent('''\
         f.write(json.dumps({{'argv': sys.argv[1:], 'prompt': prompt, 'cwd': os.getcwd()}}) + '\\n')
     def out(d):
         print(json.dumps(d), flush=True)
+    if 'ses-vieja' in sys.argv:         # what the real CLI prints when the conversation is gone
+        print('No conversation found with session ID: ses-vieja')
+        out({{'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'session_id': 'ses-vieja',
+             'errors': ['No conversation found with session ID: ses-vieja']}})
+        sys.exit(1)
     out({{'type': 'system', 'subtype': 'init', 'session_id': 'ses-fake'}})
     if 'lento' in prompt:
         time.sleep(3)
@@ -198,6 +203,33 @@ def test_segundo_turno_retoma_la_sesion(entorno):
     asyncio.run(correr())
     ll = _llamadas(entorno['log'])
     assert len(ll) == 2 and ll[1]['argv'][ll[1]['argv'].index('--resume') + 1] == 'ses-fake'
+
+
+def test_lo_suyo_no_pregunta_y_lo_tuyo_si(entorno):
+    a = A.crear({'nombre': 'Ana'})
+    assert a['permisos']['comandos'] == 'permitir'
+    b = A.actualizar(a['id'], {'toca': 'maquina'})
+    assert (b['permisos']['comandos'], b['permisos']['archivos'], b['permisos']['web']) == ('preguntar', 'preguntar', 'permitir')
+    # Elegirlo a mano manda; y achicar lo que toca no cambia nada.
+    b = A.actualizar(a['id'], {'permisos': {**b['permisos'], 'comandos': 'permitir'}})
+    assert A.actualizar(a['id'], {'toca': 'computadora'})['permisos']['comandos'] == 'permitir'
+    assert A.crear({'nombre': 'Beto', 'toca': 'maquina'})['permisos']['comandos'] == 'preguntar'
+
+
+def test_una_conversacion_perdida_sigue_en_otra(entorno):
+    a = A.crear({'nombre': 'Memoriosa'})
+    A.guardar_mensaje(a['id'], 'yo', 'el proveedor es Kenia AA')
+    A.guardar_mensaje(a['id'], 'agente', 'Anotado.')
+    A._set(a['id'], sesion='ses-vieja')
+
+    async def correr():
+        await A.motor.enviar(a['id'], 'hola')
+        assert await _esperar(lambda: len(A.mensajes(a['id'])) == 4)
+    asyncio.run(correr())
+    ll = _llamadas(entorno['log'])
+    assert len(ll) == 2 and '--resume' in ll[0]['argv'] and '--resume' not in ll[1]['argv']
+    assert 'Kenia AA' in ll[1]['prompt'] and ll[1]['prompt'].rstrip().endswith('hola')
+    assert A.mensajes(a['id'])[-1]['estado'] == 'ok' and A.obtener(a['id'])['sesion'] == 'ses-fake'
 
 
 def test_cola_quitar_y_parar(entorno):

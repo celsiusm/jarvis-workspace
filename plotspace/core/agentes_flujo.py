@@ -198,10 +198,10 @@ def paso_de(nombre: str, entrada: dict) -> dict:
     if corta == 'olvidar':
         return {'tipo': 'memoria', 'titulo': 'Olvidó un recuerdo', 'detalle': ''}
     if corta.startswith('rutina_'):
-        titulos = {'rutina_crear': 'Creó una rutina', 'rutina_listar': 'Listó sus rutinas',
-                   'rutina_editar': 'Editó una rutina', 'rutina_borrar': 'Borró una rutina',
-                   'rutina_pausar': 'Pausó una rutina' if e.get('pausada') else 'Reanudó una rutina'}
-        return {'tipo': 'rutina', 'titulo': titulos.get(corta, 'Usó sus rutinas'),
+        titulos = {'rutina_crear': 'Creó una automatización', 'rutina_listar': 'Listó sus automatizaciones',
+                   'rutina_editar': 'Editó una automatización', 'rutina_borrar': 'Borró una automatización',
+                   'rutina_pausar': 'Pausó una automatización' if e.get('pausada') else 'Reanudó una automatización'}
+        return {'tipo': 'rutina', 'titulo': titulos.get(corta, 'Usó sus automatizaciones'),
                 'detalle': _corto(e.get('nombre') or e.get('id') or '')}
     if corta == 'correo_buscar':
         return {'tipo': 'correo', 'titulo': 'Leyó el correo', 'detalle': _corto(e.get('consulta'))}
@@ -284,7 +284,8 @@ def eventos(linea: str):
                 yield {'t': 'paso_fin', 'id': b.get('tool_use_id') or '',
                        'ok': not b.get('is_error'), 'resumen': _corto(texto, 400)}
     elif t == 'result':
-        yield {'t': 'fin', 'ok': not d.get('is_error'), 'texto': d.get('result') or '',
+        yield {'t': 'fin', 'ok': not d.get('is_error'),
+               'texto': d.get('result') or ' · '.join(str(x) for x in d.get('errors') or []),
                'sesion': d.get('session_id') or '', 'turnos': d.get('num_turns') or 0,
                'subtipo': d.get('subtype') or '', 'ms': d.get('duration_ms') or 0}
 

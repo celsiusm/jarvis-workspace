@@ -358,6 +358,16 @@ async def ws_pantalla(websocket: WebSocket, aid: int):
         bajada.cancel()
         await asyncio.wait({arranque}, timeout=20)
         await fuente.dejar_de_mirar(e)
+        if VI.de(aid)[1].quien == 'persona' and not VI.de(aid)[0].espectadores:
+            asyncio.create_task(_devolver_si_nadie(aid))
+
+
+async def _devolver_si_nadie(aid: int, espera: float = 20):
+    """Cerró la pestaña con el control tomado: el agente no se queda esperando. (Recargar
+    la página vuelve antes y lo conserva.)"""
+    await asyncio.sleep(espera)
+    if not VI.de(aid)[0].espectadores and VI.de(aid)[1].quien == 'persona':
+        await _control(aid, False)
 
 
 # ─── Puente MCP (lo llama el CLI del agente) ──────────────────────────────────
