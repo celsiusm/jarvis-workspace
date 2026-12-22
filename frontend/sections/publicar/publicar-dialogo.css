@@ -22,13 +22,13 @@
 .pbd-cuenta { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .pbd-arch { max-height: min(224px, calc(var(--jw-vh, 100vh) * .25)); overflow-y: auto; padding: var(--sp-1) 0; border-block: 1px solid var(--line); }
-.pbd-g, .pbd-f, .pbd-commit { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 var(--sp-2); border-radius: var(--radius-sm); }
+.pbd-g, .pbd-f, .pbd-commit { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--h-md); padding: 0 var(--sp-2); border-radius: var(--radius-xs); }
 .pbd-f { padding-left: 32px; cursor: default; }
 .pbd-f--solo { padding-left: var(--sp-2); }
 .pbd-f:hover { background: var(--hover); }
-.pbd-gn { display: flex; align-items: center; gap: var(--sp-1_5); flex: 1 1 auto; min-width: 0; height: 30px; padding: 0; border: 0; background: none; color: var(--muted); font: 400 var(--text-sm)/1 var(--font-ui); text-align: left; cursor: default; }
+.pbd-gn { display: flex; align-items: center; gap: var(--sp-1_5); flex: 1 1 auto; min-width: 0; height: var(--h-md); padding: 0; border: 0; background: none; color: var(--muted); font: 400 var(--text-base)/1 var(--font-ui); text-align: left; cursor: default; }
 .pbd-gn b { font-weight: 600; color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pbd-fn { display: flex; align-items: baseline; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--text); font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); }
+.pbd-fn { display: flex; align-items: baseline; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--text); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
 .pbd-fn > span { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .pbd-fn > small { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-sm); color: var(--muted); }
 .pbd-f em { flex: none; font: 400 var(--text-sm)/1 var(--font-ui); font-style: normal; color: var(--muted); }

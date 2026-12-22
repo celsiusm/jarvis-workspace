@@ -346,8 +346,8 @@ def _motivo(razon: str) -> str:
     return {
         'binario': L('No es un archivo de texto: no se puede editar acá.',
                      "It isn't a text file: it can't be edited here."),
-        'codificacion': L('Tiene partes que no son texto UTF-8: guardarlo desde acá las cambiaría.',
-                          "Parts of it are not UTF-8 text: saving it from here would change them."),
+        'codificacion': L('Solo se puede leer: tiene partes que no son texto, y guardarlo desde acá las rompería.',
+                          "It can only be read: parts of it aren't text, and saving it from here would break them."),
         'permiso': L('No tenés permiso para escribir este archivo.',
                      "You don't have permission to write this file."),
         'grande': L('Es demasiado grande para editarlo acá.', "It's too big to edit here."),
