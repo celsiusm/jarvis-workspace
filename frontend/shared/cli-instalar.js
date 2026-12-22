@@ -79,7 +79,8 @@
   // ── Navegador ──────────────────────────────────────────────────────────────
 
   const _t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
-  const _aviso = (m, tipo, ms) => { try { global.toast?.(m, tipo, ms); } catch (_) {} };
+  const _aviso = (m, tipo, ms, o) => { try { global.toast?.(m, tipo, ms, o); } catch (_) {} };
+  const _abrir = () => ({ accion: { texto: _t('Abrir'), alHacer: () => global.JarvisNuevoAgente?.() } });   // what you had written waits there
   let _proyectoId = () => null;
   const _enCurso = new Set();
   let _poll = null;
@@ -122,7 +123,7 @@
         for (const listo of recienInstalados(antes, d.clis, _enCurso)) {
           _enCurso.delete(listo);
           const cli = d.clis.find(c => c.id === listo);
-          _aviso(_t('{cli} quedó instalado: ya lo podés lanzar').replace('{cli}', (cli && cli.nombre) || listo), 'success', 7000);
+          _aviso(_t('{cli} quedó instalado: ya lo podés lanzar').replace('{cli}', (cli && cli.nombre) || listo), 'success', 12000, _abrir());
         }
       }
       if (!_enCurso.size || Date.now() - inicio > POLL_MAX_MS) {
@@ -169,7 +170,7 @@
     } catch (e) { r = { ok: false, salida: e.message }; }
     _enCurso.delete(cli.id);
     if (r && r.ok) {
-      _aviso(_t('{cli} quedó instalado: ya lo podés lanzar').replace('{cli}', cli.nombre), 'success', 7000);
+      _aviso(_t('{cli} quedó instalado: ya lo podés lanzar').replace('{cli}', cli.nombre), 'success', 12000, _abrir());
     } else {
       _aviso(_t('{cli} no se pudo instalar: {m}').replace('{cli}', cli.nombre).replace('{m}', (r && (r.salida || r.detail)) || ''), 'error', 9000);
     }

@@ -6,7 +6,8 @@
 //     lugar: 'agente.3',          the draft's key (kept in this browser); none = no draft
 //     placeholder, etiqueta,      etiqueta = its name for screen readers
 //     enviar: async ({ texto, adjuntos }) => {},   false or throw Error('motivo') → everything
-//                                 comes back to the box, with the reason under it
+//                                 comes back to the box, with the reason under it and, if that
+//                                 Error has `accion` { texto, alHacer }, a link next to it
 //     conservar: true,            the text stays until enviar() resolves (opening a terminal)
 //     frenar() {},                Stop: the button while it works and the box is empty, and Esc
 //     controles: [                the row under the text; without `valor` it isn't painted
@@ -27,9 +28,10 @@
 //   c.controles([…]) · c.control(id, { valor })
 //   c.estado({ trabajando, bloqueado, motivo })     bloqueado: it can't be sent now, and why
 //   c.nota(texto, { tono: 'err', accion: { texto, alHacer } })          one line under the box
-//   c.preguntar({ titulo, detalle, codigo, paso, varias, opciones: [{ valor, texto, detalle,
-//     pideTexto: 'placeholder' }], atras() {}, enlace: { texto, alHacer }, responder(valor, texto) {} })
+//   c.preguntar({ titulo, detalle, codigo, diff, paso, varias, opciones: [{ valor, texto, detalle,
+//     pideTexto: 'placeholder', vacioOk }], atras() {}, enlace: { texto, alHacer }, responder(valor, texto) {} })
 //                                 the question takes the place of the text; null → it comes back
+//                                 (diff: `codigo` is made of + and − lines)
 //   c.destruir()
 //   JarvisComposer.archivos(() => projectId, { arroba })   ready-made `menciones`
 //   JarvisComposer.subir(() => terminalId)                 ready-made `adjuntar` → { ruta }
@@ -155,7 +157,7 @@
     }
     function _pintarNota() {
       const n = nota || (est.bloqueado && est.motivo ? { texto: est.motivo } : null)
-        || (_accion() === 'encolar' ? { texto: t('Se envía cuando termine') } : null);
+        || (!q && _accion() === 'encolar' ? { texto: t('Se envía cuando termine') } : null);
       const clave = n ? `${n.tono || ''}|${n.texto}|${n.accion?.texto || ''}` : '';
       if (notaEl.dataset.clave === clave) return;
       notaEl.dataset.clave = clave;
@@ -194,9 +196,9 @@
         return op.enviar?.({ texto, adjuntos: llevo.map((x) => ({ nombre: x.nombre, tipo: x.tipo, ...x.datos })) });
       });
       _cadena = turno.catch(() => {});
-      let motivo = null;
+      let motivo = null, accion = null;
       try { if ((await turno) === false) motivo = ''; }
-      catch (e) { motivo = e?.message || t('No se pudo enviar'); }
+      catch (e) { motivo = e?.message || t('No se pudo enviar'); accion = e?.accion; }
       ocupado--;
       if (!vivo) { if (motivo === null && op.conservar && op.lugar) _guardar(op.lugar, { texto: '' }); return; }
       if (motivo === null) {
@@ -210,7 +212,7 @@
           poner(ahora.trim() ? `${escrito.replace(/\s+$/, '')}\n\n${ahora}` : escrito);
           _pintarAdj();
         }
-        if (motivo) nota = { texto: motivo, tono: 'err', deEnvio: true };
+        if (motivo) nota = { texto: motivo, tono: 'err', deEnvio: true, accion };
       }
       _pintarBoton(); _pintarNota(); _guardarYa();
     }
@@ -429,7 +431,7 @@
       preg.innerHTML = `
         <div class="cmp-q-cab"><b>${esc(q.titulo || '')}</b>${q.paso ? `<span class="cmp-q-paso">${esc(q.paso)}</span>` : ''}</div>
         ${q.detalle ? `<p class="cmp-q-det">${esc(q.detalle)}</p>` : ''}
-        ${q.codigo ? `<pre class="cmp-q-cod" tabindex="0">${esc(q.codigo)}</pre>` : ''}
+        ${q.codigo ? `<pre class="cmp-q-cod" tabindex="0">${q.diff ? _diff(q.codigo) : esc(q.codigo)}</pre>` : ''}
         <div class="cmp-q-ops">${(q.opciones || []).map((o, i) => `
           <button type="button" class="cmp-q-op" data-i="${i}" ${q.varias && !o.pideTexto ? 'role="checkbox" aria-checked="false"' : ''}>
             ${q.varias ? `<span class="${o.pideTexto ? 'cmp-q-hueco' : 'cmp-q-chk'}" aria-hidden="true"></span>` : (i < 9 ? `<span class="kbd" aria-hidden="true">${i + 1}</span>` : '')}
@@ -444,6 +446,7 @@
       _pintarNota();
       if (tenia) _focoPregunta();
     }
+    const _diff = (s) => s.split('\n').map((l) => `<span class="${l[0] === '+' ? 'mas' : 'menos'}">${esc(l)}</span>`).join('');
     const _ops = () => [...preg.querySelectorAll('.cmp-q-op')];
     const _focoPregunta = () => (_ops()[P.opcionInicial(q?.opciones)] || preg).focus({ preventScroll: true });
     function _responder(valor, texto) {
@@ -474,7 +477,7 @@
     function _listo() {
       const libre = q.escribe != null ? preg.querySelector('.cmp-q-libre textarea').value.trim() : '';
       if (q.varias) { if (q.marcadas.size || libre) _responder([...q.marcadas].map((i) => q.opciones[i].valor), libre); return; }
-      if (q.escribe != null && libre) _responder(q.opciones[q.escribe].valor, libre);
+      if (q.escribe != null && (libre || q.opciones[q.escribe].vacioOk)) _responder(q.opciones[q.escribe].valor, libre);
     }
     preg.addEventListener('click', (e) => {
       if (!q || performance.now() < q.desde - 550) return;

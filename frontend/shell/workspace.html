@@ -60,6 +60,8 @@
       "/static/sections/editor/editor.js", "/static/sections/files/files-pure.js", "/static/sections/files/subir.js", "/static/sections/files/files.js"],
     "navegador": ["/static/sections/browser/browser.css", "/static/sections/browser/browser.js"],
     "composer": ["/static/sections/composer/composer.css", "/static/sections/composer/composer-pure.js", "/static/sections/composer/composer.js"],
+    "conversacion": ["@composer", "/static/sections/composer/conversacion.css", "/static/sections/composer/conversacion-pure.js",
+      "/static/sections/composer/conversacion.js"],
     "nueva": ["@composer", "/static/sections/terminals/quick-picker.css", "/static/sections/terminals/quick-picker.js", "/static/sections/terminals/arranque.js"],
     "proyecto": ["/static/sections/proyecto-nuevo/proyecto-nuevo.css", "/static/sections/proyecto-nuevo/proyecto-nuevo.js"],
     "paleta": ["/static/sections/settings/secciones.js", "/static/shell/paleta.js"],
@@ -89,6 +91,9 @@
         fijo: { getUrl: () => null, refrescarSiExiste: no, activarSiExiste: no } });
       puente('QuickPicker', 'nueva', { carga: ['abrir', 'avisoTarea', 'nombreInicial'], recuerda: ['init'], teclas: ['abrir'] });
       puente('JarvisArranque', 'nueva', { carga: ['pintar'] });
+      // Whether a CLI's conversation can be shown is asked before opening one.
+      puente('JarvisConversacion', 'conversacion', { carga: ['montar'],
+        fijo: { soporte: (tipo) => (tipo === 'claude' || tipo === 'codex' ? 'completo' : tipo && tipo !== 'manual' ? 'pie' : null) } });
       puente('JarvisProyectoNuevo', 'proyecto', { carga: ['abrir'] });
       puente('JarvisPaleta', 'paleta', { carga: ['abrir'], teclas: ['abrir'], fijo: { abierta: no, cerrar: nada } });
       puente('JarvisSettings', 'ajustes', { carga: ['open'], recuerda: ['init', 'onProjectChanged'],

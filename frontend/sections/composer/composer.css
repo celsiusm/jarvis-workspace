@@ -79,6 +79,9 @@ button.cmp-ad-t:hover { text-decoration: underline; text-underline-offset: 3px; 
 .cmp-q-det { margin: var(--sp-0_5) 0 0; padding: 0 var(--sp-2); color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); overflow-wrap: anywhere; }
 .cmp-q-cod { max-height: 132px; margin: var(--sp-2) var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-radius: var(--radius-sm); background: var(--hover); color: var(--text);
   font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
+.cmp-q-cod > span { display: block; margin: 0 calc(var(--sp-3) * -1); padding: 0 var(--sp-3); }
+.cmp-q-cod > .mas { background: var(--ok-bg); }
+.cmp-q-cod > .menos { background: var(--err-bg); }
 .cmp-q-ops { display: flex; flex-direction: column; margin-top: var(--sp-2); }
 .cmp-q-op { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--h-md); padding: 5px var(--sp-2); border: 0; border-radius: var(--radius-xs); outline: none;
   background: none; color: var(--text); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left; cursor: default; }
