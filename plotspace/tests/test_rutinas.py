@@ -52,7 +52,10 @@ FAKE = textwrap.dedent('''\
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from plotspace.core import actividad, datadir, idioma_ui
+    from plotspace.core import actividad, agentes_aislado, datadir, idioma_ui
+    # Without bubblewrap every command asks (test_agentes_aislado covers that): whether
+    # the machine running the tests has it must not decide what these wait for.
+    monkeypatch.setattr(agentes_aislado, 'disponible', lambda: True)
     fake = tmp_path / 'claude-fake'
     fake.write_text(FAKE.format(py=sys.executable))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
