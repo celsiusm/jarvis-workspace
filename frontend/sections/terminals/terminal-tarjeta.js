@@ -278,8 +278,13 @@
   /** `ancla`: a button, or {x, y}. */
   function menu(ancla, id, teclado) {
     root.ui.menu(ancla, [{ group: nombre(id) }, ...acciones(id)], { lado: 'bottom', alinear: ancla.getBoundingClientRect ? 'end' : 'start', teclado,
-      // A menu opened with the mouse gives the keyboard back to the terminal, not to its button.
-      onClose: () => { if (!teclado) setTimeout(() => { if (document.activeElement === ancla) { ancla.blur(); enfocar(); } }, 0); } });
+      // A menu opened with the mouse gives the keyboard to the terminal it was for: not to its
+      // button, nor to the one that had it before.
+      onClose: () => { if (!teclado) setTimeout(() => {
+        const a = document.activeElement, otra = a?.closest?.('.terminal-card');
+        if (a === ancla) a.blur(); else if (!otra || otra.id === `terminal-card-${_activa}`) return;
+        enfocar();
+      }, 0); } });
   }
 
   // ── Coming and going ─────────────────────────────────────────────
