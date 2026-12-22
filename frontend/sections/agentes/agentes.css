@@ -24,6 +24,7 @@
 .agv[data-vista="pc"] .agv-cuerpo { grid-template: "pc" minmax(0, 1fr) "tr" minmax(72px, 22%) "pie" auto / minmax(0, 1fr); }
 .agv[data-vista="pc"] .agv-tr { border-top: 1px solid var(--line); }
 .agv[data-vista="pc"] .cnv-col { min-height: 0; padding: var(--sp-3) var(--sp-4); }
+.agv[data-vista="pc"] .agv-linea--wait { display: none; }        /* its own bar says it, with the same button */
 /* While it asks something, the room is for its screen and the question. */
 @container (max-width: 999.9px) {
   .agv[data-vista="pc"][data-pide] .agv-tr { display: none; }
