@@ -224,6 +224,7 @@
       crecer(ta);
       _pintar();
       ta.focus();
+      if (tarea) ta.setSelectionRange(0, 0);      // it comes with context: what you want goes first
       _I()?.refrescar?.();        // someone may have installed one by hand: «clis-estado» repaints
     }
     function cerrar() {

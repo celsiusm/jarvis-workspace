@@ -12,6 +12,9 @@ plotspace/
 │                 # process — NEVER load ML models in-proc: the GIL freezes the loop)
 │   ├── orq_contexto.py # what the orchestrator sees each turn (terminals + pane, git, guide, events…);
 │   │                # es_libre() = the ONE definition of a free terminal (needs st['pantalla'] None)
+│   ├── servicios.py # «Servicios»: the project's commands run as background terminals (`segundo_plano`, none of
+│   │                # the 12 slots); state = the pane + exit code in <data>/servicios/<id>.fin + dev_detect's ports.
+│   │                # What can be run: servicios_detectar.py (reads manifests only, never runs anything)
 │   ├── bandeja.py   # PURE: the question on a pane (extraer_pregunta), pantalla_bloqueante (is the CLI
 │   │                # NOT at its input prompt? unnumbered menus, first-run screens, «Press Enter»), plan_respuesta
 │   ├── protocolo_proyecto.py # the ONE generated block in each project's CLAUDE.md/AGENTS.md
