@@ -95,14 +95,14 @@
     if (!ok) return;
     b.setAttribute('aria-busy', 'true');
     try {
-      const d = await api(`/pr/${pr.numero}/mezclar`, { sha: pr.sha });
+      const pid = J.pid(), d = await api(`/pr/${pr.numero}/mezclar`, { sha: pr.sha }, pid);
       if (d.ok) {
-        J.poner(d.estado);
+        J.poner(d.estado, pid);
         if (d.traidos == null) global.toast(T('PR {n} mezclado. Para traerlo, primero guardá lo que tenés a medias.', { n: pr.numero }), 'success', 9000);
         else global.toast(T('PR {n} mezclado: ya lo tenés acá', { n: pr.numero }), 'success');
       } else {
         global.JarvisPublicarDialogo?.traba?.(d.error, T('No se mezcló'));
-        J.verPr(pr.numero);
+        if (pid === J.pid()) J.verPr(pr.numero);
       }
     } catch (e) { global.toast(String(e.message || e), 'error'); }
     b.removeAttribute('aria-busy');

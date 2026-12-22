@@ -253,7 +253,7 @@
     init, estado: () => _estado, pid: () => _pid, refrescar, abrir, traer, conectar, verPr, opciones,
     onProjectChanged: _proyecto,
     alCambiar(cb) { _oyentes.add(cb); return () => _oyentes.delete(cb); },
-    poner: (e) => _poner(e, _pid), pintar: () => _pintar(),
+    poner: (e, pid = _pid) => _poner(e, pid), pintar: () => _pintar(),
     _u: { api, esc, T, Th, ico, luz, textoResumen, decir, esQa },
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

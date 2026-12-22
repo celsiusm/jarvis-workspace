@@ -56,6 +56,12 @@
     return d;
   }
 
+  /** What a notice offers is about its own project: goes back there if another is on screen. */
+  async function _en(pid, hacer) {
+    if (String(pid) !== String(J.pid())) await global.JarvisIrAProyecto?.(pid);
+    if (String(pid) === String(J.pid())) hacer();
+  }
+
   /** At the left of the foot: what else can be done with GitHub, by its name. */
   function _masDeGitHub(d, subirAca) {
     const xs = J.opciones();
@@ -101,7 +107,7 @@
       J.poner(r.estado);
       d.cerrar();
       global.toast(r.archivos === 1 ? T('Quedó guardado 1 archivo') : T('Quedaron guardados {n} archivos', { n: r.archivos }), 'success', 9000,
-        { accion: { texto: T('Subir a GitHub'), alHacer: () => abrir({ destino: 'subir' }) } });
+        { accion: { texto: T('Subir a GitHub'), alHacer: () => _en(d.pid, () => abrir({ destino: 'subir' })) } });
     } }]);
   }
 
@@ -404,7 +410,7 @@
       const url = x.url || x.abrir;
       global.toast(x.titulo, 'success', url ? 9000 : 5000, url ? { accion: { texto: T('Ver en GitHub'), alHacer: () => global.open(url, '_blank', 'noopener') } } : {});
     } else if (d.cerrado) {
-      global.toast(t.error.texto, 'error', 10000, { accion: { texto: T('Ver'), alHacer: () => abrir({ fallo: t.id }) } });
+      global.toast(t.error.texto, 'error', 10000, { accion: { texto: T('Ver'), alHacer: () => _en(d.pid, () => abrir({ fallo: t.id })) } });
     } else _fallo(d, t);
   }
 
@@ -521,7 +527,7 @@
         const r = await api('/version', { version: val, notas: notas.value }).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
         b.removeAttribute('aria-busy');
         if (r.ok) _seguir(d, r.trabajo);
-        else if (r.error.accion === 'traer') { d.cerrar(); global.toast(decir(r.error), 'warning', 9000, { accion: { texto: T('Traer'), alHacer: () => J.traer() } }); }
+        else if (r.error.accion === 'traer') { d.cerrar(); global.toast(decir(r.error), 'warning', 9000, { accion: { texto: T('Traer'), alHacer: () => _en(d.pid, () => J.traer()) } }); }
         else if (r.error.codigo === 'identidad' && !d.nodo.querySelector('.pbd-id')) { d.cuerpo.insertAdjacentHTML('beforeend', _identidadHtml()); _primeroIdentidad(d, b); }
         else _aviso(d, r.error);
       } }]);

@@ -515,25 +515,34 @@
     }
   }
 
+  /** An «undo» of the text of a file, also when its tab was closed or another project is on
+   *  screen by then: it opens it again first. */
+  async function _reponer(pid, path, texto) {
+    if (pid !== _pid) await global.JarvisIrAProyecto?.(pid);
+    if (pid !== _pid) return null;
+    abrir(path);
+    for (let i = 0; i < 50 && doc(path)?.estado !== 'listo'; i++) await new Promise((r) => setTimeout(r, 100));
+    const d = doc(path);
+    if (!d?.ta || pid !== _pid) return null;
+    _escribir(d.ta, 0, d.ta.value.length, texto);
+    d.repintar();
+    _alEscribir(d);
+    return d;
+  }
   async function _quedarmeConLoMio(d) {
-    const c = d.choque;
+    const c = d.choque, pid = _pid;
     if (!c || !(await guardar(d, c.tipo === 'borrado' ? { crear: true } : { version: c.actual.version })) || c.tipo === 'borrado') return;
-    global.toast?.(T('Quedó lo tuyo'), 'success', 10000, { accion: { texto: T('Volver a lo del disco'), alHacer: () => {
-      if (!_docs.includes(d)) return;
-      _escribir(d.ta, 0, d.ta.value.length, c.actual.content);
-      guardar(d);
+    global.toast?.(T('Quedó lo tuyo'), 'success', 10000, { accion: { texto: T('Volver a lo del disco'), alHacer: async () => {
+      const x = await _reponer(pid, d.path, c.actual.content);
+      if (x) guardar(x);
     } } });
   }
   function _traerDelDisco(d) {
-    const mio = d.ta.value, x = d.choque?.actual;
+    const mio = d.ta.value, x = d.choque?.actual, pid = _pid;
     if (!x || x.binary) return;
     _reemplazar(d, x);
     _pintarAviso(); _pintarGuardar();
-    global.toast?.(T('Quedó lo que había en el disco'), 'success', 10000, { accion: { texto: T('Recuperar lo mío'), alHacer: () => {
-      if (!_docs.includes(d)) return;
-      _escribir(d.ta, 0, d.ta.value.length, mio);
-      d.repintar(); _alEscribir(d);
-    } } });
+    global.toast?.(T('Quedó lo que había en el disco'), 'success', 10000, { accion: { texto: T('Recuperar lo mío'), alHacer: () => _reponer(pid, d.path, mio) } });
   }
   async function _verDiferencias(d) {
     const x = d.choque?.actual;

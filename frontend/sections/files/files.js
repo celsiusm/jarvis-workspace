@@ -31,8 +31,8 @@
   };
   const $ = (s) => _el.querySelector(s);
 
-  async function _pedir(ruta, cuerpo, metodo) {
-    const r = await fetch(`/api/projects/${encodeURIComponent(_pid)}/files${ruta}`, { method: metodo || (cuerpo ? 'POST' : 'GET'),
+  async function _pedir(ruta, cuerpo, metodo, pid = _pid) {
+    const r = await fetch(`/api/projects/${encodeURIComponent(pid)}/files${ruta}`, { method: metodo || (cuerpo ? 'POST' : 'GET'),
       ...(cuerpo ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) } : {}) });
     const d = await r.json().catch(() => null);
     if (!r.ok || !d) throw new Error(typeof d?.detail === 'string' ? d.detail : `HTTP ${r.status}`);
@@ -175,7 +175,7 @@
   const _mio = (path) => !_arbol?.protegido || (_arbol.creados || []).includes(path);
 
   function _menuNuevo(ancla, teclado) {
-    const dir = _aca(), subir = (tipo) => () => global.JarvisSubir.elegir(tipo, _pid, dir).then(_llegaron);
+    const dir = _aca(), pid = _pid, subir = (tipo) => () => global.JarvisSubir.elegir(tipo, pid, dir).then((ps) => _llegaron(ps, pid));
     global.ui.menu(ancla, [
       ...(dir ? [{ group: T('En {c}', { c: dir }) }] : []),
       { label: T('Archivo'), icon: 'file', onSelect: () => _nuevo('archivo', dir) },
@@ -195,12 +195,14 @@
       ...(!dir && _git.files?.[path] ? [{ label: T('Ver cambios'), icon: 'git-branch', onSelect: () => { global.JarvisDock?.open?.('review'); global.JarvisReview?.verArchivo?.(path); } }, '-'] : []),
       ...(_mio(path) ? [{ label: T('Renombrar'), icon: 'edit', kbd: 'F2', onSelect: () => _renombrar(path) }, { label: T('Mover a…'), icon: 'folder', onSelect: () => _moverA(path) }] : []),
       { label: T('Copiar la ruta'), icon: 'copy', onSelect: () => navigator.clipboard.writeText(path).then(() => global.toast?.(T('Ruta copiada'), 'success'), () => global.toast?.(path, 'info')) },
-      ...(/\.zip$/i.test(path) && !dir ? [{ label: T('Extraer acá'), icon: 'archive', onSelect: () => _pedir('/extract-zip', { path }).then((d) => _llegaron(d.subidos), _mal) }] : []),
+      ...(/\.zip$/i.test(path) && !dir ? [{ label: T('Extraer acá'), icon: 'archive', onSelect: () => { const pid = _pid; _pedir('/extract-zip', { path }).then((d) => _llegaron(d.subidos, pid), _mal); } }] : []),
       ...(_mio(path) ? ['-', { label: T('Eliminar'), icon: 'trash', danger: true, onSelect: () => _eliminar(path) }] : []),
     ]);
   }
-  function _llegaron(paths) {
-    if (!paths?.length) return;
+  // The person may be in another project by the time an answer comes: what it says is about
+  // the one it was asked for (`pid`).
+  function _llegaron(paths, pid) {
+    if (!paths?.length || pid !== _pid) return;
     P.ancestros(paths[0]).forEach((c) => abiertas().add(c));
     _sel = paths[0];
     refrescar();
@@ -252,20 +254,24 @@
     });
   }
   async function _crear(que, path) {
+    const pid = _pid;
     try {
       if (que === 'carpeta') await _pedir('/mkdir', { path }); else await _pedir('/save', { path, content: '', crear: true });
     } catch (e) { _mal(e); return false; }
+    if (pid !== _pid) return true;
     P.ancestros(path).forEach((c) => abiertas().add(c));
     _sel = path;
     _edita = null;
     await refrescar();
-    if (que !== 'carpeta') global.JarvisAbrirArchivo(path);
+    if (que !== 'carpeta' && pid === _pid) global.JarvisAbrirArchivo(path);
     return true;
   }
   async function _mover(de, a) {
     if (de === a) return true;
+    const pid = _pid;
     let d;
     try { d = await _pedir('/mover', { de, a }); } catch (e) { _mal(e); return false; }
+    if (pid !== _pid) return true;
     const ab = abiertas(), tras = global.JarvisEditorPure.trasMover;
     for (const c of [...ab]) { const n = tras(c, de, d.path); if (n != null) { ab.delete(c); ab.add(n); } }
     P.ancestros(d.path).forEach((c) => ab.add(c));
@@ -290,16 +296,18 @@
       } });
   }
   async function _eliminar(path) {
+    const pid = _pid, n = P.nombreDe(path);
     if (!_mio(path) || (await global.JarvisEditor?.antesDeBorrar?.(path)) === false) return;
-    const pid = _pid;
     let d;
-    try { d = await _pedir(`?path=${encodeURIComponent(path)}`, null, 'DELETE'); } catch (e) { _mal(e); return; }
-    global.JarvisEditor?.alBorrar?.(path);
-    if (_sel === path) _sel = P.carpetaDe(path);
-    refrescar();
-    global.toast?.(T('Eliminaste «{n}»', { n: P.nombreDe(path) }), 'info', 12000, { accion: { texto: T('Deshacer'), alHacer: async () => {
-      if (pid !== _pid) return;
-      try { await _pedir('/restaurar', { id: d.deshacer }); _sel = path; refrescar(); } catch (e) { _mal(e); }
+    try { d = await _pedir(`?path=${encodeURIComponent(path)}`, null, 'DELETE', pid); } catch (e) { _mal(e); return; }
+    if (pid === _pid) {
+      global.JarvisEditor?.alBorrar?.(path);
+      if (_sel === path) _sel = P.carpetaDe(path);
+      refrescar();
+    }
+    global.toast?.(T('Eliminaste «{n}»', { n }), 'info', 12000, { accion: { texto: T('Deshacer'), alHacer: async () => {
+      try { await _pedir('/restaurar', { id: d.deshacer }, 'POST', pid); } catch (e) { _mal(e); return; }
+      if (pid === _pid) { _sel = path; refrescar(); } else global.toast?.(T('«{n}» volvió a su lugar', { n }), 'success');
     } } });
   }
 
@@ -335,7 +343,7 @@
       e.preventDefault(); e.stopPropagation();
       const dir = destino(e);
       marcar(null);
-      if (deAfuera(e)) global.JarvisSubir.soltar(e.dataTransfer, _pid, dir).then(_llegaron);
+      if (deAfuera(e)) { const pid = _pid; global.JarvisSubir.soltar(e.dataTransfer, pid, dir).then((ps) => _llegaron(ps, pid)); }
       else _mover(que, P.unir(dir, P.nombreDe(que)));
       que = null;
     });

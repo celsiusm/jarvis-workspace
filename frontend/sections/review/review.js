@@ -25,12 +25,12 @@
   const _pane = () => document.getElementById('jw-pane-review');
   const $ = (s) => _pane()?.querySelector(s) || null;
   const _visible = () => { const p = _pane(); return !!p && !p.hidden && !document.getElementById('jw-dock')?.hidden; };
-  const kNotas = () => `jarvis.cambios.notas.${_pid}`;
-  const _leerNotas = () => { try { return JSON.parse(localStorage.getItem(kNotas())) || []; } catch (_) { return []; } };
-  const _guardarNotas = () => { try { if (_notas.length) localStorage.setItem(kNotas(), JSON.stringify(_notas)); else localStorage.removeItem(kNotas()); } catch (_) {} };
+  const kNotas = (pid) => `jarvis.cambios.notas.${pid}`;
+  const _leerNotas = (pid) => { try { return JSON.parse(localStorage.getItem(kNotas(pid))) || []; } catch (_) { return []; } };
+  const _guardarNotas = (pid = _pid, xs = _notas) => { try { if (xs.length) localStorage.setItem(kNotas(pid), JSON.stringify(xs)); else localStorage.removeItem(kNotas(pid)); } catch (_) {} };
 
-  async function _json(ruta, cuerpo) {
-    const r = await fetch(`/api/projects/${encodeURIComponent(_pid)}/review${ruta}`, cuerpo === undefined ? {} : {
+  async function _json(ruta, cuerpo, pid = _pid) {
+    const r = await fetch(`/api/projects/${encodeURIComponent(pid)}/review${ruta}`, cuerpo === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
     const d = await r.json().catch(() => null);
     if (!r.ok || !d) throw new Error((d && typeof d.detail === 'string' && d.detail) || `HTTP ${r.status}`);
@@ -248,12 +248,18 @@
     _pintar();
     _secs.get(path)?.firstChild.focus({ preventScroll: true });
   }
-  function _sacarNotas(xs) {
-    const ids = new Set(xs.map((x) => x.id)), paths = new Set(xs.map((x) => x.path));
-    _notas = _notas.filter((x) => !ids.has(x.id));
+  /** Changes the comments of a project, which may not be the one on screen any more: an
+   *  «Deshacer» or an answer can come after going to another. */
+  function _cambiarNotas(pid, xs, cambio) {
+    if (pid !== _pid) { _guardarNotas(pid, cambio(_leerNotas(pid))); return; }
+    _notas = cambio(_notas);
     _guardarNotas();
-    paths.forEach(_pintarDiff);
+    new Set(xs.map((x) => x.path)).forEach(_pintarDiff);
     _pintar();
+  }
+  function _sacarNotas(xs, pid = _pid) {
+    const ids = new Set(xs.map((x) => x.id));
+    _cambiarNotas(pid, xs, (todas) => todas.filter((x) => !ids.has(x.id)));
   }
 
   function _destinos() {
@@ -283,13 +289,14 @@
         + (_notas.length > 1 ? `<button type="button" class="btn btn--ghost btn--sm" data-todas>${esc(T('Borrar todos'))}</button>` : '');
     };
     pintar();
+    const pid = _pid;
     const pop = global.ui.popover(ancla, caja, { lado: 'top', alinear: 'start', pad: true });
     caja.addEventListener('click', (ev) => {
       const b = ev.target.closest('button');
       if (!b) return;
       const fuera = 'todas' in b.dataset ? _notas.slice() : _notas.filter((x) => x.id === b.closest('.rv-nota').dataset.nota);
       _sacarNotas(fuera);
-      global.toast(fuera.length === 1 ? T('Comentario borrado') : T('Comentarios borrados'), 'info', null, { accion: { texto: T('Deshacer'), alHacer: () => { _notas.push(...fuera); _guardarNotas(); new Set(fuera.map((x) => x.path)).forEach(_pintarDiff); _pintar(); } } });
+      global.toast(fuera.length === 1 ? T('Comentario borrado') : T('Comentarios borrados'), 'info', null, { accion: { texto: T('Deshacer'), alHacer: () => _cambiarNotas(pid, fuera, (todas) => [...todas, ...fuera]) } });
       if (_notas.length) pintar(); else pop.close();
     });
   }
@@ -300,18 +307,19 @@
     const x = _destinos();
     if ('mandar' in b.dataset && x.completo) {
       b.setAttribute('aria-busy', 'true');
-      for (const t of x.autores) await _mandar(t, x.porAutor.get(t));
+      const pid = _pid;
+      for (const t of x.autores) await _mandar(t, x.porAutor.get(t), pid);
       b.removeAttribute('aria-busy');
       return;
     }
     global.JarvisPublicarPr.elegirAgente(b, (d) => _mandar(d.terminal_id, _notas.slice()), { nuevo: false, sugerido: x.autores[0] });
   }
-  async function _mandar(tid, notas) {
+  async function _mandar(tid, notas, pid = _pid) {
     notas = notas.slice().sort((a, b) => a.path.localeCompare(b.path) || a.linea - b.linea);
     try {
-      const d = await _json('/comentar', { terminal_id: tid, comentarios: notas });
+      const d = await _json('/comentar', { terminal_id: tid, comentarios: notas }, pid);
       if (!d.ok) { global.toast(`${d.motivo}. ${T('Los comentarios siguen acá.')}`, 'warning', 9000); return; }
-      _sacarNotas(notas);
+      _sacarNotas(notas, pid);
       global.toast(notas.length === 1 ? T('Le mandé 1 comentario a {n}', { n: d.terminal }) : T('Le mandé {c} comentarios a {n}', { c: notas.length, n: d.terminal }), 'success');
     } catch (e) { _mal(e); }
   }
@@ -379,6 +387,7 @@
     const b = ev.target.closest('button'), d = _data?.descarte;
     if (!b || !d) return;
     b.setAttribute('aria-busy', 'true');
+    const pid = _pid;
     try {
       if ('olvidar' in b.dataset) await _json('/olvidar', { id: d.id });
       else {
@@ -387,7 +396,7 @@
           const n = r.pisaria.length;
           if (!(await global.confirmar(T('Quedaría como cuando lo descartaste. Lo que hay ahora se guarda en una copia.'),
             { titulo: n === 1 ? T('{f} cambió después', { f: R.partirRuta(r.pisaria[0]).archivo }) : T('{n} archivos cambiaron después', { n }), confirmText: T('Deshacer igual'), cancelText: T('Cancelar') }))) return;
-          r = await _json('/deshacer', { id: d.id, igual: true });
+          r = await _json('/deshacer', { id: d.id, igual: true }, pid);
         }
         if (!r.ok) throw new Error(r.error);
       }
@@ -412,7 +421,7 @@
     _data = null; _huella = null; _editor = null; _cargando = null;
     _abiertos.clear(); _diffs.clear(); _vistos.clear(); _secs.clear();
     _plegados.clear(); _plegados.add('gen');
-    _notas = _leerNotas();
+    _notas = _leerNotas(_pid);
     const l = $('.rv-l');
     if (l) { l.innerHTML = ''; $('.rv-desc').hidden = true; _pintarEnvio(); }
     if (_visible()) mostrarEnPane();
