@@ -1,31 +1,24 @@
 # plotspace/core/codex_watch.py
-"""Poller que tailea los rollouts de Codex → provenance del enjambre.
+"""Follows what the Codex of each terminal writes, so its edits count like anyone's (ownership, collisions, LIVE.md).
 
-Codex edita con `apply_patch`, FUERA del gate de los hooks PostToolUse (que solo
-cubren la herramienta shell), y `notify` es por-turno sin rutas: no hay hook útil
-como el de Claude (hooks_cli) o el plugin de opencode (cli_adapters). PERO Codex
-escribe cada edición en el rollout JSONL de la sesión — append-only — como un
-evento `patch_apply_end` con ruta absoluta + unified_diff. Este poller lo TAILEA
-y manda cada edición por el MISMO `swarm_op` que usan Claude y opencode → así un
-agente Codex deja de ser fantasma (propiedad, colisiones, territorio, LIVE.md y
-la animación del Swarm funcionan igual que para un Claude).
+Codex edits with `apply_patch`, which no hook reports, but it writes every edit in the rollout of its session (see
+codex_rollout.py). This poller reads the new lines and sends each edit through the same `swarm_op` as the other CLIs.
 
-CORRELACIÓN rollout↔terminal (el desafío): Codex no deja fijar el session-id al
-arrancar, y varios Codex pueden compartir CODEX_HOME (por cuenta) y hasta cwd. Se
-empareja por cwd (el SessionMeta trae el cwd del proyecto) + cercanía temporal
-(el rollout arranca ~cuando se creó la terminal), one-to-one. Cuando dos Codex
-del MISMO proyecto son ambiguos, gana el más cercano en el tiempo — best-effort,
-pero infinitamente mejor que la invisibilidad total de antes.
+WHICH ROLLOUT IS WHOSE. A Codex process keeps its rollout open while it lives, so the process tree of the pane says it
+exactly, and that session id is saved: after a reboot the terminal comes back with ITS conversation. Where that can't
+be read (no /proc, or a background Codex shared by all the terminals), folder + time is the best guess.
+That shared process also gives every terminal the environment of the first one, so Jarvis asks for one per terminal
+(`con_opciones`) in the versions that have it.
 
-El parser vive aparte (codex_rollout.py). Acá va el poller (glob de homes,
-correlación, tail incremental, despacho). Estado en memoria: muere con el server
-(baseline en la primera vista → no reprocesa el historial). Apagable: CODEX_WATCH=off.
-
-Caveat: `--ephemeral` de Codex apaga el rollout — los agentes de Jarvis no lo usan.
+State lives in memory. Off with CODEX_WATCH=off.
 """
 import asyncio
 import glob
 import os
+import re
+import shutil
+import subprocess
+import time
 
 from plotspace.core import codex_rollout as cr
 from plotspace.core.database import get_db
@@ -59,8 +52,8 @@ def asignar_rollouts(rollouts, terminales):
 
 
 def ops_nuevas_de_rollout(path, offset):
-    """(ops, nuevo_offset). ops = [(ruta, antes, despues, sobrescritura)] de los
-    patch_apply_end nuevos desde `offset` (bytes). Lee SOLO líneas completas (hasta
+    """(ops, nuevo_offset). ops = [(ruta, antes, despues, sobrescritura)] de las
+    ediciones nuevas desde `offset` (bytes). Lee SOLO líneas completas (hasta
     el último '\\n'); binario + errors='replace' — una línea a medias o un seek a
     mitad de un char multibyte no rompe el ciclo (misma lección que el mailbox)."""
     try:
@@ -83,48 +76,38 @@ def ops_nuevas_de_rollout(path, offset):
     return ops, offset + len(completo)
 
 
-# ─── Estado del poller (en memoria, muere con el server — por diseño) ─────────
+# ─── One Codex per terminal ──────────────────────────────────────────────────
 
-_offsets = {}       # rollout_path -> bytes ya procesados
-_meta_cache = {}    # rollout_path -> {'cwd','id','ts'} (SessionMeta: se lee UNA vez)
+_SIN_SERVICIO = '--disable daemon_auto_start'
+_conocidos: dict = {}          # (binary, mtime) → does it have that option? An unknown one makes Codex exit
 
 
-def _homes_codex():
-    """Dirs CODEX_HOME a vigilar: el default ~/.codex + el home de la cuenta codex
-    ACTIVA (Jarvis lanza cada Codex con CODEX_HOME = home de la cuenta activa)."""
-    homes = set()
-    d = os.path.join(os.path.expanduser('~'), '.codex')
-    if os.path.isdir(d):
-        homes.add(d)
+def con_opciones(comando, env=None, path=None):
+    """The command that opens Codex, with the option that keeps it to its own terminal when its version has it."""
+    if not comando or _SIN_SERVICIO in comando or not re.search(r'(^|; )codex\b', comando):
+        return comando
+    binario = shutil.which('codex', path=path)
+    if not binario or not _tiene_servicio(os.path.realpath(binario), {**os.environ, **(env or {}), **({'PATH': path} if path else {})}):
+        return comando
+    return re.sub(r'(^|; )codex\b', lambda m: f'{m[1]}codex {_SIN_SERVICIO}', comando, count=1)
+
+
+def _tiene_servicio(binario: str, env: dict) -> bool:
     try:
-        from plotspace.core import cli_accounts
-        activo = cli_accounts.codex_home_activo()
-        if activo and os.path.isdir(activo):
-            homes.add(activo)
-    except Exception:
-        pass
-    return homes
+        clave = (binario, os.path.getmtime(binario))
+        if clave not in _conocidos:
+            r = subprocess.run([binario, 'features', 'list'], capture_output=True, text=True, errors='replace', timeout=5,
+                               stdin=subprocess.DEVNULL, env=env)
+            _conocidos[clave] = r.returncode == 0 and bool(re.search(r'^daemon_auto_start\s', r.stdout, re.M))
+        return _conocidos[clave]
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
-def _meta_de(path):
-    """{'cwd','id','ts'} del SessionMeta (línea 0), cacheado por path. None si aún
-    no se puede leer (rollout recién creado sin su meta)."""
-    if path in _meta_cache:
-        return _meta_cache[path]
-    try:
-        with open(path, encoding='utf-8', errors='replace') as f:
-            l0 = f.readline()
-    except OSError:
-        return None
-    m = cr.session_meta(cr.parse_linea(l0))
-    if not m or not m.get('cwd'):
-        return None
-    try:
-        ts = os.path.getmtime(path)
-    except OSError:
-        ts = 0.0
-    _meta_cache[path] = {'cwd': m.get('cwd'), 'id': m.get('id'), 'ts': ts}
-    return _meta_cache[path]
+# ─── The poller's state ──────────────────────────────────────────────────────
+
+_offsets = {}                  # rollout → bytes already read
+_arranque = time.time()
 
 
 def _terminales_codex():
@@ -149,29 +132,48 @@ def _terminales_codex():
 
 
 def _rollouts_bajo(homes):
-    """[{'path','cwd','ts'}] de los rollouts bajo esos homes con SessionMeta leíble."""
+    """[{'path','cwd','ts'}] of the rollouts of those homes."""
     out = []
     for h in homes:
-        for path in glob.glob(os.path.join(h, 'sessions', '**', 'rollout-*.jsonl'),
-                              recursive=True):
-            m = _meta_de(path)
+        for path in glob.glob(os.path.join(h, 'sessions', '**', 'rollout-*.jsonl'), recursive=True):
+            m = cr.leer_meta(path)
             if m:
-                out.append({'path': path, 'cwd': m['cwd'], 'ts': m['ts']})
+                out.append({'path': path, 'cwd': m['cwd'], 'ts': m['inicio']})
     return out
 
 
-async def _procesar(path, tid):
-    """Manda las ediciones nuevas de `path` por swarm_op (paridad total). Baseline
-    en la PRIMERA vista: registra el tamaño actual como offset y NO reprocesa el
-    historial — solo lo que se agregue de ahí en más."""
+def _asignar(terminales) -> dict:
+    """{rollout: (tid, exact)}: what each process holds open; for the rest, folder and time."""
+    from plotspace.core.conversacion import vinculo
+    asign, sin = {}, []
+    for t in terminales:
+        abiertos = vinculo.rollouts_abiertos(t['tid'])
+        if abiertos:
+            vinculo.guardar(t['tid'], abiertos[0][0])
+            asign.update({ruta: (t['tid'], True) for _, ruta in abiertos})
+        else:
+            sin.append(t)
+    if sin:
+        libres = [r for r in _rollouts_bajo(vinculo.homes_codex()) if os.path.realpath(r['path']) not in asign]
+        asign.update({ruta: (tid, False) for ruta, tid in asignar_rollouts(libres, sin).items()})
+    return asign
+
+
+def _desde(path, exacto: bool) -> int:
+    """Where to start reading a rollout seen for the first time: whole if it is certainly this terminal's and was born
+    with Jarvis running; otherwise what it already has isn't told again."""
+    m = cr.leer_meta(path) if exacto else None
+    try:
+        return 0 if m and m['inicio'] > _arranque else os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+async def _procesar(path, tid, exacto=False):
+    """Sends the new edits of `path` through swarm_op."""
     if path not in _offsets:
-        try:
-            _offsets[path] = os.path.getsize(path)
-        except OSError:
-            _offsets[path] = 0
-        return
-    ops, nuevo = ops_nuevas_de_rollout(path, _offsets[path])
-    _offsets[path] = nuevo
+        _offsets[path] = await asyncio.to_thread(_desde, path, exacto)
+    ops, _offsets[path] = await asyncio.to_thread(ops_nuevas_de_rollout, path, _offsets[path])
     if not ops:
         return
     from plotspace.routers import live
@@ -188,13 +190,12 @@ async def _ciclo():
     terminales = await asyncio.to_thread(_terminales_codex)
     if not terminales:
         return                                  # sin Codex activo: nada que tailear
-    rollouts = await asyncio.to_thread(_rollouts_bajo, _homes_codex())
-    asign = asignar_rollouts(rollouts, terminales)
+    asign = await asyncio.to_thread(_asignar, terminales)
     for path in list(_offsets):                 # olvida offsets de rollouts sin asignar
         if path not in asign:
             _offsets.pop(path, None)
-    for path, tid in asign.items():
-        await _procesar(path, tid)
+    for path, (tid, exacto) in asign.items():
+        await _procesar(path, tid, exacto)
 
 
 async def poller_codex():
@@ -213,4 +214,4 @@ async def poller_codex():
 def reset():
     """Solo para tests."""
     _offsets.clear()
-    _meta_cache.clear()
+    cr._metas.clear()

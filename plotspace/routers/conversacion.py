@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from plotspace.core import auth as jarvis_auth
-from plotspace.core.conversacion import comandos, envio, lectores, pendientes, sala, seguidor, vinculo
+from plotspace.core.conversacion import comandos, envio, lectores, pendientes, sala, seguidor, sesiones, vinculo
 from plotspace.core.idioma_ui import L
 
 router = APIRouter()
@@ -90,6 +90,24 @@ async def lista_de_comandos(terminal_id: int):
     """The «/» commands of that CLI: its own, the project's and the person's."""
     f = await _terminal(terminal_id)
     return {'comandos': await asyncio.to_thread(comandos.listar, f['cli'], f['ruta_proyecto'])}
+
+
+@router.get('/api/projects/{project_id}/sesiones')
+async def conversaciones_anteriores(project_id: int):
+    """What the person already talked about in this folder with Claude Code or Codex, to pick one up in a new terminal
+    (`reanudar` when creating it): [{id, cli, titulo, ts, abierta?}], newest first."""
+    def leer():
+        from plotspace.core.database import get_db
+        conn = get_db()
+        try:
+            f = conn.execute('SELECT ruta FROM projects WHERE id = ?', (project_id,)).fetchone()
+        finally:
+            conn.close()
+        return sesiones.listar(f['ruta']) if f else None
+    lista = await asyncio.to_thread(leer)
+    if lista is None:
+        raise HTTPException(404, L('Proyecto no encontrado', 'Project not found'))
+    return lista
 
 
 # ─── What the person does ────────────────────────────────────────────────────

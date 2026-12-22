@@ -214,6 +214,8 @@ class LectorClaude:
             t = '\n'.join(b.get('text', '') for b in m.get('content') or [])
             return [self._poner({'id': u, 'tipo': 'aviso', 'nivel': 'error', 'clave': 'api', 'codigo': o.get('apiErrorStatus'),
                                  'texto': t, 'ts': ts}, u), self._turno(False)]
+        if m.get('model') == '<synthetic>':              # a filler Claude Code writes when it resumes: no model said it
+            return []
         ops = []
         for n, b in enumerate(m.get('content') or []):
             t = b.get('type')

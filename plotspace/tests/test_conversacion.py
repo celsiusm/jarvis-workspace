@@ -87,6 +87,13 @@ def test_nada_interno_llega_a_la_conversacion(claude):
         assert interno not in todo
 
 
+def test_el_relleno_que_escribe_al_retomar_no_es_una_respuesta():
+    fila = {'type': 'assistant', 'uuid': 'a', 'message': {'model': '<synthetic>', 'content': [{'type': 'text', 'text': 'No response requested.'}]}}
+    assert lectores.LectorClaude().fila(fila) == []
+    aviso = lectores.LectorClaude().fila({**fila, 'isApiErrorMessage': True})
+    assert aviso[0]['item']['tipo'] == 'aviso'
+
+
 def test_el_estado_de_la_sesion(claude):
     _, e = claude
     assert (e['modelo'], e['esfuerzo'], e['turno']['activo']) == ('claude-haiku-5-5', 'high', False)

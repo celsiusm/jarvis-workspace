@@ -136,10 +136,10 @@ def _pid_del_pane(terminal_id: int):
         return None
 
 
-def rollout_abierto(terminal_id: int):
-    """(session id, path) of the rollout that the Codex of this terminal holds open, or None. When it runs several
-    (a review, a sub-agent), the first one it opened is the person's."""
-    vistos = []
+def rollouts_abiertos(terminal_id: int) -> list:
+    """[(session id, path)] of the rollouts that the Codex of this terminal holds open, oldest first: the person's
+    session, then those it opened itself (a review, a sub-agent)."""
+    vistos = set()
     for pid in descendientes(_pid_del_pane(terminal_id)):
         try:
             fds = os.listdir(f'/proc/{pid}/fd')
@@ -152,8 +152,12 @@ def rollout_abierto(terminal_id: int):
                 continue
             m = _ROLLOUT.search(r)
             if m:
-                vistos.append((os.path.basename(r), m.group(1), r))
-    return min(vistos)[1:] if vistos else None
+                vistos.add((os.path.basename(r), m.group(1), r))
+    return [v[1:] for v in sorted(vistos)]
+
+
+def rollout_abierto(terminal_id: int):
+    return next(iter(rollouts_abiertos(terminal_id)), None)
 
 
 def estado_de(archivo):

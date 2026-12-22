@@ -207,10 +207,11 @@ def _comando_lanzamiento(tipo_ia: Optional[str], session_uuid: Optional[str],
       `--resume <uuid>` al reanudar. claude decide con el transcript en disco
       (jsonl_existe); qwen con es_reanudacion, + `--chat-recording` (sin el cual
       qwen NO guarda ni --resume anda). Es el modo más robusto (per-terminal).
-    - codex / opencode / antigravity: NO dejan fijar el id al arrancar, así que se
-      reanuda "la MÁS RECIENTE" (`codex resume --last`, `opencode --continue`,
-      `agy --continue`). Perfecto con 1 instancia por cuenta/proyecto; con varias
-      del mismo tipo en la misma cuenta puede traer la de otra terminal (best-effort).
+    - codex: no deja fijar el id, pero codex_watch anota el de cada terminal →
+      `codex resume <uuid>` si esa sesión está en disco (jsonl_existe).
+    - opencode / antigravity (y codex sin id): se reanuda "la MÁS RECIENTE"
+      (`codex resume --last`, `opencode --continue`, `agy --continue`). Con varias
+      del mismo tipo puede traer la de otra terminal (best-effort).
     es_reanudacion=True lo pasa reconciliar_sesiones_tmux (recrear tras reboot); en
     la creación normal es False (arranque en frío). SIN `--permission-mode auto`
     (lo pone el settings.json). None para manual/shell (no se autolanza CLI).
@@ -230,6 +231,8 @@ def _comando_lanzamiento(tipo_ia: Optional[str], session_uuid: Optional[str],
                     else f'qwen --session-id {session_uuid} {rec}')
         return f'qwen --continue {rec}' if es_reanudacion else f'qwen {rec}'
     if t == 'codex':
+        if session_uuid and jsonl_existe:
+            return f'codex resume {session_uuid}'
         return 'codex resume --last' if es_reanudacion else 'codex'
     if t == 'opencode':
         return 'opencode --continue' if es_reanudacion else 'opencode'
@@ -381,6 +384,28 @@ def _guardar_session_uuid(terminal_id: int, session_uuid: str) -> bool:
         conn.close()
 
 
+def _ruta_con_node() -> Optional[str]:
+    """The PATH a pane gives its CLI (see _prefijo_path_wsl), to look up a program as it will."""
+    nvm = _nvm_bin_dir()
+    return f"{nvm}:{os.environ.get('PATH', '')}" if nvm else None
+
+
+def _con_opciones(comando: Optional[str]) -> Optional[str]:
+    if 'codex' not in (comando or ''):
+        return comando
+    from plotspace.core import cli_accounts, codex_watch
+    home = cli_accounts.codex_home_activo()
+    return codex_watch.con_opciones(comando, {'CODEX_HOME': home} if home else None, _ruta_con_node())
+
+
+def _sesion_en_disco(tipo_ia: Optional[str], session_uuid: Optional[str]) -> bool:
+    """Does the CLI still have that conversation, where it will look for it?"""
+    if tipo_ia == 'codex':
+        from plotspace.core.conversacion import sesiones
+        return sesiones.en_home_codex(session_uuid)
+    return _transcript_claude_existe(session_uuid)
+
+
 def _transcript_claude_existe(session_uuid: Optional[str]) -> bool:
     """True si el `<uuid>.jsonl` de claude ya existe en ~/.claude/projects/
     (IMPURO: toca disco). El uuid es único global, así que globear por nombre
@@ -411,7 +436,7 @@ def _launch_command_de_terminal(terminal_id: int, es_reanudacion: bool = False) 
         return None
     cmd = _comando_lanzamiento(
         row['tipo_ia'], row['session_uuid'],
-        _transcript_claude_existe(row['session_uuid']),
+        _sesion_en_disco(row['tipo_ia'], row['session_uuid']),
         es_reanudacion,
     )
     # Shell (sin CLI → cmd None): al REANUDAR tras un reboot, re-imprimir el
@@ -423,7 +448,7 @@ def _launch_command_de_terminal(terminal_id: int, es_reanudacion: bool = False) 
             cmd = comando_restore_shell(row['ruta'], terminal_id)
         except Exception:
             cmd = None
-    return cmd
+    return _con_opciones(cmd)
 
 
 def _tipo_ia_de(terminal_id: int) -> Optional[str]:
@@ -627,7 +652,7 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
     #   tras un restart, así que no toca panes vivos ni el motor control-mode.
     # try/except: un hipo de DB/disco al computar NO debe romper la creación.
     try:
-        cmd_cli = comando_cli or _launch_command_de_terminal(terminal_id, es_reanudacion)
+        cmd_cli = _con_opciones(comando_cli) or _launch_command_de_terminal(terminal_id, es_reanudacion)
     except Exception as e:
         print(f'[tmux] {nombre}: no pude computar el CLI de arranque: {e}')
         cmd_cli = comando_cli
@@ -670,7 +695,7 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
     # -l -- literal + Enter aparte (mismo patrón anti-inyección que el Command
     # Room del batch y send_to_agent).
     if visible and cmd_cli:
-        corto = _comando_corto(tipo_ia)
+        corto = _con_opciones(_comando_corto(tipo_ia))
         if corto:
             _lanzar_tipeo_visible(terminal_id, corto)
 
@@ -946,6 +971,10 @@ class TerminalBatchItem(BaseModel):
     # «¿Qué tiene que hacer?»: el agente la recibe apenas llega a su prompt; en
     # una shell queda escrita en la línea, sin ejecutarse.
     tarea: Optional[str] = None
+    # Archivos que van con esa tarea (rutas del proyecto o de lo que soltó).
+    adjuntos: List[str] = []
+    # Una conversación anterior de esta carpeta (GET …/sesiones) para seguirla.
+    reanudar: Optional[str] = None
 
 
 class TerminalBatchCreate(BaseModel):
@@ -1056,6 +1085,23 @@ async def crear_terminal(project_id: int, terminal: TerminalCreate):
     return terminal_row
 
 
+def _validar_reanudar(project_id: int, pedidas: list) -> None:
+    """Each (cli, session) is a conversation of this project that nobody has open. Blocks."""
+    from plotspace.core.conversacion import sesiones
+    from plotspace.core.idioma_ui import L
+    conn = get_db()
+    try:
+        f = conn.execute('SELECT ruta FROM projects WHERE id = ?', (project_id,)).fetchone()
+    finally:
+        conn.close()
+    for cli, sesion in pedidas:
+        por_que = sesiones.se_puede_seguir(f['ruta'] if f else '', cli, sesion) or ('abierta' if pedidas.count((cli, sesion)) > 1 else '')
+        if por_que:
+            raise HTTPException(404 if por_que == 'no_existe' else 409, {
+                'no_existe': L('Esa conversación ya no está', 'That conversation is gone'),
+                'abierta': L('Esa conversación ya está abierta en otra terminal', 'That conversation is already open in another terminal')}[por_que])
+
+
 @router.post("/api/projects/{project_id}/terminals/batch", response_model=List[TerminalResponse], status_code=201)
 async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
     """Crea varias terminales de una. Valida el tope (MAX_TERMINALES) UNA sola vez sobre el
@@ -1071,6 +1117,9 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         comando_instalacion = await asyncio.to_thread(_clis.comando_terminal, batch.instalar_cli)
         if not comando_instalacion:
             raise HTTPException(status_code=400, detail="ese agente no se instala por comando")
+    pedidas = [(i.tipo_ia, i.reanudar) for i in batch.terminales if i.reanudar]
+    if pedidas:
+        await asyncio.to_thread(_validar_reanudar, project_id, pedidas)
 
     conn = get_db()
     try:
@@ -1094,7 +1143,7 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         ahora = datetime.now().isoformat()
         nuevas_ids = []
         nombres = _nombres_activos(cursor, project_id)
-        tareas = {}
+        tareas, siguen, adjuntos = {}, set(), {}
         for item in batch.terminales:
             nombre = resolver_nombre_unico(nombres, nombre_limpio(item.nombre) or "Terminal")
             nombres.append(nombre)
@@ -1102,11 +1151,15 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
             cursor.execute(
                 'INSERT INTO terminals (project_id, nombre, tipo_ia, activa, fecha_creacion, '
                 'session_uuid, tarea) VALUES (?, ?, ?, 1, ?, ?, ?)',
-                (project_id, nombre, item.tipo_ia, ahora, _session_uuid_para(item.tipo_ia),
+                (project_id, nombre, item.tipo_ia, ahora, item.reanudar or _session_uuid_para(item.tipo_ia),
                  (tarea or None) if item.tipo_ia != 'manual' else None)
             )
             nuevas_ids.append(cursor.lastrowid)
-            if tarea:
+            if item.reanudar:
+                siguen.add(cursor.lastrowid)
+            if item.adjuntos and item.tipo_ia != 'manual':
+                adjuntos[cursor.lastrowid] = item.adjuntos
+            if tarea or cursor.lastrowid in adjuntos:
                 tareas[cursor.lastrowid] = tarea
         conn.commit()
 
@@ -1136,16 +1189,17 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
     # 2. Una sesión tmux por terminal. Con tarea, el CLI es el programa del pane
     #    (sin shell a la vista en el medio): lo pegado nunca puede caer en bash.
     for terminal_id in nuevas_ids:
-        f, tarea = filas[terminal_id], tareas.get(terminal_id)
-        cli = _comando_lanzamiento(f['tipo_ia'], f['session_uuid'], False) if tarea else None
+        f, tarea, sigue = filas[terminal_id], tareas.get(terminal_id), terminal_id in siguen
+        cli = _comando_lanzamiento(f['tipo_ia'], f['session_uuid'], sigue) if sigue or tarea is not None else None
         try:
-            await _crear_sesion_tmux(terminal_id, cwd_lote, comando_cli=cli)
+            # Un CLI solo encuentra una conversación desde la carpeta en la que nació.
+            await _crear_sesion_tmux(terminal_id, project_path if sigue else cwd_lote, comando_cli=cli)
         except Exception as e:
             print(f'[crear_terminales_batch] Error creando sesión tmux {terminal_id}: {e}')
             continue
-        if tarea:
+        if tarea is not None:
             _en_fondo(_escribir_en_shell(terminal_id, tarea) if f['tipo_ia'] == 'manual'
-                      else _entregar_tarea(project_id, terminal_id, f['nombre'], tarea))
+                      else _entregar_tarea(project_id, terminal_id, f['nombre'], tarea, adjuntos.get(terminal_id, ())))
 
     # 3. "Command Room": comando inicial en las terminales Bash del lote
     #    (las de IA lo ignoran — el agente toma el shell al conectar).
@@ -1218,7 +1272,7 @@ async def _cli_caido(terminal_id: int) -> bool:
     return cmd is None or cmd.lstrip('-') in ('bash', 'sh', 'zsh', 'fish', 'dash')
 
 
-async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea: str) -> bool:
+async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea: str, adjuntos=()) -> bool:
     """Le pega la tarea al agente apenas está en su prompt, con las MISMAS guardas
     que usa Jarvis (nunca en un menú, un login ni un bash). Lo que la persona
     tiene que saber viaja por WS: `terminal_tarea` {estado: esperando | entregada
@@ -1243,7 +1297,7 @@ async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea:
     if await _cli_caido(terminal_id):
         await avisar('no_entregada', L(f'el programa de {nombre} se cerró', f"{nombre}'s program closed"))
         return False
-    if not listo or await envio.send_to_agent(terminal_id, tarea) is False:
+    if not listo or await envio.send_to_agent(terminal_id, tarea, adjuntos=adjuntos) is False:
         await avisar('no_entregada', envio.motivos_no_entrega.pop(terminal_id, '')
                      or L(f'{nombre} no llegó a estar listo', f'{nombre} never got ready'))
         return False

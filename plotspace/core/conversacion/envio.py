@@ -342,7 +342,7 @@ async def pantalla_que_bloquea(terminal_id: int):
     except Exception:
         return None
 
-async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False, registrar: bool = True) -> bool:
+async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False, registrar: bool = True, adjuntos=()) -> bool:
     """Hands `mensaje` to a terminal's CLI. True only if it got there; if not, the reason the person can read is in
     `motivos_no_entrega`.
     `crudo`: it answers the question on screen (a digit chooses an option of a menu, without Enter).
@@ -358,7 +358,7 @@ async def send_to_agent(terminal_id: int, mensaje: str, crudo: bool = False, reg
                 ficha = await asyncio.to_thread(_ficha, terminal_id)
                 motivos_no_entrega[terminal_id] = motivo('bloqueada', (ficha or {}).get('nombre') or f'#{terminal_id}', p)
             return bool(r['ok'])
-    r = await enviar(terminal_id, mensaje)
+    r = await enviar(terminal_id, mensaje, adjuntos=adjuntos)
     if not r['ok']:
         motivos_no_entrega[terminal_id] = r['motivo']
         print(f"[envio] jarvis_{terminal_id}: {r['estado']}")

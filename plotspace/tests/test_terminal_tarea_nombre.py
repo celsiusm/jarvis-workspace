@@ -24,7 +24,7 @@ def ctx(tmp_path, monkeypatch):
     async def _crear(tid, cwd, comando_cli=None, es_reanudacion=False):
         creadas.append((tid, comando_cli))
 
-    async def _entregar(project_id, tid, nombre, tarea):
+    async def _entregar(project_id, tid, nombre, tarea, adjuntos=()):
         entregas.append(('agente', nombre, tarea))
 
     async def _shell(tid, texto):
@@ -100,7 +100,7 @@ def test_delivery(monkeypatch, listo, caido, estados, pegadas):
     async def _pant(tid):
         return {'tipo': 'setup', 'pregunta': 'Choose a theme'}
 
-    async def _enviar(tid, texto):
+    async def _enviar(tid, texto, adjuntos=()):
         envios.append(texto)
         return True
 
