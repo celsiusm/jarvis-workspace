@@ -98,7 +98,9 @@
     mas.dataset.tip = t('Otras formas de ejecutarlo');
     mas.setAttribute('aria-label', mas.dataset.tip);
   }
-  function _alHacerClic() {
+  async function _alHacerClic() {
+    // An AI may have written the project a moment ago: look again before asking for a command.
+    if (!_pop && !P.boton(_serv).estado && !principal()) await _leer();
     if (!_pop && !P.boton(_serv).estado && principal()) ejecutarPrincipal(); else alternar();
   }
 
