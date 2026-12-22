@@ -2042,7 +2042,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Leyendo {x}": "Reading {x}",
   "Lo frenaste": "You stopped it",
   "Los comandos los sigue preguntando": "Still asks before running commands",
-  "Memoria al {n} %": "Memory at {n}%",
+  "Conversación al {n} %": "Conversation at {n}%",
   "Mucho": "A lot",
   "No le llegó": "It didn't get there",
   "No se pudo cambiar": "Couldn't change it",

@@ -191,7 +191,7 @@
       c.controles([
         { id: 'modelo', etiqueta: 'Modelo', valor: est.dicho || P.modelo(est.modelo), abrir: _elegirModelo },
         { id: 'modo', etiqueta: 'Permisos', valor: t(P.modo(est.modo)), abrir: tipo === 'claude' && est.modo !== 'bypassPermissions' ? _elegirModo : undefined },
-        { id: 'contexto', etiqueta: 'Cuando se llena, resume la conversación y sigue', valor: lleno >= 60 ? con('Memoria al {n} %', { n: lleno }) : null },
+        { id: 'contexto', etiqueta: 'Cuando se llena, resume la conversación y sigue', valor: lleno >= 80 ? con('Conversación al {n} %', { n: lleno }) : null },
       ]);
     }
 
