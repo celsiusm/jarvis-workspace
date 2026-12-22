@@ -375,6 +375,15 @@ def test_un_cierre_una_entrada():
     assert 'tests verdes' in [x['texto'] for x in actividad.linea_de_tiempo()]
 
 
+def test_un_segundo_turno_rapido_mueve_la_entrada():
+    actividad.registrar(_e('termino', 1, 1000.0))
+    actividad.registrar(_e('termino', 1, 1016.0))        # the quiet-pane echo of the same turn
+    assert [x['ts'] for x in actividad.linea_de_tiempo()] == [1000.0]
+    actividad.registrar(_e('termino', 1, 1060.0))        # another short turn: same row, new time
+    actividad.reset()
+    assert [x['ts'] for x in actividad.linea_de_tiempo()] == [1060.0]
+
+
 def test_persistencia_con_tope_y_recarga(tmp_path, monkeypatch):
     monkeypatch.setattr(actividad, 'TOPE', 5)
     for i in range(8):

@@ -1188,34 +1188,12 @@ function _sbTonoDe(p) {
   return P?.tonoProyecto ? P.tonoProyecto(i >= 0 ? i : _sbHash((p && p.nombre) || '')) : 'azul';
 }
 
-// AURA + figura de grilla = "este workspace tiene agentes trabajando" (la fila
-// NO cambia de tamaño). La prende/apaga el evento global `proyecto_trabajo`
-// (agent_watch) + el nivel del poll de /api/agentes (_aplicarNivelesVivos).
-// HISTÉRESIS del repliegue (pedido 2026-07-12): agent_watch apaga a los ~16s de
-// panes quietos, pero una tarea real tiene pausas más largas (test silencioso,
-// prompt de permiso, agente pensando) → el aura "parpadeaba" en medio del
-// trabajo. Encendido INSTANTÁNEO; apagado recién tras 60s de señal idle
-// SOSTENIDA — cualquier retome dentro de la ventana cancela la cuenta regresiva.
-var _SB_REPLIEGUE_GRACIA_MS = 60000;   // var a propósito: overrideable en QA
+// The spinner of a project row = some terminal of it is working. Set and cleared by the
+// global `proyecto_trabajo` event (agent_watch) + the level of the /api/agentes poll
+// (_aplicarNivelesVivos). On at once; off after a few quiet seconds, so a pause
+// between two steps doesn't blink — and «terminó» never sits next to a spinner.
+var _SB_REPLIEGUE_GRACIA_MS = 5000;   // var on purpose: QA overrides it
 const _sbRepliegueTimers = new Map();  // pid(String) → timeout id (sobrevive rebuilds)
-
-// La gracia debe sobrevivir a los RELOADS: al aplicar un update el server
-// re-ejecuta, agent_watch arranca frío unos segundos y la página recargada
-// pintaba la ficha CHICA en pleno trabajo (el flap que la histéresis evita,
-// pero en el borde del reinicio). Se persiste qué proyectos estaban grandes
-// (localStorage, ventana 90s): el primer paint los respeta y les arma la
-// gracia normal — si la señal se re-arma, quedan; si no, se repliegan a los 60s.
-const _SB_FICHAS_LS = 'jarvis.fichasGrandes';
-function _sbPersistirFichas(ids) {
-  try { localStorage.setItem(_SB_FICHAS_LS, JSON.stringify({ ts: Date.now(), ids: [...ids] })); } catch {}
-}
-function _sbFichasPersistidas() {
-  try {
-    const d = JSON.parse(localStorage.getItem(_SB_FICHAS_LS) || 'null');
-    if (!d || Date.now() - d.ts > 90000) return new Set();
-    return new Set((d.ids || []).map(String));
-  } catch { return new Set(); }
-}
 
 function _sbAplicarTrabajo(pid, trabajando) {
   const key = String(pid);
@@ -1358,23 +1336,9 @@ async function cargarSidebar() {
     if (firma === _sbFirma) return;
     _sbFirma = firma;
     _sbProyectos = nuevos;
-    // Proyectos en gracia de repliegue: el server ya dice idle pero la ficha
-    // sigue grande a propósito (histéresis) — mantener el rebuild consistente.
+    // (still in its grace: the rebuild must not cut it short)
     for (const p of _sbProyectos)
       if (p.status === 'idle' && _sbRepliegueTimers.has(String(p.id))) p.status = 'run';
-    // Primer fetch de la sesión: si un proyecto estaba GRANDE hace <90s (página
-    // anterior / update del server), pintarlo grande y armarle la gracia normal —
-    // cubre la señal fría de agent_watch tras un re-exec sin que la ficha parpadee.
-    if (!cargarSidebar._overlayHecho) {
-      cargarSidebar._overlayHecho = true;
-      const previas = _sbFichasPersistidas();
-      const resucitar = _sbProyectos.filter(p =>
-        p.status === 'idle' && p.seccion !== 'archived' && previas.has(String(p.id)));
-      for (const p of resucitar) p.status = 'run';
-      if (resucitar.length) setTimeout(() => {
-        for (const p of resucitar) _sbAplicarTrabajo(p.id, false);   // arma la cuenta regresiva de 60s
-      }, 0);
-    }
     renderSidebar();
   } catch { /* silencioso */ }
 }
@@ -3392,7 +3356,7 @@ function _aplicarNivelesVivos(agentes) {
       document.getElementById(`terminal-card-${tid}`)?.classList.toggle('t-trabajando', on.has(String(tid)));
     }
   }
-  // 3 · project rings (the 60 s fold-back grace lives in _sbAplicarTrabajo)
+  // 3 · project rings (the short grace lives in _sbAplicarTrabajo)
   for (const p of _sbProyectos) _sbAplicarTrabajo(p.id, v.proyectos.has(String(p.id)));
   // 4 · attention of every project
   _sbAtencionRaw = v.atencion; _sbAplicarAtencion();
@@ -3400,15 +3364,6 @@ function _aplicarNivelesVivos(agentes) {
   for (const p of _sbProyectos) {
     if (String(p.id) === String(projectId)) continue;
     p.terminales_activas = v.counts[String(p.id)] || 0;
-  }
-  // Persistir qué fichas están grandes AHORA (señal + gracias en curso): el
-  // próximo page load (reload / update del server) arranca de acá, no de cero.
-  // Recién DESPUÉS del overlay del primer fetch — si no, un tick temprano con la
-  // señal fría pisaría la memoria de la página anterior antes de usarla.
-  if (cargarSidebar._overlayHecho) {
-    const grandes = new Set([...v.proyectos]);
-    for (const k of _sbRepliegueTimers.keys()) grandes.add(k);
-    _sbPersistirFichas(grandes);
   }
   window.JarvisSidebar?.pintarTerminales?.();   // the nested rows show the same live titles
 }

@@ -32,6 +32,7 @@ from plotspace.core.idioma_ui import L
 
 TOPE = 400                 # entries kept (the newest)
 DEDUP_CIERRE_S = 90
+ECO_S = 30                 # the slowest detector closes the same turn within this
 N_MAX = TOPE
 _TOPE_TEXTO = 300
 _TOPE_TAREA = 140
@@ -201,9 +202,14 @@ def registrar(entrada: dict) -> bool:
         _asegurar_cargado()
         previo = cierre_previo(entrada)
         if previo is not None:
+            otro_turno = entrada['ts'] - previo['ts'] > ECO_S
+            if otro_turno:
+                previo['ts'] = entrada['ts']           # a quick second turn: same row, now
             if entrada.get('texto') and not previo.get('texto'):
                 previo['texto'] = entrada['texto']     # the late one knows why
-                _escribir()
+            elif not otro_turno:
+                return False
+            _escribir()
             return False
         _items.append(entrada)
         recortar = len(_items) > TOPE
