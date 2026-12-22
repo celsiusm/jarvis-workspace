@@ -183,6 +183,7 @@ async function cambiarProyecto(id, empujar = true) {
     // The click is answered in this frame; the heavy part (terminals) comes after it.
     await new Promise((r) => { requestAnimationFrame(() => setTimeout(r, 0)); setTimeout(r, 80); });
     if (_despues) return true;
+    window.QuickPicker?.cerrar?.();        // «Nueva terminal» is about the project you leave; its draft stays there
 
     _enPantalla = projectId;
     desconectarTodasLasTerminales();       // tmux goes on
@@ -226,7 +227,8 @@ window.JarvisIrAProyecto = async (id) => {
 };
 /** To a terminal of any project: always ends with it on screen, whatever was in front. */
 window.JarvisIrATerminal = async (pid, tid) => {
-  await window.JarvisShell.abrirProyecto(pid ?? projectId);
+  // A notice may outlive your stay in its project: the terminal knows which one is its own.
+  await window.JarvisShell.abrirProyecto(pid ?? window.JarvisEstados.fila(tid)?.project_id ?? projectId);
   window.JarvisDock?.dejarVer?.();
   const fila = window.JarvisEstados.fila(tid);
   if (fila?.servicio) { window.JarvisServicios.abrir({ registro: tid }); return; }

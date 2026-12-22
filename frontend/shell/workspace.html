@@ -86,7 +86,7 @@
       puente('JarvisEditor', 'archivos', { carga: ['abrir'], fijo: { confirmarSalida: () => true } });
       puente('WebPreview', 'navegador', { carga: ['init', 'abrirLink'], recuerda: ['onProjectChanged'],
         fijo: { getUrl: () => null, refrescarSiExiste: no, activarSiExiste: no } });
-      puente('QuickPicker', 'nueva', { carga: ['abrir', 'avisoTarea', 'nombreInicial'], recuerda: ['init'], teclas: ['abrir'] });
+      puente('QuickPicker', 'nueva', { carga: ['abrir', 'avisoTarea', 'nombreInicial'], recuerda: ['init'], teclas: ['abrir'], fijo: { cerrar: nada } });
       puente('JarvisArranque', 'nueva', { carga: ['pintar'] });
       // Whether a CLI's conversation can be shown is asked before opening one.
       puente('JarvisConversacion', 'conversacion', { carga: ['montar'],
