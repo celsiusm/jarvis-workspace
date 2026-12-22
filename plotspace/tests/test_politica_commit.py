@@ -1,28 +1,7 @@
 # plotspace/tests/test_politica_commit.py
-"""Qué es trabajo REAL y qué no — la regla que decide de qué hay que hacerse cargo.
-
-EL PEDIDO (usuario, 2026-07-25)
--------------------------------
-«Sí o sí deben commitear antes de terminar su trabajo... pero no commitear los
-trabajos que no son procesos reales todavía, que son pruebas de localhost,
-mockups y cosas así.»
-
-Traducido a algo que una máquina pueda decidir sin un LLM, hay TRES cajones:
-
-  artefacto  salida de build, capturas, binarios, runtime. NUNCA se commitea —
-             va al .gitignore. (En este repo llegó a 927 MB sin trackear, y de
-             paso mató el paracaídas del WIP: `git add -A` tardaba más que su
-             timeout.)
-  scratch    prototipos, mockups, demos, harnesses de QA. Todavía no es un
-             proceso real: no se le reclama commit a nadie, pero tampoco se
-             prohíbe (mañana puede volverse producto).
-  real       todo lo demás: código, tests, memorias, config. Esto SÍ se commitea
-             antes de cerrar la tarea.
-
-EL SESGO ES DELIBERADO: ante la duda, `real`. Clasificar de más como artefacto
-haría que un agente NO commitee algo que sí importaba, y esa pérdida es
-silenciosa. Que sobre un recordatorio es barato; que falte, no.
-"""
+"""What each changed file is, by its path (core/politica_commit.py): build output and
+runtime state, scratch, or real work. When in doubt, real: hiding something that mattered
+is a silent loss."""
 from plotspace.core import politica_commit as pol
 
 
@@ -68,7 +47,7 @@ def test_prototipos_y_mockups_son_scratch():
               'frontend/terminal-chrome-redesign/index.html',
               'frontend/radio-studio/kit.js',
               'frontend/wb-mockup/demo.html',
-              'frontend/complot-brand/index.html'):
+              'frontend/demo-marca/index.html'):
         assert pol.clasificar(p) == 'scratch', p
 
 
