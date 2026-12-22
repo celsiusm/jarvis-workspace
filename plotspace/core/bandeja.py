@@ -1,8 +1,7 @@
 """Bandeja: la pregunta que un agente tiene en pantalla y cómo contestarla.
 
-La barra lateral (Agentes / Bandeja / Actividad) muestra, de TODOS los
-proyectos, los agentes que esperan una respuesta — y deja contestarles sin ir
-a su terminal. Este módulo es la parte PURA (sin tmux, DB ni asyncio):
+La Bandeja de la barra lateral muestra, de TODOS los proyectos, los agentes que
+esperan una respuesta — y deja contestarles sin ir a su terminal. Este módulo es la parte PURA (sin tmux, DB ni asyncio):
 
   · `extraer_pregunta(texto)`: de la cola del pane de una CLI de IA (Claude
     Code, Codex, Gemini/Qwen, prompts y/n de shell) saca
@@ -26,8 +25,7 @@ a su terminal. Este módulo es la parte PURA (sin tmux, DB ni asyncio):
     tareas.
 
 Quién lo usa: GET /api/agentes (la pregunta de cada agente que espera),
-POST /api/agentes/{id}/responder, la línea de tiempo (core/actividad.py),
-agent_watch (estado `pantalla` de cada terminal) y el orquestador.
+POST /api/agentes/{id}/responder, agent_watch (estado `pantalla` de cada terminal) y el orquestador.
 """
 import re
 
