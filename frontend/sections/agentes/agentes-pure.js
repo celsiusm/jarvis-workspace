@@ -1,5 +1,5 @@
 // JARVIS — pure logic of the Agents section: WHAT is shown, without touching the DOM (Node tests).
-// The sidebar uses estado(), previa() and hora().
+// The sidebar uses estado() and previa().
 (function (global) {
   'use strict';
 
@@ -128,18 +128,6 @@
     if (u.rol === 'yo') return fill(t('Vos: {x}'), { x: plano(u.texto, 80) });
     if (u.estado === 'error') return u.error || plano(u.texto) || t('Se cortó.');
     return plano(u.texto) || (u.estado === 'parado' ? t('Parado.') : '');
-  }
-
-  function hora(ts, ahora) {
-    const v = ms(ts);
-    if (Number.isNaN(v)) return '';
-    const d = new Date(v), h = new Date(ahora || Date.now());
-    const dosD = (n) => String(n).padStart(2, '0');
-    const hm = `${dosD(d.getHours())}:${dosD(d.getMinutes())}`;
-    if (d.toDateString() === h.toDateString()) return hm;
-    const ayer = new Date(h); ayer.setDate(h.getDate() - 1);
-    if (d.toDateString() === ayer.toDateString()) return 'Ayer';
-    return `${dosD(d.getDate())}/${dosD(d.getMonth() + 1)}`;
   }
 
   // ── What it did ──────────────────────────────────────────────────
@@ -597,11 +585,7 @@
   }
 
   // ── Models ───────────────────────────────────────────────────────
-  const NOMBRE_MOTOR = { claude: 'Claude Code', opencode: 'OpenCode' };
   const MODELOS_CLAUDE = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
-
-  // Same rule as core/agentes_motores.es_gratis: «free» as a word of the id.
-  function esGratis(modelo) { return /(^|[-:/_.])free($|[-:/_.])/i.test(String(modelo || '')); }
 
   function etiquetaModelo(cli, modelo, t) {
     t = t || ident;
@@ -628,10 +612,9 @@
   }
 
   const api = { esc, ms, fill, recorte, plano, estado, necesita, nuevaAprobacion, finAprobacion, enOrden, quiere, rutinaDeTexto,
-    esperaControl, previa, hora, dur, host, fraseDePasos, resumenPasos, etiquetaVivo, transcurrido, fraseCompu, puntoEnPantalla,
+    esperaControl, previa, dur, host, fraseDePasos, resumenPasos, etiquetaVivo, transcurrido, fraseCompu, puntoEnPantalla,
     queHaceLaTecla, items, turnos, ordenar, tarjeta, pregunta, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, pistaRutina, estadoCorrida,
-    marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola, rutaCorta, queToca, NOMBRE_MOTOR,
-    esGratis, etiquetaModelo, filtrarGrupos, grupoDe };
+    marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola, rutaCorta, queToca, etiquetaModelo, filtrarGrupos, grupoDe };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesPure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -55,7 +55,6 @@ test('previa: una línea sin Markdown que dice lo que pasó', () => {
   assert.strictEqual(P.plano('## Título\n\n| a | b |\n|---|---|\n| 1 | 2 |'), 'Título a b 1 2');
   assert.strictEqual(P.plano('2*3*4 y snake_case_ok'), '2*3*4 y snake_case_ok');
   assert.strictEqual(P.quiere({ categoria: 'navegador', sitio: 'github.com' }), 'Quiere tocar algo en github.com');
-  assert.strictEqual(P.hora(hace(60 * 24), AHORA), 'Ayer');
 });
 test('duraciones y resumen de pasos', () => {
   assert.strictEqual(P.dur(4.4), '4 s');
@@ -198,9 +197,7 @@ test('panel: su carpeta y qué puede tocar', () => {
     ['Solo su computadora', 'Su computadora y los proyectos que elegiste', 'Toda tu máquina', 'Solo su computadora']);
 });
 
-test('motores y modelos: gratis, etiquetas, filtro', () => {
-  assert.ok(P.esGratis('opencode/deepseek-v4.1-flash-free') && P.esGratis('openrouter/x:free'));
-  assert.ok(!P.esGratis('opencode/freestyle') && !P.esGratis('sonnet'));
+test('modelos: etiquetas y filtro', () => {
   assert.strictEqual(P.etiquetaModelo('claude', 'opus'), 'Opus');
   assert.strictEqual(P.etiquetaModelo(undefined, ''), 'Sonnet');
   assert.strictEqual(P.etiquetaModelo('opencode', ''), 'Predeterminado de OpenCode');
@@ -219,7 +216,6 @@ test('motores y modelos: gratis, etiquetas, filtro', () => {
   assert.strictEqual(P.grupoDe(grupos, 'claude', 'opus').id, 'claude');
   assert.strictEqual(P.grupoDe(grupos, 'opencode', 'opus'), null);
   assert.strictEqual(P.grupoDe(grupos, 'opencode', 'falso/m1'), null);
-  assert.strictEqual(P.NOMBRE_MOTOR.opencode, 'OpenCode');
 });
 console.log('chat: marcas, tarjetas, automatizaciones');
 test('items: rutinas como marca, tarjetas de aviso por tipo y el recibo de una respuesta', () => {
