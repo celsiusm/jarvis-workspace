@@ -121,25 +121,6 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 .es-title--xl { font-size: var(--text-xl); line-height: var(--leading-xl); }
 .es-desc { margin: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--muted); max-width: 46ch; }
 .es-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); }
-/* A project without terminals: «¿Qué querés hacer?», who does it, «Empezar». */
-.arr { width: min(560px, 100%); max-width: 560px; gap: var(--sp-3); }
-.arr .es-mark { margin-bottom: 0; }
-.arr-caja { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-2) var(--sp-2) var(--sp-4); text-align: left;
-  border: 1px solid var(--control); border-radius: var(--radius-lg); background: var(--raised);
-  transition: border-color var(--dur-1) var(--ease-out); }
-.arr-caja:hover { border-color: var(--control-hover); }
-.arr-caja:focus-within { border-color: var(--accent-line); }
-.arr-caja textarea { display: block; width: 100%; box-sizing: border-box; padding: 0 var(--sp-2) 0 0; border: 0; outline: 0; resize: none; background: transparent;
-  color: var(--text); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
-.arr-caja textarea::placeholder { color: var(--muted); opacity: 1; }
-.arr-pie { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-2); }
-.arr-ia { margin-left: calc(var(--sp-2) * -1); }
-.arr-ia .cli-logo, .arr-ia img, .arr-ia svg { width: 16px; height: 16px; }
-.arr-ia .arr-chev { width: 12px; height: 12px; color: var(--muted); }
-.arr-links { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin: var(--sp-1) 0 0;
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
-.arr-link { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: default; border-radius: var(--radius-xs); }
-.arr-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
 /* ── Command palette (Ctrl+K, shell/paleta.js): opens under the search field ── */
 .pal-scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim);

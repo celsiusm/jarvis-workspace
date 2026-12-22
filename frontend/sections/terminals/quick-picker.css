@@ -1,32 +1,14 @@
-/* «Nueva terminal» (Ctrl+\): the task field over the list of CLIs. It reuses the
-   command palette's scrim/box/footer (.pal-* in shell/shell.css) and only adds its
-   field and its 40 px rows. Solid surface: live xterm underneath, no blur. */
-.qp-scrim[hidden] { display: none; }
-.qp { width: min(560px, calc(var(--jw-vw, 100vw) - 32px)); }
-.qp-tarea { flex: none; display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4);
-  border-bottom: 1px solid var(--line); }
-.qp-tarea textarea { flex: 1; min-width: 0; box-sizing: border-box; padding: 0; border: 0; outline: 0; resize: none; background: transparent;
-  color: var(--text); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
-.qp-tarea textarea::placeholder { color: var(--disabled); }
-.qp-donde { flex: none; max-width: 40%; font: 400 var(--text-sm)/var(--leading-md) var(--font-ui); color: var(--muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qp-row {
-  display: flex; align-items: center; gap: var(--sp-3);
-  height: 40px; padding: 0 var(--sp-2);
-  border-radius: var(--radius-sm); cursor: default;
-}
-.qp-row[aria-selected="true"] { background: var(--raised-hover); }
-.qp-logo { flex: none; width: 20px; height: 20px; display: grid; place-items: center; }
-.qp-logo img, .qp-logo svg, .qp-logo .cli-logo { width: 20px; height: 20px; }
-.qp-tx { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); }
-.qp-name { flex: none; font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
-.qp-line { min-width: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qp-der { flex: none; display: inline-flex; align-items: center; gap: var(--sp-2); }
-.qp-cuenta { max-width: 140px; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qp-n { opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
-.qp-row:hover .qp-n, .qp-row[aria-selected="true"] .qp-n { opacity: 1; }
-/* Not installed: greyscale logo, muted text, «Instalar» on the right. */
-.qp-row.off .qp-logo { filter: grayscale(1); opacity: .55; }
-.qp-row.off .qp-name { color: var(--muted); }
+/* «Nueva terminal» and the empty project: the entry box, with room around it. */
+.nt-dlg { align-self: flex-start; margin-top: calc(var(--jw-vh, 100vh) * .16); overflow: visible; }
+.nt-dlg > .dialog__header { padding: var(--sp-3) 44px 0 var(--sp-4); }
+.nt-dlg .dialog__title { font-size: var(--text-base); line-height: var(--leading-base); }
+.nt-dlg > .dialog__close { top: var(--sp-2); right: var(--sp-2); }
+.nt-dlg > .dialog__body { padding: 0; overflow: visible; }
+/* The dialog is the box: no second frame inside it. */
+.nt-dlg .cmp-caja { border-color: transparent; background: none; }
+.nt-dlg .cmp-ta { padding-top: var(--sp-2); }
+.nt-dlg .cmp-nota { margin: 0; padding: 0 var(--sp-4); }
+.nt-dlg .cmp-nota:not(:empty) { padding-bottom: var(--sp-3); }
+.nt-dlg .cmp-nota:empty { display: none; }
+.nt-vacio { width: min(640px, 100%); margin-bottom: calc(var(--jw-vh, 100vh) * .08); }
+.nt-vacio > .es-title { margin-bottom: var(--sp-4); text-align: center; }

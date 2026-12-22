@@ -1,51 +1,40 @@
 'use strict';
-// «Nueva terminal»: the task field over the list of CLIs — ↑/↓, 1–9, default name.
+// «Nueva terminal»: who does it, the name it is born with and what it receives.
 const assert = require('node:assert');
 const Q = require('../quick-picker.js');
 
-assert.strictEqual(Q.OPCIONES.length, 9);
-assert.deepStrictEqual(Q.OPCIONES.map(o => o.tipo),
+assert.deepStrictEqual(Q.OPCIONES.map((o) => o.tipo),
   ['claude', 'codex', 'opencode', 'qwen', 'antigravity', 'grok', 'cursor', 'pi', 'manual']);
-assert.strictEqual(Q.OPCIONES[Q.OPCIONES.length - 1].tipo, 'manual', 'Shell is the last row');
 
-// moverEnLista: wraps, other keys don't move
-assert.strictEqual(Q.moverEnLista(0, 'ArrowDown', 9), 1);
-assert.strictEqual(Q.moverEnLista(8, 'ArrowDown', 9), 0);
-assert.strictEqual(Q.moverEnLista(0, 'ArrowUp', 9), 8);
-assert.strictEqual(Q.moverEnLista(5, 'Home', 9), null, 'Home/End belong to the text');
-assert.strictEqual(Q.moverEnLista(5, 'Enter', 9), null);
-assert.strictEqual(Q.moverEnLista(0, 'ArrowDown', 0), null);
-assert.strictEqual(Q.moverEnLista(20, 'ArrowUp', 3), 1, 'clamped before moving');
-
-// teclaRapida: 1–9 only while nothing is written
-assert.strictEqual(Q.teclaRapida('1', ''), 0);
-assert.strictEqual(Q.teclaRapida('9', ''), 8);
-assert.strictEqual(Q.teclaRapida('0', ''), null);
-assert.strictEqual(Q.teclaRapida('a', ''), null);
-assert.strictEqual(Q.teclaRapida('2', 'co'), null, 'writing the task: digits are text');
-
-// lineaTarjeta: the CLI's active account, else its description
-const claude = Q.OPCIONES[0];
-assert.strictEqual(Q.lineaTarjeta(claude, []), 'El agente de Anthropic');
-assert.strictEqual(Q.lineaTarjeta(claude, [{ tipo: 'claude', label: 'Personal', activa: true }]), 'Personal');
-assert.strictEqual(Q.lineaTarjeta(claude, [{ tipo: 'claude', label: 'Vieja', activa: false }]), 'El agente de Anthropic');
-assert.strictEqual(Q.lineaTarjeta(claude, [{ tipo: 'codex', label: 'Otra', activa: true }]), 'El agente de Anthropic');
-assert.strictEqual(Q.lineaTarjeta(claude, null), 'El agente de Anthropic');
+// separar / preferido: only what is installed is offered; the last one used comes chosen
+const clis = [{ id: 'claude', instalado: false }, { id: 'codex', instalado: true }, { id: 'pi', instalado: true }, { id: 'opencode', instalado: false },
+  { id: 'qwen', instalado: false }, { id: 'antigravity', instalado: false }, { id: 'grok', instalado: false }, { id: 'cursor', instalado: false }];
+assert.deepStrictEqual(Q.separar(clis).listas.map((o) => o.tipo), ['codex', 'pi']);
+assert.ok(!Q.separar(clis).faltan.some((o) => o.tipo === 'manual'), 'a plain terminal is always there');
+assert.strictEqual(Q.separar(null).faltan.length, 0, 'not known yet: nothing is said to be missing');
+assert.strictEqual(Q.preferido('pi', clis), 'pi');
+assert.strictEqual(Q.preferido('claude', clis), 'codex', 'the last one used was uninstalled');
+assert.strictEqual(Q.preferido('manual', clis), 'codex');
+assert.strictEqual(Q.preferido(null, clis.map((c) => ({ ...c, instalado: false }))), 'claude', 'none: Claude Code, to install');
+assert.strictEqual(Q.preferido('grok', null), 'grok');
 
 // nombreInicial: a terminal born with a task is called what it is going to do
 const n = (tarea, tipo) => Q.nombreInicial(tipo || 'claude', tarea);
 assert.strictEqual(n(''), 'Claude Code');
 assert.strictEqual(n(null, 'codex'), 'Codex');
 assert.strictEqual(n('agregá un carrito: botón Agregar en cada café'), 'Agregá un carrito');
+assert.strictEqual(n('2 botones nuevos en la portada'), '2 botones nuevos', 'it may start with a digit');
 assert.strictEqual(n('arreglá el login de los usuarios que no anda hace días'), 'Arreglá el login', 'no loose words at the end');
 assert.strictEqual(n('  - Fix the tests\nand then commit'), 'Fix the tests');
 assert.strictEqual(n('Internacionalización/configuración-extraordinaria-del-proyecto'), 'Internacionalización/configura', 'one endless word is cut');
 assert.strictEqual(n('?!'), 'Claude Code');
 assert.strictEqual(n('ok'), 'Claude Code', 'too short to say anything');
-assert.strictEqual(n('npm test', 'manual'), 'Shell', 'a command is not a name');
-// preferido: the last AI used, if it is still installed
-assert.strictEqual(Q.preferido('codex', ['claude', 'codex']), 'codex');
-assert.strictEqual(Q.preferido('grok', ['claude', 'codex']), 'claude');
-assert.strictEqual(Q.preferido(null, []), 'claude');
+assert.strictEqual(n('npm test', 'manual'), 'Terminal', 'a command is not a name');
+
+// tareaCon
+assert.strictEqual(Q.tareaCon(' hola ', []), 'hola');
+assert.strictEqual(Q.tareaCon('mirá', [{ ruta: '/tmp/a.png' }, { ruta: '/tmp/b.txt' }]), 'mirá\n\n/tmp/a.png\n/tmp/b.txt');
+assert.strictEqual(Q.tareaCon('', [{ ruta: '/tmp/a.png' }]), '/tmp/a.png');
+assert.strictEqual(Q.tareaCon('', null), '');
 
 console.log('quick-picker.test.js OK');

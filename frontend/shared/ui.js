@@ -222,6 +222,7 @@
    *   ancho: 'sm' | 'md' | 'lg', peligro: false,
    *   alAceptar(valor) → value to resolve with (lets a form read its inputs); undefined
    *     keeps it open; a Promise shows the primary button busy until it settles,
+   *   alMontar(terminar) → once it is on screen; terminar(valor) closes it from its body,
    * });
    * Resolves with the clicked action's `valor` (Enter = the primary one),
    * or null on Esc / scrim click / close. Focus is trapped inside.
@@ -324,6 +325,7 @@
         // Stacked dialogs: only the topmost one handles keys (Esc closes just that one).
         const scrims = document.querySelectorAll('.dialog-scrim:not([hidden])');
         if (scrims[scrims.length - 1] !== scrim) return;
+        if (document.querySelector('.menu, .popover')) return;   // what it opened has the keys
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (cerrable) terminar(null); return; }
         if (e.key === 'Enter' && primaria && !e.shiftKey && !e.isComposing
             && !(e.target && e.target.tagName === 'TEXTAREA')) {
@@ -341,6 +343,7 @@
       scrim.addEventListener('click', (e) => { if (e.target === scrim && scrim._fuera) terminar(null); scrim._fuera = false; });
       document.addEventListener('keydown', onKey, true);
       document.body.appendChild(scrim);
+      opts.alMontar?.(terminar);   // a body that closes its own dialog: terminar(value)
       const foco = caja.querySelector('[autofocus], .dialog__body input, .dialog__body textarea') || (primaria && primaria.btn) || caja;
       foco.focus();
       if (foco.select && foco.tagName === 'INPUT') foco.select();

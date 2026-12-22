@@ -198,7 +198,7 @@
       try { if ((await turno) === false) motivo = ''; }
       catch (e) { motivo = e?.message || t('No se pudo enviar'); }
       ocupado--;
-      if (!vivo) return;
+      if (!vivo) { if (motivo === null && op.conservar && op.lugar) _guardar(op.lugar, { texto: '' }); return; }
       if (motivo === null) {
         if (texto) { const l = _enviados.get(op.lugar || uid) || []; if (l[l.length - 1] !== texto) l.push(texto); _enviados.set(op.lugar || uid, l.slice(-50)); }
         if (op.conservar) vaciar();

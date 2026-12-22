@@ -412,14 +412,6 @@
     "Memoria compartida": "Shared memory",
     "Agentes": "Agents",
     "Disposición": "Layout",
-    "El agente de Anthropic": "The Anthropic agent",
-    "El CLI de OpenAI": "The OpenAI CLI",
-    "Agente open-source": "Open-source agent",
-    "El coder de Alibaba": "Alibaba's coder",
-    "El agente de Google": "The Google agent",
-    "El agente de xAI": "The xAI agent",
-    "El agente de Cursor": "The Cursor agent",
-    "El agente de Earendil": "The Earendil agent",
     "Falta instalar": "Not installed",
     "El proyecto no tiene archivos todavía": "The project has no files yet",
 
@@ -839,9 +831,6 @@
     // ── ⚙ → Appearance ──
     "Quitar imagen": "Remove image",
     // ── selector de carpetas del sistema (Agregar proyecto) ──
-    "Cómo instalar": "How to install",
-    "Se instala desde su sitio oficial": "Installs from its official site",
-    "Abre una terminal y corre:": "Opens a terminal and runs:",
     "{cli} quedó instalado: ya lo podés lanzar": "{cli} is installed: you can launch it now",
     "Instalando {cli} en una terminal nueva…": "Installing {cli} in a new terminal…",
     "Instalando {cli}… puede tardar unos minutos": "Installing {cli}… it may take a few minutes",
@@ -919,7 +908,6 @@
     "Commits": "Commits",
     "Sí": "Yes",
     "No": "No",
-    "Terminal sin agente": "Terminal without an agent",
     "o": "or",
     "Clonar": "Clone",
     "Carpeta de arriba": "Parent folder",
@@ -1439,7 +1427,6 @@
     // Nuevo agente picker
     "Nuevo agente: elegí qué terminal abrir…": "New agent: choose which terminal to open…",
     "Sin instalar": "Not installed",
-    "en {p}": "in {p}",
     // Web Preview device sizes
     "Tamaño de pantalla": "Screen size",
   });
@@ -1880,7 +1867,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Esperando que inicies sesión…": "Waiting for you to sign in…",
   "Código": "Code",
   "Abrir la página": "Open the page",
-  "Abrir una terminal": "Open a terminal",
   "Abrí un proyecto primero: la terminal se abre ahí.": "Open a project first: the terminal opens there.",
   "Iniciá sesión en la terminal nueva: la cuenta se guarda sola.": "Sign in on the new terminal: the account is saved by itself.",
   "Cuenta conectada": "Account connected",
@@ -2045,10 +2031,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
 // a terminal that starts with its task, one page at a time.
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   // New terminal and the empty project
-  "¿Qué tiene que hacer? (opcional)": "What does it have to do? (optional)",
   "elegir": "choose", "otra línea": "new line", "abrir directo": "open right away",
-  "abrir y pasarle la tarea": "open it and hand it the task",
-  "El texto queda escrito en la línea, sin ejecutarse": "The text is left on the line, without running it",
   "Le paso la tarea apenas esté listo.": "I'll hand it the task as soon as it's ready.",
   "No le pude pasar la tarea: {m}": "I couldn't hand it the task: {m}",
   "Copiar la tarea": "Copy the task",
@@ -2056,7 +2039,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Contalo con tus palabras": "Say it in your own words",
   "Quién lo hace": "Who does it",
   "Empezar": "Start",
-  "Abrir una terminal vacía": "Open an empty terminal",
   "Con Ctrl + esta tecla elegís con qué agente abrir una terminal y qué tiene que hacer.": "With Ctrl + this key you choose which agent to open a terminal with and what it has to do.",
   // The card of a terminal
   "Te necesita": "Needs you", "Sin cuota": "Out of quota", "Se trabó": "Got stuck", "Con error": "Has an error",
@@ -2422,4 +2404,19 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Texto pegado · {n} líneas": "Pasted text · {n} lines",
   "Tocá para poner lo pegado en el texto": "Click to put it in the text",
   "Tocá para probar de nuevo": "Click to try again",
+});
+
+// «Nueva terminal» and the empty project
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  "¿Qué tiene que hacer?": "What should it do?",
+  "Cómo trabajar": "How to work",
+  "Instalando {x}…": "Installing {x}…",
+  "Instalar {x}": "Install {x}",
+  "Instalar otra…": "Install another…",
+  "Instalar…": "Install…",
+  "Qué tiene que hacer. Podés dejarlo vacío": "What it should do. You can leave it empty",
+  "sin IA": "no AI",
+  "Terminal sola": "Plain terminal",
+  "Un comando, si querés. Queda escrito, sin ejecutarse": "A command, if you want. It is typed, not run",
+  "{x} no está instalado en esta computadora. Lo que escribiste queda acá.": "{x} isn't installed on this computer. What you wrote stays here.",
 });

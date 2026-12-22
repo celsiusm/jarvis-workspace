@@ -211,5 +211,5 @@
   }
 
   const hayProyecto = () => !!_proyectoId();
-  Object.assign(global.JarvisCliInstalar, { init, instalar, enCurso, refrescar, aplicarEstado, cliPorId, hayProyecto, reordenar });
+  Object.assign(global.JarvisCliInstalar, { init, instalar, enCurso, refrescar, aplicarEstado, cliPorId, hayProyecto, proyecto: () => _proyectoId(), reordenar });
 })(typeof window !== 'undefined' ? window : globalThis);
