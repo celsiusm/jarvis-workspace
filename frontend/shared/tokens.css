@@ -82,16 +82,14 @@
 
   --terminal-gap: 1px;   /* the line between terminals (read by terminal-layout.js) */
 
-  /* Avatars of the Agents: ten colors, never violet nor pink. Same in both modes. */
+  /* Avatars of the Agents: eight colors, never violet nor pink. Same in both modes. */
   --ag-azul:     oklch(62% 0.152 250);
   --ag-turquesa: oklch(70% 0.104 183);
   --ag-verde:    oklch(70% 0.136 152);
-  --ag-amarillo: oklch(86% 0.136 92);
   --ag-ambar:    oklch(78% 0.128 72);
   --ag-naranja:  oklch(68% 0.16 45);
   --ag-rojo:     oklch(62% 0.176 25);
   --ag-marron:   oklch(56% 0.072 55);
-  --ag-grafito:  oklch(38% 0.004 250);
   --ag-gris:     oklch(68% 0.004 250);
 }
 
