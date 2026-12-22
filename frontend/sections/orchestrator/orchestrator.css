@@ -5,7 +5,7 @@
 .orch[data-conv="0"] .orch-top { display: none; }
 .orch-mal { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .orch-mal > span { display: flex; gap: var(--sp-1); }
-.orch-abrio > .cnv-archivos { margin-top: var(--sp-1); }
+.orch .cnv-ia > .cnv-archivos { margin-top: var(--sp-1); }
 .orch-vacio { display: flex; flex-direction: column; margin: auto 0; }
 .orch-vacio > p { margin: 0 var(--sp-2) var(--sp-3); color: var(--muted); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
 .orch-vacio .row { height: auto; min-height: var(--h-md); padding-top: var(--sp-1); padding-bottom: var(--sp-1); }

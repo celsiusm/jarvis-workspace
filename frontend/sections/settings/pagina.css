@@ -5,6 +5,9 @@
   background: var(--content); color: var(--text);
   font: 400 var(--text-base)/var(--leading-base) var(--font-ui);
 }
+/* What acts on the terminals or on the project isn't offered while they are covered
+   (its place stays, so the search doesn't move). */
+body:has(> .pag) #jw-bar-right { visibility: hidden; }
 .pag-lista { display: flex; flex-direction: column; min-height: 0; padding: var(--sp-1_5); background: var(--chrome); border-right: 1px solid var(--line); }
 .pag-volver { flex: none; margin-bottom: var(--sp-2); }
 .pag-lista-c { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }

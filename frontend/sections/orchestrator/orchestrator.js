@@ -81,7 +81,11 @@
     hijos.forEach((x, i) => { if (padre.children[i] !== x) padre.insertBefore(x, padre.children[i] || null); });
   }
 
-  const _persona = (m, entrega) => Cnv().persona({ texto: [m.texto, ...(m.adjuntos || []).map((a) => a.nombre)].filter(Boolean).join('\n'), ts: entrega ? 0 : m.ts, entrega });
+  function _persona(m, entrega) {
+    const adj = m.adjuntos || [], imagen = (a) => /^image\//.test(a.tipo);
+    return Cnv().persona({ texto: [m.texto, ...adj.filter((a) => !imagen(a)).map((a) => a.nombre)].filter(Boolean).join('\n'),
+      imagenes: adj.filter(imagen).length, ts: entrega ? 0 : m.ts, entrega });
+  }
   function _mensaje(m) {
     if (m.rol === 'persona') return _persona(m);
     if (m.rol === 'aviso') return crearEl(`<div class="cnv-aviso" data-i18n-skip>${esc(m.texto)}</div>`);
@@ -97,9 +101,8 @@
     // What it opened, one press away.
     const l = crearEl(`<div class="cnv-archivos" data-i18n-skip>${m.terminales.map((a) => `<button type="button" class="cnv-arch" data-tid="${Number(a.id)}">${ico('terminal')}<span>${esc(a.nombre)}</span></button>`).join('')}</div>`);
     l.addEventListener('click', (e) => { const b = e.target.closest('[data-tid]'); if (b) _irA(b.dataset.tid); });
-    const los = crearEl('<div class="orch-abrio"></div>');
-    los.append(x, l);
-    return los;
+    x.firstElementChild.after(l);
+    return x;
   }
   function _irA(tid) {
     if (global.JarvisEstados.fila(tid)) global.JarvisIrATerminal(pid, tid);
