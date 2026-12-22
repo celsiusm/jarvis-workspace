@@ -64,7 +64,8 @@
   <script>window.JarvisThemes?.init?.(); window.JarvisEscala?.init?.();</script>
   <!-- Parts that load the first time they're used (shared/cargar.js). -->
   <script type="application/json" id="jw-carga">{
-    "ingles": ["/static/shared/i18n-dict.js"]
+    "ingles": ["/static/shared/i18n-dict.js"],
+    "voz": ["/static/shell/voz.css", "/static/shell/voz-pure.js", "/static/shell/voz.js"]
   }</script>
   <script src="/static/shared/cargar.js"></script>
   <!-- Language before any text: in English the dictionary comes now, so the page
@@ -352,12 +353,10 @@
   <script src="/static/shared/cli-instalar.js?v=3"></script>
   <script src="/static/shared/nombre-terminal.js?v=1"></script>
   <script src="/static/shared/ruta-corta.js?v=1"></script>
-  <script src="/static/shared/audio-meter.js?v=2"></script>
   <script src="/static/shared/ws-status.js?v=2"></script>
   <script src="/static/shared/notify.js?v=4"></script>
   <script src="/static/shared/atencion.js?v=1"></script>
   <script src="/static/shared/sonido-fin.js?v=2"></script>
-  <script src="/static/shared/stt-jerga.js?v=7"></script>
   <script src="/static/sections/orchestrator/orchestrator.js?v=41"></script>
   <script src="/static/sections/terminals/terminal-input-block.js?v=2"></script>
   <script src="/static/sections/terminals/terminal-flow.js?v=19"></script>
@@ -397,11 +396,8 @@
   <script src="/static/sections/settings/computadora.js?v=2"></script>
   <script src="/static/sections/settings/settings.js?v=72"></script>
   <script src="/static/sections/settings/groq-setup.js?v=5"></script>
-  <script src="/static/shell/ptt-fijado.js?v=4"></script>
-  <script src="/static/shell/ptt-captura.js?v=2"></script>
-  <script src="/static/shell/voice-field.js?v=3"></script>
-  <script src="/static/shell/voice-target.js?v=1"></script>
-  <script src="/static/shell/foco-hover.js?v=1"></script>
+  <script src="/static/shell/controles.js"></script>
+  <script src="/static/shell/foco-hover.js"></script>
   <!-- JarvisShell (code ⇄ agents) and the command palette: before workspace.js, which reads them at load. -->
   <script src="/static/shell/modo.js?v=1"></script>
   <script src="/static/shell/paleta.js?v=2"></script>

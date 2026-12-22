@@ -44,6 +44,7 @@
 
   const _t = (s) => (global.JarvisI18n && global.JarvisI18n.t) ? global.JarvisI18n.t(s) : s;
   let _groq = false;
+  let _local = '';      // the engine on this machine: 'sin_modelo' = it can be downloaded
   let _root = null;
   let _prevOnCambio = null;
   let _hookedOnCambio = false;
@@ -53,8 +54,6 @@
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
     }[c]));
   }
-
-  function haceFaltaClave() { return !_groq; }
 
   function _cerrar() {
     global.JarvisControls?.cancelarCaptura?.();
@@ -96,8 +95,10 @@
       _root.innerHTML = `
         <div class="dialog dialog--sm gq-card" role="document">
           <div class="dialog__header">
-            <h2 class="dialog__title">${_esc(_t('Para hablar hace falta una clave de Groq'))}</h2>
-            <p class="dialog__desc">${_esc(_t('El dictado usa Whisper gratis en Groq. Creá una clave (sin tarjeta) y pegala acá — después podés hablarle a los agentes.'))}</p>
+            <h2 class="dialog__title">${_esc(_t('¿Quién transcribe tu voz?'))}</h2>
+            <p class="dialog__desc">${_esc(_t(_local === 'sin_modelo'
+              ? 'Groq es gratis y tarda un segundo: creá una clave (sin tarjeta) y pegala acá. O usá el motor de esta PC: baja 640 MB una sola vez y anda sin internet.'
+              : 'Groq es gratis y tarda un segundo: creá una clave (sin tarjeta) y pegala acá.'))}</p>
           </div>
           ${_btnX()}
           <div class="dialog__body gq-body">
@@ -108,6 +109,7 @@
               <span class="field__error gq-err" hidden></span></label>
           </div>
           <div class="dialog__footer">
+            ${_local === 'sin_modelo' ? `<button type="button" class="btn btn--lg btn--ghost gq-btn" id="gq-local">${_esc(_t('Usar el motor de esta PC'))}</button>` : ''}
             <button type="button" class="btn btn--lg btn--primary gq-btn" id="gq-save">${_esc(_t('Guardar y seguir'))}</button>
           </div>
         </div>`;
@@ -136,6 +138,19 @@
         _pintar('tecla');
       };
       _root.querySelector('#gq-save').addEventListener('click', go);
+      // The local engine (parakeet): no key, no internet afterwards; the model downloads once.
+      _root.querySelector('#gq-local')?.addEventListener('click', async (e) => {
+        e.currentTarget.disabled = true;
+        const r = await fetch('/api/voice/local', { method: 'POST', credentials: 'include' }).catch(() => null);
+        if (!r?.ok) {
+          err.hidden = false;
+          err.textContent = (await r?.json().catch(() => null))?.detail || _t('No se pudo empezar la descarga. Probá de nuevo.');
+          e.target.disabled = false;
+          return;
+        }
+        _cerrarIntro();
+        global.toast?.(_t('Bajando el motor de voz (640 MB, una sola vez). Te aviso cuando esté.'), 'info', 8000);
+      });
       _root.querySelector('.gq-x')?.addEventListener('click', _cerrarIntro);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
       inp.focus();
@@ -214,19 +229,21 @@
       if (!r.ok) return;
       const d = await r.json();
       _groq = !!d.groq;
+      _local = d.local || '';
     } catch (_) { return; }
     // Sin aviso al cargar (introAlCargar): la guía sale al usar la voz.
   }
 
-  function abrir() {
+  async function abrir() {
+    if (!_groq) await init();     // nothing is asked at page load: only when it opens
     // Abrir bajo demanda SIEMPRE: sirve tanto para configurar como para EDITAR
     // el control de voz. Si ya esta todo listo, muestra el paso de la tecla
     // (para reasignarla) en vez de cortar.
     const teclaLista = (() => { try { return localStorage.getItem(LS_TECLA) === '1'; } catch (_) { return false; } })();
-    let paso = siguientePaso({ groq: _groq, teclaLista });
+    let paso = siguientePaso({ groq: _groq || _local === 'listo', teclaLista });
     if (paso === 'listo') paso = 'tecla';
     _pintar(paso);
   }
 
-  global.JarvisGroqSetup = { init, abrir, haceFaltaClave, CLAVE_URL };
+  global.JarvisGroqSetup = { init, abrir, CLAVE_URL };
 })(typeof window !== 'undefined' ? window : globalThis);

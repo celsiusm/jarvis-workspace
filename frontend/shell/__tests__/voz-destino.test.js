@@ -1,8 +1,9 @@
 'use strict';
 // Tests de la resolución PURA del destino de la voz (a quién le va el dictado).
-// Corre con: node frontend/shell/__tests__/voice-target.test.js
+// Corre con: node frontend/shell/__tests__/voz-destino.test.js
 const assert = require('assert');
-const { resolverDestinoVoz, HOVER_DWELL_MS } = require('../voice-target.js')._pure;
+const { resolverDestino } = require('../voz-pure.js');
+const { HOVER_DWELL_MS } = require('../foco-hover.js');
 
 const base = {
   proyectoAbierto: true,
@@ -13,11 +14,16 @@ const base = {
   activaId:        null,
   focoJarvis:      false,
 };
-const r = (over) => resolverDestinoVoz({ ...base, ...over });
+const r = (over) => resolverDestino({ ...base, ...over });
 
 // ── Sin workspace abierto no hay destino ──────────────────────────
 assert.strictEqual(r({ proyectoAbierto: false }), null);
 assert.strictEqual(r({ proyectoAbierto: false, hover: { type: 'terminal', id: 2 } }), null);
+
+// ── Viendo el chat de un agente: el dictado es suyo, aunque la última terminal
+//    apuntada siga viva detrás (antes el texto se iba a esa terminal tapada) ──
+assert.deepStrictEqual(r({ agente: true, fijado: { type: 'terminal', id: 1 } }), { type: 'agente' });
+assert.deepStrictEqual(r({ agente: true, proyectoAbierto: false, terminales: [] }), { type: 'agente' });
 
 // ── HOVER manda: la terminal bajo el cursor se queda con la voz ───
 // (el pedido: no hace falta clickearla, alcanza con tener el mouse encima)
