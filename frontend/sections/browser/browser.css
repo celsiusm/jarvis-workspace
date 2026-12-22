@@ -18,7 +18,7 @@
 .br-tab:hover > .btn-icon, .br-tab > .btn-icon:focus-visible { opacity: 1; }
 
 /* ── Toolbar ────────────────────────────────────────────────────── */
-.br-barra { flex: none; display: flex; align-items: center; gap: var(--sp-0_5); height: 44px; padding: 0 var(--sp-2);
+.br-barra { flex: none; display: flex; align-items: center; gap: var(--sp-0_5); height: var(--sp-10); padding: 0 var(--sp-2);
   border-bottom: 1px solid var(--line); }
 .br-url { flex: 1; min-width: 0; margin: 0 var(--sp-1); }
 .br-url:not(:placeholder-shown) { font-family: var(--font-mono); }

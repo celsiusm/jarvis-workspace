@@ -5,10 +5,10 @@
 .dialog.pbd-dialogo { width: min(620px, 100%); }
 .pbd-dialogo > .dialog__body { padding: 0; overflow: hidden; display: flex; min-height: 0; }
 .pbd { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; }
-.pbd-c { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-4) var(--sp-6) var(--sp-4); overflow-y: auto; min-height: 0; }
+.pbd-c { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-4) var(--sp-5) var(--sp-4); overflow-y: auto; min-height: 0; }
 .pbd-pie[hidden], .pbd-frase[hidden] { display: none; }
 .pbd-pie { padding-top: var(--sp-4); }
-.pbd-izq { margin-right: auto; margin-left: calc(var(--sp-3) * -1); }
+.pbd-izq { margin-right: auto; margin-left: -15px; }     /* its words line up with the text above */
 .pbd-carga { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-4) 0 var(--sp-6); color: var(--muted); }
 .pbd-p { margin: 0; font: 400 var(--text-base)/var(--leading-md) var(--font-ui); color: var(--text); }
 .pbd-chico { margin: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
@@ -42,7 +42,7 @@
 .pbd .textarea { min-height: 68px; max-height: 150px; field-sizing: content; }
 .pbd .textarea.pbd-notas { min-height: 180px; max-height: 340px; }
 
-.pbd-frase { flex: none; margin: 0; padding: var(--sp-3) var(--sp-6) 0; border-top: 1px solid var(--line); font: 400 var(--text-base)/var(--leading-md) var(--font-ui); color: var(--text); text-wrap: pretty; }
+.pbd-frase { flex: none; margin: 0; padding: var(--sp-3) var(--sp-5) 0; border-top: 1px solid var(--line); font: 400 var(--text-base)/var(--leading-md) var(--font-ui); color: var(--text); text-wrap: pretty; }
 .pbd-extra:empty { display: none; }
 .pbd-cual { display: flex; flex-direction: column; gap: var(--sp-0_5); }
 .pbd-cual label { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; min-width: 0; color: var(--text); }
