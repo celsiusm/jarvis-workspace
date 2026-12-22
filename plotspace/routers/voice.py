@@ -50,12 +50,9 @@ def _nuevo_dir_audio() -> str:
     (devolvían audio cruzado) y que eran un nombre predecible en /tmp (CWE-377)."""
     return tempfile.mkdtemp(prefix="jarvis_audio_")
 
-# El modelo STT cargado del motor ACTIVO. El nombre es histórico: desde
-# 2026-07-09 el motor default es parakeet-tdt-0.6b-v3 int8 (onnx) — medido acá
-# 3× más rápido que whisper small fp32 con igual RAM (~1GB), mejor español y
-# puntuación nativa (ver memoria deepwork-audio-transcripcion). STT_MOTOR=whisper
-# es la vía de escape al motor viejo. Toda la maquinaria (executor, lock,
-# prewarm, descarga por ocio) es COMPARTIDA entre motores.
+# The loaded model of the engine in use. Parakeet int8 (onnx) is the default: here it is 3×
+# faster than whisper small with the same memory (~1 GB), and writes better Spanish, with
+# punctuation. STT_MOTOR=whisper is the way out. Executor, lock, prewarm and unloading are shared.
 _whisper_model = None
 # time.monotonic() del último uso REAL del modelo (carga, prewarm o inferencia).
 # Lo lee el vigilante de ocio para descargarlo cuando nadie dicta hace rato.
@@ -540,22 +537,13 @@ def elegir_motor(body: MotorIn):
     return voice_setup()
 
 
-# Recorta el silencio de PUNTA y FINAL antes de Whisper → menos audio = transcribe
-# más corto (el usuario suele tardar en empezar a hablar tras apretar el PTT, y suelta
-# un toque después de terminar). Recipe "trim ambos extremos": recorta el inicio,
-# invierte, recorta el nuevo inicio (= el final original), re-invierte.
-# start_silence=0.15 deja 150ms de aire en cada punta (60ms se comía el primer/último
-# fonema con voz suave — pedido 2026-07-10); el umbral bajó -40 → -45 (mic del
-# usuario crónicamente bajo, picos < -24dBFS) → -50dB (pedido 2026-07-17 "que me
-# escuche más de lejos": hablando a distancia la voz entra pegada al piso y con
-# -45 el trim la descartaba como silencio — verificado en test_voice_filtros con
-# ráfagas a -46dBFS que salían con duración 0.0). Todo afloja el trim: mejor un
-# pelo más de audio que perder palabras (el cortocircuito de <0.3s sigue matando
-# los PTT sin voz, y speechnorm nivela después lo que sobrevive).
-# Después del recorte, speechnorm NIVELA la voz: el modelo transcribe peor con señal
-# débil. Medido acá: clip de -34dBFS → -6dBFS (el rango sano) con e=25. r=0.001 sube
-# la ganancia gradual (sin pumping); el orden importa: silenceremove primero opera
-# sobre los niveles ORIGINALES (su umbral quedaría corrido si se normaliza antes).
+# Trims the silence at both ends (cut the start, reverse, cut again, reverse back): less audio
+# is transcribed sooner, and people take a moment to speak and to let the key go.
+# It errs on the loose side, a bit more audio beats a lost word: 150 ms of air at each end (60
+# ate the first sound of a soft voice), and -50 dB, because someone far from the microphone
+# comes in close to the floor and -45 took them for silence (test_voice_filtros).
+# speechnorm then raises a weak voice, which the model reads worse (-34 dBFS → -6 with e=25;
+# r=0.001 keeps it from pumping). In this order: the threshold is for the ORIGINAL levels.
 _RECORTE = (
     "silenceremove=start_periods=1:start_silence=0.15:start_threshold=-50dB,"
     "areverse,"
