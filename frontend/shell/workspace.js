@@ -294,8 +294,5 @@ function _alMostrarPestana(tab) {
   if (tab === 'review') window.JarvisReview?.mostrarEnPane?.();
   else if (tab === 'files') window.JarvisArchivos?.mostrarEnPane?.();
   else if (tab === 'preview') window.WebPreview?.init?.(document.getElementById('jw-pane-preview'));
-  else if (tab === 'jarvis') {
-    const p = window.jarvisPanel;          // at the end, unless the person was reading further up
-    if (p?.$messages && !p._userScrolled) p.$messages.scrollTop = p.$messages.scrollHeight;
-  }
+  else if (tab === 'jarvis') window.JarvisChatVista?.mostrar?.();
 }

@@ -26,7 +26,6 @@
   <!-- The frame, and what the first paint needs from each section. -->
   <link rel="stylesheet" href="/static/shell/shell.css">
   <link rel="stylesheet" href="/static/sections/terminals/terminals.css">
-  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css">
   <link rel="stylesheet" href="/static/sections/publicar/publicar.css">
   <link rel="stylesheet" href="/static/sections/panel/panel.css">
   <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css">
@@ -58,6 +57,8 @@
     "composer": ["/static/sections/composer/composer.css", "/static/sections/composer/composer-pure.js", "/static/sections/composer/composer.js"],
     "conversacion": ["@composer", "/static/sections/composer/conversacion.css", "/static/sections/composer/conversacion-pure.js",
       "/static/sections/composer/conversacion.js"],
+    "jarvis": ["@conversacion", "/static/sections/orchestrator/orchestrator.css", "/static/sections/orchestrator/orchestrator-pure.js",
+      "/static/sections/orchestrator/orchestrator.js"],
     "nueva": ["@composer", "/static/sections/terminals/quick-picker.css", "/static/sections/terminals/quick-picker.js", "/static/sections/terminals/arranque.js"],
     "proyecto": ["/static/sections/proyecto-nuevo/proyecto-nuevo.css", "/static/sections/proyecto-nuevo/proyecto-nuevo.js"],
     "paleta": ["/static/sections/settings/secciones.js", "/static/shell/paleta.js"],
@@ -90,6 +91,7 @@
       // Whether a CLI's conversation can be shown is asked before opening one.
       puente('JarvisConversacion', 'conversacion', { carga: ['montar'],
         fijo: { soporte: (tipo) => (tipo === 'claude' || tipo === 'codex' ? 'completo' : tipo && tipo !== 'manual' ? 'pie' : null) } });
+      puente('JarvisChatVista', 'jarvis', { carga: ['mostrar', 'foco'], teclas: ['foco'], fijo: { caja: () => null } });
       puente('JarvisProyectoNuevo', 'proyecto', { carga: ['abrir'] });
       puente('JarvisPaleta', 'paleta', { carga: ['abrir'], teclas: ['abrir'], fijo: { abierta: no, cerrar: nada } });
       puente('JarvisSettings', 'ajustes', { carga: ['open'], recuerda: ['init', 'onProjectChanged'],
@@ -299,8 +301,6 @@
   <script src="/static/shared/sonido-fin.js"></script>
   <script src="/static/shell/eventos.js"></script>
   <script src="/static/shell/estados.js"></script>
-  <script src="/static/sections/orchestrator/orchestrator-pure.js"></script>
-  <script src="/static/sections/orchestrator/orchestrator.js"></script>
   <script src="/static/sections/orchestrator/transporte.js"></script>
   <script src="/static/sections/terminals/terminal-input-block.js"></script>
   <script src="/static/sections/terminals/terminal-flow.js"></script>

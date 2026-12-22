@@ -2035,6 +2035,16 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "{n} llegó al límite y pasó a tu cuenta «{a}».": "{n} hit the limit and moved to your account “{a}”.",
   "{n} cambió de cuenta, pero no pudo seguir sola: {m}.": "{n} switched accounts but couldn't go on by itself: {m}.",
   "La voz está lista.": "Voice is ready.",
+
+  // Jarvis chat (sections/orchestrator)
+  "Contale qué hay que hacer. Jarvis lo reparte entre las terminales de este proyecto y abre las que falten.": "Say what needs doing. Jarvis splits it among this project's terminals and opens the ones it needs.",
+  "Conversación con Jarvis": "Conversation with Jarvis",
+  "Mensaje para Jarvis": "Message to Jarvis",
+  "Terminando otro pedido": "Finishing another request",
+  "Jarvis cerró {n}": "Jarvis closed {n}",
+  "Jarvis cerró {n} terminales": "Jarvis closed {n} terminals",
+  "No se pudo traer de vuelta: {m}": "Couldn't bring it back: {m}",
+  "Empezaste una conversación nueva": "You started a new conversation",
 });
 
 // ── The frame: title bar, list, search, shortcuts, «Ejecutar» ──

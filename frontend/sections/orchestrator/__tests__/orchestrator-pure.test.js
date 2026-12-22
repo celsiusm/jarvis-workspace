@@ -1,23 +1,21 @@
 'use strict';
 const assert = require('node:assert');
 const C = require('../orchestrator-pure.js');
-const txt = (e) => C.sugerencias(e).map((s) => s.plantilla.replace('{x}', s.x));
+const txt = (l) => C.sugerencias(l).map((s) => s.plantilla.replace('{x}', s.x));
 
-// Nothing running: how to start
-assert.deepStrictEqual(txt(), ['Abrí una terminal con Claude Code', 'Contame de qué se trata este proyecto', 'Buscá errores y arreglalos en una terminal nueva']);
-assert.strictEqual(txt({ terminales: [{ nombre: 'Servidor', tipo_ia: 'manual', estado: 'trabajando' }] })[0], 'Abrí una terminal con Claude Code', 'a shell is not an agent');
+const T = (nombre, marca = '') => ({ nombre, tipo_ia: 'claude', marca });
+const siempre = ['Contame de qué se trata este proyecto', 'Buscá errores y arreglalos en una terminal nueva', 'Escribí tests para lo que todavía no tiene'];
+assert.deepStrictEqual(txt(), siempre);
+assert.deepStrictEqual(txt([{ ...T('dev', 'espera'), servicio: 1 }, { ...T('bash', 'error'), tipo_ia: 'manual' }]), siempre, 'a server or a shell is not an AI');
 // What needs you first, always three
-const T = (nombre, estado, motivo) => ({ nombre, tipo_ia: 'claude', estado, atencion: motivo ? { motivo } : null });
-assert.deepStrictEqual(txt({ terminales: [T('Frontend', 'trabajando'), T('Tests', 'esperando'), T('Back', 'quieto', 'error')], cambios: 4 }),
+assert.deepStrictEqual(txt([T('Frontend', 'trabajando'), T('Tests', 'espera'), T('Back', 'error')]),
   ['¿Qué está preguntando Tests?', '¿Por qué falló Back?', '¿Cómo van las terminales?']);
-assert.deepStrictEqual(txt({ terminales: [T('Tests', 'quieto')], cambios: 3 })[0], 'Resumime los 3 archivos que cambiaron');
-assert.strictEqual(txt({ terminales: [T('Tests', 'quieto')], cambios: 1 })[0], 'Contame de qué se trata este proyecto');
-assert.ok(!txt({ terminales: [{ ...T('dev', 'esperando'), segundo_plano: true }] }).some((s) => s.includes('dev')));
 
 // Every failure offers a way out
-assert.strictEqual(C.remedio('login').hacer, 'cuentas');
-assert.strictEqual(C.remedio('limite').hacer, 'cuentas');
-assert.strictEqual(C.remedio('no_cli').hacer, 'instalar');
-assert.strictEqual(C.remedio('sobrecarga').hacer, 'reintentar');
-assert.strictEqual(C.remedio(undefined).hacer, 'reintentar');
+assert.deepStrictEqual(['login', 'limite', 'no_cli', 'sobrecarga', undefined].map((c) => C.remedio(c).hacer),
+  ['cuentas', 'cuentas', 'instalar', 'reintentar', 'reintentar']);
+
+// Turns: what comes before the first question has its own
+const m = (id, rol) => ({ id, rol });
+assert.deepStrictEqual(C.turnos([m(1, 'aviso'), m(2, 'persona'), m(3, 'jarvis'), m(4, 'aviso'), m(5, 'persona')]).map((x) => [x.id, x.items.length]), [[1, 1], [2, 3], [5, 1]]);
 console.log('orchestrator-pure: ok');

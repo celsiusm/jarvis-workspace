@@ -51,7 +51,7 @@
     terminal: () => global.JarvisNuevoAgente(),
     panel: () => global.JarvisDock?.toggle?.(),
     lista: () => global.JarvisPlegado.alternar(),
-    jarvis: () => global.JarvisDock?.setTab?.('jarvis'),
+    jarvis: () => { global.JarvisDock?.setTab?.('jarvis'); global.JarvisChatVista?.foco?.(); },
     'abrir-proyecto': () => global.JarvisProyectoNuevo.abrir(),
     proyecto: ({ n }) => { const p = global.JarvisLista.todos().filter((x) => x.seccion !== 'archived')[n - 1]; if (p) global.JarvisShell.abrirProyecto(p.id); },
     alternar: () => global.JarvisShell?.alternar?.(),
