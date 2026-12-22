@@ -87,15 +87,16 @@
   }
 
   async function _mezclar(pr, b) {
+    const pid = J.pid();
     const aviso = pr.resumen === 'fallo' ? T('Ojo: hay un check que falla.') + ' ' : pr.resumen === 'corriendo' ? T('Ojo: los checks todavía no terminaron.') + ' ' : '';
     const ok = await global.confirmar(aviso + (pr.propia
       ? T('Sus cambios pasan a {b} en GitHub y la rama {r} se borra.', { b: pr.base, r: pr.rama })
       : T('Sus cambios pasan a {b} en GitHub.', { b: pr.base })),
     { titulo: T('¿Mezclar el PR {n}?', { n: pr.numero }), confirmText: T('Mezclar'), cancelText: T('Cancelar') });
-    if (!ok) return;
+    if (!ok || pid !== J.pid()) return;
     b.setAttribute('aria-busy', 'true');
     try {
-      const pid = J.pid(), d = await api(`/pr/${pr.numero}/mezclar`, { sha: pr.sha }, pid);
+      const d = await api(`/pr/${pr.numero}/mezclar`, { sha: pr.sha }, pid);
       if (d.ok) {
         J.poner(d.estado, pid);
         if (d.traidos == null) global.toast(T('PR {n} mezclado. Para traerlo, primero guardá lo que tenés a medias.', { n: pr.numero }), 'success', 9000);
@@ -116,7 +117,8 @@
   }
   const _nota = (a) => ({ trabajando: T('trabajando'), espera: T('Te espera'), error: T('Error') }[a.marca] || '');
   /** Menu: a live terminal, or a new agent. cb({terminal_id}|{cli}). */
-  function _elegirAgente(ancla, cb, o = {}) {
+  function _elegirAgente(ancla, cbElegido, o = {}) {
+    const pid = J.pid(), cb = (x) => { if (pid === J.pid()) cbElegido(x); };      // the project changed under the menu
     const vivos = agentes();
     const clis = (global.JarvisClisEstado?.clis || []).filter((c) => c.instalado && c.id !== 'cursor' && c.id !== 'pi');
     const items = [];

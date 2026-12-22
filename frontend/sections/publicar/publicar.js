@@ -230,6 +230,7 @@
   // ── Lifecycle ───────────────────────────────────────────────────────
   function _proyecto(pid) {
     if (pid == null || String(pid) === String(_pid)) return;
+    if (_pid != null) global.JarvisPublicarDialogo?.cerrar?.();
     _pid = String(pid);
     _estado = null;
     clearTimeout(_tChecks); _tChecks = 0;

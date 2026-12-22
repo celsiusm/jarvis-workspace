@@ -149,8 +149,14 @@
       if (a.tipo === 'maximizar') return;
       _ag.abierto = a.tipo === 'alternar' ? !_ag.abierto : a.tipo === 'abrir';
     } else _s = siguiente(_s, a);
+    const dock = $('jw-dock'), dentro = !!dock && dock.contains(document.activeElement);
     _pintar();
     _persistir();
+    if (dentro && dock.hidden) {                         // the keyboard was in it: to a terminal
+      document.activeElement.blur?.();                  // the browser only lets go when it paints
+      global.JarvisTarjetas?.enfocar?.();
+      if (document.activeElement === document.body) $('jw-dock-toggle')?.focus();
+    }
   }
 
   // ── The line between the terminals and the panel ──────────────────

@@ -16,7 +16,7 @@
   const CHEV = '<svg class="fx-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
   const CADA_MS = 4000;
 
-  let _pid = null, _el = null, _arbol = null, _git = {}, _reloj = 0;
+  let _pid = null, _el = null, _arbol = null, _git = {}, _reloj = 0, _aDonde = null;
   let _sel = '', _activo = null, _sucios = new Set();      // row chosen · file in the editor · not saved
   let _edita = null;                                       // {que: 'archivo'|'carpeta', dir} | {que: 'renombrar', path}
   let _hallado = null;                                     // {q, nombres, texto: [...]|null, mas}
@@ -231,7 +231,7 @@
     let hecho = false;
     const salir = () => { if (_edita !== e) return; hecho = true; _edita = null; _pintar(); };
     const aceptar = async () => {
-      if (hecho) return;
+      if (hecho || _edita !== e) return;
       const v = P.nombreValido(inp.value);
       if (!inp.value.trim() || inp.value === viejo) { salir(); return; }
       if (v.error) { inp.setAttribute('aria-invalid', 'true'); global.toast?.(T(v.error), 'warning'); return; }
@@ -266,11 +266,10 @@
     if (que !== 'carpeta' && pid === _pid) global.JarvisAbrirArchivo(path);
     return true;
   }
-  async function _mover(de, a) {
+  async function _mover(de, a, pid = _pid) {
     if (de === a) return true;
-    const pid = _pid;
     let d;
-    try { d = await _pedir('/mover', { de, a }); } catch (e) { _mal(e); return false; }
+    try { d = await _pedir('/mover', { de, a }, 'POST', pid); } catch (e) { _mal(e); return false; }
     if (pid !== _pid) return true;
     const ab = abiertas(), tras = global.JarvisEditorPure.trasMover;
     for (const c of [...ab]) { const n = tras(c, de, d.path); if (n != null) { ab.delete(c); ab.add(n); } }
@@ -282,7 +281,7 @@
     return true;
   }
   async function _moverA(path) {
-    const caja = document.createElement('div'), carpetas = [];
+    const caja = _aDonde = document.createElement('div'), carpetas = [], pid = _pid;
     caja.className = 'field';
     (function andar(ns) { for (const n of ns || []) if (n.type === 'dir' && !n.enlace && n.path !== path) { carpetas.push(n.path); andar(n.children); } })(_arbol.children);
     caja.innerHTML = `<label class="field__label" for="fx-destino">${esc(T('Carpeta de destino'))}</label><input class="input input--mono" id="fx-destino" list="fx-carpetas" spellcheck="false" autocomplete="off" placeholder="${esc(T('Vacío = la carpeta del proyecto'))}" value="${esc(P.carpetaDe(path))}">
@@ -292,7 +291,7 @@
       alAceptar: async () => {
         const v = caja.querySelector('input').value.trim(), d = v ? P.nombreValido(v) : { nombre: '' };
         if (d.error) { _mal(T(d.error)); return undefined; }
-        return (await _mover(path, P.unir(d.nombre, P.nombreDe(path)))) || undefined;
+        return (await _mover(path, P.unir(d.nombre, P.nombreDe(path)), pid)) || undefined;
       } });
   }
   async function _eliminar(path) {
@@ -378,6 +377,7 @@
   function onProjectChanged(pid) {
     const nuevo = !pid || pid === 'null' ? null : String(pid);
     if (nuevo === _pid) return;
+    _aDonde?.closest('.dialog')?.querySelector('.dialog__close')?.click();
     _pid = nuevo; _arbol = null; _git = {}; _sel = ''; _activo = null; _edita = null; _hallado = null;
     _sucios.clear();
     global.JarvisEditor?.onProjectChanged?.(_pid);

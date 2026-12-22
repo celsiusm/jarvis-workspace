@@ -17,7 +17,7 @@
   const ATRAS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>';
   const SIN_COLOR = 400_000;            // characters: beyond this, plain text
 
-  let _pid = null, _docs = [], _activo = null, _vista = 'arbol', _el = null;
+  let _pid = null, _docs = [], _activo = null, _vista = 'arbol', _el = null, _dif = null;
   const pane = () => document.getElementById('jw-pane-files');
   const doc = (path) => _docs.find((d) => d.path === path) || null;
   const nombreDe = (p) => p.slice(p.lastIndexOf('/') + 1);
@@ -445,6 +445,7 @@
     if (!d.ta || (!forzado && !sucio(d))) return true;
     if (d.soloLectura) { global.toast?.(d.motivo, 'warning'); return false; }
     if (d.guardando) return d.guardando;
+    if (!_docs.includes(d)) return false;        // its project isn't the one on screen any more
     if (d.choque && !forzado) { global.toast?.(T('Primero elegí qué hacer con lo que cambió en el disco.'), 'warning'); return false; }
     const texto = d.ta.value, pid = _pid;
     d.guardando = (async () => {
@@ -547,13 +548,14 @@
   async function _verDiferencias(d) {
     const x = d.choque?.actual;
     if (!x) return;
-    const lista = document.createElement('div');
+    const lista = _dif = document.createElement('div');
     lista.className = 'ed-dif';
     lista.dataset.i18nSkip = '';
     lista.innerHTML = P.diferencias(x.content, d.ta.value).slice(0, 4000).map((l) => (l.t === '…' ? '<div class="salto">···</div>'
       : `<div class="${l.t === '+' ? 'add' : l.t === '-' ? 'del' : ''}"><i>${l.t === '-' ? '−' : l.t}</i><code>${esc(l.s) || ' '}</code></div>`)).join('');
     const v = await global.ui.dialogo({ titulo: nombreDe(d.path), descripcion: T('En verde, lo que escribiste vos. En rojo, lo que hay ahora en el disco.'), cuerpo: lista, ancho: 'lg',
       acciones: [{ texto: T('Traer lo del disco'), valor: 'disco' }, { texto: T('Quedarme con lo mío'), valor: 'mio', primaria: true }] });
+    if (!_docs.includes(d)) return;
     if (v === 'disco') _traerDelDisco(d); else if (v === 'mio') _quedarmeConLoMio(d);
   }
 
@@ -596,6 +598,7 @@
   }
   function onProjectChanged(pid) {
     if (String(pid) === String(_pid)) return;
+    _dif?.closest('.dialog')?.querySelector('.dialog__close')?.click();
     _docs.forEach((d) => d.el?.remove());
     _docs = []; _activo = null; _vista = 'arbol';
     _pid = !pid || pid === 'null' ? null : String(pid);

@@ -80,7 +80,7 @@
     (function (puente) {
       const nada = () => {}, no = () => false;
       puente('JarvisReview', 'review', { carga: ['mostrarEnPane', 'verArchivo'], recuerda: ['init', 'onProjectChanged'] });
-      puente('JarvisPublicarDialogo', 'publicar', { carga: ['abrir', 'version', 'trabaTraer'] });
+      puente('JarvisPublicarDialogo', 'publicar', { carga: ['abrir', 'version', 'trabaTraer'], fijo: { cerrar: nada } });
       puente('JarvisPublicarPr', 'publicar', { carga: ['popover'] });
       puente('JarvisArchivos', 'archivos', { carga: ['mostrarEnPane'], recuerda: ['onProjectChanged'], fijo: { estado: nada, recargarGit: nada } });
       puente('JarvisEditor', 'archivos', { carga: ['abrir'], fijo: { confirmarSalida: () => true } });

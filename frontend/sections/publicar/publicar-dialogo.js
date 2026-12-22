@@ -13,7 +13,8 @@
   const { api, esc, T, Th, ico, decir } = J._u;
 
   const _borradores = new Map();      // project → {firma, mensaje, fuera: Set, repo, privado}
-  let _d = null;                      // the open dialog: {nodo, pid, cerrar, titulo()}
+  let _d = null;                      // the open dialog: {nodo, pid, api(), cerrar(), titulo()}
+  let _aparte = null;                 // the body of the last «No se trajo nada»
 
   const kDestino = (pid) => `jarvis.publicar.destino.${pid}`;
   const leer = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
@@ -25,7 +26,7 @@
     const nodo = document.createElement('div');
     nodo.className = 'pbd';
     nodo.innerHTML = `<div class="pbd-c"><p class="pbd-carga"><span class="spinner"></span>${esc(T('Mirando los cambios…'))}</p></div><p class="pbd-frase" data-i18n-skip hidden></p><div class="dialog__footer pbd-pie" hidden></div>`;
-    const d = { nodo, pid: J.pid(), cerrado: false };
+    const pid = J.pid(), d = { nodo, pid, cerrado: false, api: (ruta, cuerpo) => api(ruta, cuerpo, pid) };
     const caja = () => nodo.closest('.dialog');
     d.titulo = (t) => { const h = caja()?.querySelector('.dialog__title'); if (h) h.textContent = t; };
     d.cerrar = () => caja()?.querySelector('.dialog__close')?.click();
@@ -76,10 +77,10 @@
     if (_d || J.pid() == null) return;
     const d = _marco(J.estado()?.remoto ? T('Publicar') : T('Guardar'));
     try {
-      const { trabajo } = await api('/trabajo');
+      const { trabajo } = await d.api('/trabajo');
       if (d.cerrado) return;
       if (trabajo?.estado === 'corriendo' || (opts.fallo && trabajo?.id === opts.fallo)) { _seguir(d, trabajo); return; }
-      const datos = await api('/preparar');
+      const datos = await d.api('/preparar');
       if (d.cerrado) return;
       if (datos.sin_versiones) _empezar(d, datos); else _formulario(d, datos, opts);
     } catch (e) {
@@ -97,14 +98,14 @@
     d.botones([{ texto: T('Cancelar'), hacer: d.cerrar }, { texto: T('Guardar'), primaria: true, hacer: async (b) => {
       b.setAttribute('aria-busy', 'true');
       if (!(await _guardarIdentidad(d))) { b.removeAttribute('aria-busy'); return; }
-      const r = await api('/iniciar', {}).catch((e) => ({ ok: false, error: { texto: String(e.message || e) } }));
+      const r = await d.api('/iniciar', {}).catch((e) => ({ ok: false, error: { texto: String(e.message || e) } }));
       b.removeAttribute('aria-busy');
       if (!r.ok) {
         if (r.error.codigo === 'identidad' && !d.nodo.querySelector('.pbd-id')) d.cuerpo.insertAdjacentHTML('beforeend', _identidadHtml());
         else _aviso(d, r.error);
         return;
       }
-      J.poner(r.estado);
+      J.poner(r.estado, d.pid);
       d.cerrar();
       global.toast(r.archivos === 1 ? T('Quedó guardado 1 archivo') : T('Quedaron guardados {n} archivos', { n: r.archivos }), 'success', 9000,
         { accion: { texto: T('Subir a GitHub'), alHacer: () => _en(d.pid, () => abrir({ destino: 'subir' })) } });
@@ -122,7 +123,7 @@
     const f = d.nodo.querySelector('.pbd-id');
     if (!f) return true;
     const v = (k) => f.querySelector(`[data-id="${k}"]`);
-    const r = await api('/identidad', { nombre: v('nombre').value, email: v('email').value }).catch(() => null);
+    const r = await d.api('/identidad', { nombre: v('nombre').value, email: v('email').value }).catch(() => null);
     if (r?.ok) { f.remove(); return true; }
     const malo = v('nombre').value.trim() ? v('email') : v('nombre');
     malo.setAttribute('aria-invalid', 'true'); malo.focus();
@@ -141,7 +142,7 @@
   // ── The form ────────────────────────────────────────────────────────
   function _formulario(d, datos, opts) {
     const pid = d.pid, e = datos.estado, grupos = datos.grupos;
-    J.poner(e);
+    J.poner(e, d.pid);
     d.titulo(e.remoto || opts.destino === 'subir' ? T('Publicar') : T('Guardar'));
     const nada = !grupos.some((g) => g.id !== 'gen' && !String(g.id).startsWith('pr:')) && !e.subir;
     if (nada && (e.remoto || opts.destino !== 'subir')) {
@@ -286,11 +287,11 @@
       det?.querySelector('button').addEventListener('click', async (ev) => {
         const b = ev.currentTarget, err = det.querySelector('.field__error');
         b.setAttribute('aria-busy', 'true');
-        const r = await api('/remoto', { url: det.querySelector('input').value }).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
+        const r = await d.api('/remoto', { url: det.querySelector('input').value }).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
         b.removeAttribute('aria-busy');
         if (!r.ok) { err.textContent = decir(r.error); err.hidden = false; return; }
         _recordar();
-        const nuevos = await api('/preparar');
+        const nuevos = await d.api('/preparar');
         if (!d.cerrado) _formulario(d, nuevos, { destino: 'subir' });
       });
     }
@@ -310,7 +311,7 @@
       if (!(await _guardarIdentidad(d))) { b.removeAttribute('aria-busy'); return; }
       guardar(kDestino(pid), c.destino);
       _recordar();
-      const r = await api('', { destino: c.destino, archivos: [...c.sel], excluir: P.excluidos(grupos, c.sel), mensaje,
+      const r = await d.api('', { destino: c.destino, archivos: [...c.sel], excluir: P.excluidos(grupos, c.sel), mensaje,
         ...(x.sumar ? { sumar: x.sumar.rama } : c.destino === 'pr' && e.en_base && x.ramaNueva ? { rama: x.ramaNueva } : {}),
         ...(c.destino === 'subir' && !e.remoto ? { repo: { nombre: c.repo, privado: c.privado } } : {}) }, pid)
         .catch((err) => ({ ok: false, error: { texto: String(err.message || err) } }));
@@ -353,7 +354,7 @@
     q('#pbd-sugerir').addEventListener('click', async (ev) => {
       const b = ev.currentTarget;
       b.setAttribute('aria-busy', 'true');
-      const r = await api('/sugerir', { archivos: [...c.sel] }).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
+      const r = await d.api('/sugerir', { archivos: [...c.sel] }).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
       b.removeAttribute('aria-busy');
       if (d.cerrado) return;
       if (!r.ok) { global.toast(decir(r.error), 'warning'); return; }
@@ -368,7 +369,7 @@
     area.focus();
     if (!c.aMano) area.select();                // typing replaces the one that wrote itself
     if (datos.publico == null && c.gh.conectado && e.remoto?.tipo === 'github') {
-      api('/visibilidad').then((v) => { if (!d.cerrado && v.publico && area.isConnected) { c.publico = true; pie(); } }).catch(() => {});
+      d.api('/visibilidad').then((v) => { if (!d.cerrado && v.publico && area.isConnected) { c.publico = true; pie(); } }).catch(() => {});
     }
   }
 
@@ -397,7 +398,7 @@
     while (t && t.estado === 'corriendo') {
       if (!d.cerrado) d.cuerpo.innerHTML = _pasosHtml(t);
       await new Promise((r) => setTimeout(r, 500));
-      try { t = (await api('/trabajo', undefined, d.pid)).trabajo; } catch (_) { /* a hiccup: ask again */ }
+      try { t = (await d.api('/trabajo')).trabajo; } catch (_) { /* a hiccup: ask again */ }
     }
     if (!t) return;
     J.refrescar();
@@ -444,10 +445,10 @@
   function _fallo(d, t) {
     const er = t.error;
     d.titulo(T('No se pudo completar'));
-    const volver = async () => { if (t.tipo === 'version') { d.pasarA(version); return; } const p = await api('/preparar'); if (!d.cerrado) _formulario(d, p, {}); };
+    const volver = async () => { if (t.tipo === 'version') { d.pasarA(version); return; } const p = await d.api('/preparar'); if (!d.cerrado) _formulario(d, p, {}); };
     const reintentar = (cuerpo) => async (b) => {
       b?.setAttribute('aria-busy', 'true');
-      const r = await api('/trabajo/reintentar', cuerpo || {}).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
+      const r = await d.api('/trabajo/reintentar', cuerpo || {}).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
       if (r.ok) _seguir(d, r.trabajo); else { b?.removeAttribute('aria-busy'); _aviso(d, r.error); }
     };
     const hecho = t.pasos.some((p) => p.estado === 'ok' && p.id !== 'revisar');
@@ -462,7 +463,7 @@
     } else if (er.accion === 'conectar' || er.accion === 'instalar_gh') {
       bs.push({ texto: T('Reintentar'), hacer: reintentar() }, { texto: T('Conectar GitHub'), primaria: true, hacer: () => d.pasarA(J.conectar) });
     } else if (er.accion === 'pr') {
-      bs.push({ texto: T('Abrir un pull request'), primaria: true, hacer: async () => { const p = await api('/preparar'); if (!d.cerrado) _formulario(d, p, { destino: 'pr' }); } });
+      bs.push({ texto: T('Abrir un pull request'), primaria: true, hacer: async () => { const p = await d.api('/preparar'); if (!d.cerrado) _formulario(d, p, { destino: 'pr' }); } });
     } else if (er.accion === 'sacar') {
       bs.push({ texto: T('No es una clave, seguir'), hacer: reintentar({ sin_revisar: true }) },
         { texto: T('Sacar del envío'), primaria: true, hacer: async () => {
@@ -485,9 +486,9 @@
     const d = _marco(T('Nueva versión'));
     let v;
     try {
-      const { trabajo } = await api('/trabajo');
+      const { trabajo } = await d.api('/trabajo');
       if (trabajo?.estado === 'corriendo') { _seguir(d, trabajo); return; }
-      v = await api('/version');
+      v = await d.api('/version');
     } catch (e) { v = { ok: false, error: { texto: String(e.message || e) } }; }
     if (d.cerrado) return;
     const e = v.estado || {};
@@ -524,7 +525,7 @@
       d.frase(f.join(' '));
       d.botones([{ texto: T('Cancelar'), hacer: d.cerrar }, { texto: T('Publicar {v}', { v: ok ? val : '' }).trim(), primaria: true, apagado: !ok || usada, hacer: async (b) => {
         b.setAttribute('aria-busy', 'true');
-        const r = await api('/version', { version: val, notas: notas.value }).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
+        const r = await d.api('/version', { version: val, notas: notas.value }).catch((x) => ({ ok: false, error: { texto: String(x.message || x) } }));
         b.removeAttribute('aria-busy');
         if (r.ok) _seguir(d, r.trabajo);
         else if (r.error.accion === 'traer') { d.cerrar(); global.toast(decir(r.error), 'warning', 9000, { accion: { texto: T('Traer'), alHacer: () => _en(d.pid, () => J.traer()) } }); }
@@ -549,6 +550,7 @@
     n.className = 'pbd-error';
     n.innerHTML = `<p class="pbd-et">${esc(er.texto)}</p>${er.hacer ? `<p>${esc(er.hacer)}</p>` : ''}${(er.archivos || []).length
       ? `<ul>${er.archivos.slice(0, 15).map((a) => `<li><code class="pb-cod">${esc(a)}</code></li>`).join('')}</ul>` : ''}${er.salida ? `<details open><summary>${esc(T('Detalle técnico'))}</summary><pre data-i18n-skip>${esc(er.salida)}</pre></details>` : ''}`;
+    _aparte = n;
     return global.ui.dialogo({ titulo, cuerpo: n, acciones: [{ texto: T('Entendido'), valor: null, primaria: true }] });
   }
   async function trabaTraer(er) {
@@ -556,11 +558,19 @@
     n.className = 'pbd-error';
     n.innerHTML = `<p class="pbd-et">${esc(er.texto)}</p><p>${esc(er.hacer)}</p><ul>${er.archivos.slice(0, 15).map((a) => `<li><code class="pb-cod">${esc(a)}</code></li>`).join('')}</ul>`;
     const conflicto = er.codigo === 'conflicto';
+    _aparte = n;
     const v = await global.ui.dialogo({ titulo: T('No se trajo nada'), cuerpo: n, acciones: [{ texto: T('Cerrar'), valor: null },
       conflicto ? { texto: T('Pedírselo a una IA'), valor: 'agente', primaria: true } : { texto: T('Guardar mis cambios'), valor: 'guardar', primaria: true }] });
     if (v === 'guardar') abrir({ destino: 'commit' });
     if (v === 'agente') global.JarvisPublicarPr.elegirAgente(document.getElementById('pb-traer') || document.getElementById('jw-publicar'), (dest) => global.JarvisPublicarPr.pedir({ motivo: 'conflicto', archivos: er.archivos, ...dest }));
   }
 
-  global.JarvisPublicarDialogo = { abrir, version, traba, trabaTraer };
+  /** Another project comes: what is on screen is about the one that goes. A job that is
+   *  running goes on, and tells how it ended in a notice. */
+  function cerrar() {
+    _d?.cerrar();
+    _aparte?.closest('.dialog')?.querySelector('.dialog__close')?.click();
+  }
+
+  global.JarvisPublicarDialogo = { abrir, version, traba, trabaTraer, cerrar };
 })(window);
