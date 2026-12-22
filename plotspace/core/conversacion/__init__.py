@@ -4,4 +4,4 @@ lectores   transcript rows → items (pure)            seguidor    follows the f
 vinculo    which transcript belongs to a terminal    vivo        the answer while it is written
 caja       reads the prompt box and footer (pure)    envio       the only way to type in a CLI
 pendientes permissions and questions from the hooks  sala        what an open Chat follows and tells
-sesiones   past conversations of a project"""
+sesiones   past conversations of a project           comandos    what «/» offers in each CLI"""
