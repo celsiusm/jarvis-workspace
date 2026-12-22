@@ -265,7 +265,8 @@
         ? `<button class="btn btn--ghost btn--sm set-keybind-reset" data-id="${id}" type="button">${esc(_t('Volver a la original'))}</button>` : ''}
       <button class="btn btn--sm set-keybind" data-id="${id}" type="button">${esc(_t('Cambiar'))}</button>`;
     const pintar = () => {
-      const lista = window.JarvisTeclas.lista(), fijas = lista.filter((a) => !a.control).concat(_COPIAR);
+      // ⌘ on a Mac; the ones to copy and paste are Ctrl there too (terminal.js)
+      const lista = window.JarvisTeclas.lista().map((a) => ({ ...a, kbd: window.ui.kbd(a.kbd) })), fijas = lista.filter((a) => !a.control).concat(_COPIAR);
       h.innerHTML = grupo('Las que podés cambiar', lista.filter((a) => a.control).map((a) => fila(a.que, '', propia(a.control, a.kbd))).join('') +
           fila('Dictar', _ls.get(K_TECLA) === '1' ? 'Mantenela apretada mientras hablás. Dos toques la dejan fija y Esc cancela.' : 'Se prende en Avisos y voz.',
             propia('mic-ptt', window.JarvisControls.label('mic-ptt')))) +

@@ -51,6 +51,7 @@
       global.ui.menu($('jw-donde'), ag ? _menuAgente(ag) : _menuProyecto(), { teclado: e.detail === 0, clase: 'jw-donde-menu' });
     });
     $('jw-buscar')?.addEventListener('click', () => global.JarvisPaleta?.abrir?.());
+    for (const k of document.querySelectorAll('.jw-bar .kbd, .jw-strip .kbd')) k.textContent = global.ui.kbd(k.textContent);      // ⌘ on a Mac
     pintar();
   });
   for (const ev of ['jw-proyectos', 'jw-modo', 'jarvis:lang']) global.addEventListener(ev, pintar);
