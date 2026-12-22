@@ -56,8 +56,8 @@
     "review": ["@publicar", "/static/sections/review/review.css", "/static/sections/review/review-pure.js", "/static/sections/review/review.js"],
     "publicar": ["/static/sections/publicar/publicar-dialogo.css", "/static/sections/publicar/publicar-pr.js",
       "/static/sections/publicar/publicar-dialogo.js"],
-    "archivos": ["/static/sections/editor-slide/editor-slide.css", "/static/sections/files/files.css", "/static/sections/files/files.js",
-      "/static/sections/editor-slide/editor-slide.js"],
+    "archivos": ["/static/sections/files/files.css", "/static/sections/editor/editor.css", "/static/sections/editor/editor-pure.js",
+      "/static/sections/editor/editor.js", "/static/sections/files/files-pure.js", "/static/sections/files/subir.js", "/static/sections/files/files.js"],
     "navegador": ["/static/sections/browser/browser.css", "/static/sections/browser/browser.js"],
     "composer": ["/static/sections/composer/composer.css", "/static/sections/composer/composer-pure.js", "/static/sections/composer/composer.js"],
     "nueva": ["@composer", "/static/sections/terminals/quick-picker.css", "/static/sections/terminals/quick-picker.js", "/static/sections/terminals/arranque.js"],
@@ -83,10 +83,8 @@
       puente('JarvisReview', 'review', { carga: ['mostrarEnPane', 'verArchivo'], recuerda: ['init', 'onProjectChanged'] });
       puente('JarvisPublicarDialogo', 'publicar', { carga: ['abrir', 'version', 'trabaTraer'] });
       puente('JarvisPublicarPr', 'publicar', { carga: ['popover'] });
-      puente('JarvisArchivos', 'archivos', { carga: ['mostrarEnPane'], recuerda: ['onProjectChanged'],
-        fijo: { mostrar: () => JarvisDock.open('files'), refrescar: nada } });
-      puente('JarvisSlideEditor', 'archivos', { carga: ['abrirArchivo'], recuerda: ['onProjectChanged'],
-        fijo: { confirmarDescarteSiSucio: () => true, cerrarArchivo: nada } });
+      puente('JarvisArchivos', 'archivos', { carga: ['mostrarEnPane'], recuerda: ['onProjectChanged'], fijo: { estado: nada, recargarGit: nada } });
+      puente('JarvisEditor', 'archivos', { carga: ['abrir'], fijo: { confirmarSalida: () => true } });
       puente('WebPreview', 'navegador', { carga: ['init', 'abrirLink'], recuerda: ['onProjectChanged'],
         fijo: { getUrl: () => null, refrescarSiExiste: no, activarSiExiste: no } });
       puente('QuickPicker', 'nueva', { carga: ['abrir', 'avisoTarea', 'nombreInicial'], recuerda: ['init'], teclas: ['abrir'] });
@@ -186,24 +184,13 @@
         <span class="sb-cara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.8l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span><span class="sb-n">Ajustes</span>
       </button>
     </div>
-    <input type="file" id="fx-file" multiple hidden>
-    <input type="file" id="fx-dir" webkitdirectory directory multiple hidden>
-    <input type="file" id="fx-zip" accept=".zip,application/zip" multiple hidden>
   </aside>
 
   <!-- ── Main column: top bar + content row ──────────────────────── -->
   <div class="jw-main">
 
-    <!-- Content row: editor · terminals · agent host · splitter · dock -->
+    <!-- Content row: terminals (or the agent's chat) · splitter · panel -->
     <div class="jw-content" id="jw-content" data-modo="proyecto">
-
-      <!-- Code editor (window.JarvisSlideEditor): right of the terminals, against «Archivos». -->
-      <section class="jw-ed" id="jw-editor" aria-label="Editor de código">
-        <div class="ed-tabs" id="jw-ed-tabs"></div>
-        <div class="ed-body" id="jw-ed-body"></div>
-        <div class="ed-status" id="jw-ed-status"></div>
-      </section>
-      <div class="jw-editor-split" id="jw-editor-split" aria-hidden="true"></div>
 
       <!-- Terminals (terminal-layout.js) + empty states -->
       <main class="panel-terminales">
@@ -231,42 +218,40 @@
 
       <div class="jw-dock-splitter" id="jw-dock-splitter" hidden></div>
 
-      <!-- Right dock (window.JarvisDock) -->
+      <!-- The panel (window.JarvisDock): what they did -->
       <aside class="jw-dock" id="jw-dock" hidden aria-label="Panel">
         <header class="jw-dock-tabs" id="jw-dock-tabs" role="tablist">
-          <button class="jw-tab" data-tab="preview" type="button" role="tab" aria-selected="false" aria-label="Navegador" data-tip="Navegador">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
-            <span class="jw-tab-lbl">Navegador</span><span class="jw-badge" hidden></span>
-          </button>
-          <button class="jw-tab" data-tab="review" type="button" role="tab" aria-selected="false" aria-label="Cambios" data-tip="Cambios">
+          <button class="tab jw-tab" data-tab="review" type="button" role="tab" aria-selected="false" aria-label="Cambios" data-tip="Cambios">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><path d="M13 6h3a2 2 0 0 1 2 2v7.5M6 8.5V21"/></svg>
-            <span class="jw-tab-lbl">Cambios</span><span class="jw-badge" hidden></span>
+            <span class="jw-tab-lbl">Cambios</span><span class="dot dot--accent" hidden></span>
           </button>
-          <button class="jw-tab" data-tab="files" type="button" role="tab" aria-selected="false" aria-label="Archivos" data-tip="Archivos" data-tip-kbd="Ctrl E">
+          <button class="tab jw-tab" data-tab="files" type="button" role="tab" aria-selected="false" aria-label="Archivos" data-tip="Archivos">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>
-            <span class="jw-tab-lbl">Archivos</span><span class="jw-badge" hidden></span>
+            <span class="jw-tab-lbl">Archivos</span><span class="dot dot--accent" hidden></span>
           </button>
-          <button class="jw-tab" data-tab="jarvis" type="button" role="tab" aria-selected="false" aria-label="Jarvis" data-tip="Jarvis" data-tip-kbd="Ctrl J">
+          <button class="tab jw-tab" data-tab="preview" type="button" role="tab" aria-selected="false" aria-label="Navegador" data-tip="Navegador">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+            <span class="jw-tab-lbl">Navegador</span><span class="dot dot--accent" hidden></span>
+          </button>
+          <button class="tab jw-tab" data-tab="jarvis" type="button" role="tab" aria-selected="false" aria-label="Jarvis" data-tip="Jarvis" data-tip-kbd="Ctrl Shift J">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>
-            <span class="jw-tab-lbl">Jarvis</span><span class="jw-badge" hidden></span>
+            <span class="jw-tab-lbl">Jarvis</span><span class="dot dot--accent" hidden></span>
           </button>
           <span class="jw-dock-actions">
-            <button class="btn-icon btn-icon--sm" id="jw-dock-max" type="button" hidden aria-label="Maximizar panel" data-tip="Maximizar panel">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-            </button>
-            <button class="btn-icon btn-icon--sm" id="jw-dock-close" type="button" aria-label="Cerrar panel" data-tip="Cerrar panel" data-tip-kbd="Ctrl P">
+            <button class="btn-icon btn-icon--sm" id="jw-dock-max" type="button"></button>
+            <button class="btn-icon btn-icon--sm" id="jw-dock-close" type="button" aria-label="Cerrar el panel" data-tip="Cerrar el panel" data-tip-kbd="Ctrl Shift E">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
             </button>
           </span>
         </header>
 
         <div class="jw-dock-body" id="jw-dock-body">
+          <div class="jw-pane" data-pane="review" id="jw-pane-review" role="tabpanel" hidden></div>
+          <div class="jw-pane" data-pane="files" id="jw-pane-files" role="tabpanel" hidden></div>
           <div class="jw-pane" data-pane="preview" id="jw-pane-preview" role="tabpanel" hidden></div>
           <div class="jw-pane" data-pane="jarvis" role="tabpanel" hidden>
             <aside class="panel-orquestador" id="orch-panel"></aside>
           </div>
-          <div class="jw-pane" data-pane="review" id="jw-pane-review" role="tabpanel" hidden></div>
-          <div class="jw-pane" data-pane="files" id="jw-pane-files" role="tabpanel" hidden></div>
         </div>
         <!-- Agent mode: the agent's context (details · live · memory), rendered by JarvisAgentes. -->
         <div class="jw-agente-dock" id="jw-agente-dock" hidden></div>
@@ -278,35 +263,23 @@
        (sections/terminals/quick-picker.js) and the palette (shell/paleta.js)
        build their own DOM when opened. -->
 
-  <!-- Dock before the first paint: if it was open in this project it is born
-       open with its width and tab (same keys/defaults as panel.js, which then
-       confirms or corrects). In agent mode (?agente=) the dock shows the agent
-       host instead (panel.js decides). -->
+  <!-- The panel before the first paint: if it was open in this project it is born open,
+       with its tab and width (keys of panel.js, which then confirms or corrects). -->
   <script>
     (function () {
       try {
-        var q = new URLSearchParams(location.search);
-        if (q.has('agente')) {
-          document.getElementById('jw-content').dataset.modo = 'agente';
-          return;
-        }
-        var pid = q.get('id');
-        var L = window.localStorage;
+        var q = new URLSearchParams(location.search), pid = q.get('id'), L = window.localStorage, cont = document.getElementById('jw-content');
+        if (q.has('agente')) { cont.dataset.modo = 'agente'; return; }
         if (!pid || L.getItem('jarvis.dock.open.' + pid) !== '1') return;
-        var tab = L.getItem('jarvis.dock.tab.' + pid) || 'preview';
-        var dock = document.getElementById('jw-dock');
-        var btn = document.querySelector('.jw-tab[data-tab="' + tab + '"]');
-        var pane = document.querySelector('.jw-pane[data-pane="' + tab + '"]');
-        if (!dock || !btn || btn.hidden || !pane) return;
-        var w = parseInt(L.getItem('jarvis.dock.width.' + pid), 10);
-        if (isNaN(w)) w = parseInt(L.getItem('jarvis.dock.width'), 10);
-        w = isNaN(w) ? Math.min(420, Math.max(360, Math.round(document.getElementById('jw-content').clientWidth * 0.36))) : Math.max(300, w);
-        dock.hidden = false;
-        dock.style.width = w + 'px';
-        var sp = document.getElementById('jw-dock-splitter'); if (sp) sp.hidden = false;
-        btn.classList.add('activa'); btn.setAttribute('aria-selected', 'true');
-        document.querySelectorAll('.jw-pane').forEach(function (p) { p.hidden = p.dataset.pane !== tab; });
-      } catch (e) { /* localStorage blocked: panel.js resolves it */ }
+        var tab = L.getItem('jarvis.dock.tab.' + pid), btn = document.querySelector('.jw-tab[data-tab="' + tab + '"]') || document.querySelector('.jw-tab');
+        var w = parseInt(L.getItem('jarvis.dock.width.' + pid) || L.getItem('jarvis.dock.width'), 10), wa = parseInt(L.getItem('jarvis.dock.width-amplio.' + pid), 10);
+        if (w) cont.style.setProperty('--dock-w', w + 'px');
+        if (wa) cont.style.setProperty('--dock-wa', wa + 'px');
+        cont.classList.toggle('jw-panel-amplio', !!L.getItem('jarvis.dock.lugar.' + pid));
+        document.getElementById('jw-dock').hidden = document.getElementById('jw-dock-splitter').hidden = false;
+        btn.setAttribute('aria-selected', 'true');
+        document.querySelector('.jw-pane[data-pane="' + btn.dataset.tab + '"]').hidden = false;
+      } catch (e) { /* no storage: closed */ }
     })();
   </script>
   <script src="/static/vendor/xterm/xterm.js"></script>
@@ -371,6 +344,7 @@
   <script src="/static/shell/teclas.js"></script>
   <script src="/static/shell/workspace.js"></script>
   <script src="/static/shared/abrir-rapido.js"></script>
+  <script src="/static/sections/files/abrir.js"></script>
   <script src="/static/sections/publicar/publicar-pure.js"></script>
   <script src="/static/sections/publicar/publicar.js"></script>
 </body>

@@ -1,0 +1,98 @@
+/* A file open in the panel's «Archivos» tab (sections/editor/editor.js). The tree gives
+   way to it; in a wide panel both fit side by side. Syntax colours: --syn-* (tokens.css). */
+
+#jw-pane-files { container: archivos / inline-size; }
+#jw-pane-files:not([data-vista="archivo"]) > .ed,
+#jw-pane-files[data-vista="archivo"] > .fx { display: none; }
+@container archivos (min-width: 900px) {
+  /* .fx and .ed are laid out by the pane, which can't query itself: they place themselves. */
+  #jw-pane-files[data-vista="archivo"] > .fx { display: flex; position: absolute; inset: 0 auto 0 0; width: 260px; border-right: 1px solid var(--line); }
+  #jw-pane-files[data-vista="archivo"] > .ed { margin-left: 260px; }
+  .ed-tira > [data-ed="arbol"] { display: none; }
+}
+
+.ed { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; color: var(--text); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+
+/* ── Open files ── */
+.ed-tira { flex: none; display: flex; align-items: center; gap: var(--sp-0_5); height: var(--h-head); padding: 0 var(--sp-1); border-bottom: 1px solid var(--line); }
+.ed-tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-0_5); overflow-x: auto; scrollbar-width: none; }
+.ed-tabs::-webkit-scrollbar { display: none; }
+.ed-tab { position: relative; flex: 0 0 auto; max-width: 200px; display: flex; align-items: center; height: var(--h-sm); padding: 0 var(--sp-0_5) 0 var(--sp-2);
+  border-radius: var(--radius-xs); color: var(--muted); cursor: default; }
+.ed-tab > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); }
+.ed-tab small { margin-left: var(--sp-1); font-size: inherit; color: var(--muted); }
+.ed-tab:hover { background: var(--hover); color: var(--text); }
+.ed-tab[aria-selected="true"] { background: var(--selected); color: var(--text); }
+.ed-tab > .btn-icon { --bi: 18px; margin-left: var(--sp-0_5); }
+.ed-tab:not([aria-selected="true"], :hover) > .btn-icon { opacity: 0; }
+/* Not saved: a dot where the cross goes, until the mouse comes for it. */
+.ed-tab.sucio:not(:hover) > .btn-icon { opacity: 1; }
+.ed-tab.sucio:not(:hover) > .btn-icon > svg { display: none; }
+.ed-tab.sucio:not(:hover) > .btn-icon::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
+
+/* ── Something to say about this file ── */
+.ed-aviso { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1_5) var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line); color: var(--muted); }
+.ed-aviso[hidden] { display: none; }
+.ed-aviso > span { flex: 1 1 200px; }
+.ed-aviso > div { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ed-aviso--ojo { background: var(--wait-bg); color: var(--text); }
+
+.ed-cuerpo { flex: 1; min-height: 0; position: relative; }
+.ed-doc { position: absolute; inset: 0; display: flex; }
+.ed-doc[hidden] { display: none; }
+.ed-cargando { margin: auto; }
+.ed-imagen { flex: 1; min-width: 0; display: grid; place-items: center; padding: var(--sp-4); overflow: auto;
+  background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.ed-imagen > img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* ── The text: numbers · coloured layer · textarea on top ── */
+.ce { --cifras: 2; --renglon: 20px; --margen: calc(max(2, var(--cifras)) * 1ch + 28px); --arriba: 8px;
+  flex: 1; min-width: 0; position: relative; overflow: hidden; font: 400 var(--text-base)/var(--renglon) var(--font-mono); }
+.ce-capa, .ce-texto { position: absolute; inset: 0; box-sizing: border-box; margin: 0; border: 0; padding: var(--arriba) var(--sp-4) 40px var(--margen);
+  font: inherit; letter-spacing: 0; tab-size: 4; white-space: pre; overflow-wrap: normal; }
+.ce-capa { overflow: hidden; pointer-events: none; color: var(--text); }
+.ce-lineas { position: relative; width: max-content; min-width: 100%; }
+.ce-lineas > div { height: var(--renglon); }
+.ce-aca { position: absolute; left: 0; right: 0; top: calc(var(--arriba) + var(--fila, 0) * var(--renglon)); height: var(--renglon); background: var(--hover); }
+.ce-texto { z-index: 1; overflow: auto; resize: none; outline: none; background: transparent; color: transparent; caret-color: var(--text);
+  scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.ce-texto::selection { background: var(--accent-bg-strong); color: transparent; }
+.ce-margen { position: absolute; inset: 0 auto 0 0; z-index: 2; width: calc(var(--margen) - 8px); box-sizing: border-box; padding: var(--arriba) 0 40px; overflow: hidden;
+  pointer-events: none; background: var(--content); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.ce-margen > i { position: relative; display: block; height: var(--renglon); padding-right: 8px; font-style: normal; }
+.ce-margen > i.aca { color: var(--text); }
+.ce-margen > i::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 3px; }
+.ce-margen > i.add::before { background: var(--ok); }
+.ce-margen > i.del::before { background: var(--err); bottom: auto; top: -2px; height: 4px; width: 8px; }
+.c-kw { color: var(--syn-kw); } .c-fn { color: var(--syn-fn); } .c-str { color: var(--syn-str); } .c-num { color: var(--syn-num); }
+.c-dec { color: var(--syn-dec); } .c-com, .c-punc { color: var(--muted); }
+/* The line somebody jumped to (a link, a search). */
+.ce-destello { animation: ce-destello 1.2s var(--ease-out) 1; }
+@keyframes ce-destello { 0%, 40% { background: var(--accent-bg-strong); } }
+
+.ce-buscar { position: absolute; top: 0; right: 0; z-index: 3; display: flex; align-items: center; gap: var(--sp-0_5); max-width: 100%; box-sizing: border-box; padding: var(--sp-1);
+  background: var(--raised); border-radius: 0 0 0 var(--radius); box-shadow: var(--shadow-pop); font: 400 var(--text-base)/1 var(--font-ui); }
+.ce-buscar[hidden] { display: none; }
+.ce-buscar .input { width: 200px; }
+.ce-n { min-width: 44px; padding: 0 var(--sp-1); text-align: center; color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+::highlight(ed-halla) { background-color: var(--wait-bg); }
+::highlight(ed-actual) { background-color: var(--accent-bg-strong); }
+
+/* ── Foot ── */
+.ed-pie { flex: none; display: flex; align-items: center; gap: var(--sp-2); height: var(--h-head); padding: 0 var(--sp-2) 0 var(--sp-3); border-top: 1px solid var(--line);
+  color: var(--muted); font-size: var(--text-sm); white-space: nowrap; }
+/* Too long: what gets cut is the beginning, never the file's name. */
+.ed-ruta { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; font-family: var(--font-mono); }
+.ed-info, .ed-pos { flex: none; }
+.ed-pos { font-variant-numeric: tabular-nums; }
+@container archivos (max-width: 380px) { .ed-pos { display: none; } }
+
+/* ── «Ver diferencias» ── */
+.ed-dif { max-height: calc(var(--jw-vh, 100vh) * .55); overflow: auto; margin: 0 calc(var(--sp-5) * -1); border-block: 1px solid var(--line); font: 400 var(--text-sm)/19px var(--font-mono); }
+.ed-dif > div { display: flex; }
+.ed-dif > .add { background: var(--ok-bg); } .ed-dif > .del { background: var(--err-bg); }
+.ed-dif > .salto { padding: 0 var(--sp-5); background: var(--hover); color: var(--muted); }
+.ed-dif i { flex: none; width: 36px; text-align: center; font-style: normal; user-select: none; color: var(--muted); }
+.ed-dif .add > i { color: var(--ok); } .ed-dif .del > i { color: var(--err); }
+.ed-dif code { flex: 1; min-width: 0; padding-right: var(--sp-5); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+@media (prefers-reduced-motion: reduce) { .ce-destello { animation: none; } }

@@ -1,17 +1,28 @@
 /* The panel on the right (JarvisDock) and the «Actualizar Jarvis» row. The frame lives in
-   shell/shell.css. panel.js writes the width; it is never transitioned. */
+   shell/shell.css. The width is never transitioned: the terminals would reflow at each step. */
 
-/* ── Root ──────────────────────────────────────────────────────── */
+/* ── Width ─────────────────────────────────────────────────────────
+   panel.js writes what the person dragged: --dock-w, and --dock-wa while a file or a page
+   is open. Percentages are of #jw-content; the terminals never get less than 340 px. */
+.jw-content { --dock-n: var(--dock-w, clamp(360px, 36%, 420px)); --dock-real: clamp(300px, var(--dock-n), max(300px, 100% - 340px)); }
+.jw-content.jw-panel-amplio { --dock-real: clamp(300px, max(var(--dock-n), var(--dock-wa, 50%)), max(300px, 100% - 340px)); }
 .jw-dock {
   flex: 0 0 auto;
-  width: 420px;
-  max-width: 100%;
+  width: var(--dock-real);
   display: flex; flex-direction: column;
   background: var(--content);
   overflow: hidden;
 }
 .jw-dock[hidden] { display: none; }
-.jw-dock--max { position: fixed; inset: 0; z-index: 900; width: 100% !important; }
+/* Maximized: over the terminals, which keep their size (nothing to refit when it goes back). */
+.jw-panel-max > .jw-dock { position: absolute; inset: 0; z-index: 30; width: auto; }
+.jw-panel-max > .panel-terminales { margin-right: calc(var(--dock-real) + 1px); }
+/* No room for both: the panel covers, and closing it shows the terminals. */
+@media (max-width: 640px) {
+  .jw-dock { position: absolute; inset: 0; z-index: 30; width: auto; }
+  .jw-panel-max > .panel-terminales { margin-right: 0; }
+  .jw-dock-splitter { display: none; }
+}
 
 /* ── Tabs: the strip continues the terminals' headers ── */
 .jw-dock-tabs {
@@ -22,31 +33,19 @@
   overflow: hidden;
   container-type: inline-size;   /* the tabs turn to icons when labels don't fit */
 }
-.jw-tab {
-  position: relative; flex: none;
-  display: inline-flex; align-items: center; gap: var(--sp-1_5);
-  padding: 0 var(--sp-3);
-  border: 0; background: transparent;
-  color: var(--muted); font: 400 var(--text-base)/1 var(--font-ui);
-  cursor: default; white-space: nowrap;
-}
-.jw-tab[hidden] { display: none; }
-.jw-tab > svg { display: none; width: 15px; height: 15px; flex: none; }
-.jw-tab:hover { color: var(--text); }
-.jw-tab.activa { background: var(--content); color: var(--text); box-shadow: inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
-.jw-tab.activa:first-child { box-shadow: inset -1px 0 0 var(--line); }
+.jw-tab { position: relative; outline: none; }
+:root[data-kbd] .jw-tab:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-line); }
+.jw-tab > svg { display: none; }
 /* Something new in a tab you aren't looking at. */
-.jw-tab .jw-badge { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-line); font-size: 0; flex: none; }
-.jw-tab .jw-badge[hidden] { display: none; }
+.jw-tab > .dot[hidden] { display: none; }
 .jw-dock-actions { margin-left: auto; display: inline-flex; align-items: center; flex: none; }
-.jw-dock-actions [hidden] { display: none; }
 
-@container (max-width: 380px) { .jw-tab { padding: 0 var(--sp-2); } }
+@container (max-width: 400px) { .jw-tab { padding: 0 var(--sp-2); } }
 @container (max-width: 330px) {
   .jw-tab { width: 36px; padding: 0; justify-content: center; }
-  .jw-tab > svg { display: block; }
+  .jw-tab > svg { display: block; width: 15px; height: 15px; }
   .jw-tab-lbl { display: none; }
-  .jw-tab .jw-badge { position: absolute; top: 6px; right: 6px; }
+  .jw-tab > .dot { position: absolute; top: 6px; right: 6px; }
 }
 
 /* ── Body + panes ─────────────────────────────────────────────── */
@@ -57,21 +56,15 @@
 /* Agent mode: no project tabs, the agents module renders its context here. */
 .jw-agente-dock { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .jw-agente-dock[hidden] { display: none; }
-.jw-dock.jw-dock--agente .jw-dock-tabs,
-.jw-dock.jw-dock--agente .jw-dock-body { display: none; }
+.jw-dock--agente > :is(.jw-dock-tabs, .jw-dock-body) { display: none; }
 
 /* ── The line between the terminals and the panel: drag it ── */
-.jw-dock-splitter { flex: 0 0 1px; width: 1px; position: relative; z-index: 5; cursor: col-resize; background: var(--line); }
-.jw-dock-splitter[hidden] { display: none; }
+.jw-dock-splitter { flex: 0 0 1px; width: 1px; position: relative; z-index: 5; cursor: col-resize; background: var(--line); touch-action: none; }
+.jw-dock-splitter[hidden], .jw-panel-max > .jw-dock-splitter { display: none; }
 .jw-dock-splitter::before { content: ''; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px; }
 .jw-dock-splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px;
   background: var(--accent-line); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
-.jw-dock-splitter:hover::after, .jw-dock-splitter.drag::after { opacity: 1; }
-/* While the dock splitter is dragged its width shows as a quiet chip. */
-.jw-dock-splitter.drag::after { content: attr(data-px); left: auto; right: var(--sp-2); top: calc(50% - 46px); bottom: auto; width: auto; height: auto;
-  padding: var(--sp-0_5) var(--sp-1_5); border-radius: var(--radius-xs); white-space: nowrap; opacity: 1;
-  font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); font-variant-numeric: tabular-nums;
-  color: var(--text); background: var(--raised); box-shadow: var(--shadow-pop); pointer-events: none; }
+.jw-dock-splitter:is(:hover, .drag)::after { opacity: 1; }
 body.jw-resizing { cursor: col-resize; user-select: none; }
 
 /* ═══════════════════════════════════════════════════════════════
