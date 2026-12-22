@@ -23,6 +23,8 @@
 .ed-tab small { margin-left: var(--sp-1); font-size: inherit; color: var(--muted); }
 .ed-tab:hover { background: var(--hover); color: var(--text); }
 .ed-tab[aria-selected="true"] { background: var(--selected); color: var(--text); }
+.ed-tira > .btn { flex: none; }
+.ed-tira > [hidden] { display: none; }
 .ed-tab > .btn-icon { --bi: 18px; margin-left: var(--sp-0_5); }
 .ed-tab:not([aria-selected="true"], :hover) > .btn-icon { opacity: 0; }
 /* Not saved: a dot where the cross goes, until the mouse comes for it. */
@@ -41,9 +43,10 @@
 .ed-doc { position: absolute; inset: 0; display: flex; }
 .ed-doc[hidden] { display: none; }
 .ed-cargando { margin: auto; }
-.ed-imagen { flex: 1; min-width: 0; display: grid; place-items: center; padding: var(--sp-4); overflow: auto;
+.ed-imagen { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-4);
   background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
-.ed-imagen > img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.ed-imagen > img { flex: 0 1 auto; min-height: 0; max-width: 100%; object-fit: contain; }
+.ed-imagen > figcaption { flex: none; padding: 0 var(--sp-2); border-radius: var(--radius-xs); background: var(--content); color: var(--muted); font-size: var(--text-sm); }
 
 /* ── The text: numbers · coloured layer · textarea on top ── */
 .ce { --cifras: 2; --renglon: 20px; --margen: calc(max(2, var(--cifras)) * 1ch + 28px); --arriba: 8px;
@@ -77,15 +80,6 @@
 .ce-n { min-width: 44px; padding: 0 var(--sp-1); text-align: center; color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 ::highlight(ed-halla) { background-color: var(--wait-bg); }
 ::highlight(ed-actual) { background-color: var(--accent-bg-strong); }
-
-/* ── Foot ── */
-.ed-pie { flex: none; display: flex; align-items: center; gap: var(--sp-2); height: var(--h-head); padding: 0 var(--sp-2) 0 var(--sp-3); border-top: 1px solid var(--line);
-  color: var(--muted); font-size: var(--text-sm); white-space: nowrap; }
-/* Too long: what gets cut is the beginning, never the file's name. */
-.ed-ruta { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; font-family: var(--font-mono); }
-.ed-info, .ed-pos { flex: none; }
-.ed-pos { font-variant-numeric: tabular-nums; }
-@container archivos (max-width: 380px) { .ed-pos { display: none; } }
 
 /* ── «Ver diferencias» ── */
 .ed-dif { max-height: calc(var(--jw-vh, 100vh) * .55); overflow: auto; margin: 0 calc(var(--sp-5) * -1); border-block: 1px solid var(--line); font: 400 var(--text-sm)/19px var(--font-mono); }

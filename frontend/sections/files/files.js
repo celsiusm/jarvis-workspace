@@ -361,7 +361,6 @@
     if (d.disco) E.alDisco(d.disco);
     if (JSON.stringify(_git.files) === JSON.stringify(antes)) return;
     if (_arbol && antes && P.cambioElArbol(antes, _git.files)) refrescar(); else _pintar();
-    E?.pintarPie?.();
   }
   function _latir() {
     clearInterval(_reloj);

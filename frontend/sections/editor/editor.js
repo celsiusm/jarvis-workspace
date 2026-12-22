@@ -46,11 +46,11 @@
     _el.innerHTML = `<div class="ed-tira">
         <button class="btn-icon btn-icon--sm" type="button" data-ed="arbol" aria-label="Ver todos los archivos" data-tip="Ver todos los archivos">${ATRAS}</button>
         <div class="ed-tabs" role="tablist" data-i18n-skip></div>
+        <button class="btn btn--sm" type="button" data-ed="guardar" data-tip="Guardar en el disco" data-tip-kbd="Ctrl S" hidden>Guardar archivo</button>
         <button class="btn-icon btn-icon--sm" type="button" data-ed="mas" aria-haspopup="menu" aria-label="Más acciones" data-tip="Más acciones">${ico('dots-h')}</button>
       </div>
       <div class="ed-aviso" role="status" hidden></div>
-      <div class="ed-cuerpo" data-i18n-skip></div>
-      <footer class="ed-pie"></footer>`;
+      <div class="ed-cuerpo" data-i18n-skip></div>`;
     p.appendChild(_el);
     _el.addEventListener('click', _click);
     _el.querySelector('.ed-tabs').addEventListener('auxclick', (e) => {
@@ -69,7 +69,6 @@
     else if (que === 'mas') _menu(b, e.detail === 0);
     else if (!d) return;
     else if (que === 'guardar') guardar(d);
-    else if (que === 'cambios') { global.JarvisDock?.open?.('review'); global.JarvisReview?.verArchivo?.(d.path); }
     else if (que === 'diferencias') _verDiferencias(d);
     else if (que === 'lo-mio') _quedarmeConLoMio(d);
     else if (que === 'lo-del-disco') _traerDelDisco(d);
@@ -81,6 +80,7 @@
     if (!d) return;
     global.ui.menu(ancla, [
       ...(d.ta ? [{ label: T('Buscar en este archivo'), icon: 'search', kbd: 'Ctrl F', onSelect: () => _buscar(d) }] : []),
+      ...(global.JarvisArchivos?.estado?.(d.path) ? [{ label: T('Ver cambios'), icon: 'git-branch', onSelect: () => { global.JarvisDock?.open?.('review'); global.JarvisReview?.verArchivo?.(d.path); } }] : []),
       { label: T('Copiar la ruta'), icon: 'copy', onSelect: () => navigator.clipboard.writeText(d.path).then(() => global.toast?.(T('Ruta copiada'), 'success'), () => global.toast?.(d.path, 'info')) },
       ...(_docs.length > 1 ? ['-', { label: T('Cerrar los demás'), icon: 'x', onSelect: () => _cerrarVarios(_docs.filter((x) => x !== d)) }] : []),
     ], { alinear: 'end', teclado });
@@ -117,7 +117,7 @@
       <button type="button" class="btn-icon btn-icon--sm" data-ed="cerrar" tabindex="-1" aria-label="${esc(T('Cerrar {n}', { n: nombreDe(d.path) }))}">${ico('x', 12)}</button></div>`).join('');
     $('.ed-tab[aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     _pintarAviso();
-    _pintarPie();
+    _pintarGuardar();
   }
 
   function _pintarAviso() {
@@ -138,26 +138,19 @@
     n.innerHTML = texto ? `<span>${esc(texto)}</span>${botones ? `<div>${botones}</div>` : ''}` : '';
   }
 
-  function _pintarPie() {
-    const d = doc(_activo), pie = $('.ed-pie');
-    if (!d) { pie.innerHTML = ''; return; }
-    const cambio = global.JarvisArchivos?.estado?.(d.path), s = sucio(d);
-    pie.innerHTML = `<span class="ed-ruta" data-i18n-skip data-tip="${esc(d.path)}"><bdi>${esc(d.path)}</bdi></span>`
-      + (d.info ? `<span class="ed-info">${esc(d.info)}</span>` : '')
-      + (s ? `<span class="ed-info">${esc(T('Sin guardar'))}</span><button type="button" class="btn btn--sm" data-ed="guardar" data-tip-kbd="Ctrl S" data-tip="${esc(T('Guardar en el disco'))}"${d.guardando ? ' aria-busy="true"' : ''}>${esc(T('Guardar archivo'))}</button>`
-        : d.recien ? `<span class="ed-info">${esc(T('Guardado'))}</span>`
-          : cambio ? `<button type="button" class="btn btn--ghost btn--sm" data-ed="cambios">${esc(T('Ver cambios'))}</button>` : '')
-      + (d.ta ? '<span class="ed-pos" data-i18n-skip></span>' : '');
-    d.posicion?.();
+  /** «Guardar archivo» is there only while there is something to save. */
+  function _pintarGuardar() {
+    const d = doc(_activo), b = $('[data-ed="guardar"]');
+    b.hidden = !d || !sucio(d);
+    if (d?.guardando) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
   }
   /** The person typed: only what depends on «saved or not» is painted again. */
   function _alEscribir(d) {
     const s = sucio(d);
     if (s === d.eraSucio) return;
     d.eraSucio = s;
-    d.recien = false;
     for (const t of _el.querySelectorAll('.ed-tab')) if (t.dataset.path === d.path) t.classList.toggle('sucio', s);
-    if (d.path === _activo) _pintarPie();
+    if (d.path === _activo) _pintarGuardar();
     _avisar();
   }
 
@@ -212,7 +205,7 @@
     d.recordado = false;
     _anotar(d, x);
     if (x.binary) _montarBinario(d, x); else _montarTexto(d, x);
-    if (d.path === _activo) { _pintarAviso(); _pintarPie(); d.alMostrar?.(); }
+    if (d.path === _activo) { _pintarAviso(); _pintarGuardar(); d.alMostrar?.(); }
     if (d.ta) _tramos(d);
   }
   function _anotar(d, x) {
@@ -222,15 +215,14 @@
   function _montarBinario(d, x) {
     d.ta = null;
     const peso = x.size < 1024 ? `${x.size} B` : x.size < 1048576 ? `${Math.round(x.size / 1024)} KB` : `${(x.size / 1048576).toFixed(1)} MB`;
-    d.info = peso;
     if (x.kind !== 'image') { _cartel(d, 'file', T('No es un archivo de texto'), x.motivo); return; }
     const img = document.createElement('img');
     img.alt = d.path;
     img.src = api(`/raw?path=${encodeURIComponent(d.path)}&v=${x.mtime}`);
-    img.onload = () => { d.info = `${img.naturalWidth} × ${img.naturalHeight} · ${peso}`; if (d.path === _activo) _pintarPie(); };
+    img.onload = () => { d.el.querySelector('figcaption').textContent = `${img.naturalWidth} × ${img.naturalHeight} · ${peso}`; };
     img.onerror = () => _cartel(d, 'image', T('No se pudo mostrar la imagen'), d.path);
-    d.el.innerHTML = '<div class="ed-imagen"></div>';
-    d.el.firstChild.appendChild(img);
+    d.el.innerHTML = '<figure class="ed-imagen"><figcaption></figcaption></figure>';
+    d.el.firstChild.prepend(img);
   }
 
   /** Changed since the last version: the bars of the margin. */
@@ -247,7 +239,6 @@
   // A transparent textarea over the coloured text and the numbers; the textarea scrolls
   // and the other two follow. Same font, line height and padding in the three.
   function _montarTexto(d, x) {
-    d.info = '';
     d.guardado = x.content;
     d.marcas = d.marcas || {};
     const fam = x.content.length > SIN_COLOR ? 'texto' : P.familia(x.language);
@@ -307,15 +298,11 @@
     };
     let fila = -1;
     d.posicion = () => {
-      const antes = ta.value.slice(0, ta.selectionStart), n = antes.split('\n').length - 1;
+      const n = ta.value.slice(0, ta.selectionStart).split('\n').length - 1;
       margen.children[fila]?.classList.remove('aca');
       margen.children[n]?.classList.add('aca');
       fila = n;
       aca.style.setProperty('--fila', n);
-      if (d.path === _activo) {
-        const pos = _el.querySelector('.ed-pos');
-        if (pos) pos.textContent = T('Lín. {l}, col. {c}', { l: n + 1, c: antes.length - antes.lastIndexOf('\n') });
-      }
     };
     const seguir = () => { capa.scrollTop = margen.scrollTop = ta.scrollTop; capa.scrollLeft = ta.scrollLeft; };
     d.repintar = () => { pintar(); d.margen(); d.posicion(); seguir(); };
@@ -468,9 +455,7 @@
         x = await r.json();
       } catch (_) { /* below */ }
       if (r?.ok && x) {
-        Object.assign(d, { guardado: texto, version: x.version, mtime: x.mtime, size: x.size, choque: null, recien: true });
-        clearTimeout(d.reloj);
-        d.reloj = setTimeout(() => { d.recien = false; if (_el && d.path === _activo) _pintarPie(); }, 2500);
+        Object.assign(d, { guardado: texto, version: x.version, mtime: x.mtime, size: x.size, choque: null });
         if (pid === _pid) { _tramos(d); global.JarvisArchivos?.recargarGit?.(); }
         return true;
       }
@@ -479,11 +464,11 @@
       global.toast?.(typeof x?.detail === 'string' ? x.detail : T('No se pudo guardar. Lo que escribiste sigue acá.'), 'error');
       return false;
     })();
-    if (_el && d.path === _activo) _pintarPie();
+    if (_el && d.path === _activo) _pintarGuardar();
     const ok = await d.guardando;
     d.guardando = null;
     d.eraSucio = null;
-    if (_el && _docs.includes(d)) { _alEscribir(d); if (d.path === _activo) { _pintarAviso(); _pintarPie(); } }
+    if (_el && _docs.includes(d)) { _alEscribir(d); if (d.path === _activo) { _pintarAviso(); _pintarGuardar(); } }
     return ok;
   }
 
@@ -526,7 +511,7 @@
       if (!sucio(d)) _reemplazar(d, x);
       else if (x.content === d.ta.value) { d.guardado = x.content; _anotar(d, x); d.eraSucio = null; _alEscribir(d); }
       else { _chocar(d, 'cambio', x); d.choque.visto = ahora.join(); }
-      if (d.path === _activo) { _pintarAviso(); _pintarPie(); }
+      if (d.path === _activo) { _pintarAviso(); _pintarGuardar(); }
     }
   }
 
@@ -543,7 +528,7 @@
     const mio = d.ta.value, x = d.choque?.actual;
     if (!x || x.binary) return;
     _reemplazar(d, x);
-    _pintarAviso(); _pintarPie();
+    _pintarAviso(); _pintarGuardar();
     global.toast?.(T('Quedó lo que había en el disco'), 'success', 10000, { accion: { texto: T('Recuperar lo mío'), alHacer: () => {
       if (!_docs.includes(d)) return;
       _escribir(d.ta, 0, d.ta.value.length, mio);
@@ -566,7 +551,6 @@
   // ── Closing ───────────────────────────────────────────────────────
   function _soltar(d) {
     _docs = _docs.filter((x) => x !== d);
-    clearTimeout(d.reloj);
     d.el?.remove();
   }
   /** After one went away: the next one in sight, or the tree. */
@@ -603,7 +587,7 @@
   }
   function onProjectChanged(pid) {
     if (String(pid) === String(_pid)) return;
-    _docs.forEach((d) => { clearTimeout(d.reloj); d.el?.remove(); });
+    _docs.forEach((d) => d.el?.remove());
     _docs = []; _activo = null; _vista = 'arbol';
     _pid = !pid || pid === 'null' ? null : String(pid);
     let g = null;
@@ -642,7 +626,6 @@
   global.JarvisEditor = {
     abrir, verArbol, mostrar, alDisco, alMover, alBorrar, antesDeBorrar, onProjectChanged,
     abiertos: () => _docs.filter((d) => d.estado === 'listo').map((d) => d.path),
-    pintarPie: () => { if (_el) _pintarPie(); },
     /** Before leaving this project: true = go on. */
     confirmarSalida: () => _preguntar(_docs),
   };
