@@ -110,56 +110,25 @@ body.jw-resizing { cursor: col-resize; user-select: none; }
 body.jw-rail :is(#jw-update-banner, #jw-loop-banner) { justify-content: center; padding: 0; height: 32px; }
 body.jw-rail :is(.jw-up-lbl, .jw-up-cta) { display: none; }
 
-/* ── Updater dialogs (novedades · rendimiento · canary · caída) ── */
-.jw-up-overlay { position: fixed; inset: 0; z-index: var(--z-modal);
-  display: flex; align-items: center; justify-content: center;
-  background: var(--ob-overlay); animation: ob-fade-in var(--dur-2) var(--ease-out); }
-.jw-up-card { position: relative; width: min(460px, calc(var(--jw-vw, 100vw) - 32px));
-  max-height: calc(var(--jw-vh, 100vh) - 80px); overflow: auto;
-  background: var(--ob-bg-2); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog);
-  padding: var(--sp-6); color: var(--ob-fg-1); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left;
-  animation: ob-modal-in var(--dur-3) var(--ease-out); }
-.jw-up-card.actualizando { text-align: center; }
-.jw-up-head-row { display: flex; align-items: flex-start; gap: var(--sp-3); margin-bottom: var(--sp-1); }
-.jw-up-medal { display: none; }   /* (emoji medals retired: type does the hierarchy) */
-.jw-up-meta { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; gap: var(--sp-0_5); }
-.jw-up-eyebrow { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
-.jw-up-title { font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); color: var(--ob-fg-0); letter-spacing: -0.005em; }
-.jw-up-badge { flex: none; height: 20px; padding: 0 var(--sp-1_5); border-radius: var(--radius-xs); display: inline-flex; align-items: center;
-  background: var(--ob-hover); color: var(--ob-fg-2); font: 500 var(--text-xs)/1 var(--font-mono); white-space: nowrap; }
-.jw-up-head { font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); color: var(--ob-fg-0); margin-bottom: var(--sp-1); }
-.jw-up-sub { margin: var(--sp-2) 0 0; color: var(--ob-fg-2); }
-.jw-up-sub b { font-weight: 500; color: var(--ob-fg-1); }
-.jw-up-cats { margin-top: var(--sp-4); border-top: 1px solid var(--ob-line-1); }
-.jw-up-cat { padding: var(--sp-3) 0; }
-.jw-up-cat + .jw-up-cat { border-top: 1px solid var(--ob-line-1); }
-.jw-up-cat-ic { display: none; }
-.jw-up-cat-name { font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); margin-bottom: var(--sp-1); }
-.jw-up-cat ul { list-style: none; margin: 0; padding: 0; }
-.jw-up-cat li { position: relative; padding-left: var(--sp-3); margin: var(--sp-1) 0; color: var(--ob-fg-1); }
-.jw-up-cat li::before { content: ""; position: absolute; left: 1px; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: var(--ob-fg-3); }
-.jw-up-empty { margin: var(--sp-3) 0 0; color: var(--ob-fg-2); }
-.jw-up-err { margin: var(--sp-3) 0 0; padding: var(--sp-2) var(--sp-3); max-height: 180px; overflow: auto;
-  font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--ob-err); background: var(--ob-bg-2);
-  border: 1px solid var(--ob-line-1); border-radius: var(--radius); white-space: pre-wrap; word-break: break-word; text-align: left; }
-.jw-up-actions { display: flex; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-5); }
-.jw-up-btn-ghost, .jw-up-btn-go { display: inline-flex; align-items: center; height: var(--h-lg); padding: 0 var(--sp-3);
-  border-radius: var(--radius-sm); font: 500 var(--text-base)/1 var(--font-ui); cursor: default;
-  border: 1px solid transparent; transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
-.jw-up-btn-ghost { background: transparent; color: var(--ob-fg-1); border-color: var(--ob-line-2); }
-.jw-up-btn-ghost:hover { background: var(--ob-hover); border-color: var(--ob-line-3); color: var(--ob-fg-0); }
-.jw-up-btn-go { color: var(--ob-on-accent); background: var(--ob-accent); }
-.jw-up-btn-go:hover { background: var(--ob-accent-hover); }
-/* server went down on its own: a non-blocking float under the bar */
-.jw-up-overlay.jw-up-caida { pointer-events: none; background: transparent; align-items: flex-start; padding-top: 56px; }
-.jw-up-caida .jw-up-card { pointer-events: auto; width: min(340px, calc(var(--jw-vw, 100vw) - 32px)); padding: var(--sp-3) var(--sp-4);
-  box-shadow: var(--shadow-pop); background: var(--ob-bg-2); }
-.jw-up-caida .jw-up-head { font-size: var(--text-base); line-height: var(--leading-base); margin: 0; }
-.jw-up-caida .jw-up-sub { margin-top: var(--sp-0_5); font-size: var(--text-sm); line-height: var(--leading-sm); }
-/* "updating": the working spinner */
-.jw-up-spinner { width: 20px; height: 20px; margin: var(--sp-1) auto var(--sp-3); border-radius: 50%;
-  border: 2px solid color-mix(in oklch, var(--ob-fg-2) 25%, transparent); border-top-color: var(--ob-fg-2);
-  animation: ob-spin .8s steps(8) infinite; }
+/* ── Updater: the shared dialog (controls.css) + the news list ── */
+.jw-up .dialog__title { display: flex; align-items: center; gap: var(--sp-2); }
+.jw-up-area { margin: var(--sp-4) 0 var(--sp-1); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-2); }
+.jw-up-area:first-child { margin-top: 0; }
+.jw-up-lista { margin: 0; padding-left: 1.2em; color: var(--ob-fg-1); }
+.jw-up-lista li + li { margin-top: var(--sp-0_5); }
+.jw-up-nada { margin: 0; color: var(--ob-fg-1); }
+.jw-up-err { margin: 0; padding: var(--sp-2) var(--sp-3); max-height: 180px; overflow: auto; border-radius: var(--radius-sm);
+  background: var(--ob-hover); color: var(--ob-fg-1); font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* updating: spinner, what is happening, the terminals coming back */
+.jw-up-esperando { width: min(360px, 100%); align-items: center; padding: var(--sp-6); text-align: center; }
+.jw-up-esperando .spinner { margin-bottom: var(--sp-3); }
+/* the server went down on its own: a float that blocks nothing */
+.jw-up-caida { position: fixed; top: 56px; left: 0; right: 0; z-index: var(--z-modal); display: flex; justify-content: center; pointer-events: none; }
+.jw-up-aviso { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; max-width: calc(100% - 32px); padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--radius-lg); background: var(--ob-bg-2); box-shadow: var(--shadow-pop); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-2); }
+.jw-up-aviso .spinner { margin-top: 3px; }
+.jw-up-aviso b { font-weight: 500; color: var(--ob-fg-0); }
+.jw-up-aviso p { margin: 0; }
 /* mini terminals that light up as each one re-attaches (attach-queue) */
 .jw-up-terms { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--sp-1_5); margin: var(--sp-3) auto var(--sp-0_5); min-height: 18px; }
 .jw-up-terms .jw-t { position: relative; width: 24px; height: 16px; border-radius: var(--radius-xs);
@@ -172,6 +141,6 @@ body.jw-rail :is(.jw-up-lbl, .jw-up-cta) { display: none; }
 .jw-up-terms-n { font-variant-numeric: tabular-nums; color: var(--ob-fg-3); }
 
 @media (prefers-reduced-motion: reduce) {
-  .jw-up-overlay, .jw-up-card, .jw-pane:not([hidden]) { animation: none; }
+  .jw-pane:not([hidden]) { animation: none; }
   .jw-up-terms .jw-t { transition: none; }
 }

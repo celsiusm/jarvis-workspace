@@ -2335,4 +2335,17 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Un proyecto es una carpeta de tu computadora. Adentro trabajan los agentes que quieras, todos a la vez: Claude Code, Codex, OpenCode y más.": "A project is a folder on your computer. As many agents as you want work inside it, all at once: Claude Code, Codex, OpenCode and more.",
   "En cada terminal trabaja un agente: abrí una, contale qué hacer y seguí con otra cosa. O pedíselo a Jarvis y él las abre.": "An agent works in each terminal: open one, tell it what to do and get on with something else. Or ask Jarvis and it opens them for you.",
   "Ya hay una carpeta con ese nombre ahí. Probá con otro nombre.": "There's already a folder with that name there. Try another name.",
+  // Updater
+  "Jarvis se está reiniciando": "Jarvis is restarting",
+  "Esta página se recarga sola cuando vuelva.": "This page reloads by itself when it's back.",
+  "Escribir en las terminales se corta cada tanto: se arregla reiniciando": "Typing in the terminals hiccups now and then: a restart fixes it",
+  "Reiniciar Jarvis": "Restart Jarvis",
+  "Reiniciar": "Restart",
+  "Mejoras y arreglos varios.": "Assorted improvements and fixes.",
+  "Jarvis se reinicia unos segundos y esta página se recarga sola. Tus agentes siguen trabajando.": "Jarvis restarts for a few seconds and this page reloads by itself. Your agents keep working.",
+  "Ahora no": "Not now",
+  "Actualizar": "Update",
+  "Comprobando que la versión nueva arranque…": "Checking that the new version starts…",
+  "Descargando la versión nueva y comprobando que arranque…": "Downloading the new version and checking that it starts…",
+  "Jarvis sigue andando con la versión de siempre.": "Jarvis keeps running on the current version.",
 });
