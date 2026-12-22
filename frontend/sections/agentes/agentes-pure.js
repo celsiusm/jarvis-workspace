@@ -30,10 +30,10 @@
   }
 
   // ── Ánimo ────────────────────────────────────────────────────────
-  // Prioridad (como OpenBot / Grok Bot): te espera (una aprobación o una
+  // Prioridad: te espera (una aprobación o una
   // «Acción necesaria») > trabajando > falló > aviso de una vigilancia >
   // respuesta sin leer > dormido > tranquilo. Dormido = más de 24 h quieto Y
-  // ninguna rutina en las próximas 24 h (`proxima_rutina`, regla de OpenBot).
+  // ninguna rutina en las próximas 24 h (`proxima_rutina`).
   const DIA = 24 * 3600 * 1000;
   function necesita(a) { return !!a && (a.estado_vivo === 'esperando' || (a.pendientes | 0) > 0 || (a.necesita | 0) > 0); }
   function animo(a, ahora) {

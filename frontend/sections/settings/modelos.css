@@ -1,9 +1,9 @@
 /* JARVIS — «Otras compañías» (sections/settings/modelos.js), inside Settings →
    Cuentas y modelos: one .group with what you added; the connect panel opens under
    its row. Primitives from shared/controls.css; tokens only. */
-.mdl-fila + .mdl-fila { box-shadow: inset 0 1px 0 var(--ob-line-1); }
+.mdl-fila + .mdl-fila { box-shadow: inset 0 1px 0 var(--line); }
 .mdl-line { display: flex; align-items: center; transition: background-color var(--dur-1) var(--ease-out); }
-.mdl-line:hover { background: var(--ob-hover); }
+.mdl-line:hover { background: var(--hover); }
 .mdl-line > .btn { flex: none; margin-right: 14px; }
 .mdl-cab {
   display: flex; align-items: center; gap: 12px;
@@ -14,32 +14,32 @@
 .mdl-mono {
   flex: none; display: grid; place-items: center;
   width: 24px; height: 24px; border-radius: var(--radius-sm);
-  background: var(--ob-hover);
-  font: 600 var(--text-2xs)/1 var(--font-ui);
-  color: var(--ob-fg-2);
+  background: var(--hover);
+  font: 600 var(--text-sm)/1 var(--font-ui);
+  color: var(--muted);
 }
-.mdl-fila.on .mdl-mono { color: var(--ob-fg-0); background: var(--ob-active); }
+.mdl-fila.on .mdl-mono { color: var(--text); background: var(--selected); }
 .mdl-tx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.mdl-n { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); }
+.mdl-n { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
 .mdl-d {
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.mdl-est { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-2); }
-.mdl-chev { flex: none; display: grid; color: var(--ob-fg-3); transition: transform var(--dur-2) var(--ease-out); }
+.mdl-est { flex: none; display: inline-flex; align-items: center; gap: 6px; font: 400 var(--text-sm)/1 var(--font-ui); color: var(--muted); }
+.mdl-chev { flex: none; display: grid; color: var(--muted); transition: transform var(--dur-2) var(--ease-out); }
 .mdl-fila.abierta .mdl-chev { transform: rotate(90deg); }
 
 .mdl-panel { display: flex; flex-direction: column; gap: 12px; padding: 2px 14px 16px 50px; }
 .mdl-tabs { align-self: flex-start; }
 .mdl-cuerpo { display: flex; flex-direction: column; gap: 12px; }
-.mdl-nota { margin: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+.mdl-nota { margin: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
 .mdl-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mdl-clave { display: flex; gap: 8px; }
 .mdl-lnk { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; font: 500 var(--text-sm)/1 var(--font-ui); }
 .mdl-lnk > svg { width: 12px; height: 12px; }
 .mdl-cmd {
   padding: 4px 8px; border-radius: var(--radius-xs);
-  background: var(--ob-hover); color: var(--ob-fg-1);
+  background: var(--hover); color: var(--text);
   font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono);
   user-select: all;
 }
@@ -49,11 +49,11 @@
 }
 .mdl-mods label {
   display: flex; align-items: center; gap: 8px; min-height: 28px;
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-1);
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--text);
 }
-.mdl-res { margin: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+.mdl-res { margin: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
 .mdl-res:empty { display: none; }
-.mdl-res[data-tipo="err"] { color: var(--ob-err); }
-.mdl-res[data-tipo="ok"] { color: var(--ob-run); }
-.mdl-cargando { display: flex; align-items: center; gap: 8px; margin: 0; padding: var(--sp-4); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+.mdl-res[data-tipo="err"] { color: var(--err); }
+.mdl-res[data-tipo="ok"] { color: var(--ok); }
+.mdl-cargando { display: flex; align-items: center; gap: 8px; margin: 0; padding: var(--sp-4); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--muted); }
 @container (max-width: 560px) { .mdl-panel { padding-left: 14px; } .mdl-d { white-space: normal; } }

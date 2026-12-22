@@ -100,7 +100,7 @@
     const panel = document.querySelector('.panel-terminales');
     if (!panel) return null;
     _tabs = document.createElement('div');
-    _tabs.className = 't-tabs';
+    _tabs.className = 't-tabs tone-dark';
     _tabs.dataset.i18nSkip = '';
     _tabs.hidden = true;
     _tabs.innerHTML = '<div class="t-tabs__l" role="tablist"></div><div class="t-tabs__f"></div>';

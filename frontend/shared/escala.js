@@ -72,8 +72,8 @@
       el.style.setProperty('--jw-vw', `calc(100vw / ${f})`);
     }
 
-    // Cambiar la escala cambia el tamaño en píxeles CSS de cada card: xterm y
-    // Monaco tienen que re-medirse. Debounce: el arrastre del slider dispara
+    // Cambiar la escala cambia el tamaño en píxeles CSS de cada card: xterm
+    // tiene que re-medirse. Debounce: el arrastre del slider dispara
     // esto muchas veces y un fit() por frame es carísimo (regla xterm).
     //
     // El refit de cada terminal va FORZADO (force=true) a propósito: el camino

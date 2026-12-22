@@ -490,12 +490,8 @@
   function init() {
     if (_iniciado) return;
     _iniciado = true;
-    $('sb2-nav')?.addEventListener('click', (e) => {
-      const b = e.target.closest('.sb-it');
-      if (b?.dataset.nav === 'bandeja') abrir();
-      else if (b?.dataset.nav === 'buscar') { cerrar(); global.JarvisPaleta?.abrir?.(); }
-    });
-    if (isMac) document.querySelectorAll('.jw-strip .kbd').forEach((k) => { k.textContent = kb(k.textContent); });
+    $('jw-buscar')?.addEventListener('click', () => { cerrar(); global.JarvisPaleta?.abrir?.(); });
+    if (isMac) document.querySelectorAll('.jw-strip .kbd, .jw-buscar .kbd').forEach((k) => { k.textContent = kb(k.textContent); });
     $('sb-nuevo')?.addEventListener('click', async () => {
       // from an agent's chat: back to the project first, that is where it opens
       if (global.JarvisShell?.modo?.() === 'agente') await global.JarvisShell.abrirProyecto();

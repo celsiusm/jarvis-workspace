@@ -37,7 +37,7 @@
 
   // ── resaltador de sintaxis (char-walker por línea; barato, sin deps) ──
   const KW = new Set(('def class return import from as async await if elif else for while try except finally with lambda True False None self and or not in is const let var function of new this typeof export default public private static void int float string bool null true false struct enum interface type match case switch break continue yield raise throw pass del global nonlocal').split(' '));
-  // lenguaje de Monaco (/files/read) → modo del resaltador
+  // language id from /files/read → mode of the highlighter
   const LANGMAP = {
     python: 'py', shell: 'py', bash: 'py', shellscript: 'py', yaml: 'py', toml: 'py', ini: 'py', dockerfile: 'py', ruby: 'py', r: 'py', makefile: 'py', properties: 'py',
     javascript: 'js', typescript: 'js', javascriptreact: 'js', typescriptreact: 'js', json: 'js', jsonc: 'js', java: 'js', c: 'js', cpp: 'js', csharp: 'js', go: 'js', rust: 'js', php: 'js', swift: 'js', kotlin: 'js', scala: 'js', dart: 'js', sql: 'js',

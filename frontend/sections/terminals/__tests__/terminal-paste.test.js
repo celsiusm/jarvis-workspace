@@ -11,7 +11,7 @@ const P = require('../terminal-paste.js');
 
 // ─── planDePaste: qué hacer con el contenido del clipboard ───────────────────
 // Texto SIEMPRE gana sobre imagen: Windows pega image/*+text/plain a la vez al
-// copiar desde Slack/Excel/web (lo común al programar); antes se subía la
+// copiar desde una planilla, un chat o la web; antes se subía la
 // imagen y se perdía el texto.
 assert.deepStrictEqual(
   P.planDePaste({ texto: 'hola', items: [{ kind: 'file', type: 'image/png' }] }),

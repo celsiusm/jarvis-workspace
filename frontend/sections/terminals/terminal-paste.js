@@ -18,7 +18,7 @@
   //   imagen → subir el item `indice` y pegar la ruta
   //   nada   → ignorar el evento
   // TEXTO SIEMPRE GANA sobre imagen: Windows pega image/*+text/plain a la vez
-  // al copiar desde Slack/Excel/web (lo común al programar); si ganara la
+  // al copiar desde una planilla, un chat o la web; si ganara la
   // imagen se perdería el texto copiado.
   function planDePaste({ texto, items } = {}) {
     if (texto) return { accion: 'texto' };

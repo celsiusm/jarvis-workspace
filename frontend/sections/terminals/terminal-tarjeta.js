@@ -258,7 +258,7 @@
     if (!grid || terminal.segundo_plano || document.getElementById(`terminal-card-${id}`)) return;
     const n = _escT(nombre);
     const card = document.createElement('div');
-    card.className = 'terminal-card';
+    card.className = 'terminal-card tone-dark';
     card.id = `terminal-card-${id}`;
     card.dataset.nombre = nombre;
     card.dataset.estado = '';

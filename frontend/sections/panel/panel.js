@@ -120,14 +120,8 @@
     let _cb = {};                         // { onTabShown, onResized }
     let _state = {
       open: false, tab: DEFAULT_TAB, width: DEFAULT_W, maximized: false,
-      // web: false — el builder salió del dock (overlay #jw-webbuilder).
-      // NO quitar la clave: 'visible salvo false explícito' — con false,
-      // un jarvis.dock.tab persistido en 'web' degrada a DEFAULT_TAB.
-      // editor: false — el editor Monaco salió del dock; lo reemplaza el editor
-      // deslizante (#jw-editor / window.JarvisSlideEditor). Con false, un
-      // jarvis.dock.tab persistido en 'editor' degrada a DEFAULT_TAB.
-      // mobile/tasks: false — Mobile Studio y el monitor «Tareas» se eliminaron
-      // (2026-12); mismo criterio.
+      // The `false` keys are tabs that no longer exist: keep them, a stored
+      // jarvis.dock.tab that names one then falls back to DEFAULT_TAB.
       badges: {}, visible: { mobile: false, preview: true, jarvis: true,
         editor: false, tasks: false, review: true, files: true, web: false },
     };
@@ -295,7 +289,7 @@
       const abrioOcerro = !prev || prev.open !== _state.open || prev.maximized !== _state.maximized
         || prev.width !== _state.width;
       // "Pane recién visible": cambia la tab O el dock se abre — en ambos
-      // casos el contenido necesita su refit (Monaco/iframe), a propósito.
+      // casos el contenido necesita su refit, a propósito.
       const cambioTab = !prev || prev.tab !== _state.tab || prev.open !== _state.open;
 
       if (abrioOcerro) {
@@ -308,8 +302,7 @@
       }
 
       // Maximizar/restaurar: onResized (arriba) ya dispara el relayout; el preview
-      // (screencast) no requiere refit (spec §4.1). El refit diferido era del
-      // editor Monaco del dock, que se retiró.
+      // (screencast) no requiere refit.
     }
 
     // _El toggle de la franja es de la Fase 1 — JarvisDock no lo toca._

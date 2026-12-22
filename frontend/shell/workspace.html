@@ -10,7 +10,7 @@
   <!-- PWA: instalá Jarvis como app (Chrome ⋮ → Instalar). En modo standalone no
        hay chrome del navegador ni el botón ✕ nativo de salir de pantalla completa. -->
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#1a1e22">
+  <meta name="theme-color" content="#17191c">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -106,13 +106,11 @@
   <script src="/static/shared/i18n.js"></script>
   <script>if (window.JarvisI18n?.lang() === 'en') document.write('<script src="/static/shared/i18n-dict.js"><\/script>');</script>
 
-  <!-- ── Sidebar (sections/sidebar/): «Nueva terminal» · Buscar · Bandeja ·
-       Proyectos (the current one with its live terminals) · Agentes · update row ·
-       account + settings. The project list is painted by workspace.js
-       (renderSidebar); the rest by sidebar.js. ── -->
-  <aside class="jw-strip" id="jw-strip" role="navigation" aria-label="Barra lateral">
-    <div class="sb-head">
-      <span class="sb2-logo" aria-hidden="true">
+  <!-- ── Title bar: where you are · search · what you do with the project.
+       #jw-servicios and #jw-publicar are mount points: their sections paint them. ── -->
+  <header class="jw-bar" id="jw-bar">
+    <div class="jw-bar-izq">
+      <span class="jw-marca" aria-hidden="true">
       <svg viewBox="0 0 64 64" fill="none">
       <defs><linearGradient id="jw-brand-cinta" x1="0" y1="1" x2="1" y2="0">
       <stop offset="0" stop-color="#5b3fd6"/><stop offset=".55" stop-color="#7c5cff"/><stop offset="1" stop-color="#b9a6ff"/>
@@ -128,22 +126,59 @@
       </g>
       </svg>
       </span>
-      <span class="sb-word">Jarvis</span>
+      <nav class="jw-crumb" id="jw-crumb" aria-label="Ubicación">
+        <span class="jw-crumb-proy" id="jw-crumb-proy">
+          <b class="jw-crumb-t" id="project-title" data-i18n-skip></b>
+          <span class="jw-crumb-sep" aria-hidden="true">/</span>
+          <span class="jw-crumb-sub" id="project-path" data-i18n-skip></span>
+        </span>
+        <span class="jw-crumb-ag" id="jw-crumb-ag" hidden>
+          <button class="jw-crumb-btn" id="jw-crumb-agentes" type="button"><span class="jw-crumb-lnk">Agentes</span></button>
+          <span class="jw-crumb-sep" aria-hidden="true">/</span>
+          <b class="jw-crumb-t" id="jw-crumb-ag-t" data-i18n-skip></b>
+        </span>
+      </nav>
+      <span class="jw-ws-dot" id="jw-ws-dot" hidden></span>
     </div>
+    <button class="jw-buscar" id="jw-buscar" type="button" aria-label="Buscar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span>Buscar</span><span class="kbd" data-i18n-skip>Ctrl K</span>
+    </button>
+      <div class="jw-bar-right" id="jw-bar-right">
+        <div class="jw-bar-host" id="jw-servicios"></div>
+        <div class="jw-bar-host" id="jw-publicar"></div>
+        <div class="jw-bar-tools">
+        <div class="seg jw-vista" id="jw-vista" role="radiogroup" aria-label="Cómo ver las terminales" hidden>
+          <button type="button" role="radio" data-vista="mosaico" aria-checked="true" aria-label="Mosaico" data-tip="Mosaico: todas a la vista" data-tip-kbd="Ctrl Shift F">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="7.5" height="16" rx="1.5"/><rect x="14" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="14" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>
+          </button>
+          <button type="button" role="radio" data-vista="foco" aria-checked="false" aria-label="Foco" data-tip="Foco: una a la vez, en grande" data-tip-kbd="Ctrl Shift F">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="1.5"/><path d="M3.5 9h17M8.5 4v5"/></svg>
+          </button>
+        </div>
+        <button class="btn-icon btn-icon--sm" id="jw-layout-btn" type="button" aria-label="Disposición" data-tip="Disposición de las terminales" aria-haspopup="menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--chrome)"/><circle cx="15" cy="12" r="2" fill="var(--chrome)"/><circle cx="8" cy="18" r="2" fill="var(--chrome)"/></svg>
+        </button>
+        <button class="btn-icon btn-icon--sm" id="jw-strip-hide" type="button" aria-label="Barra lateral" data-tip="Barra lateral" data-tip-kbd="Ctrl B">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+        <button class="btn-icon btn-icon--sm" id="jw-dock-toggle" type="button" aria-label="Panel" data-tip="Panel" data-tip-kbd="Ctrl P">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+          <span class="dot dot--accent" id="jw-dock-badge" hidden></span>
+        </button>
+        </div>
+      </div>
+      </header>
+
+  <!-- ── Sidebar (sections/sidebar/): «Nueva terminal» · Buscar · Bandeja ·
+       Proyectos (the current one with its live terminals) · Agentes · update row ·
+       account + settings. The project list is painted by workspace.js
+       (renderSidebar); the rest by sidebar.js. ── -->
+  <aside class="jw-strip" id="jw-strip" role="navigation" aria-label="Barra lateral">
     <button class="btn sb-nueva" id="sb-nuevo" type="button" aria-label="Nueva terminal" data-tip="Nueva terminal" data-tip-kbd="Ctrl \" data-tip-side="right">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      <span class="sb-lbl">Nueva terminal</span>
+      <span class="sb-lbl">Nueva terminal</span><span class="kbd" data-i18n-skip>Ctrl \</span>
     </button>
-    <nav class="sb-nav" id="sb2-nav" aria-label="Navegación">
-      <button class="sb-it" type="button" data-nav="buscar" aria-label="Buscar" data-tip="Buscar" data-tip-kbd="Ctrl K" data-tip-side="right">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <span class="sb-lbl">Buscar</span><span class="kbd" data-i18n-skip>Ctrl K</span>
-      </button>
-      <button class="sb-it" type="button" data-nav="bandeja" aria-label="Bandeja" data-tip="Bandeja" data-tip-side="right">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></svg>
-        <span class="sb-lbl">Bandeja</span><span class="badge badge--attn" id="sb2-n-bandeja" hidden></span>
-      </button>
-    </nav>
     <div class="sb-scroll" id="sb2-scroll">
       <section class="sb-sec" id="sb-sec-proyectos" aria-label="Proyectos">
         <div class="sb-sh">
@@ -184,48 +219,6 @@
 
   <!-- ── Main column: top bar + content row ──────────────────────── -->
   <div class="jw-main">
-
-    <!-- Top bar (44 px): rail toggle · project / branch · services · changes + publish · layout · dock.
-         #jw-servicios and #jw-publicar are mount points: their sections paint them. -->
-    <div class="jw-bar" id="jw-bar">
-      <button class="btn-icon btn-icon--sm" id="jw-strip-hide" type="button" aria-label="Barra lateral" data-tip="Barra lateral" data-tip-kbd="Ctrl B">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
-      </button>
-      <nav class="jw-crumb" id="jw-crumb" aria-label="Ubicación">
-        <span class="jw-crumb-proy" id="jw-crumb-proy">
-          <b class="jw-crumb-t" id="project-title" data-i18n-skip></b>
-          <span class="jw-crumb-sep" aria-hidden="true">/</span>
-          <span class="jw-crumb-sub" id="project-path" data-i18n-skip></span>
-        </span>
-        <span class="jw-crumb-ag" id="jw-crumb-ag" hidden>
-          <button class="jw-crumb-btn" id="jw-crumb-agentes" type="button"><span class="jw-crumb-lnk">Agentes</span></button>
-          <span class="jw-crumb-sep" aria-hidden="true">/</span>
-          <b class="jw-crumb-t" id="jw-crumb-ag-t" data-i18n-skip></b>
-        </span>
-      </nav>
-      <span class="jw-ws-dot" id="jw-ws-dot" hidden></span>
-      <div class="jw-bar-right" id="jw-bar-right">
-        <div class="jw-bar-host" id="jw-servicios"></div>
-        <div class="jw-bar-host" id="jw-publicar"></div>
-        <div class="jw-bar-tools">
-        <div class="seg jw-vista" id="jw-vista" role="radiogroup" aria-label="Cómo ver las terminales" hidden>
-          <button type="button" role="radio" data-vista="mosaico" aria-checked="true" aria-label="Mosaico" data-tip="Mosaico: todas a la vista" data-tip-kbd="Ctrl Shift F">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="7.5" height="16" rx="1.5"/><rect x="14" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="14" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>
-          </button>
-          <button type="button" role="radio" data-vista="foco" aria-checked="false" aria-label="Foco" data-tip="Foco: una a la vez, en grande" data-tip-kbd="Ctrl Shift F">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="1.5"/><path d="M3.5 9h17M8.5 4v5"/></svg>
-          </button>
-        </div>
-        <button class="btn-icon btn-icon--sm" id="jw-layout-btn" type="button" aria-label="Disposición" data-tip="Disposición de las terminales" aria-haspopup="menu">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--ob-bg-0)"/><circle cx="15" cy="12" r="2" fill="var(--ob-bg-0)"/><circle cx="8" cy="18" r="2" fill="var(--ob-bg-0)"/></svg>
-        </button>
-        <button class="btn-icon btn-icon--sm" id="jw-dock-toggle" type="button" aria-label="Panel" data-tip="Panel" data-tip-kbd="Ctrl P">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
-          <span class="dot dot--accent" id="jw-dock-badge" hidden></span>
-        </button>
-        </div>
-      </div>
-    </div>
 
     <!-- Content row: editor · terminals · agent host · splitter · dock -->
     <div class="jw-content" id="jw-content" data-modo="proyecto">

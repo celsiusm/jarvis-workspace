@@ -185,9 +185,9 @@ function _modoChico(container) {
  * y conecta el WebSocket al backend.
  */
 // Tema de xterm: los 16 ANSI + fg/cursor/selección salen de los tokens
-// --ob-term-* (shared/tokens.css). La paleta es FIJA (no sigue al acento: los
+// --term-* (shared/tokens.css). La paleta es FIJA (no sigue al acento: los
 // colores ANSI conservan su significado) y la terminal es SIEMPRE grafito,
-// también en modo claro. Solo el fondo (--ob-bg-terminal) y la selección
+// también en modo claro. Solo el fondo (--screen) y la selección
 // (acento) cambian con la apariencia → se re-lee en 'theme-changed'.
 // Siempre OPACA: el fondo personalizado y el allowTransparency se fueron con
 // el rediseño 2026-12 (el subpíxel AA vuelve).
@@ -197,19 +197,19 @@ function _temaXterm() {
   const css = getComputedStyle(document.documentElement);
   const tok = (n, fb) => (css.getPropertyValue(n) || '').trim() || fb;
   _xtermTheme = {
-    background:          tok('--ob-bg-terminal', '#0d0f12'),
-    foreground:          tok('--ob-term-fg',     '#d8dbdf'),
-    cursor:              tok('--ob-term-cursor', '#f4f5f7'),
-    cursorAccent:        tok('--ob-bg-terminal', '#0d0f12'),
-    selectionBackground: tok('--ob-term-sel',    'rgba(51, 111, 230, 0.32)'),
-    black:   tok('--ob-term-black',   '#24282d'), brightBlack:   tok('--ob-term-black-b',   '#7f868e'),
-    red:     tok('--ob-term-red',     '#f0645a'), brightRed:     tok('--ob-term-red-b',     '#ff7b72'),
-    green:   tok('--ob-term-green',   '#3ecf8e'), brightGreen:   tok('--ob-term-green-b',   '#56d9a0'),
-    yellow:  tok('--ob-term-yellow',  '#e5b454'), brightYellow:  tok('--ob-term-yellow-b',  '#f2c66d'),
-    blue:    tok('--ob-term-blue',    '#5c9cff'), brightBlue:    tok('--ob-term-blue-b',    '#79b0ff'),
-    magenta: tok('--ob-term-magenta', '#c38bf5'), brightMagenta: tok('--ob-term-magenta-b', '#d4a5ff'),
-    cyan:    tok('--ob-term-cyan',    '#4fc4d9'), brightCyan:    tok('--ob-term-cyan-b',    '#6fd6e8'),
-    white:   tok('--ob-term-white',   '#c8ccd1'), brightWhite:   tok('--ob-term-white-b',   '#f4f5f7'),
+    background:          tok('--screen', '#0d0f12'),
+    foreground:          tok('--term-fg',     '#d8dbdf'),
+    cursor:              tok('--term-cursor', '#f4f5f7'),
+    cursorAccent:        tok('--screen', '#0d0f12'),
+    selectionBackground: tok('--term-sel',    'rgba(51, 111, 230, 0.32)'),
+    black:   tok('--term-black',   '#24282d'), brightBlack:   tok('--term-black-b',   '#7f868e'),
+    red:     tok('--term-red',     '#f0645a'), brightRed:     tok('--term-red-b',     '#ff7b72'),
+    green:   tok('--term-green',   '#3ecf8e'), brightGreen:   tok('--term-green-b',   '#56d9a0'),
+    yellow:  tok('--term-yellow',  '#e5b454'), brightYellow:  tok('--term-yellow-b',  '#f2c66d'),
+    blue:    tok('--term-blue',    '#5c9cff'), brightBlue:    tok('--term-blue-b',    '#79b0ff'),
+    magenta: tok('--term-magenta', '#c38bf5'), brightMagenta: tok('--term-magenta-b', '#d4a5ff'),
+    cyan:    tok('--term-cyan',    '#4fc4d9'), brightCyan:    tok('--term-cyan-b',    '#6fd6e8'),
+    white:   tok('--term-white',   '#c8ccd1'), brightWhite:   tok('--term-white-b',   '#f4f5f7'),
   };
   return _xtermTheme;
 }
@@ -319,7 +319,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     linkHandler: { activate: (_e, uri) => _abrirLink(uri) },
     fontFamily:         FUENTE_TERMINAL,
     fontSize:           13,
-    lineHeight:         1.4,
+    lineHeight:         1.15,
     cursorBlink:        false,   // 9 terminales parpadeando = render idle constante; el bloque estático se ve igual de bien
     cursorStyle:        'block',
     scrollback:         5000,   /* buffer NORMAL (bash y TUI default/inline): el scrollback ES lo seleccionable con la rueda. claude en FULLSCREEN corre en alt-screen (sin scrollback), así que ahí no aplica; sirve para shells y para el modo inline. */
@@ -709,7 +709,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     }
 
     // Ctrl+Shift+C / Ctrl+Shift+V: copy/paste garantizados aun dentro de
-    // apps TUI donde Ctrl+C tiene otro significado (estilo gnome-terminal).
+    // apps TUI donde Ctrl+C tiene otro significado.
     if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey) {
       if (e.code === 'KeyC' || e.key === 'C' || e.key === 'c') {
         // Mismo criterio que Ctrl+C: si la selección la armó Ctrl+A, copiar
@@ -1016,7 +1016,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
 
   // ─── Paste (Ctrl+V / Cmd+V / click derecho → Pegar) ─────────────────────
   // Prioridad: TEXTO siempre gana sobre imagen (Windows pega image/*+text/plain
-  // a la vez desde Slack/Excel/web). Imagen pura (screenshot): el browser YA
+  // a la vez desde una planilla o la web). Imagen pura (screenshot): el browser YA
   // tiene los bytes acá → se sube a /upload-image (ms) y se pega la ruta con
   // bracketed paste. NO delegar a la CLI con \x16: eso la obligaba a leer el
   // clipboard de Windows vía interop WSL (powershell.exe, 3.5s+ solo el
@@ -1586,7 +1586,7 @@ function desconectarTerminal(terminalId) {
   terminales.delete(terminalId);
 }
 
-// Overlay de reconexión (banner glass con botón) — reemplaza el viejo
+// Overlay de reconexión (cartel con botón) — reemplaza el viejo
 // mensaje ANSI "⚠ Sesión desconectada". tmux sigue vivo: reconectar es
 // destruir la instancia xterm local y volver a crear el attach.
 function _mostrarOverlayReconexion(container, terminalId, tipoIa) {

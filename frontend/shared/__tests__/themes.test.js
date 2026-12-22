@@ -1,13 +1,12 @@
 'use strict';
-// Appearance model (redesign 2026-12): Mode × Accent × Contrast replaced the
-// 24 themes + Tonalidad. Pure logic of shared/themes.js.
+// Appearance: Mode × Accent × Contrast. Pure logic of shared/themes.js.
 const assert = require('node:assert');
 const T = require('../themes.js');
 
 // ── The three settings ──
 assert.deepStrictEqual(T.MODOS, ['system', 'light', 'dark']);
-assert.deepStrictEqual(T.ACENTOS, ['blue', 'sky', 'teal', 'green', 'orange', 'mono']);
-// Owner decision 2026-12: no violet / pink / magenta accent survives.
+assert.deepStrictEqual(T.ACENTOS, ['blue', 'teal', 'ink']);
+// No violet, pink or magenta accent.
 for (const a of T.ACENTOS) assert.ok(!/violet|pink|magenta|purple|rosa/.test(a), `acento prohibido: ${a}`);
 const _hue = (hex) => {   // HSL hue of a #rrggbb swatch (enough to rule out 255–350°)
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -26,7 +25,7 @@ for (const a of T.ACENTOS) {
     assert.ok(h === null || h < 255 || h > 350, `muestra ${a} cae en violeta/rosa (h=${h})`);
   }
 }
-for (const m of _css.matchAll(/--ob-accent(?:-fg)?:\s*(#[0-9a-f]{6})/gi)) {
+for (const m of _css.matchAll(/--(?:accent(?:-line|-hover)?|link):\s*(#[0-9a-f]{6})/gi)) {
   const h = _hue(m[1]);
   assert.ok(h === null || h < 255 || h > 350, `acento ${m[1]} cae en violeta/rosa (h=${h})`);
 }
@@ -36,7 +35,7 @@ for (const k of ['modo', 'acento', 'contraste']) {
   const lista = { modo: T.MODOS, acento: T.ACENTOS, contraste: T.CONTRASTES }[k];
   assert.deepStrictEqual(Object.keys(T.NOMBRES[k]), lista, `nombres de ${k}`);
 }
-assert.deepStrictEqual(T.META_COLOR, { dark: '#1a1e22', light: '#e9ecef' });
+assert.deepStrictEqual(T.META_COLOR, { dark: _css.match(/--chrome:\s*(#\w+)/)[1], light: [..._css.matchAll(/--chrome:\s*(#\w+)/g)][1][1] });
 
 // ── normalizar: any input → complete and valid ──
 assert.deepStrictEqual(T.normalizar(null), { modo: 'system', acento: 'blue', contraste: 'std' });
@@ -51,39 +50,10 @@ assert.deepStrictEqual(
   { modo: 'system', acento: 'blue', contraste: 'std' },   // junk per field → default, unknown keys dropped
 );
 
-// ── Migration of the 24 old themes (spec §4.1 map) ──
-const VIEJOS = [
-  'violeta', 'azul', 'verde', 'rosa', 'rojo', 'oceano', 'esmeralda', 'lima', 'naranja', 'oro',
-  'orquidea', 'grafito', 'hielo', 'medianoche', 'sakura', 'salvia', 'neon', 'crepusculo', 'aurora', 'tinta',
-  'bosque', 'petroleo', 'papel', 'alba',
-];
-assert.strictEqual(VIEJOS.length, 24);
-for (const t of VIEJOS) {
-  const m = T.migrarTema(t);
-  assert.ok(m, `tema viejo sin migración: ${t}`);
-  assert.ok(T.ACENTOS.includes(m.acento), `${t} → acento inválido ${m.acento}`);
+// accents of older installs → the nearest one that exists
+for (const [viejo, nuevo] of [['sky', 'blue'], ['green', 'teal'], ['orange', 'blue'], ['mono', 'ink'], ['constructor', 'blue']]) {
+  assert.strictEqual(T.normalizar({ acento: viejo }).acento, nuevo, viejo);
 }
-assert.deepStrictEqual(T.migrarTema('papel'), { modo: 'light', acento: 'blue' });
-assert.deepStrictEqual(T.migrarTema('alba'), { modo: 'light', acento: 'blue' });
-assert.deepStrictEqual(T.migrarTema('violeta'), { modo: 'dark', acento: 'blue' });   // the old default: violet look retired
-assert.deepStrictEqual(T.migrarTema('grafito'), { modo: 'dark', acento: 'mono' });
-const grupos = {
-  // every violet / pink / magenta theme → neutral palette + Blue
-  blue: ['violeta', 'medianoche', 'orquidea', 'rosa', 'sakura', 'azul', 'hielo', 'oceano', 'tinta'],
-  sky: ['neon'],            // cyan accent
-  teal: ['aurora'],         // teal accent
-  green: ['verde', 'esmeralda', 'lima', 'salvia', 'bosque', 'petroleo'],
-  orange: ['naranja', 'oro', 'rojo', 'crepusculo'],   // crepusculo had an orange accent
-  mono: ['grafito'],
-};
-for (const [acento, temas] of Object.entries(grupos)) {
-  for (const t of temas) {
-    assert.deepStrictEqual(T.migrarTema(t), { modo: 'dark', acento }, t);
-  }
-}
-assert.strictEqual(T.migrarTema('indigo'), null);   // removed back in 2026-07
-assert.strictEqual(T.migrarTema(''), null);
-assert.strictEqual(T.migrarTema('constructor'), null);   // no prototype leaks
 
 // ── arrancar: what to boot with from raw localStorage ──
 // fresh user: defaults, nothing to persist
@@ -100,17 +70,13 @@ assert.deepStrictEqual(T.arrancar('{"modo":"dark","acento":"pink"}', null).apari
 assert.deepStrictEqual(T.arrancar(null, 'alba'), {
   apariencia: { modo: 'light', acento: 'blue', contraste: 'std' }, migrado: true,
 });
-// unknown old theme → defaults, still "migrated" (the old key gets cleaned)
-assert.deepStrictEqual(T.arrancar(null, 'bordo'), {
-  apariencia: { modo: 'system', acento: 'blue', contraste: 'std' }, migrado: true,
-});
 // a saved appearance always wins over the old theme
 assert.deepStrictEqual(T.arrancar('{"modo":"light","acento":"green","contraste":"high"}', 'violeta'), {
-  apariencia: { modo: 'light', acento: 'green', contraste: 'high' }, migrado: false,
+  apariencia: { modo: 'light', acento: 'teal', contraste: 'high' }, migrado: false,
 });
 // corrupt saved JSON → falls back to the old theme
 assert.deepStrictEqual(T.arrancar('{nope', 'oro'), {
-  apariencia: { modo: 'dark', acento: 'orange', contraste: 'std' }, migrado: true,
+  apariencia: { modo: 'dark', acento: 'blue', contraste: 'std' }, migrado: true,
 });
 assert.deepStrictEqual(T.arrancar('"dark"', null).apariencia, { modo: 'system', acento: 'blue', contraste: 'std' });
 
@@ -125,8 +91,8 @@ assert.strictEqual(T.resolverModo('system', undefined), 'dark');   // unknown pr
 assert.deepStrictEqual(T.atributos(T.DEFAULT, true), {
   'data-mode': 'dark', 'data-accent': null, 'data-contrast': null,
 });
-assert.deepStrictEqual(T.atributos({ modo: 'system', acento: 'mono', contraste: 'high' }, false), {
-  'data-mode': 'light', 'data-accent': 'mono', 'data-contrast': 'high',
+assert.deepStrictEqual(T.atributos({ modo: 'system', acento: 'ink', contraste: 'high' }, false), {
+  'data-mode': 'light', 'data-accent': 'ink', 'data-contrast': 'high',
 });
 assert.deepStrictEqual(T.atributos({ modo: 'dark', acento: 'blue' }, false), {
   'data-mode': 'dark', 'data-accent': null, 'data-contrast': null,

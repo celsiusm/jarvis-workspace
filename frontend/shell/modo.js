@@ -1,5 +1,5 @@
 // JARVIS — window.JarvisShell: one permanent sidebar, two kinds of rows
-// (contract shell ⇄ agentes, spec ade-diseno §9 option A).
+// (the contract between the shell and the Agents section).
 //
 //   · Selecting a PROJECT row shows the terminal workspace (main column) and the
 //     project dock tabs (Navegador · Cambios · Archivos · Jarvis).

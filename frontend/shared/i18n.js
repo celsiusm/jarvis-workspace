@@ -8,7 +8,7 @@
 
    - lang 'es' = original (no se toca nada). 'en' = traduce contra DICT.
    - Se respeta el contenido del USUARIO / dinámico: subárboles con
-     [data-i18n-skip], terminales (.xterm), editor de código (.monaco-editor),
+     [data-i18n-skip], terminales (.xterm),
      <textarea>, <canvas>, <script>, <style> y los iframes (no se entra) quedan
      intactos.
    - Persistencia: localStorage 'jarvis.lang' (default 'en').
@@ -159,7 +159,7 @@
         if (tags[el.tagName]) return true;
         if (el.hasAttribute('data-i18n-skip')) return true;
         var c = el.classList;
-        if (c && (c.contains('xterm') || c.contains('monaco-editor'))) return true;
+        if (c && c.contains('xterm')) return true;
       }
       return false;
     }

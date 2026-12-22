@@ -9,7 +9,7 @@
 .cmp-cmd code {
   min-width: 0; overflow-x: auto; white-space: nowrap; user-select: all;
   padding: 2px 6px; border-radius: var(--radius-xs);
-  background: var(--ob-hover); color: var(--ob-fg-1);
+  background: var(--hover); color: var(--text);
   font: 400 var(--text-sm)/18px var(--font-mono);
 }
-.cmp-nota { margin: 10px 2px 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+.cmp-nota { margin: 10px 2px 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }

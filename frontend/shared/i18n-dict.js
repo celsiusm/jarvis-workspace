@@ -6,7 +6,6 @@
   window.JarvisI18n.dictListo = true;   // loaded only in English (shared/i18n.js)
   window.JarvisI18n.agregar({
     // ── Orquestador · rediseño Constelación (2026-07-04) ──
-    "señor": "sir",
     "¿Qué hacemos,": "What should we do,",
     "Te estoy escuchando…": "I'm listening…",
     "Pensando": "Thinking",
@@ -228,7 +227,6 @@
     "subir": "up",
     "terminales": "terminals",
     "trabajando": "working",
-    "¿Qué hacemos, señor?": "What should we do, sir?",
       // ── i18n audit exhaustivo (2026-06-18): chrome de overlays + faltantes por sección ──
     "archivos": "files",
     "crear": "create",
@@ -358,7 +356,7 @@
     "Guardar (Ctrl+S)": "Save (Ctrl+S)",
   });
 
-  // ── Mobile Studio (sections/mobile-preview) ──
+  // ── (removed section: the entries below have no user, see dead-i18n) ──
   window.JarvisI18n.agregar({
     // barra + estado de conexión
     "Ruta": "Route",
@@ -434,9 +432,8 @@
   });
 })();
 
-/* ── Configuración · rediseño "Liquid Glass · Datasheet" (2026-07-19) ──
-   Textos nuevos de la pantalla de Configuración: rail, alféizares, etiquetas
-   mono de la canaleta y copys de cada dominio. */
+/* ── Settings ──
+   Texts of the Settings screen, by section. */
 (function () {
   if (!window.JarvisI18n) return;
   window.JarvisI18n.agregar({
@@ -839,7 +836,7 @@
     "Dato de la última sesión del CLI": "From the CLI's last session",
     "El proveedor no devolvió datos de uso para este plan.": "The provider returned no usage data for this plan.",
     "No se pudo consultar el uso ahora. Probá actualizar en un rato.": "Couldn't check usage right now. Try refreshing in a bit.",
-    // ── fondo personalizado del modo Glass (⚙ → Apariencia) ──
+    // ── ⚙ → Appearance ──
     "Quitar imagen": "Remove image",
     // ── selector de carpetas del sistema (Agregar proyecto) ──
     "Cómo instalar": "How to install",
@@ -948,7 +945,7 @@
     "Ningún archivo coincide.": "No file matches.",
     "El proyecto no tiene archivos todavía.": "The project has no files yet.",
   });
-  // Sección «Agentes» (agentes persistentes al estilo OpenBot, 2026-12)
+  // Section «Agentes»: persistent agents
   window.JarvisI18n.agregar({
     "Te necesitan": "Needs you",
     "En terminales": "In terminals",
@@ -1138,9 +1135,7 @@
     "Estándar": "Standard",
     "Alto": "High",
     "Azul": "Blue",
-    "Cielo": "Sky",
     "Turquesa": "Teal",
-    "Mono": "Mono",
   });
 
   // Overlays redesign 2026-12: Settings page, Memoria inside Settings,
@@ -1177,8 +1172,8 @@
     "Vos": "You",
   });
 
-  // Agentes con el look de Grok Bot (2026-12): chat, detalles, rutinas, vigilancias,
-  // su computadora (vista en vivo, recibos, delegaciones) y ⚙ → Computadora
+  // Agents: chat, details, automations, watches,
+  // their computer (live view, receipts, hand-offs) and ⚙ → Computer
   window.JarvisI18n.agregar({
     "Ajustes": "Settings",
     "Modelo · {x}": "Model · {x}",
@@ -2405,4 +2400,9 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Ver una terminal en grande": "See one terminal in full size",
   "Una terminal en grande, o todas": "One terminal in full size, or all of them",
   "Terminal anterior o siguiente": "Previous or next terminal",
+});
+
+// The frame
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  "Tinta": "Ink",
 });

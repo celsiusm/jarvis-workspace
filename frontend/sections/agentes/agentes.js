@@ -562,7 +562,7 @@
       ${commits.length ? `<ul class="agv-deleg-c" data-i18n-skip>${commits.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div>`;
   }
 
-  // ── Pasos (filas al estilo Grok) ────────────────────────────────
+  // ── Steps (one row per tool call) ───────────────────────────────
   function _htmlPaso(p) {
     const corre = p.estado === 'corriendo';
     const ico = PASO[p.tipo] || PASO.otro;
@@ -591,7 +591,7 @@
     const el = S.main && $('#agv-vivo', S.main);
     const a = S.det;
     if (!el || !a) return;
-    // Trabaja y el CLI todavía no mandó nada: la fila igual aparece (Grok muestra el estado al toque).
+    // Trabaja y el CLI todavía no mandó nada: la fila igual aparece: la persona ve al toque que arrancó.
     const turno = a.turno || (a.estado_vivo === 'trabajando' ? { inicio: a._desde || Date.now() / 1000, pasos: [] } : null);
     const aps = a.aprobaciones || [];
     if (!turno && !aps.length) { el.innerHTML = ''; el.dataset.forma = ''; return; }
@@ -604,7 +604,7 @@
     if (!el.querySelector('.agv-vivo-fila')) {
       el.innerHTML = '<div class="agv-vivo-antes"></div><div class="agv-vivo-pasos"></div><div class="agv-vivo-cards"></div><div class="agv-vivo-txt"></div><div class="agv-vivo-fila"></div>';
     }
-    // 0) Lo que ya escribió antes de usar herramientas va arriba de los pasos (como en Grok).
+    // 0) Lo que ya escribió antes de usar herramientas va arriba de los pasos.
     const ha = turno && turno.texto && (pasos.length || esperando) ? `<div class="agv-b bot" data-i18n-skip>${P.md(turno.texto)}</div>` : '';
     const ca = el.querySelector('.agv-vivo-antes');
     if (ca.dataset.h !== ha) { ca.dataset.h = ha; ca.innerHTML = ha; }

@@ -13,7 +13,7 @@
 (function () {
   'use strict';
 
-  /* ── Íconos (paths 24x24, estilo Lucide: stroke 1.5, round) ── */
+  /* ── Icons (24x24, stroke 1.5, round). Some paths come from Lucide (ISC): vendor/lucide/LICENSE ── */
   const ICONS = {
     'x':             '<path d="M6 6l12 12M18 6L6 18"/>',
     'check':         '<path d="M4 12.5l5 5L20 6.5"/>',

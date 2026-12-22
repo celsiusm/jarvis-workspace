@@ -141,7 +141,7 @@
   // "Flow state" simétrico para el waveform de voz: en vez de bandas contiguas
   // (donde solo los graves —donde vive la voz— se mueven), reparte así para que
   // TODAS las barras bailen:
-  //   - simetría centro→bordes (look de visualizador de voz tipo Siri),
+  //   - simetría centro→bordes,
   //   - centro = graves (voz), bordes = agudos por una curva log,
   //   - una envolvente por VOLUMEN global que levanta todas las barras al hablar,
   //   - una campana que realza el centro.

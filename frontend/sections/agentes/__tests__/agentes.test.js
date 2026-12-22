@@ -268,7 +268,7 @@ test('equipo: miembros en orden y jefes de un agente', () => {
   assert.deepStrictEqual(P.jefesDe(ags, 1), []);
 });
 
-console.log('Grok look: avatar quieto, marcas, tarjetas, rutinas');
+console.log('chat look: still avatar, markers, cards, automations');
 test('avatar: quieto salvo trabajando; «!» cuando te necesita; punto de aviso', () => {
   const ag = { id: 3, color: 'verde', forma: 'nube' };
   const idle = AV.svg(ag, { size: 44, animo: 'idle' });

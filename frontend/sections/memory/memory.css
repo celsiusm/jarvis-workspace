@@ -4,17 +4,17 @@
    Primitives from shared/controls.css (.row, .btn, .md); tokens only.
 ═══════════════════════════════════════════════════════════════ */
 .mem-cq { height: 100%; min-height: 0; container-type: inline-size; }
-.mem { display: grid; grid-template-columns: 320px minmax(0, 1fr); height: 100%; min-height: 0; border-top: 1px solid var(--ob-line-1); }
+.mem { display: grid; grid-template-columns: 320px minmax(0, 1fr); height: 100%; min-height: 0; border-top: 1px solid var(--line); }
 
 /* ── List ── */
-.mem-side { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-3) var(--sp-3) 0 0; border-right: 1px solid var(--ob-line-1); }
+.mem-side { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-3) var(--sp-3) 0 0; border-right: 1px solid var(--line); }
 .mem-tools { display: flex; align-items: center; gap: var(--sp-2); }
 .mem-tools[hidden] { display: none; }
 .mem-find { flex: 1 1 auto; min-width: 0; }
 .mem-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: var(--sp-4); }
 .mem-row { content-visibility: auto; contain-intrinsic-size: auto 48px; }
-.mem-row.vieja .row__title { color: var(--ob-fg-3); font-weight: 400; }
-.mem-vacio { margin: 0; padding: var(--sp-2); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+.mem-row.vieja .row__title { color: var(--muted); font-weight: 400; }
+.mem-vacio { margin: 0; padding: var(--sp-2); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--muted); }
 
 /* ── Note ── */
 .mem-reader { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -22,22 +22,22 @@
 .mem-pad { padding: var(--sp-4) var(--sp-6); }
 .mem-bar { display: flex; align-items: center; gap: var(--sp-1_5); min-height: 50px; padding: var(--sp-2) 0 var(--sp-2) var(--sp-6); }
 .mem-volver { display: none; }
-.mem-ruta { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--ob-fg-3); }
+.mem-ruta { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--muted); }
 .mem-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .mem-doc { max-width: 720px; padding: var(--sp-2) var(--sp-6) var(--sp-10); }
-.mem-doc-t { margin: 0; font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); color: var(--ob-fg-0); overflow-wrap: anywhere; }
-.mem-doc-meta { margin: var(--sp-1) 0 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+.mem-doc-t { margin: 0; font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); color: var(--text); overflow-wrap: anywhere; }
+.mem-doc-meta { margin: var(--sp-1) 0 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
 .mem-prosa { margin-top: var(--sp-5); }
 .mem-link { padding: 0; border: 0; background: none; font: inherit; text-align: left; }
-.mem-rel { margin: var(--sp-6) 0 0; padding-top: var(--sp-3); border-top: 1px solid var(--ob-line-1); font: 400 var(--text-sm)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+.mem-rel { margin: var(--sp-6) 0 0; padding-top: var(--sp-3); border-top: 1px solid var(--line); font: 400 var(--text-sm)/var(--leading-base) var(--font-ui); color: var(--muted); }
 .mem-rel > span:first-child { margin-right: var(--sp-2); }
 
 /* ── Editor: a sheet, not a form ── */
 .mem-ed { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-width: 768px; padding: var(--sp-2) 0 0; }
-:is(.mem-ed-t, .mem-ed-c) { width: 100%; padding: 0 var(--sp-6); border: 0; outline: 0; background: transparent; color: var(--ob-fg-0); }
-.mem-ed-t { flex: none; height: var(--h-xl); font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); }
-.mem-ed-c { flex: 1 1 auto; min-height: 0; margin-top: var(--sp-2); padding-bottom: var(--sp-6); resize: none; font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-1); }
-:is(.mem-ed-t, .mem-ed-c)::placeholder { color: var(--ob-fg-4); }
+:is(.mem-ed-t, .mem-ed-c) { width: 100%; padding: 0 var(--sp-6); border: 0; outline: 0; background: transparent; color: var(--text); }
+.mem-ed-t { flex: none; height: var(--h-lg); font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); }
+.mem-ed-c { flex: 1 1 auto; min-height: 0; margin-top: var(--sp-2); padding-bottom: var(--sp-6); resize: none; font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--text); }
+:is(.mem-ed-t, .mem-ed-c)::placeholder { color: var(--disabled); }
 
 /* Narrow: one pane at a time (the note covers the list while reading). */
 @container (max-width: 720px) {

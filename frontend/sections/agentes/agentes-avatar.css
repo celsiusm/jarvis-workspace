@@ -1,7 +1,7 @@
 /* ── Avatar (agentes-avatar.js) ────────────────────────────────── */
 .ag-av {
-  --ag-ojo: var(--ob-on-err);            /* blanco en los dos modos */
-  --ag-ojo-oscuro: var(--ob-bg-terminal);
+  --ag-ojo: var(--on-err);            /* blanco en los dos modos */
+  --ag-ojo-oscuro: var(--screen);
   display: block; overflow: visible; flex: none; }
 .ag-av .ag-piel { fill: var(--ag-c-av); }
 .ag-av .ag-anillo { fill: none; stroke: var(--ag-c-av); stroke-width: 3; opacity: 0; transform-origin: 50% 52%; }
@@ -9,7 +9,7 @@
 .ag-av .ag-arco { fill: none; stroke: var(--ag-ojo); stroke-width: 4.5; stroke-linecap: round; }
 .ag-av .ag-tallo { stroke: var(--ag-c-av); stroke-width: 5; stroke-linecap: round; }
 .ag-av .ag-punta { fill: var(--ag-ojo); }
-.ag-av .ag-z { font: 600 22px var(--font-ui); fill: var(--ob-fg-3); }
+.ag-av .ag-z { font: 600 22px var(--font-ui); fill: var(--muted); }
 .ag-av .ag-cuerpo, .ag-av .ag-ojos, .ag-av .ag-mira { transform-box: view-box; transform-origin: 50% 92%; }
 .ag-av .ag-mira { transform-origin: 50% 49%; }
 .c-azul { --ag-c-av: var(--ag-azul); }
@@ -21,12 +21,12 @@
 .c-amarillo .ag-ojo, .c-ambar .ag-ojo, .c-amarillo .ag-punta { fill: var(--ag-ojo-oscuro); }
 .c-amarillo .ag-arco, .c-ambar .ag-arco { stroke: var(--ag-ojo-oscuro); }
 /* La insignia: «!» ámbar cuando te necesita, un punto cuando una vigilancia trajo algo. */
-.ag-av .ag-insignia circle, .ag-av circle.ag-insignia { stroke: var(--ob-bg-1); stroke-width: 4; }
-.ag-av .ag-insignia.atencion > circle:first-child { fill: var(--ob-work); }
-.ag-av .ag-excl { stroke: var(--ob-bg-1); stroke-width: 4.5; stroke-linecap: round; }
-.ag-av .ag-excl-p { fill: var(--ob-bg-1); stroke: none; }
-.ag-av circle.ag-insignia.aviso { fill: var(--ob-info); }
-/* Ánimos: quieto salvo trabajando (Grok Bot). */
+.ag-av .ag-insignia circle, .ag-av circle.ag-insignia { stroke: var(--content); stroke-width: 4; }
+.ag-av .ag-insignia.atencion > circle:first-child { fill: var(--wait); }
+.ag-av .ag-excl { stroke: var(--content); stroke-width: 4.5; stroke-linecap: round; }
+.ag-av .ag-excl-p { fill: var(--content); stroke: none; }
+.ag-av circle.ag-insignia.aviso { fill: var(--link); }
+/* Moods: still, except while it works. */
 .ag-av.vivo.m-trabajando .ag-mira { animation: ag-buscar 1.8s infinite ease-in-out; }
 .ag-av.m-esperando .ag-mira { transform: translateY(-3px) scale(1.08); }
 .ag-av.m-aviso .ag-mira { transform: scale(1.12); }

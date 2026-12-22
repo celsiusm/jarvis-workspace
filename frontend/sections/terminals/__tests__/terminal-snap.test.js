@@ -1,5 +1,5 @@
 'use strict';
-// Tests de la lógica pura del SELECTOR DE DISPOSICIÓN ("snap", estilo Windows-11)
+// Tests de la lógica pura del SELECTOR DE DISPOSICIÓN ("snap")
 // que aparece al arrastrar una terminal. Modelo: cada preset trae `cells` en
 // FRACCIONES (0-1), en orden de lectura, con cells.length === N.
 //   snapPresets(n) → [{ key, label, cells:[{x,y,w,h}] }]

@@ -92,7 +92,7 @@ let sphereState   = 'idle';
 let eventsWs      = null;
 
 // (El estado de los paneles vive en window.JarvisDock. El editor de código es el
-// deslizante — window.JarvisSlideEditor; el Monaco del dock se retiró.)
+// deslizante — window.JarvisSlideEditor.)
 
 const chatSesiones = {};
 // The Jarvis chat survives a reload: each project's thread lives in localStorage
@@ -1432,7 +1432,7 @@ document.addEventListener('keydown', (e) => {
   if (window.JarvisControls.capturando()) return;
   if (_hayDialogo()) { if (e.key === 'p' || e.key === 'P') e.preventDefault(); return; }   // no print dialog either
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
-    // From anywhere but Monaco: a text field has no use for ⌘. / ⌘, and the agent
+    // From anywhere: a text field has no use for ⌘. / ⌘, and the agent
     // chat focuses its composer on open — guarding fields left you stuck in agent mode.
     const ae = document.activeElement;
     if (ae?.closest?.('.monaco-editor')) return;
@@ -1461,9 +1461,9 @@ document.addEventListener('keydown', (e) => {
     if (k === 't' && !_editando) { e.preventDefault(); abrirLauncher(); return; }
   }
   if ((e.key === 'k' || e.key === 'K') && !e.shiftKey && !e.altKey) {
-    // Monaco keeps its Ctrl+K chords. Everywhere else — terminals (stopped here so
+    // Everywhere — terminals (stopped here so
     // ^K never reaches the PTY), the agent and Jarvis composers, Settings — it opens
-    // the palette, like Slack/Linear: no text field here uses Ctrl+K itself.
+    // the palette: no text field here uses Ctrl+K itself.
     const ae = document.activeElement;
     if (ae?.closest?.('.monaco-editor')) return;
     e.preventDefault();

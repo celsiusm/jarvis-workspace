@@ -1,9 +1,9 @@
-// JARVIS — Avatar vivo de los Agentes (sección «Agentes», estilo OpenBot / Grok Bot).
+// JARVIS — the live avatar of the Agents (section «Agentes»).
 //
 // Una forma blanda de color con dos ojos blancos, o un personajito con antena.
 // La forma sale de una FUNCIÓN DE RADIO r(θ) muestreada en 32 puntos y cerrada
 // con una curva suave (Catmull-Rom → Bézier); el contorno «b» es el mismo con
-// otra ondulación. Como el de Grok Bot, el avatar ES el estado, pero quieto:
+// otra ondulación. El avatar ES el estado, pero quieto:
 // sólo se mueve mientras trabaja (respira morfeando a→b→a con <animate d> y los
 // ojos buscan); cuando te necesita lleva una insignia «!» y cuando una vigilancia
 // trajo algo, un punto de aviso. El ánimo (idle · trabajando · esperando · listo ·
