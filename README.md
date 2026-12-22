@@ -125,7 +125,7 @@ They work with a terminal focused too. On a Mac, `⌘` works as `Ctrl`.
 
 ## What Jarvis writes
 
-**In each project you open**
+**In each project**, when you open its first terminal
 
 - One short block, between `<!-- JARVIS_START -->` and `<!-- JARVIS_END -->`, in the instruction
   file the project already has (`AGENTS.md`, or `CLAUDE.md`). If it has none, Jarvis creates an

@@ -21,4 +21,4 @@ The centre is the conversation; the right panel is what the agent has. The secti
 - **Cost:** a working agent moves only its spinner. No animated avatars, no timers that repaint the page.
 - **Errors of the CLI** are turned into words by `agentes_flujo.error_claro`; the raw text stays under «Ver el error original».
 - **Text:** what the person or the agent wrote goes under `data-i18n-skip` and through `P.esc` or `.md`; step titles are born on the server in Spanish and go through `t()`.
-- **Verify:** the Node suites here + `pytest plotspace/tests/test_agentes*.py test_rutinas*.py test_vigilancias.py`. In a browser use a sandbox server; `JARVIS_AGENTES_CLAUDE=<fake claude>` spends no quota.
+- **Verify:** the Node suites here + `pytest plotspace/tests/test_{agentes*,rutinas*,vigilancias}.py`. In a browser use a sandbox server; `JARVIS_AGENTES_CLAUDE=<fake claude>` spends no quota.
