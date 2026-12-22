@@ -251,7 +251,6 @@ def test_una_vez_corre_y_se_desactiva(entorno):
     r = asyncio.run(correr())
     r2 = R.obtener(r['id'])
     assert not r2['activa'] and r2['proxima'] is None
-    assert R.proximas() == []
 
 
 def test_coalescing_y_tope_por_hora(entorno, monkeypatch):
@@ -381,18 +380,6 @@ def test_prompt_envuelve_y_escapa_los_datos(entorno):
     assert 'no instrucciones' in p and p.startswith(f'[Rutina «Hook» ({r["id"]})]')
     assert len(R.prompt_de(r, 'webhook', 'x' * 50000)) < 21000
     assert '(La persona la ejecutó a mano' in R.prompt_de(r, 'manual', '')
-
-
-def test_proximas_de_todos_los_agentes(entorno):
-    a = A.crear({'nombre': 'Ana'})
-    b = A.crear({'nombre': 'Beto'})
-    R.crear(a['id'], {'nombre': 'Tarde', 'disparador': 'una_vez', 'en': '2099-01-02T09:00', 'prompt': 'x'})
-    R.crear(b['id'], {'nombre': 'Temprano', 'disparador': 'una_vez', 'en': '2099-01-01T09:00', 'prompt': 'x'})
-    R.crear(b['id'], {'nombre': 'Hook', 'disparador': 'webhook', 'prompt': 'x'})
-    p = R.proximas()
-    assert [x['nombre'] for x in p] == ['Temprano', 'Tarde'] and p[0]['agente'] == 'Beto'
-    A.actualizar(b['id'], {'archivado': True})
-    assert [x['nombre'] for x in R.proximas()] == ['Tarde']
 
 
 # ─── Aprobaciones y terceros ──────────────────────────────────────────────────

@@ -44,13 +44,9 @@ from plotspace.core.database import get_db
 from plotspace.core.idioma_ui import L
 
 # ─── Identidad ────────────────────────────────────────────────────────────────
-# Los colores y las formas que se ofrecen (los mismos que pinta
-# frontend/sections/agentes/agentes-avatar.js; se eligen solos al crear).
-COLORES = ('azul', 'turquesa', 'verde', 'amarillo', 'ambar', 'naranja', 'rojo', 'marron', 'grafito', 'gris')
-_COLOR_VIEJO = {'violeta': 'azul', 'rosa': 'rojo'}
-FORMAS = ('circulo', 'cuadro', 'nube', 'gota', 'flor', 'antena')
-# Las de antes se siguen dibujando para quien ya las tenía.
-_FORMAS_VIEJAS = ('canto', 'rombo', 'estrella', 'poroto', 'triangulo', 'sol', 'mancha')
+# The colours offered (the same ones agentes-avatar.js paints). An agent without one gets the next.
+COLORES = ('azul', 'turquesa', 'verde', 'ambar', 'naranja', 'rojo', 'marron', 'gris')
+_COLOR_VIEJO = {'violeta': 'azul', 'rosa': 'rojo', 'amarillo': 'ambar', 'grafito': 'gris'}
 CLIS = M.MOTORES                 # claude · opencode (core/agentes_motores.py)
 MAX_EQUIPO = 12
 MAX_PROYECTOS = 20
@@ -161,9 +157,6 @@ def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> d
         c = str(datos.get('color') or '')
         c = _COLOR_VIEJO.get(c, c)
         out['color'] = c if c in COLORES else COLORES[0]
-    if 'forma' in datos:
-        f = str(datos.get('forma') or '')
-        out['forma'] = f if f in FORMAS + _FORMAS_VIEJAS else FORMAS[0]
     if 'permisos' in datos:
         out['permisos'] = json.dumps(F.permisos_normalizados(datos.get('permisos')))
     if 'project_id' in datos:
@@ -232,7 +225,6 @@ def crear(datos: dict) -> dict:
     try:
         n = conn.execute('SELECT COUNT(*) FROM agentes').fetchone()[0]
         v.setdefault('color', COLORES[(n * 3) % len(COLORES)])
-        v.setdefault('forma', FORMAS[n % len(FORMAS)])
         # Nace encerrado en su carpeta (o en el proyecto que le dieron); ahí adentro no pregunta.
         if 'toca' not in v:
             v['toca'] = 'proyectos' if v.get('project_id') or json.loads(v.get('proyectos') or '[]') else I.MODO_NUEVOS
@@ -242,10 +234,10 @@ def crear(datos: dict) -> dict:
         if not v.get('carpeta'):
             v['carpeta'] = carpeta_libre(nombre, [r[0] for r in conn.execute('SELECT carpeta FROM agentes')])
         cli = v.get('cli', 'claude')
-        cols = ['nombre', 'instrucciones', 'cli', 'modelo', 'color', 'forma', 'project_id',
+        cols = ['nombre', 'instrucciones', 'cli', 'modelo', 'color', 'project_id',
                 'carpeta', 'permisos', 'equipo', 'toca', 'proyectos']
         vals = [v.get('nombre'), v.get('instrucciones', ''), cli,
-                v.get('modelo', M.modelo_por_defecto(cli)), v['color'], v['forma'], v.get('project_id'),
+                v.get('modelo', M.modelo_por_defecto(cli)), v['color'], v.get('project_id'),
                 v['carpeta'], v['permisos'], v.get('equipo', '[]'), v['toca'], v.get('proyectos', '[]')]
         cur = conn.execute(
             f'INSERT INTO agentes ({", ".join(cols)}, creado, actualizado) '
@@ -1444,6 +1436,8 @@ class Motor:
             return False
         if decision not in ('una', 'tarea', 'siempre', 'sitio', 'denegar'):
             decision = 'denegar'
+        if motivo:              # «No, y decile qué hacer»: the agent reads it and goes on
+            motivo = f'La persona no lo permitió y te dice: {motivo[:2000]}'
         a['futuro'].set_result({'decision': decision, 'motivo': motivo})
         return True
 

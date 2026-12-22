@@ -152,7 +152,7 @@ def test_perfil_tomado_por_un_chromium_huerfano(servidor):
 
 
 def test_con_el_control_de_la_persona_el_agente_espera(servidor, monkeypatch):
-    """Como OpenBot: con el navegador tomado, la acción del agente ESPERA (no
+    """Con el navegador tomado, la acción del agente ESPERA (no
     se rechaza); si no se lo devuelven a tiempo, recién ahí falla."""
     nav = PC.NavegadorAgente(8)
     monkeypatch.setitem(PC.computadoras.navs, 8, nav)

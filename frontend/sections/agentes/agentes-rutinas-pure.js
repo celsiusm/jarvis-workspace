@@ -1,14 +1,5 @@
-// JARVIS — lógica pura de las automatizaciones de un agente (sección «Agentes»).
-//
-// Sin DOM, para testear en Node:
-//   · cronDe() / presetDe(): el editor «Cuándo corre» en palabras (cada día,
-//     días hábiles, cada semana, cada N minutos/horas) ⇄ el cron de 5 campos
-//   · formDe() / cuerpo(): el estado del formulario de la hoja ⇄ el cuerpo del
-//     POST/PATCH de /api/bots/{id}/rutinas (contrato-rutinas-vigilancias.md)
-//   · direcciones(): «a@x.com, @cliente.com» → lista (filtros del correo)
-//   · nombreSugerido(), ultima(): cómo se llama si no le pusieron nombre · cómo le fue
-//   · lineaHallazgo(): un hallazgo (correo o página) en una línea
-//   · silencio: «Silenciar 1 h» de una vigilancia, guardado en el navegador
+// JARVIS — pure logic of an agent's automations (Node tests): the form of the dialog ⇄ a 5-field
+// cron and the body of POST/PATCH /api/bots/{id}/rutinas, and how a run is told in one line.
 (function (global) {
   'use strict';
 
@@ -16,9 +7,9 @@
   const dos = (n) => String(n).padStart(2, '0');
 
   const MODOS = ['dia', 'habiles', 'semana', 'minutos', 'horas', 'personalizado'];
-  // Lo más seguido que puede correr un horario (core/rutinas.MIN_INTERVALO_MIN).
+  // The most often a schedule can run (core/rutinas.MIN_INTERVALO_MIN).
   const MIN_MINUTOS = 5;
-  // Lunes primero (como en el selector); el número es el del cron (0 = domingo).
+  // Monday first; the number is cron's (0 = Sunday).
   const DIAS = [[1, 'Lun'], [2, 'Mar'], [3, 'Mié'], [4, 'Jue'], [5, 'Vie'], [6, 'Sáb'], [0, 'Dom']];
 
   function hm(hora) {
@@ -28,7 +19,7 @@
     return h <= 23 && mi <= 59 ? [h, mi] : null;
   }
 
-  // Preset del editor → cron de 5 campos ('' si le falta algo).
+  // '' when something is missing.
   function cronDe(p) {
     const o = p || {};
     const modo = MODOS.includes(o.modo) ? o.modo : 'dia';
@@ -52,7 +43,7 @@
     return dias.length ? `${base} ${dias.join(',')}` : '';
   }
 
-  // Cron → preset del editor (lo que no reconoce queda «personalizado»).
+  // What it doesn't recognise stays «personalizado».
   function presetDe(cron) {
     const c = String(cron || '').trim().replace(/\s+/g, ' ');
     const base = { modo: 'personalizado', hora: '08:00', dias: [1], cada: 15, cron: c };
@@ -74,19 +65,19 @@
     return base;
   }
 
-  // «a@x.com, @cliente.com; b» → ['a@x.com', '@cliente.com', 'b'].
+  // «a@x.com, @cliente.com; b» → a list.
   function direcciones(texto) {
     return [...new Set(String(texto || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
   }
 
-  // Mañana a esta hora, en local: la fecha por defecto de «Una vez».
+  // «Una sola vez» starts on tomorrow.
   function fechaManana(ahora) {
     const d = new Date(ahora || Date.now());
     d.setDate(d.getDate() + 1);
     return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
   }
 
-  // DTO (o nada) → el estado del formulario de la hoja.
+  // What the server knows (or nothing) → the form.
   function formDe(r, opts) {
     const o = opts || {};
     const x = r || {};
@@ -102,16 +93,16 @@
       preset: presetDe(x.cron || ''),
       fecha: en ? en.slice(0, 10) : fechaManana(o.ahora),
       hora: en ? en.slice(11, 16) : '09:00',
-      accion: x.accion && disp !== 'horario' && disp !== 'una_vez' && disp !== 'webhook' ? x.accion : (disp === 'correo' || disp === 'pagina' ? 'avisar' : 'agente'),
+      accion: disp === 'correo' || disp === 'pagina' ? x.accion || 'avisar' : 'agente',
       confiar: !!cfg.confiar,
-      // correo
+      // mail
       conexion_id: cfg.conexion_id || o.conexion_id || '',
       solo_de: (cfg.solo_de || []).join(', '),
       nunca_de: (cfg.nunca_de || []).join(', '),
       ignorar_masivos: cfg.ignorar_masivos !== false,
       ignorar_leidos: cfg.ignorar_leidos !== false,
       solo_principal: !!cfg.solo_principal,
-      // página
+      // page
       url: cfg.url || '',
       que_mirar: cfg.que_mirar || 'texto',
       selector: cfg.selector || '',
@@ -120,13 +111,34 @@
     };
   }
 
-  // Formulario → {cuerpo} listo para el POST (o {error} legible). `editar`: sin
-  // `disparador` (no se puede cambiar, el server lo rechaza).
+  // Which of the dialog's choices a form is: 'hora' · 'cada' · 'pagina' · 'correo', and under «Más
+  // opciones» 'webhook' · 'cron'.
+  function familia(f) {
+    if (f.disparador === 'una_vez') return 'hora';
+    if (f.disparador !== 'horario') return f.disparador;
+    const m = (f.preset || {}).modo;
+    return m === 'personalizado' ? 'cron' : m === 'minutos' || m === 'horas' ? 'cada' : 'hora';
+  }
+  function elegirFamilia(f, cual) {
+    f.disparador = { hora: 'horario', cada: 'horario', cron: 'horario' }[cual] || cual;
+    if (cual === 'hora') f.preset.modo = 'dia';
+    if (cual === 'cada') Object.assign(f.preset, { modo: 'horas', cada: 2 });
+    if (cual === 'cron') { f.preset.cron = f.preset.cron || cronDe(f.preset) || '0 8 * * 1-5'; f.preset.modo = 'personalizado'; }
+    f.accion = cual === 'pagina' || cual === 'correo' ? 'avisar' : 'agente';
+    return f;
+  }
+
+  // «tienda.com/x» → a full address (the server does the same, and says what can't be watched).
+  function urlCompleta(x) {
+    const u = String(x || '').trim();
+    return !u || /^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : `https://${u}`;
+  }
+
+  // The form → {cuerpo} for the POST, or {error}. `editar`: without `disparador`, which can't change.
   function cuerpo(f, opts) {
     const o = opts || {};
     const t = o.t || ident;
-    const nombre = String(f.nombre || '').trim();
-    if (!nombre) return { error: t('La automatización necesita un nombre.') };
+    const nombre = String(f.nombre || '').trim() || nombreSugerido(f, t);
     const disp = f.disparador || 'horario';
     const prompt = String(f.prompt || '').trim();
     const out = { nombre, prompt };
@@ -157,8 +169,8 @@
         confiar: !!f.confiar,
       };
     } else if (disp === 'pagina') {
-      const url = String(f.url || '').trim();
-      if (!/^https?:\/\/\S+\.\S+/.test(url)) return { error: t('La página tiene que ser una dirección http(s) completa.') };
+      const url = urlCompleta(f.url);
+      if (!url) return { error: t('Escribí la dirección de la página.') };
       const que = ['texto', 'numero', 'existe'].includes(f.que_mirar) ? f.que_mirar : 'texto';
       if (que === 'existe' && !String(f.buscar || '').trim()) return { error: t('Decime qué texto buscar en la página.') };
       const n = Math.round(Number(f.intervalo_min) || 15);
@@ -170,7 +182,7 @@
     return { cuerpo: out };
   }
 
-  // Sin nombre escrito: el comienzo de lo que hace, o qué la dispara.
+  // Without a name, it is called after what it does, or what starts it.
   function nombreSugerido(f, t) {
     t = t || ident;
     const p = String((f && f.prompt) || '').trim().split(/[\n.;]/)[0].trim();
@@ -179,25 +191,25 @@
     if (f && f.disparador === 'correo') return t('Correos nuevos');
     if (f && f.disparador === 'pagina') {
       let h = '';
-      try { h = new URL(f.url).host.replace(/^www\./, ''); } catch (_) {}
+      try { h = new URL(urlCompleta(f.url)).host.replace(/^www\./, ''); } catch (_) {}
       return h ? t('Cambios en {x}').replace('{x}', () => h) : t('Cambios en una página');
     }
     return t('Automatización');
   }
 
-  // Cómo le fue la última vez: {texto, nivel: ''|'err', mensaje} (null = todavía no corrió).
+  // The last run when it didn't go well: {texto, nivel, mensaje}. A good one says nothing.
   function ultima(r, ahora, t) {
     t = t || ident;
     const e = r && r.ultima_ejecucion;
-    if (!e || !e.estado) return null;
+    const T = { error: 'Falló {x}', omitida: 'No corrió {x}', saltada: 'Se saltó {x}: Jarvis estaba apagado' };
+    if (!e || !T[e.estado]) return null;
     const P = global.JarvisAgentesPure || (typeof require === 'function' ? require('./agentes-pure.js') : null);
-    const r0 = P.relativo(e.fin || e.inicio, ahora), cuando = r0 === 'ahora' ? t('recién') : P.relativo(e.fin || e.inicio, ahora, t);
-    const T = { ok: 'Salió bien {x}', error: 'Falló {x}', corriendo: 'Corriendo ahora', en_cola: 'En cola', parada: 'La paraste {x}', omitida: 'No corrió {x}', saltada: 'Se saltó {x}: Jarvis estaba apagado' };
-    return { texto: t(T[e.estado] || 'Corrió {x}').replace('{x}', () => cuando), nivel: e.estado === 'error' ? 'err' : '',
-      mensaje: e.mensaje_id || (e.estado === 'ok' || e.estado === 'error' ? e.entrada_id : null) || null };
+    const cuando = P.relativo(e.fin || e.inicio, ahora) === 'ahora' ? t('recién') : P.relativo(e.fin || e.inicio, ahora, t);
+    const texto = t(T[e.estado]).replace('{x}', () => cuando) + (e.estado === 'omitida' && e.detalle ? `: ${e.detalle}` : '');
+    return { texto, nivel: e.estado === 'error' ? 'err' : '', mensaje: e.mensaje_id || (e.estado === 'error' ? e.entrada_id : null) || null };
   }
 
-  // Un hallazgo en una línea: «Ana Pérez — Contrato firmado» · «$ 120 → $ 99».
+  // What a watch found, in one line: «Ana Pérez — Contrato firmado» · «$ 120 → $ 99».
   function lineaHallazgo(h, t) {
     t = t || ident;
     const r = (h && h.resumen) || {};
@@ -209,7 +221,6 @@
     return t('Cambió la página');
   }
 
-  // Duración de una corrida («12 s», «3 min»), '' si no terminó.
   function duracion(e) {
     const a = Date.parse(e && e.inicio), b = Date.parse(e && e.fin);
     if (Number.isNaN(a) || Number.isNaN(b)) return '';
@@ -219,25 +230,14 @@
     return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
   }
 
-  // «Silenciar 1 h»: {rutina_id: ts_hasta} en el navegador; vencidos → a reactivar.
-  const K_SILENCIO = 'jarvis.ag.silencio';
-  function leerSilencios(storage) {
-    try { const v = JSON.parse(storage.getItem(K_SILENCIO) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; }
-  }
-  function guardarSilencios(storage, v) { try { storage.setItem(K_SILENCIO, JSON.stringify(v || {})); } catch (_) {} }
-  function vencidos(silencios, ahora) {
-    const h = ahora || Date.now();
-    return Object.keys(silencios || {}).filter((k) => Number(silencios[k]) <= h);
-  }
-
-  // Los proveedores de correo en el orden del asistente (los no soportados al final).
+  // Mail providers that can't be connected go last.
   function ordenarProveedores(lista) {
     const xs = (lista || []).slice();
     return xs.filter((p) => p.soportado !== false).concat(xs.filter((p) => p.soportado === false));
   }
 
-  const api = { MODOS, MIN_MINUTOS, DIAS, cronDe, presetDe, direcciones, formDe, cuerpo, nombreSugerido, ultima, lineaHallazgo, duracion, fechaManana,
-    K_SILENCIO, leerSilencios, guardarSilencios, vencidos, ordenarProveedores };
+  const api = { MIN_MINUTOS, DIAS, cronDe, presetDe, direcciones, formDe, familia, elegirFamilia, urlCompleta, cuerpo, nombreSugerido,
+    ultima, lineaHallazgo, duracion, fechaManana, ordenarProveedores };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesRutinasPure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1039,26 +1039,3 @@ async def poller_rutinas():
         except Exception as e:
             print(f'[rutinas] tick falló: {e}')
         await asyncio.sleep(TICK_S - (time.time() % TICK_S) + 0.05)
-
-
-def proximas(n: int = 20, desde: datetime = None) -> list:
-    """«Próximas»: las rutinas con horario o fecha de TODOS los
-    agentes, la más cercana primero."""
-    conn = get_db()
-    try:
-        rows = conn.execute(
-            "SELECT r.*, a.nombre AS agente_nombre, a.color AS agente_color, a.forma AS agente_forma "
-            "FROM agente_rutinas r JOIN agentes a ON a.id = r.agente_id "
-            "WHERE r.activa=1 AND r.proxima IS NOT NULL AND a.archivado=0 ORDER BY r.proxima LIMIT ?",
-            (max(1, min(int(n), 200)),)).fetchall()
-    finally:
-        conn.close()
-    idioma = idioma_actual()
-    out = []
-    for row in rows:
-        r = _fila(row)
-        out.append({'rutina_id': r['id'], 'agente_id': r['agente_id'], 'agente': r['agente_nombre'],
-                    'color': r['agente_color'], 'forma': r['agente_forma'], 'nombre': r['nombre'],
-                    'disparador': r['disparador'], 'proxima': r['proxima'], 'zona': r.get('zona'),
-                    'cuando': cuando(r, idioma)})
-    return out

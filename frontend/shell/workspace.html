@@ -69,8 +69,9 @@
       "/static/sections/settings/modelos.js", "/static/sections/settings/computadora.js", "/static/sections/settings/groq-setup.js",
       "/static/sections/settings/settings.js"],
     "memoria": ["@pagina", "/static/sections/memory/memory.css", "/static/sections/memory/memory-meta.js", "/static/sections/memory/memory.js"],
-    "agentes": ["/static/sections/agentes/agentes.css", "/static/sections/agentes/agentes-rutinas-pure.js", "/static/sections/agentes/agentes-rutinas.js",
-      "/static/sections/agentes/agentes-plantillas.js", "/static/sections/agentes/agentes-compu.js", "/static/sections/agentes/agentes.js"],
+    "agentes": ["@composer", "/static/sections/agentes/agentes.css", "/static/sections/agentes/agentes-rutinas-pure.js", "/static/sections/agentes/agentes-rutinas.js",
+      "/static/sections/agentes/agentes-plantillas.js", "/static/sections/agentes/agentes-modelos.js", "/static/sections/agentes/agentes-ajustes.js",
+      "/static/sections/agentes/agentes-compu.js", "/static/sections/agentes/agentes-chat.js", "/static/sections/agentes/agentes.js"],
     "novedades": ["/static/sections/panel/updater.js"]
   }</script>
   <script src="/static/shared/cargar.js"></script>
@@ -98,7 +99,7 @@
       puente('JarvisPagina', 'pagina', { fijo: { abierta: () => null, cerrar: nada } });
       puente('JarvisGroqSetup', 'ajustes', { carga: ['abrir'] });
       puente('JarvisAgentes', 'agentes', { carga: ['abrir', 'cerrar', 'nuevo'], recuerda: ['init', 'montar'],
-        fijo: { agentes: () => [], evento: nada, TIPOS_WS: new Set() } });
+        fijo: { agentes: () => [], caja: () => null, evento: nada, TIPOS_WS: new Set() } });
       puente('JarvisUpdater', 'novedades', { carga: ['chequear', 'mostrarVersion', 'buscarYAvisar', 'recargarCuandoListo'], fijo: { avisarPosibleCaida: nada } });
     })(JarvisCargar.puente);
   </script>

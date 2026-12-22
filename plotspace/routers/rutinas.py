@@ -5,7 +5,6 @@
   /api/rutinas/{rid}/ejecuciones   «Ejecutar ahora» / Probar (202) · las últimas 20
   /api/rutinas/{rid}/webhook       URL nueva (el token se ve UNA vez)
   /api/rutinas/{rid}/hallazgos     lo último que encontró una vigilancia
-  /api/rutinas/proximas            «Próximas» de todos los agentes
   /api/rutinas/vista-previa        un cron o una fecha → palabras + las próximas 5
   /api/rutinas/zona                PUT: la zona horaria de la persona (la manda el navegador)
   /api/correo/proveedores          Gmail, iCloud, … con la ayuda de cada uno
@@ -82,11 +81,6 @@ async def crear(aid: int, request: Request, datos: dict = Body(...)):
 
 # ─── Una rutina ───────────────────────────────────────────────────────────────
 # (Las rutas fijas van ANTES de /api/rutinas/{rid}.)
-
-@router.get('/api/rutinas/proximas')
-async def proximas(n: int = 20):
-    return {'proximas': R.proximas(n)}
-
 
 @router.put('/api/rutinas/zona')
 async def fijar_zona(datos: dict = Body(...)):

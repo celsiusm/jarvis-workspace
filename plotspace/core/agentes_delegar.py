@@ -1,8 +1,7 @@
 """JARVIS — «Delegar a una terminal» (idea #2): un Agente le pasa una tarea de
 código a una terminal de Jarvis.
 
-Es la versión Jarvis del `code_agent` de OpenBot: en vez de hablar ACP con un
-CLI, el agente crea una TERMINAL de verdad en un proyecto de la persona (Claude
+El agente crea una TERMINAL de verdad en un proyecto de la persona (Claude
 Code, Codex, OpenCode…) por el MISMO camino que usa el orquestador
 (`orchestrator._spawn_terminales` + `_lanzar_agente_con_tarea`: origen
 registrado, territorio, tarea pegada cuando el CLI está listo y el cierre

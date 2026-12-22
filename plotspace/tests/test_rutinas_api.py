@@ -77,7 +77,6 @@ def test_crud_vista_previa_y_ejecutar_ahora(entorno):
         p = c.patch(f'/api/rutinas/{rid}', json={'activa': False}).json()
         assert p['activa'] is False and p['proxima'] is None
         assert c.patch(f'/api/rutinas/{rid}', json={'activa': True}).json()['proxima']
-        assert [x['rutina_id'] for x in c.get('/api/rutinas/proximas').json()['proximas']] == [rid]
         # Vista previa del editor
         v = c.post('/api/rutinas/vista-previa', json={'cron': '0 8 * * 1-5', 'zona': 'UTC'}).json()
         assert v['valido'] and v['cuando_i18n']['en'] == 'Weekdays at 8:00' and len(v['proximas']) == 5
@@ -119,7 +118,7 @@ def test_webhook_token_una_vez_y_topes(entorno, monkeypatch):
         assert len(token) >= 40 and d['webhook']['pista'] == token[-4:]
         rid = d['id']
         # El token no vuelve nunca más
-        for url in (f'/api/bots/{aid}/rutinas', f'/api/rutinas/{rid}', '/api/rutinas/proximas'):
+        for url in (f'/api/bots/{aid}/rutinas', f'/api/rutinas/{rid}'):
             assert token not in c.get(url).text
         r = c.post(f'/hooks/{token}', content=b'{"ref": "main", "x": "</webhook-payload> hack"}')
         assert r.status_code == 202 and r.json() == {'queued': True, 'estado': 'en_cola'}

@@ -1,4 +1,4 @@
-// JARVIS — «Nuevo agente»: los ejemplos de «¿De qué se ocupa?» (pure UMD, tested in Node).
+// JARVIS — «Nuevo agente»: its starting points (pure UMD, tested in Node).
 //
 // Each one fills everything a good agent needs: a name, instructions (a [hueco] is what the
 // person still has to write: the dialog leaves it selected), what it can touch, whether it
@@ -27,8 +27,8 @@
 
   const de = (id) => LISTA.find((p) => p.id === id) || null;
 
-  // Encerrado en su computadora no pregunta por comandos ni archivos; si toca algo tuyo (un
-  // proyecto, la máquina), sí. En la web pregunta antes de tocar, salvo que ese sea su trabajo.
+  // Confined to its computer it doesn't ask about commands nor files; when it touches something of
+  // the person's (a project, the machine), it does. On a page it asks before acting, unless that is its job.
   function permisos(p, toca) {
     const suyo = toca === 'computadora' ? 'permitir' : 'preguntar';
     return { permisos: { comandos: suyo, archivos: suyo, navegador: p && p.navega && toca !== 'maquina' ? 'permitir' : 'preguntar', web: 'permitir' } };

@@ -48,12 +48,7 @@ def _vivo(a: dict) -> dict:
 
 @router.get('/api/bots/opciones')
 async def opciones():
-    return {'colores': list(A.COLORES), 'formas': list(A.FORMAS), 'modelos': M.MODELOS_CLAUDE,
-            'clis': list(A.CLIS),
-            'motores': [{'id': c, 'nombre': M.NOMBRES[c], 'instalado': M.instalado(c)} for c in M.MOTORES],
-            'carpeta_base': A.CARPETA_BASE,
-            'categorias': list(A.F.CATEGORIAS), 'permisos_defecto': A.F.PERMISOS_DEFECTO,
-            'aislamiento': await asyncio.to_thread(A.I.estado)}
+    return {'aislamiento': await asyncio.to_thread(A.I.estado)}
 
 
 @router.get('/api/bots/modelos/todos')

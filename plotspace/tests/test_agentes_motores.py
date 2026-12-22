@@ -284,7 +284,7 @@ def test_opencode_herramientas_de_jarvis_que_actuan_piden_permiso(oc):
         assert p['categoria'] == 'navegador'
         m.responder(ag['id'], p['id'], 'denegar', 'ahí no')
         r = await t
-        assert r['isError'] and r['content'][0]['text'] == 'ahí no'
+        assert r['isError'] and r['content'][0]['text'] .endswith('te dice: ahí no')
         # Claude ya preguntó por --permission-prompt-tool: acá no se vuelve a preguntar.
         cl = A.crear({'nombre': 'Fuerte'})
         r = await H.llamar(m, cl, 'recordar', {'texto': 'dato'})

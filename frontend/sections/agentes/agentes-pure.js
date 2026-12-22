@@ -1,23 +1,12 @@
-// JARVIS — lógica pura de la sección «Agentes» (lista, chat, pasos, tarjetas).
-//
-// Todo lo que decide QUÉ se muestra sin tocar el DOM, para testear en Node:
-//   · animo(): el ánimo del agente que manda en el avatar, la fila y el panel
-//   · secciones(): «Te necesitan» primero, después el resto
-//   · previa() / chipFila(): la 2.ª línea y lo de la derecha de cada fila
-//   · items(): mensajes → burbujas, separadores de hora, pasos plegados, avisos
-//   · resumenPasos() / etiquetaVivo(): «Buscó en Google · abrió 3 páginas», «Escribiendo», …
-//   · fraseCompu(), puntoEnPantalla(), queHaceLaTecla(): la computadora en vivo
-//   · tarjeta(): título, «por qué» y código de una aprobación
-//   · md(): el texto del agente a HTML seguro (bloques de código, `código`, **negrita**)
-//   · marcas y tarjetas del chat (rutinas, correos, páginas, «Acción necesaria»,
-//     delegaciones), el texto «cuándo · en 3 h» y lo que vence
+// JARVIS — pure logic of the Agents section: WHAT is shown, without touching the DOM (Node tests).
+// The sidebar uses estado(), previa() and hora().
 (function (global) {
   'use strict';
 
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]); }
   function ident(s) { return s; }
-  // Plantilla «{x}» → valor, sin que un «$&» del valor se interprete.
+  // «{x}» → its value; a «$&» inside the value stays as it is.
   function fill(tpl, vals) {
     return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (vals && vals[k] != null ? String(vals[k]) : m));
   }
@@ -29,34 +18,20 @@
     return Number.isNaN(v) ? NaN : v;
   }
 
-  // ── Ánimo ────────────────────────────────────────────────────────
-  // Prioridad: te espera (una aprobación o una
-  // «Acción necesaria») > trabajando > falló > aviso de una vigilancia >
-  // respuesta sin leer > dormido > tranquilo. Dormido = más de 24 h quieto Y
-  // ninguna rutina en las próximas 24 h (`proxima_rutina`).
-  const DIA = 24 * 3600 * 1000;
+  // ── State ────────────────────────────────────────────────────────
+  // The same words as the terminals: 'espera' | 'trabajando' | 'error' | 'fin' | ''. «error» and
+  // «fin» last until the person opens the agent. `a` = a row of GET /api/bots or the open agent.
   function necesita(a) { return !!a && (a.estado_vivo === 'esperando' || (a.pendientes | 0) > 0 || (a.necesita | 0) > 0); }
-  function animo(a, ahora) {
-    if (!a) return 'idle';
-    if (a.archivado) return 'dormido';
-    if (necesita(a)) return 'esperando';
+  function estado(a) {
+    if (!a || a.archivado) return '';
+    if (necesita(a)) return 'espera';
     if (a.estado_vivo === 'trabajando') return 'trabajando';
-    const u = a.ultimo;
-    if (u && u.rol !== 'yo' && u.estado === 'error') return 'fallo';
-    if (a.aviso) return 'aviso';
-    if ((a.no_leidos | 0) > 0) return 'listo';
-    const h = ahora || Date.now();
-    const t = ms((u && u.ts) || a.actualizado);
-    const prox = ms(a.proxima_rutina);
-    const rutinaCerca = !Number.isNaN(prox) && prox - h < DIA;
-    if (!Number.isNaN(t) && h - t > DIA && !rutinaCerca) return 'dormido';
-    return 'idle';
+    if (!((a.no_leidos | 0) > 0)) return '';
+    return a.ultimo && a.ultimo.estado === 'error' ? 'error' : 'fin';
   }
 
-  // Aprobaciones en vivo (WS agente_aprobacion / agente_aprobacion_fin): la lista
-  // y el conteo `pendientes` van juntos, así `necesita()` — el «!» del avatar,
-  // «Te está esperando», el chip de la fila — se apaga apenas se resuelve.
-  // `a` = el detalle (con `aprobaciones`) o una fila de la lista (con `aprobacion`).
+  // An approval came or went (WS): the list and its count change together, so the state turns off
+  // the moment it is answered. `a` = the open agent (with `aprobaciones`) or a row (with `aprobacion`).
   function nuevaAprobacion(a, ap) {
     if (!a || !ap) return a;
     a.aprobaciones = (a.aprobaciones || []).filter((x) => x.id !== ap.id).concat([ap]);
@@ -74,22 +49,17 @@
       a.pendientes = Math.max(0, (a.pendientes | 0) - 1);
     }
     if (a.aprobacion && a.aprobacion.id === id) a.aprobacion = (a.aprobaciones || [])[0] || null;
-    // El `agente_estado` que sigue trae el estado real; hasta entonces, sin nada
-    // pendiente ni el control esperado, ya no «espera».
+    // The real state arrives next (`agente_estado`); until then it no longer waits.
     if (!(a.pendientes | 0) && a.estado_vivo === 'esperando' && !a.espera_control) {
       a.estado_vivo = a.turno ? 'trabajando' : 'libre';
     }
     return a;
   }
 
-  function secciones(agentes, filtro) {
-    const f = String(filtro || '').trim().toLowerCase();
-    const vivos = (agentes || []).filter((a) => !a.archivado && (!f || String(a.nombre).toLowerCase().includes(f)));
-    const necesitan = vivos.filter(necesita);
-    const resto = vivos.filter((a) => !necesitan.includes(a));
-    const orden = (x, y) => (ms(y.actualizado) || 0) - (ms(x.actualizado) || 0);
-    return { necesitan: necesitan.sort(orden), agentes: resto.sort(orden),
-             archivados: (agentes || []).filter((a) => a.archivado) };
+  // The agents in the order they are offered: who needs you first, then the most recent.
+  function enOrden(agentes) {
+    return (agentes || []).filter((a) => !a.archivado)
+      .sort((x, y) => (Number(necesita(y)) - Number(necesita(x))) || ((ms(y.actualizado) || 0) - (ms(x.actualizado) || 0)));
   }
 
   function recorte(s, n) {
@@ -97,7 +67,7 @@
     return t.length > n ? t.slice(0, n - 1) + '…' : t;
   }
 
-  // Lo que quiere el agente, en una línea («Quiere ejecutar sudo …»).
+  // What it is asking for, in one line («Quiere ejecutar sudo …»).
   function quiere(ap, t) {
     t = t || ident;
     if (!ap) return '';
@@ -115,34 +85,49 @@
 
   function base(p) { const s = String(p || ''); const i = s.lastIndexOf('/'); return i >= 0 ? s.slice(i + 1) : s; }
 
-  // «[Rutina «X» (rut_…)]\n…» → «X» (el texto con el que una rutina entra al chat).
+  // «[Rutina «X» (rut_…)]\n…» → «X»: how an automation's text starts in the chat.
   function rutinaDeTexto(texto) {
     const m = /^\[Rutina «([^»]*)»/.exec(String(texto || ''));
     return m ? m[1] : '';
   }
 
-  // Una acción suya espera que le devuelvas el control de su computadora.
   function esperaControl(fuente, t) {
     t = t || ident;
     return fuente ? t('Espera que le devuelvas el control') : '';
   }
 
+  // Text with Markdown → one plain line.
+  function plano(texto, n) {
+    return recorte(String(texto || '')
+      .replace(/```[\s\S]*?(```|$)/g, ' ')
+      .replace(/^\s*(#{1,6}|>|[-*•]|\d+[.)])\s+/gm, '')
+      .replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(\*\*|__|`)/g, '')
+      .replace(/(^|[\s(¿¡«])[*_]([^*_\n]+)[*_](?=[\s).,;:!?»]|$)/g, '$1$2')
+      .replace(/\s*\|\s*/g, ' '), n || 90);
+  }
+
+  // The second line of a row: what it wants, what it is doing, or the last thing it said.
   function previa(a, t) {
     t = t || ident;
+    if (!a) return '';
     if (a.aprobacion) return quiere(a.aprobacion, t);
     if (a.espera_control) return esperaControl(a.espera_control, t);
     if ((a.necesita | 0) > 0) return t('Acción necesaria');
     if (a.estado_vivo === 'trabajando') return a.paso_actual ? t(a.paso_actual) : t('Trabajando…');
     const u = a.ultimo;
-    if (!u) return t('Sin mensajes todavía');
+    if (!u) return '';
     if (u.rol === 'rutina') {
-      const x = rutinaDeTexto(u.texto);
+      const x = u.rutina || rutinaDeTexto(u.texto);
+      if (u.tipo === 'saltada') return fill(t('Se saltó «{x}»'), { x });
+      if (u.tipo === 'nada_importante') return t('Revisó: nada importante');
+      if (u.tipo === 'rutina_creada') return t('Creó una automatización');
       return x ? fill(t('Corrió «{x}»'), { x }) : t('Corrió una automatización');
     }
-    if (u.rol === 'yo') return t('Vos: {x}').replace('{x}', recorte(u.texto, 80));
-    if (u.estado === 'error') return t('Se cortó: {x}').replace('{x}', recorte(u.texto, 70));
-    if (u.estado === 'parado') return t('Parado.');
-    return recorte(u.texto, 90) || t('Listo.');
+    if (u.rol === 'yo') return fill(t('Vos: {x}'), { x: plano(u.texto, 80) });
+    if (u.estado === 'error') return u.error || plano(u.texto) || t('Se cortó.');
+    return plano(u.texto) || (u.estado === 'parado' ? t('Parado.') : '');
   }
 
   function hora(ts, ahora) {
@@ -157,17 +142,7 @@
     return `${dosD(d.getDate())}/${dosD(d.getMonth() + 1)}`;
   }
 
-  // Lo de la derecha de la fila: aprobar · puntitos trabajando · no leídos · hora.
-  function chipFila(a, ahora) {
-    if (a.aprobacion || a.estado_vivo === 'esperando') return { tipo: 'aprobar', texto: 'Aprobar' };
-    if ((a.necesita | 0) > 0) return { tipo: 'aprobar', texto: 'Te espera' };
-    if (a.estado_vivo === 'trabajando') return { tipo: 'puntos', texto: '' };
-    const n = a.no_leidos | 0;
-    if (n > 0) return { tipo: 'nuevo', texto: n > 9 ? '9+' : String(n) };
-    return { tipo: 'hora', texto: hora((a.ultimo && a.ultimo.ts) || '', ahora) };
-  }
-
-  // ── Duraciones ───────────────────────────────────────────────────
+  // ── What it did ──────────────────────────────────────────────────
   function dur(segundos) {
     const s = Math.max(0, Math.round(segundos || 0));
     if (s < 60) return `${s} s`;
@@ -182,8 +157,8 @@
   }
   const _buscador = (url) => /^https?:\/\/(www\.)?(google\.[a-z.]+\/search|duckduckgo\.com\/\?|(www\.)?bing\.com\/search)/i.test(String(url || ''));
 
-  // Lo que hizo, en una línea que se lee: «Buscó en Google · abrió 3 páginas · ejecutó un
-  // comando». Los pasos iguales se cuentan; lo que sólo miró no se nombra si hizo algo.
+  // Its steps as one sentence: «Buscó en Google · abrió 3 páginas · ejecutó un comando». Equal steps
+  // are counted; what it only looked at isn't named when it did something.
   function fraseDePasos(pasos, t) {
     t = t || ident;
     const n = {};
@@ -233,19 +208,18 @@
       fallosTxt: fallos ? (fallos === 1 ? t('algo falló') : fill(t('{n} cosas fallaron'), { n: fallos })) : '' };
   }
 
-  // ── Su computadora ───────────────────────────────────────────────
-  // Qué está pasando ahí, en palabras: {texto, icono: 'spin'|'work'|'run'|'off'}.
+  // ── Its computer ─────────────────────────────────────────────────
+  // What is going on there, in words. `trabaja`: it is using it now.
   function fraseCompu(a, v, t) {
     t = t || ident;
     const x = (a && a.nombre) || '';
     const s = v || {};
     if (s.quien === 'persona') {
-      return s.esperando ? { icono: 'work', texto: fill(t('{x} espera que le devuelvas el control'), { x }) }
-        : { icono: 'work', texto: t('En pausa: tenés el control') };
+      return { trabaja: false, espera: !!s.esperando, texto: fill(s.esperando ? t('La manejás vos · {x} espera que se la devuelvas') : t('La manejás vos'), { x }) };
     }
     const turno = a && a.turno;
-    if (!turno && (!a || a.estado_vivo !== 'trabajando')) return { icono: 'off', texto: fill(t('{x} no la está usando'), { x }) };
-    if (a.estado_vivo === 'esperando') return { icono: 'work', texto: fill(t('{x} te está esperando'), { x }) };
+    if (!turno && (!a || a.estado_vivo !== 'trabajando')) return { trabaja: false, texto: fill(t('{x} no la está usando'), { x }) };
+    if (a.estado_vivo === 'esperando') return { trabaja: false, espera: true, texto: fill(t('{x} te está esperando'), { x }) };
     const ps = ((turno && turno.pasos) || []).filter((p) => p.tipo !== 'plan');
     const p = ps[ps.length - 1];
     const h = (p && p.herramienta) || '';
@@ -259,18 +233,18 @@
       else que = sitio ? t('{x} está mirando {s}') : '';
     } else if (h === 'escritorio_abrir_app') que = t('{x} está abriendo un programa');
     else if (/^escritorio_/.test(h)) que = t('{x} está usando su pantalla');
-    return { icono: 'spin', texto: fill(que || t('{x} está trabajando'), { x, s: sitio }) };
+    return { trabaja: true, texto: fill(que || t('{x} está trabajando'), { x, s: sitio }) };
   }
 
-  // Dónde cae el puntero en la pantalla del agente: proporción pura, así vale con
-  // cualquier tamaño, zoom del navegador o escala de la app.
+  // Where the pointer falls on the agent's screen: a plain proportion, so it holds at any size,
+  // browser zoom or app scale.
   function puntoEnPantalla(e, r, ancho, alto) {
     const lim = (v, m) => Math.max(0, Math.min(m - 1, Math.round(v)));
     return { x: lim(((e.clientX - r.left) / (r.width || 1)) * ancho, ancho), y: lim(((e.clientY - r.top) / (r.height || 1)) * alto, alto) };
   }
 
-  // Una tecla con el control tomado: 'texto' (la compone el navegador: ñ, tildes con tecla
-  // muerta, AltGr, emoji), 'pegar' (llega por «paste»), 'copiar', 'tecla' o 'nada'.
+  // A key while the person drives: 'texto' (the browser composes it: ñ, dead keys, AltGr, emoji),
+  // 'pegar' (it arrives as «paste»), 'copiar', 'tecla' or 'nada'.
   const _SOLAS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'ScrollLock', 'Fn', 'OS', 'Unidentified']);
   function queHaceLaTecla(e) {
     const k = String(e.key || '');
@@ -285,9 +259,7 @@
     return 'tecla';
   }
 
-  const FRASES = ['Pensándolo', 'Mirando el panorama', 'Ordenando las ideas', 'Los engranajes giran', 'Juntando piezas'];
-
-  // El paso que corre, en presente: «Abriendo tienda.example.com».
+  // The step that is running, in the present: «Abriendo tienda.example.com».
   function haciendo(p, t) {
     const h = p.herramienta || '', x = p.detalle || '';
     if (h === 'navegador_abrir') return _buscador(x) ? t('Buscando en Google') : fill(t('Abriendo {x}'), { x: recorte(host(x), 48) });
@@ -302,18 +274,12 @@
       rutina: 'Cambiando sus automatizaciones', correo: 'Leyendo el correo', pr: 'Mirando los pull requests' }[p.tipo] || 'Trabajando');
   }
 
-  // La etiqueta de la fila en vivo (con brillo) mientras trabaja.
-  function etiquetaVivo(turno, ahora, esperando, t) {
+  // The quiet line while it works.
+  function etiquetaVivo(turno, t) {
     t = t || ident;
-    if (esperando) return t('Te está esperando');
-    if (!turno) return t('Trabajando');
-    const corriendo = (turno.pasos || []).filter((p) => p.estado === 'corriendo');
-    if (corriendo.length) {
-      return haciendo(corriendo[corriendo.length - 1], t);
-    }
-    if (turno.vivo) return t('Escribiendo');
-    const seg = ((ahora || Date.now()) / 1000) - (turno.inicio || 0);
-    return t(FRASES[Math.floor(Math.max(0, seg) / 6) % FRASES.length]);
+    const corriendo = ((turno && turno.pasos) || []).filter((p) => p.estado === 'corriendo');
+    if (corriendo.length) return haciendo(corriendo[corriendo.length - 1], t);
+    return turno && turno.vivo ? t('Escribiendo') : t('Pensando');
   }
 
   function transcurrido(turno, ahora) {
@@ -322,7 +288,7 @@
     return s >= 5 ? dur(s) : '';
   }
 
-  // ── Transcripción ────────────────────────────────────────────────
+  // ── The conversation ─────────────────────────────────────────────
   function separador(v, ahora, t) {
     t = t || ident;
     const d = new Date(v), h = new Date(ahora || Date.now());
@@ -334,13 +300,11 @@
     return `${dosD(d.getDate())}/${dosD(d.getMonth() + 1)} ${hm}`;
   }
 
-  // Los avisos del server que se pintan como tarjeta o marca propia (meta.tipo).
+  // Notices from the server with their own look (meta.tipo).
   const TARJETAS = new Set(['correo', 'pagina', 'accion_necesaria', 'aprobacion_expirada', 'delegacion']);
 
-  // El orden del chat: lo que esperó en la cola va donde EMPEZÓ (`meta.tras` = el
-  // último mensaje que había al arrancar su turno, core/agentes.marcar_envio), y lo
-  // que todavía espera (`ocultar`: los ids de la cola) no se pinta: ya está en
-  // «Esperando para enviar».
+  // What waited in the queue goes where its turn STARTED (`meta.tras` = the last message there was
+  // then); what still waits (`ocultar`: ids) isn't painted: it is listed above the box.
   function ordenar(mensajes, ocultar) {
     const fuera = new Set([...(ocultar || [])].map(Number));
     return (mensajes || []).filter((m) => m && !fuera.has(Number(m.id)))
@@ -352,10 +316,13 @@
       .map((x) => x.m);
   }
 
-  // Mensajes → elementos del chat, en orden. Un mensaje del agente con pasos
-  // se pinta como una línea con lo que hizo (plegada) y después su burbuja. Un separador
-  // de hora cada vez que pasa más de una hora entre mensajes.
-  // `opts.ocultar` = ids que siguen en la cola (no se pintan).
+  // Messages → what the chat paints, in order. A message with steps is one line with what it did
+  // and then its text. A time appears after more than an hour of silence.
+  function _aviso(m, t) {
+    const me = m.meta || {}, error = m.estado === 'error';
+    return { tipo: 'aviso', texto: me.error || m.texto || (error ? t('Se cortó.') : ''), error, codigo: me.codigo || '',
+      detalle: me.detalle || '', key: `a${m.id}` };
+  }
   function items(mensajes, ahora, t, opts) {
     t = t || ident;
     const out = [];
@@ -369,7 +336,6 @@
       if (!Number.isNaN(v)) ultimoTs = v;
       const meta = m.meta || {};
       if (m.rol === 'rutina') {
-        // Marcador de rutina: centrado, nunca una burbuja (ni cuenta como no leído).
         out.push({ tipo: 'rutina', sub: meta.tipo || 'corrida', meta, texto: m.texto || '', ts: m.ts, id: m.id, key: `m${m.id}` });
         ultimoRol = null;
         continue;
@@ -377,7 +343,7 @@
       if (m.rol === 'aviso') {
         if (meta.tipo === 'pedido') out.push({ tipo: 'pedido-hecho', a: meta.a, a_id: meta.a_id, texto: meta.texto || '', key: `m${m.id}` });
         else if (TARJETAS.has(meta.tipo)) out.push({ tipo: 'tarjeta', sub: meta.tipo, meta, texto: m.texto || '', ts: m.ts, id: m.id, key: `m${m.id}` });
-        else out.push({ tipo: 'aviso', texto: m.texto, error: m.estado === 'error', key: `m${m.id}` });
+        else out.push(_aviso(m, t));
         ultimoRol = null;
         continue;
       }
@@ -395,7 +361,8 @@
         if (m.texto) out.push({ tipo: 'agente', texto: m.texto, junta: false, id: m.id, key: `m${m.id}` });
         out.push({ tipo: 'aviso', texto: t('Parado.'), key: `s${m.id}` });
       } else if (m.estado === 'error') {
-        out.push({ tipo: 'aviso', texto: m.texto || t('Se cortó.'), error: true, codigo: meta.codigo || '', key: `m${m.id}` });
+        if (meta.error && m.texto) out.push({ tipo: 'agente', texto: m.texto, junta: false, id: m.id, key: `m${m.id}` });
+        out.push(_aviso(m, t));
       } else if (m.texto) {
         const junta = ultimoRol === 'agente' && v - ultimoV < 5 * 60 * 1000 && !r;
         const recibo = meta.recibo != null ? { turno: meta.recibo, acciones: meta.recibo_acciones | 0 } : null;
@@ -407,9 +374,9 @@
     return out;
   }
 
-  // ── Tarjeta de permiso ───────────────────────────────────────────
-  // En una frase, qué va a hacer si le decís que sí: {titulo, codigo, diff, …}. `codigo`
-  // sólo cuando es lo exacto que va a correr (un comando, un archivo).
+  // ── Asking for permission ────────────────────────────────────────
+  // In one sentence, what it will do if you say yes. `codigo` only when it is exactly what will run
+  // (a command, a file).
   function tarjeta(ap, t) {
     t = t || ident;
     const e = ap.entrada || {};
@@ -440,8 +407,7 @@
         break;
       case 'web': titulo = t('Buscar en la web'); codigo = ap.detalle || ''; break;
       case 'automatizacion': {
-        // Crear/cambiar/borrar automatizaciones o pedirle algo a otro agente: en los turnos
-        // que disparó un correo, una página o una URL pregunta (core/agentes_flujo).
+        // Only asked in turns started by a mail, a page or a URL (core/agentes_flujo).
         if (h === 'pedir_a_agente') { titulo = fill(t('Pedirle algo a {x}'), { x: e.agente || '?' }); codigo = recorte(e.mensaje, 300); break; }
         titulo = t({ rutina_crear: 'Crear una automatización', rutina_editar: 'Cambiar una automatización', rutina_borrar: 'Borrar una automatización', rutina_pausar: 'Reanudar una automatización' }[h] || 'Usar una herramienta');
         const cuando = e.cuando == null ? '' : (typeof e.cuando === 'string' ? e.cuando : JSON.stringify(e.cuando));
@@ -450,7 +416,7 @@
       }
       default: titulo = t('Usar una herramienta'); codigo = h;
     }
-    // Por qué pregunta igual, cuando no es lo que la persona eligió.
+    // Why it asks although the person chose otherwise.
     const nota = ap.terceros ? t('Lo pidió un correo, una página o una URL: confirmá vos.')
       : { maquina: t('Esta máquina no puede aislar sus comandos: por eso pregunta cada vez.'),
         terminal: t('Una terminal trabaja con todo tu acceso: por eso pregunta siempre.'),
@@ -460,7 +426,21 @@
       siempre: !ap.terceros && !ap.sin_aislar, tarea: !['maquina', 'terminal'].includes(ap.sin_aislar), expira: ap.expira || null };
   }
 
-  // «Vence en 29 min» / «Expiró» para las aprobaciones de corridas sin la persona.
+  // The same, as the question that takes the place of the entry box (JarvisComposer.preguntar).
+  function pregunta(ap, ahora, t) {
+    t = t || ident;
+    const c = tarjeta(ap, t);
+    const marcar = (x, m) => String(x).replace(/\n$/, '').split('\n').map((l) => m + l).join('\n');
+    const cambio = c.diff ? [c.diff.antes && marcar(c.diff.antes, '- '), c.diff.despues && marcar(c.diff.despues, '+ ')].filter(Boolean).join('\n').slice(0, 4000) : '';
+    const ops = [{ valor: 'una', texto: t('Permitir') }];
+    if (c.tarea) ops.push({ valor: 'tarea', texto: t('Permitir en toda esta tarea') });
+    if (c.siempre) ops.push(c.sitio ? { valor: 'sitio', texto: fill(t('Permitir siempre en {x}'), { x: c.sitio }) } : { valor: 'siempre', texto: t('Permitir siempre') });
+    ops.push({ valor: 'denegar', texto: t('No') }, { valor: 'decir', texto: t('No, y decile qué hacer'), pideTexto: t('Qué tiene que hacer en cambio') });
+    return { titulo: c.titulo, detalle: [c.motivo, c.nota].filter(Boolean).join(' '), paso: vence(c.expira, ahora, t),
+      codigo: [c.codigo && (c.terminal ? '$ ' : '') + c.codigo, cambio].filter(Boolean).join('\n\n'), opciones: ops };
+  }
+
+  // When a question asked with nobody watching expires.
   function vence(expira, ahora, t) {
     t = t || ident;
     const v = ms(expira);
@@ -472,7 +452,7 @@
     return fill(t('Vence en {n} h'), { n: Math.round(s / 3600) });
   }
 
-  // ── Tiempo corto y relativo ──────────────────────────────────────
+  // ── Time ─────────────────────────────────────────────────────────
   function horaCorta(ts) {
     const v = ms(ts);
     if (Number.isNaN(v)) return '';
@@ -495,15 +475,15 @@
     return fill(t(d > 0 ? `en {n} ${u}` : `hace {n} ${u}`), { n });
   }
 
-  // ── Rutinas y vigilancias ────────────────────────────────────────
+  // ── Automations ──────────────────────────────────────────────────
   const VIGILA = new Set(['correo', 'pagina']);
   function esVigilancia(r) { return !!r && VIGILA.has(r.disparador); }
 
   const ICONO_DISPARADOR = { horario: 'reloj', una_vez: 'reloj', webhook: 'enlace', correo: 'sobre', pagina: 'globo' };
   const ICONO_FUENTE = { rutina: 'reloj', webhook: 'enlace', correo: 'sobre', pagina: 'globo' };
 
-  // La pista de una fila: «Días hábiles a las 8:00 · en 3 h», o lo que falla.
-  // nivel: '' normal · 'warn' (necesita algo de vos) · 'err' (falló) · 'off' (pausada).
+  // The second line of a row: when it runs next, or what is wrong. nivel: '' · 'warn' (it needs
+  // something from you) · 'err' · 'off'.
   function pistaRutina(r, ahora, t) {
     t = t || ident;
     if (!r) return { texto: '', nivel: '' };
@@ -521,16 +501,6 @@
     return { texto: cuando, nivel: '' };
   }
 
-  // La próxima corrida de un agente (de /api/rutinas/proximas) → ISO o null.
-  function proximaDe(proximas, aid) {
-    let mejor = null;
-    for (const p of proximas || []) {
-      if (Number(p.agente_id) !== Number(aid) || !p.proxima) continue;
-      if (mejor == null || ms(p.proxima) < ms(mejor)) mejor = p.proxima;
-    }
-    return mejor;
-  }
-
   const ESTADO_CORRIDA = {
     en_cola: ['En cola', 'info'], corriendo: ['Corriendo', 'spin'], ok: ['Hecha', 'run'],
     error: ['Error', 'err'], parada: ['Parada', 'off'], omitida: ['Omitida', 'off'], saltada: ['Saltada', 'off'],
@@ -541,7 +511,7 @@
     return { texto: t(e[0]), punto: e[1] };
   }
 
-  // Una marca de rutina en el chat → {icono, texto, accion}.
+  // An automation's line in the chat → {icono, texto, accion}.
   function marcaRutina(it, t) {
     t = t || ident;
     const m = it.meta || {};
@@ -557,7 +527,7 @@
     return { icono: ICONO_FUENTE[m.fuente] || 'reloj', texto: fill(t('Corrió «{x}» · {h}'), { x, h: horaCorta(it.ts) }), accion: null };
   }
 
-  // La tarjeta de correos nuevos: título y una línea por correo.
+  // New mail: a title and a line per message.
   function tarjetaCorreo(meta, t) {
     t = t || ident;
     const n = (meta.n | 0) || (meta.items || []).length;
@@ -569,7 +539,7 @@
     };
   }
 
-  // La tarjeta de una página que cambió: título y las líneas del cambio.
+  // A page that changed: a title and what changed.
   function tarjetaPagina(meta, t) {
     t = t || ident;
     const lineas = [];
@@ -583,7 +553,7 @@
     return { titulo: fill(t('Cambió {x}'), { x: host(meta.url) }), url: meta.url || '', lineas, prueba: !!meta.prueba };
   }
 
-  // «Acción necesaria» (navegador del agente, correo, página) → título y botones.
+  // «Acción necesaria» (its browser, the mail, a page) → a title and its buttons.
   function tarjetaAccion(meta, texto, t) {
     t = t || ident;
     const nec = meta.necesidad || meta.motivo || '';
@@ -616,7 +586,7 @@
     return { texto: t(e[0]), punto: e[1] };
   }
 
-  // Un elemento de la cola: lo del usuario, o «Rutina «X»» (nunca el prompt).
+  // Something in the queue: what the person wrote, or the automation's name (never its prompt).
   function textoCola(m, t) {
     t = t || ident;
     if (m && m.rol === 'rutina') return fill(t('Automatización «{x}»'), { x: m.rutina || rutinaDeTexto(m.texto) });
@@ -624,57 +594,23 @@
   }
 
   // ── Panel ────────────────────────────────────────────────────────
-  // «~/…» y nada más: la carpeta de la persona no se deletrea.
+  // «~/…»: the person's home isn't spelled out.
   function rutaCorta(r) {
     return String(r || '').replace(/^\/home\/[^/]+/, '~').replace(/^\/Users\/[^/]+/, '~').replace(/^\/root(?=\/|$)/, '~')
       .replace(/^.*?\/(Jarvis\/agentes\/)/, '~/$1');
   }
-  function lugar(a) {
-    if (!a) return '';
-    return a.proyecto || rutaCorta(a.directorio || a.carpeta);
-  }
 
-  function estadoPanel(a, t) {
-    t = t || ident;
-    const m = animo(a);
-    if (m === 'esperando') return { clase: 'wait', texto: t('Te está esperando') };
-    if (m === 'trabajando') return { clase: 'work', texto: t('Trabajando') };
-    if (m === 'fallo') return { clase: 'err', texto: t('Se cortó la última vez') };
-    return { clase: 'ok', texto: t('Libre') };
-  }
-
-  // «Qué puede tocar», en palabras.
   function queToca(a, t) {
     t = t || ident;
     if (!a || a.toca === 'maquina') return t('Toda tu máquina');
-    return a.toca === 'proyectos' ? t('Su computadora y estos proyectos') : t('Solo su computadora');
+    return a.toca === 'proyectos' ? t('Su computadora y los proyectos que elegiste') : t('Solo su computadora');
   }
 
-  // ── Markdown mínimo y seguro ─────────────────────────────────────
-  function inline(s) {
-    return s
-      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-      .replace(/(^|[\s(«])\*([^*\s][^*\n]*?)\*(?=[\s.,;:!?)»]|$)/g, '$1<i>$2</i>')
-      .replace(/(^|[\s(])(https?:\/\/[^\s<)"']+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
-  }
-  function md(texto) {
-    const partes = String(texto || '').split(/```/);
-    return partes.map((p, i) => {
-      if (i % 2 === 1) {
-        const cuerpo = p.replace(/^[\w+-]*\n/, '');
-        return `<pre class="ag-pre"><code>${esc(cuerpo.replace(/\n$/, ''))}</code></pre>`;
-      }
-      return esc(p).split(/\n{2,}/).map((par) => par.trim()
-        ? `<p>${inline(par).replace(/\n/g, '<br>')}</p>` : '').join('');
-    }).join('');
-  }
-
-  // ── Motores y modelos ────────────────────────────────────────────
+  // ── Models ───────────────────────────────────────────────────────
   const NOMBRE_MOTOR = { claude: 'Claude Code', opencode: 'OpenCode' };
   const MODELOS_CLAUDE = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
 
-  // Igual que core/agentes_motores.es_gratis: «free» como palabra del id.
+  // Same rule as core/agentes_motores.es_gratis: «free» as a word of the id.
   function esGratis(modelo) { return /(^|[-:/_.])free($|[-:/_.])/i.test(String(modelo || '')); }
 
   function etiquetaModelo(cli, modelo, t) {
@@ -685,14 +621,8 @@
     return m.includes('/') ? m.slice(m.indexOf('/') + 1) : m;
   }
 
-  function filtrarModelos(lista, q) {
-    const f = String(q || '').trim().toLowerCase();
-    const xs = (lista || []).filter((m) => !f || String(m.id).toLowerCase().includes(f));
-    return xs.slice().sort((a, b) => (b.gratis ? 1 : 0) - (a.gratis ? 1 : 0));
-  }
-
-  // Los grupos por compañía de /api/bots/modelos/todos filtrados por texto: si el texto
-  // nombra a la compañía («google») quedan todos sus modelos; si no, los que coinciden.
+  // The groups of /api/bots/modelos/todos that match a text: naming the company («google») keeps all
+  // its models; otherwise, the ones that match.
   function filtrarGrupos(grupos, q) {
     const f = String(q || '').trim().toLowerCase();
     return (grupos || []).map((g) => {
@@ -702,31 +632,16 @@
     }).filter(Boolean);
   }
 
-  // ¿En qué grupo está ese modelo con ese motor? (null = uno escrito a mano).
+  // null = a model typed by hand.
   function grupoDe(grupos, cli, modelo) {
     return (grupos || []).find((g) => g.cli === cli && (g.modelos || []).some((m) => m.id === modelo)) || null;
   }
 
-  // «u otro»: proveedor/modelo corre con OpenCode; opus/sonnet/haiku, con Claude Code.
-  function motorDeModelo(modelo) {
-    const m = String(modelo || '').trim().toLowerCase();
-    return MODELOS_CLAUDE[m] ? 'claude' : 'opencode';
-  }
-
-  // El equipo de un orquestador (en su orden) y los orquestadores de un agente.
-  function equipoDe(agentes, ids) {
-    const por = new Map((agentes || []).map((a) => [a.id, a]));
-    return (ids || []).map((i) => por.get(Number(i))).filter(Boolean);
-  }
-  function jefesDe(agentes, id) {
-    return (agentes || []).filter((a) => a.id !== id && (a.equipo || []).map(Number).includes(Number(id)));
-  }
-
-  const api = { esc, ms, fill, animo, necesita, nuevaAprobacion, finAprobacion, rutinaDeTexto, TARJETAS, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, ICONO_FUENTE,
-    pistaRutina, proximaDe, estadoCorrida, marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola,
-    host, NOMBRE_MOTOR, esGratis, etiquetaModelo, filtrarModelos, filtrarGrupos, grupoDe, motorDeModelo, equipoDe, jefesDe, secciones, previa, quiere, chipFila, hora, dur, resumenPasos, etiquetaVivo,
-    transcurrido, items, ordenar, esperaControl, separador, tarjeta, lugar, rutaCorta, estadoPanel, queToca, md, recorte, FRASES,
-    fraseDePasos, fraseCompu, puntoEnPantalla, queHaceLaTecla };
+  const api = { esc, ms, fill, recorte, plano, estado, necesita, nuevaAprobacion, finAprobacion, enOrden, quiere, rutinaDeTexto,
+    esperaControl, previa, hora, dur, host, fraseDePasos, resumenPasos, etiquetaVivo, transcurrido, fraseCompu, puntoEnPantalla,
+    queHaceLaTecla, items, ordenar, tarjeta, pregunta, vence, horaCorta, relativo, esVigilancia, ICONO_DISPARADOR, pistaRutina, estadoCorrida,
+    marcaRutina, tarjetaCorreo, tarjetaPagina, tarjetaAccion, estadoDelegacion, textoCola, rutaCorta, queToca, NOMBRE_MOTOR,
+    esGratis, etiquetaModelo, filtrarGrupos, grupoDe };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesPure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

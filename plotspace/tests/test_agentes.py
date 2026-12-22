@@ -100,16 +100,16 @@ def test_crear_valida_y_pone_defaults(entorno):
     with pytest.raises(ValueError):
         A.crear({'nombre': '  '})
     a = A.crear({'nombre': 'Writer', 'instrucciones': 'Escribí notas'})
-    assert a['color'] in A.COLORES and a['forma'] in A.FORMAS
+    assert a['color'] in A.COLORES
     assert a['carpeta'] == os.path.join(A.CARPETA_BASE, 'writer') == a['directorio']
     # Nace encerrado en su carpeta, y ahí adentro no pregunta; en la web, sí.
     assert a['toca'] == 'computadora' and a['permisos']['comandos'] == 'permitir' and a['permisos']['navegador'] == 'preguntar'
     assert a['modelo'] == 'sonnet' and a['cli'] == 'claude'
-    otra = A.crear({'nombre': 'Writer', 'color': 'violeta', 'forma': 'rombo'})
+    otra = A.crear({'nombre': 'Writer', 'color': 'violeta'})
     assert otra['carpeta'] == a['carpeta'] + '-2'                   # dos agentes no comparten carpeta
-    assert otra['color'] == 'azul' and otra['forma'] == 'rombo'      # el violeta de antes es azul
+    assert otra['color'] == 'azul'                                  # colours that are gone become a near one
     b = A.crear({'nombre': 'Ops'})
-    assert (b['color'], b['forma']) != (a['color'], a['forma'])     # se reparten
+    assert b['color'] != a['color']                                 # each new one gets another
     with pytest.raises(ValueError):
         A.crear({'nombre': 'X', 'cli': 'otro'})
     with pytest.raises(ValueError):
@@ -553,7 +553,7 @@ def test_permiso_permitir_preguntar_y_siempre(entorno):
         await _esperar(lambda: m.pendientes(aid))
         m.responder(aid, m.pendientes(aid)[0]['id'], 'denegar', 'no toques eso')
         r = await t
-        assert r == {'behavior': 'deny', 'message': 'no toques eso'}
+        assert r == {'behavior': 'deny', 'message': 'La persona no lo permitió y te dice: no toques eso'}
         assert m._turnos[aid]['denegados'] == ['navegador_click']    # su paso dirá «Denegado»
         m._turnos.pop(aid)
     asyncio.run(correr())
@@ -654,8 +654,7 @@ def test_api_crud_y_mcp(entorno):
     mem = c.post(f'/api/bots/{aid}/memoria', json={'texto': 'usa pnpm'}).json()['memoria']
     assert mem[0]['texto'] == 'usa pnpm'
     assert c.delete(f'/api/bots/{aid}/memoria/{mem[0]["id"]}').json()['memoria'] == []
-    op = c.get('/api/bots/opciones').json()
-    assert 'violeta' not in op['colores'] and 'rosa' not in op['colores'] and len(op['formas']) == 6 and op['modelos'][0]['id'] == 'opus'
+    assert 'ok' in c.get('/api/bots/opciones').json()['aislamiento']
     # El puente MCP exige el token del agente
     assert c.get(f'/api/bots/{aid}/mcp/herramientas').status_code == 403
     tok = A.motor.token(aid)
