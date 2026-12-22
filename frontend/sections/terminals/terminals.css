@@ -69,8 +69,8 @@
 .t-name:has(> input) ~ .t-detalle { display: none; }
 
 /* «Terminal | Chat»: words when there is room */
-.t-vista { height: 22px; }
-.t-vista > [role="radio"] { height: 18px; padding: 0 var(--sp-2); }
+.t-vista { height: 24px; padding: 1px; }
+.t-vista > [role="radio"] { height: 22px; padding: 0 var(--sp-2); }
 .t-vista > [role="radio"] > svg { display: none; }
 @container t-cab (width < 480px) {
   .t-vista > [role="radio"] { padding: 0 6px; }
