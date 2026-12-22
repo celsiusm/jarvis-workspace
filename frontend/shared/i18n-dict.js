@@ -5,7 +5,7 @@
   if (!window.JarvisI18n) return;
   window.JarvisI18n.dictListo = true;   // loaded only in English (shared/i18n.js)
   window.JarvisI18n.agregar({
-    // ── Orquestador · rediseño Constelación (2026-07-04) ──
+    // ── Orquestador · rediseño Constelación ──
     "Pensando": "Thinking",
     // ── Orquestador · progreso en vivo y cancelar ──
     "Detener": "Stop",
@@ -23,7 +23,6 @@
     "(parcial)": "(partial)",
     "Abrir": "Open",
     "Aceptar": "OK",
-    "Actividad": "Activity",
     "Actualización disponible": "Update available",
     "Actualizar ahora": "Update now",
     "Adelante": "Forward",
@@ -33,7 +32,6 @@
     "Soltá el archivo acá": "Drop your file here",
     "para adjuntarla a la terminal": "to attach it to the terminal",
     "para adjuntarlo a la terminal": "to attach it to the terminal",
-    "Anterior": "Earlier",
     "Apretá tecla o botón del mouse…": "Press a key or mouse button…",
     "Archivados": "Archived",
     "Archivar": "Archive",
@@ -60,7 +58,6 @@
     "Copiar comando": "Copy command",
     "Copiar ruta": "Copy path",
     "Crear": "Create",
-    "Denegar": "Deny",
     "Desarchivar": "Unarchive",
     "Deshacer": "Undo",
     "Detalle": "Details",
@@ -76,7 +73,6 @@
     "Esc cancela": "Esc to cancel",
     "Escritorio": "Desktop",
     "Español": "Spanish",
-    "Grafo": "Graph",
     "Guardado": "Saved",
     "Guardar": "Save",
     "Hablar": "Speak",
@@ -92,9 +88,7 @@
     "Lista": "List",
     "Mapa": "Map",
     "Maximizar": "Maximize",
-    "Memoria": "Memory",
     "Menos": "Less",
-    "Mensaje para Jarvis": "Message for Jarvis",
     "Modelo": "Model",
     "Mouse · adelante": "Mouse · forward",
     "Mouse · atrás": "Mouse · back",
@@ -128,7 +122,6 @@
     "Reintentar": "Retry",
     "Renombrar": "Rename",
     "Seleccionar todo": "Select all",
-    "Sesiones": "Sessions",
     "Sin asignar": "Unassigned",
     "Sin resultados": "No results",
     "Subir archivos": "Upload files",
@@ -142,7 +135,6 @@
     "archivo(s)": "file(s)",
     "borrar": "delete",
     "completado": "completed",
-    "conversaciones": "conversations",
     "conversación": "conversation",
     "detalle": "detail",
     "duplicar": "duplicate",
@@ -163,7 +155,7 @@
     "subir": "up",
     "terminales": "terminals",
     "trabajando": "working",
-      // ── i18n audit exhaustivo (2026-06-18): chrome de overlays + faltantes por sección ──
+      // ── i18n audit exhaustivo: chrome de overlays + faltantes por sección ──
     "archivos": "files",
     "crear": "create",
     "cerrar": "close",
@@ -184,8 +176,6 @@
     "Reconectando…": "Reconnecting…",
     "ahora": "now",
     "cambiar": "change",
-    "Restaurar": "Restore",
-    // Configuración — rediseño 2026-07 (nav, heros, grupos)
     // Configuración — rediseño "Observatorio" 2026-07-10 (búsqueda profunda + tonalidad)
     "Buscar ajuste": "Search setting",
     // Apariencia — Escala de la app (zoom global, 2026-07-22)
@@ -195,8 +185,6 @@
     // Cuentas — alta manual (wizard interactivo: qwen/opencode)
     "El login de": "The login for",
     "No se pudo abrir la terminal": "Couldn't open the terminal",
-    // Cuentas — device-code (grok: el código se CONFIRMA en el navegador)
-    "Copiar comando": "Copy command",
     // Temas (24 vigentes + nombres legacy de temas removidos)
     "Silenciar": "Mute",
     "al día": "up to date",
@@ -206,14 +194,12 @@
     "Esperando": "Waiting",
     "recién": "just now",
     "Listo": "Done",
-    "espera respuesta": "is waiting for a response",
     "terminó": "finished",
     // Cuentas (⚙ → Cuentas)
     "Cuentas": "Accounts",
     "sesión activa": "active session",
     "sin sesión": "no session",
     "Activa": "Active",
-    "Conectar cuenta nueva": "Connect new account",
     "Usar": "Use",
     "No se pudieron cargar las cuentas.": "Couldn't load the accounts.",
     "en espera": "idle",
@@ -228,16 +214,11 @@
     "hace {n} d": "{n} d ago",
     "ese CLI": "that CLI",
     // Cuentas — modal de alta (piezas que faltaban)
-    "Código de un solo uso": "One-time code",
     "código de autorización": "authorization code",
-    "Conectar cuenta": "Connect account",
     "Error del servidor": "Server error",
     // Cuentas — acciones (toasts + diálogos)
     "Vincular": "Link",
-    // Preview — demos del propio :3000 en el menú de localhost
-    // ── Updater "Actualizar ahora" — nombres de área de las novedades
     //    (routers/system.py: _AREAS). "General" queda igual en inglés.
-    "Interfaz": "Interface",
     "Motor": "Engine",
     "Seguridad": "Security",
     // ── Updater — banner + modal de RENDIMIENTO (uvloop → asyncio).
@@ -248,24 +229,18 @@
   window.JarvisI18n.agregar({
     "Agregar proyecto": "Add project",
     "Recientes": "Recent",
-    "terminales": "terminals",
-    "Cancelar": "Cancel",
     "Volver": "Back",
-    "activo": "active",
     "Poné el mouse sobre una terminal para hablarle": "Hover a terminal to talk to it",
     "No se pudo leer la carpeta": "Could not read the folder",
-    "Cargando…": "Loading…",
     // Pulido 2026-07-10: strings que quedaron fuera del dict en el rediseño
     "Cambiar": "Change",
   });
   // ── «Cambios», «Guardar» and «Publicar» (sections/review, publicar) ──
   window.JarvisI18n.agregar({
     "Subir": "Push",
-    "Traer": "Pull",
     "Guardar los cambios como una versión": "Save the changes as a version",
     "Subir a GitHub lo que ya guardaste": "Push to GitHub what you already saved",
     "Subir a GitHub…": "Put on GitHub…",
-    "Más de GitHub": "More on GitHub",
     "Seguir": "Continue",
     "GitHub": "GitHub",
     "Pull request": "Pull request",
@@ -295,10 +270,6 @@
     "Descartar": "Discard",
     "Descartaste {f}": "You discarded {f}",
     "Descartaste {n} archivos": "You discarded {n} files",
-    "recién": "just now",
-    "hace {n} min": "{n} min ago",
-    "hace {n} h": "{n} h ago",
-    "hace {n} d": "{n} d ago",
     "No mostrar más": "Don't show again",
     "{f} cambió después": "{f} changed since",
     "{n} archivos cambiaron después": "{n} files changed since",
@@ -319,7 +290,6 @@
 
   // ── The panel · «Archivos» and the editor (sections/panel, files, editor) ──
   window.JarvisI18n.agregar({
-    "Panel": "Panel",
     "Cerrar el panel": "Close the panel",
     "Agrandar el panel": "Enlarge the panel",
     "Volver al tamaño normal": "Back to normal size",
@@ -330,7 +300,6 @@
     "En el texto": "In the text",
     "Nada con «{q}»": "Nothing with “{q}”",
     "Hay más: escribí algo más preciso.": "There is more: type something more precise.",
-    "Nuevo": "New",
     "Modificado": "Modified",
     "Tiene cambios adentro": "Has changes inside",
     "Archivo": "File",
@@ -346,7 +315,6 @@
     "Nombre de la carpeta": "Folder name",
     "Escribí un nombre": "Type a name",
     "Ese nombre no sirve": "That name won't do",
-    "Renombrar": "Rename",
     "Mover": "Move",
     "Mover a…": "Move to…",
     "Mover «{n}»": "Move “{n}”",
@@ -355,9 +323,7 @@
     "Copiar la ruta": "Copy the path",
     "Ruta copiada": "Path copied",
     "Extraer acá": "Extract here",
-    "Eliminar": "Delete",
     "Eliminaste «{n}»": "You deleted “{n}”",
-    "Deshacer": "Undo",
     "El proyecto está vacío": "The project is empty",
     "Soltá archivos acá o creá uno con «Nuevo».": "Drop files here or create one with “New”.",
     "No se pudo subir": "Couldn't upload",
@@ -377,8 +343,6 @@
     "Cerrar {n}": "Close {n}",
     "Lín. {l}, col. {c}": "Ln {l}, col {c}",
     "Sin guardar": "Not saved",
-    "Guardado": "Saved",
-    "Guardar": "Save",
     "Guardar archivo": "Save file",
     "Guardar en el disco": "Save to disk",
     "Guardar todos": "Save all",
@@ -414,43 +378,28 @@
   window.JarvisI18n.agregar({
     // barra + estado de conexión
     "Ruta": "Route",
-    "Recargar": "Reload",
-    "Más": "More",
-    "Esperando": "Waiting",
     // menú "más"
-    "Vista": "View",
     // riel + panel de info
-    "Consola": "Console",
     "Red": "Network",
-    "Cerrar": "Close",
     // teléfono: offline + cap + handle
     "Sin conexión": "No connection",
-    "Reintentar": "Retry",
-    "Quitar": "Remove",
     // picker de dispositivo
-    "Dispositivo": "Device",
     // inspector (lista + campo de selección)
-    "Guardar": "Save",
     // toasts
     "Sin cambios": "No changes",
   });
-  // ── Arranque (empty state + bienvenida) y picker "Nueva terminal" (2026-07-10) ──
   // Los fragmentos alrededor de <b>/<kbd> van como claves SEPARADAS (el motor
   // traduce por text-node); los strings con números adentro se arman bilingües
   // en el propio JS (quick-picker.js, helper _L) y no pasan por acá.
   window.JarvisI18n.agregar({
     "Hablar con Jarvis": "Talk to Jarvis",
     "Mantené": "Hold",
-    "Memoria compartida": "Shared memory",
     "Agentes": "Agents",
-    "Falta instalar": "Not installed",
 
     // Memoria — salud del linter + badges de estado
-    "huérfanas": "orphans",
     "lápida": "tombstone",
     "obsoleta": "outdated",
     "lección": "lesson",
-    "choques": "conflicts",
   });
 })();
 
@@ -460,72 +409,46 @@
   if (!window.JarvisI18n) return;
   window.JarvisI18n.agregar({
     // Rail y secciones
-    "Voz": "Voice",
     "Teclado": "Keyboard",
-    "Extensiones": "Extensions",
     "general": "general",
     "proyecto": "project",
     "Secciones": "Sections",
-    "Buscar ajuste": "Search setting",
     "Nada coincide con": "Nothing matches",
     // Etiquetas de la canaleta (mono)
     "tecla": "key", "dictado": "dictation", "avisos": "alerts",
-    "mapa": "map", "reasignar": "rebind", "sin tecla": "no key",
+    "mapa": "map", "sin tecla": "no key",
     "banco": "bench", "temas": "themes", "interfaz": "interface",
-    "conmutador": "switchboard", "rack": "rack", "rotación": "rotation",
-    "pulso": "pulse", "recientes": "recent",
+    "rack": "rack", "rotación": "rotation",
+    "recientes": "recent",
     "lecciones": "lessons", "archivo": "archive", "historial": "history",
     "push-to-talk": "push-to-talk",
-    "de un vistazo": "at a glance", "por categoría": "by category",
     "la carpeta": "the folder",
     // Voz
-    "Mantené": "Hold",
-    "para hablar. El audio va a donde hiciste click por última vez: una terminal o el chat de Jarvis.":
-      "to talk. Audio goes where you last clicked: a terminal or the Jarvis chat.",
-    "Doble toque: dictado fijado — grabás sin mantener nada y te movés por el workspace. La misma tecla envía; Esc cancela.":
-      "Double tap: pinned dictation — record without holding anything and move around the workspace. The same key sends; Esc cancels.",
     "escuchar": "listen", "transcribir": "transcribe", "terminal activa": "active terminal",
     // Teclado
     "click derecho": "right click", "arrastrar": "drag",
     // Apariencia
     "claro": "light", "oscuro": "dark",
-    "matiz": "hue", "saturación": "saturation", "profundidad": "depth",
+    "matiz": "hue", 
     // Cuentas
     "cuenta": "account", "cuentas": "accounts",
-    "sesión sin guardar": "unsaved session", "sin sesión": "no session",
-    "Conectar": "Connect",
-    "correo": "email", "vinculada": "linked",
-    "Renombrar": "Rename", "Actualizar sesión": "Refresh session", "Quitar": "Remove",
-    "Tocá una cuenta para pasarte a ella al instante — no hay que volver a loguearse. La que está en uso abre su detalle.":
-      "Tap an account to switch instantly — no need to log in again. The one in use opens its details.",
-    "No se pudieron cargar las cuentas.": "Accounts couldn't be loaded.",
+    "correo": "email", 
     // Memoria
     "días": "days", "sin datos": "no data",
     "inyectadas": "injected", "leídas": "read",
-    "contrato incompleto": "incomplete contract", "huérfanas": "orphans",
     "duplicados": "duplicates",
-    "Junta los motivos de los pasos trabados y los convierte en reglas cortas que se inyectan a TODOS los agentes.":
-      "It collects the reasons behind stuck steps and turns them into short rules injected into ALL agents.",
-    "activo": "on", "apagado": "off",
-    "Abrir": "Open",
     // Workflows
     "corrida": "run", "corridas": "runs",
     "en curso": "running", "pendiente": "pending",
     // ── Vínculo del enjambre ──
     "colisión": "collision", "colisiones": "collisions",
-    "Estos agentes dejaron de trabajar sobre la misma superficie.":
-      "These agents stopped working on the same surface.",
-    "El vínculo se deshace solo cuando pasan 30 minutos sin que ninguno vuelva a tocar la zona compartida.":
-      "A link dissolves on its own after 30 minutes with nobody touching the shared area.",
     "borró": "deleted", "lo usa": "used by",
-    "atrás": "ago", "ahora": "now",
-    // ── EN completo por defecto (2026-09-05): barrer home, shell, grid, radio/memory/backend ──
+    "atrás": "ago", 
+    // ── EN completo por defecto: barrer home, shell, grid, radio/memory/backend ──
     "listo": "ready",
     "Instalando…": "Installing…",
     "Un agente": "An agent",
     "cargando": "loading",
-    "Modificado": "Modified",
-    "Navegador": "Browser",
     "Mostrar": "Show",
     "Agente": "Agent",
     "Nota": "Note",
@@ -538,9 +461,7 @@
     "Demasiadas conexiones abiertas: cerrá alguna pestaña.": "Too many connections open: close a tab.",
     "¿Eliminar la terminal?": "Delete the terminal?",
     "Máximo {n} terminales": "Maximum {n} terminals",
-    "Mover": "Move",
     "Actualizando": "Updating",
-    "duplicadas": "duplicates",
     "escribe": "writes",
     "lee": "reads",
     "permiso": "permission",
@@ -552,7 +473,6 @@
     "El proyecto no es un repo git": "The project is not a git repo",
     // ── Textos dinámicos (plantillas con {x}) y huecos del modo inglés ──
     "No se pudo crear la terminal: {m}": "Couldn't create the terminal: {m}",
-    // como_loguear de plotspace/protocolos/clis.json (title de los chips de ⚙→Cuentas)
     // ── Mensajes de error del backend (detail / error) que la UI muestra tal cual ──
     "Tipo de CLI desconocido": "Unknown CLI type",
     "Cuenta no encontrada": "Account not found",
@@ -591,7 +511,6 @@
     "Todas": "All",
     "sin archivos": "no files",
     "Lee": "Reads",
-    "Vistas": "Views",
     "Comando": "Command",
     "Reglas": "Rules",
     "Instrucciones": "Instructions",
@@ -613,11 +532,9 @@
     "Activo": "Active",
     "oficial": "official",
     "externo": "external",
-    "Nombre": "Name",
     "línea": "line",
     "líneas": "lines",
     "caracteres": "characters",
-    "Descartar": "Discard",
     "Lo lee": "Read by",
     "Tipo": "Type",
     "Tamaño": "Size",
@@ -628,10 +545,7 @@
     // ── Memoria «Atlas» (lista, grafo, live) ──
     "Todo": "All",
     "Obsoletas": "Obsolete",
-    "Archivo": "Archive",
-    "huérfana": "orphan",
     "choque": "clash",
-    "duplicada": "duplicate",
     "no existe": "missing",
     "Markdown": "Markdown",
     "No se pudo guardar.": "Couldn't save.",
@@ -648,8 +562,6 @@
     // ── Memoria: pestaña Resumen ──
     "Resumen": "Summary",
     "Salud": "Health",
-    "apagado": "off",
-    "sin datos": "no data",
     "hoy": "today",
     // ── Shell · workspace, chat de Jarvis, franja, atajos (barrido i18n 2026-09) ──
     "Coordinación": "Coordination",
@@ -657,12 +569,10 @@
     "Eventos": "Events",
     "Guía del proyecto": "Project guide",
     "Mapa del proyecto": "Project map",
-    "{n} terminó": "{n} finished",
     // ── Configuración · voz, apariencia, cuentas, extensiones (barrido i18n 2026-09) ──
     "espacio": "space",
     "siempre": "always",
     // ── Editor, review, tareas, browser, home (barrido i18n 2026-09) ──
-    "Cambios": "Changes",
     "Generado por herramientas": "Generated by tools",
     "Ocultar": "Hide",
     "Seleccionar": "Select",
@@ -682,7 +592,6 @@
     "escritura": "write",
     "escrituras": "writes",
     "pantalla completa": "full screen",
-    "y": "and",
     // ── Mensajes del backend (errores, detalles, estados) (barrido i18n 2026-09) ──
     "Cuerpo demasiado grande": "Request body too large",
     "Origin no permitido": "Origin not allowed",
@@ -729,7 +638,6 @@
     "Tarea": "Task",
     // ── uso de la suscripción (⚙ → Cuentas) ──
     "Semana": "Week",
-    // ── ⚙ → Appearance ──
     // ── selector de carpetas del sistema (Agregar proyecto) ──
     "{cli} quedó instalado: ya lo podés lanzar": "{cli} is installed: you can launch it now",
     "Instalando {cli} en una terminal nueva…": "Installing {cli} in a new terminal…",
@@ -739,12 +647,9 @@
     "Abrí un proyecto para instalarlo desde una terminal": "Open a project to install it from a terminal",
     "Revisando…": "Checking…",
     "sesión encontrada": "session found",
-    "sin sesión": "no session",
     // ── Atención entre proyectos (shared/atencion.js) + errores del chat de Jarvis ──
     "Ir": "Go",
     "Abrir Cuentas": "Open Accounts",
-    // ── «Ir a archivo» (shared/abrir-rapido.js) + abrir archivo:línea ──
-    "Ese archivo está fuera del proyecto": "That file is outside the project",
     // ── Settings «Cuentas y uso» + versión ──
     "Sesión 5 h": "5 h session",
     "Mes": "Month",
@@ -760,12 +665,9 @@
     // ── Sidebar, «Nuevo agente», «Nuevo proyecto», «Archivos» y editor (rediseño 2026-12) ──
     "Nuevo agente": "New agent",
     "Bandeja": "Inbox",
-    "Navegación": "Navigation",
     "usado": "used",
     "Este proyecto todavía no usa ninguna IA con cuenta.": "This project doesn't use any AI with an account yet.",
     "Uso en este proyecto": "Usage in this project",
-    "Responder…": "Reply…",
-    "Ver cuentas": "See accounts",
     "Ir a la terminal": "Go to the terminal",
     "sin cuota": "out of quota",
     "Terminó con error": "Finished with an error",
@@ -794,7 +696,6 @@
     "1 cambio": "1 change",
     "{n} cambios": "{n} changes",
     "Col": "Col",
-    "Ruta copiada": "Path copied",
   });
   // Section «Agentes»: persistent agents
   window.JarvisI18n.agregar({
@@ -812,11 +713,9 @@
     "Computadora": "Computer",
     "Abierto": "Open",
     "Apagada": "Off",
-    "Carpeta": "Folder",
     "Permisos": "Permissions",
     "Lo que recuerda": "What it remembers",
     "Agregá un dato que deba saber": "Add a fact it should know",
-    "Agregar": "Add",
     "Dónde trabaja": "Where it works",
     "Preguntar": "Ask",
     "Tu computadora": "Your computer",
@@ -870,7 +769,6 @@
   });
   // Modelos: las compañías de IA que la persona conecta (⚙ → Modelos) y el selector agrupado
   window.JarvisI18n.agregar({
-    "Modelo": "Model",
     "Modelos": "Models",
     "Buscar un modelo o una compañía": "Search a model or a company",
     "Tu suscripción": "Your subscription",
@@ -881,20 +779,15 @@
     "Buscando tus modelos…": "Looking up your models…",
     "No pude leer tus modelos.": "Couldn't read your models.",
     "Todavía no hay modelos: conectá una compañía.": "No models yet: connect a company.",
-    "Conectar otra": "Connect another",
-    "Conectar": "Connect",
     "Conectada": "Connected",
     "Conectada en OpenCode": "Connected in OpenCode",
     "{n} modelos": "{n} models",
     "Clave de API": "API key",
     "Iniciar sesión": "Sign in",
     "Dirección": "Address",
-    "Nombre": "Name",
     "Mi servidor": "My server",
     "Clave (opcional)": "Key (optional)",
     "Buscar modelos": "Find models",
-    "Guardar": "Save",
-    "Quitar": "Remove",
     "Conseguir una clave": "Get a key",
     "Probar": "Test",
     "vLLM, LiteLLM, una API propia…": "vLLM, LiteLLM, your own API…",
@@ -929,7 +822,6 @@
   // read-only Extensiones, Review and the Jarvis chat.
   window.JarvisI18n.agregar({
     // Settings frame + sections
-    "Volver": "Back",
     "Resultados": "Results",
     "Workspace": "Workspace",
     "Mouse": "Mouse",
@@ -938,9 +830,6 @@
     "Correo": "Email",
     "Login": "Login",
     "1 modelo": "1 model",
-    // Extensiones (read-only)
-    "Config": "Config",
-    "skills": "skills",
     // Memoria
     "guardar": "save",
     "cancelar": "cancel",
@@ -964,7 +853,6 @@
     "Le pasó la tarea a {x}": "Handed the task to {x}",
     "Todavía no hay agentes": "No agents yet",
     "{n} mensajes": "{n} messages",
-    "Color": "Color",
     "Forma": "Shape",
     "Resumime los correos nuevos de «{x}».": "Summarize the new emails from «{x}» for me.",
     "Cambió la página de «{x}»": "The page of «{x}» changed",
@@ -1009,9 +897,7 @@
     "Completá cuándo corre.": "Fill in when it runs.",
     "Vigilancia": "Watch",
     "Rutina": "Routine",
-    "Hallazgos": "Findings",
     "Todavía no encontró nada nuevo.": "Nothing new found yet.",
-    "Corridas": "Runs",
     "Todavía no corrió.": "It hasn't run yet.",
     "Historial de «{x}»": "History of «{x}»",
     "Proveedor": "Provider",
@@ -1032,7 +918,6 @@
     "Correos conectados": "Connected mailboxes",
     "Conectar otro": "Connect another",
     "Una vez": "Once",
-    "Correo": "Email",
     "Cada día": "Every day",
     "Días hábiles": "Weekdays",
     "Solo avisarme": "Just tell me",
@@ -1042,12 +927,10 @@
     "Prender": "Turn on",
     "Su carpeta": "Its folder",
     "Terminales": "Terminals",
-    "Recibos": "Receipts",
     "Ese diálogo ya no está abierto.": "That dialog is no longer open.",
     "La computadora de {x}": "{x}'s computer",
     "Antes": "Before",
     "Después": "After",
-    "Recibo": "Receipt",
     "{n} acciones": "{n} actions",
     "Todavía no le pasó tareas a una terminal.": "It hasn't handed tasks to a terminal yet.",
     "Hizo clic": "Clicked",
@@ -1092,9 +975,7 @@
     "Apareció «{x}»": "«{x}» appeared",
     "Cambió la página": "The page changed",
     "Falta: {x}": "Missing: {x}",
-    "Diagnóstico": "Diagnosis",
     "Está": "Found",
-    "Esta computadora": "This computer",
     "Copiado.": "Copied.",
     "en {n} min": "in {n} min",
     "en {n} h": "in {n} h",
@@ -1120,7 +1001,6 @@
     "Crear uno": "Create one",
     "Buscar actualizaciones": "Check for updates",
     "Jarvis está al día": "Jarvis is up to date",
-    "Actualización lista": "Update ready",
     // project / terminal menus
     "Fijar arriba": "Pin to top",
     "Desfijar": "Unpin",
@@ -1142,7 +1022,6 @@
     "web preview localhost": "web preview localhost",
     "tema apariencia": "theme appearance",
     "proveedores": "providers",
-    // Nuevo agente picker
     // Web Preview device sizes
     "Tamaño de pantalla": "Screen size",
   });
@@ -1154,7 +1033,7 @@
   });
 })();
 
-// ── E2E «ajustes» (2026-12): Settings, Memory, Jarvis chat, cross-cutting UX ──
+// ── E2E «ajustes»: Settings, Memory, Jarvis chat, cross-cutting UX ──
 window.JarvisI18n && window.JarvisI18n.agregar({
   "{k} ya se usa. Probá otra tecla.": "{k} is already taken. Try another key.",
   "Esa tecla se usa para escribir. Probá Alt, Ctrl o una tecla de función.": "That key is for typing. Try Alt, Ctrl or a function key.",
@@ -1168,30 +1047,18 @@ window.JarvisI18n && window.JarvisI18n.agregar({
   "{n} tuvo un error: {m}": "{n} hit an error: {m}",
 });
 
-// e2e «codigo» (2026-12): Nuevo proyecto — a local folder pasted in the link field.
-window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
-});
-
-// Agentes (2026-12): routine filters, the 5-minute minimum, approvals for automatic work.
+// Agentes: routine filters, the 5-minute minimum, approvals for automatic work.
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Ignorar newsletters y envíos masivos": "Ignore newsletters and bulk mail",
   "Ignorar los que ya leíste": "Ignore the ones you already read",
   "Quiere pedirle algo a {x}": "Wants to ask {x}",
 });
 
-// ── W3 (2026-12): shell, voice, updater, Web Preview, Settings — self-contained block ──
+// ── W3: shell, voice, updater, Web Preview, Settings — self-contained block ──
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
-  // ⚙ → Voz: the spoken welcome is opt-in
   // Updater for public installs (the upstream has new commits)
   "No se pudo actualizar": "Couldn't update",
   "No se pudo buscar actualizaciones (¿sin conexión?)": "Couldn't check for updates (offline?)",
-  // The terminal picker is «Nueva terminal» («Agentes» = persistent agents only)
-  "Nueva terminal": "New terminal",
-  // Settings › Accounts with none saved yet; the folder browser inside a repo
-});
-
-// «Seguir solo después de rotar» (⚙ → Cuentas y uso): the agent keeps going on the new account.
-window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
 });
 
 // «Publicar» + «Cambios»: commit, push, pull request, checks, merge, sync, release (sections/publicar, sections/review).
@@ -1294,7 +1161,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "A dónde va": "Where it goes",
   "Ya está en el PR {n}": "Already in PR {n}",
   "Ya está en la rama {r}": "Already on the branch {r}",
-  "Otros cambios": "Other changes",
   "{a} de {b} archivos": "{a} of {b} files",
   "1 versión guardada sin subir": "1 saved version not pushed yet",
   "{n} versiones guardadas sin subir": "{n} saved versions not pushed yet",
@@ -1360,7 +1226,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "No se trajo nada": "Nothing was changed",
   "Guardar mis cambios": "Save my changes",
   "No se pudieron cargar los cambios": "The changes couldn't be loaded",
-  "Todo guardado": "Everything is saved",
   "No se pudieron leer los cambios de esta carpeta.": "The changes of this folder couldn't be read.",
   "No publicarlo nunca": "Never publish it",
   "{f} queda afuera para siempre (está en .gitignore)": "{f} is left out for good (it's in .gitignore)",
@@ -1410,22 +1275,18 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "El motor de voz no arrancó.": "The speech engine didn't start.",
   "El motor de voz se está descargando. Te aviso cuando esté.": "The speech engine is downloading. I'll tell you when it's ready.",
   "La voz está lista: mantené {k} y hablá.": "Voice is ready: hold {k} and talk.",
-  "Falta un paso para dictar": "One step left to dictate",
   "Usar Groq": "Use Groq",
   "Bajar el motor": "Download the engine",
   "Bajando el motor de voz. Te aviso cuando esté.": "Downloading the speech engine. I'll tell you when it's ready.",
   "No se pudo empezar la descarga. Probá de nuevo.": "Couldn't start the download. Try again.",
   "No se pudo cargar esta parte de Jarvis. Probá de nuevo.": "Couldn't load this part of Jarvis. Try again.",
 });
-// ── D · Simplificar (2026-12): sidebar, Bandeja, settings, memory, Jarvis chat, dock, palette ──
+// ── D · Simplificar: sidebar, Bandeja, settings, memory, Jarvis chat, dock, palette ──
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   // Sidebar
-  "Más acciones": "More actions",
   "Cambiar o conectar cuentas": "Switch or connect accounts",
   // Bandeja
-  "Descartar": "Dismiss",
   "Tu respuesta": "Your answer",
-  "terminó": "finished",
   "{n} veces": "{n} times",
   "Se actualiza la próxima vez que la uses": "Updates the next time you use it",
   // Settings
@@ -1434,18 +1295,15 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Cuentas y modelos": "Accounts and models",
   "Memoria del proyecto": "Project memory",
   // Settings · Appearance
-  "Tamaño": "Size",
   "De toda la app, terminales incluidas.": "The whole app, terminals included.",
   "Terminales claras": "Light terminals",
   "Para programas que ya usan su tema claro.": "For programs already using their light theme.",
-  // Settings · Alerts
   // Settings · Voice and shortcuts
   "Cambiar la clave": "Change the key",
   "Volver a la original": "Back to the original",
   "Eso no parece una clave de Groq: empieza con gsk_.": "That doesn't look like a Groq key: it starts with gsk_.",
   "No se pudo guardar. Probá de nuevo.": "Couldn't save. Try again.",
   "Listo: tu voz se transcribe con Groq": "Done: your voice is transcribed with Groq",
-  "Ir a un archivo": "Go to a file",
   "Del proyecto al último agente, y volver": "From the project to the last agent, and back",
   // Settings · Accounts and models
   "Cambiar el nombre": "Rename",
@@ -1469,21 +1327,18 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "en esta computadora": "on this computer",
   "Otro servicio": "Another service",
   "Otro servicio…": "Another service…",
-  "Abrir la terminal": "Open the terminal",
   "Modelos gratis, sin clave.": "Free models, no key needed.",
   "Claude con una clave de API (tu suscripción va arriba).": "Claude with an API key (your subscription goes above).",
   "GPT con tu ChatGPT Plus o Pro, o con una clave de API.": "GPT with your ChatGPT Plus or Pro, or with an API key.",
   "Los modelos de tu plan de Copilot.": "The models of your Copilot plan.",
   // Command palette
   "Buscá o escribí qué querés hacer…": "Search, or type what you want to do…",
-  "solo archivos": "files only",
   "Ejecutar el proyecto": "Run the project",
   "Ver los cambios": "See the changes",
   "Abrir el navegador": "Open the browser",
   // Project memory
   "Abrí un proyecto para ver su memoria": "Open a project to see its memory",
   "Notas": "Notes",
-  "Nota": "Note",
   "Buscar en las notas": "Search the notes",
   "No se pudo leer la memoria: {m}": "Couldn't read the memory: {m}",
   "Ninguna nota dice «{x}».": "No note says “{x}”.",
@@ -1513,7 +1368,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Adjuntar": "Attach",
   "Conectar mi cuenta": "Connect my account",
   "Usar otra cuenta": "Use another account",
-  "Instalar Claude Code": "Install Claude Code",
   "Jarvis no pudo contestar.": "Jarvis couldn't answer.",
   "No se pudo hablar con Jarvis. Probá de nuevo en un momento.": "Couldn't reach Jarvis. Try again in a moment.",
   // Nuevo proyecto + first run
@@ -1549,42 +1403,26 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Reiniciar": "Restart",
   "Mejoras y arreglos varios.": "Assorted improvements and fixes.",
   "Jarvis se reinicia unos segundos y esta página se recarga sola. Tus agentes siguen trabajando.": "Jarvis restarts for a few seconds and this page reloads by itself. Your agents keep working.",
-  "Ahora no": "Not now",
-  "Actualizar": "Update",
   "Comprobando que la versión nueva arranque…": "Checking that the new version starts…",
   "Descargando la versión nueva y comprobando que arranque…": "Downloading the new version and checking that it starts…",
   "Jarvis sigue andando con la versión de siempre.": "Jarvis keeps running on the current version.",
   // Archivos + editor
   "Buscar archivo": "Find a file",
-  "Agregar": "Add",
-  "Nuevo": "New",
-  "Modificado": "Modified",
-  "Nombre de la carpeta": "Folder name",
-  "Nombre del archivo": "File name",
   "Archivo nuevo": "New file",
   "Carpeta nueva": "New folder",
   "Subir una carpeta": "Upload a folder",
   "Subir un ZIP y extraerlo": "Upload a ZIP and extract it",
-  "Copiar la ruta": "Copy the path",
-  "Extraer acá": "Extract here",
-  "Ver cambios": "See changes",
-  "Se agregó 1 archivo": "1 file added",
-  "Se agregaron {n} archivos": "{n} files added",
-  "No se pudo agregar 1 archivo": "1 file couldn't be added",
-  "No se pudieron agregar {n} archivos": "{n} files couldn't be added",
-  "No había archivos para agregar": "There were no files to add",
-  "¿Eliminar «{n}»?": "Delete “{n}”?",
   "Quitar de la lista": "Remove from the list",
   "Se cierran sus terminales. La carpeta no se toca: podés volver a abrirla cuando quieras.": "Its terminals close. The folder isn't touched: you can open it again whenever you want.",
   "¿Quitar «{n}» de la lista?": "Remove “{n}” from the list?",
   "No se pudo: {m}": "Couldn't do it: {m}",
 });
 
-// Terminals · services · browser (2026-12): names first, Mosaic | Focus, «Run»,
+// Terminals · services · browser: names first, Mosaic | Focus, «Run»,
 // a terminal that starts with its task, one page at a time.
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   // New terminal and the empty project
-  "elegir": "choose", "otra línea": "new line", "abrir directo": "open right away",
+  "elegir": "choose", "otra línea": "new line", 
   "Le paso la tarea apenas esté listo.": "I'll hand it the task as soon as it's ready.",
   "No le pude pasar la tarea: {m}": "I couldn't hand it the task: {m}",
   "Copiar la tarea": "Copy the task",
@@ -1598,14 +1436,14 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   // Mosaic | Focus and the arrangements
   "Cómo ver las terminales": "How to see the terminals",
   // Services
-  "Servicios": "Services", "Ejecutar": "Run", "Ejecutar el proyecto": "Run the project",
-  "También podés ejecutar": "You can also run", "Otro comando…": "Another command…", "Comando, por ejemplo: npm run dev": "Command, for example: npm run dev",
-  "Registro": "Log", "Ver registro": "View log", "Reiniciar": "Restart", "Todavía no escribió nada.": "It hasn't written anything yet.",
-  "Ir a su terminal": "Go to its terminal", "Quitar de la lista": "Remove from the list", "Olvidar este comando": "Forget this command",
+  "Servicios": "Services", "Ejecutar": "Run", 
+  "También podés ejecutar": "You can also run", "Otro comando…": "Another command…", 
+  "Registro": "Log", "Ver registro": "View log", "Todavía no escribió nada.": "It hasn't written anything yet.",
+  "Olvidar este comando": "Forget this command",
   "Copiar dirección": "Copy address",
-  "Arrancando…": "Starting…", "Corriendo en :{p}": "Running on :{p}", "Se cayó": "Crashed", "Se cayó (código {n})": "Crashed (code {n})",
-  "{n} corriendo en :{p}": "{n} running on :{p}", "{n} se cayó": "{n} crashed",
-  "¿Detener este servidor?": "Stop this server?", "Se termina el proceso que atiende en :{p} ({n}).": "The process serving on :{p} ({n}) will be ended.",
+  "Arrancando…": "Starting…", "Se cayó": "Crashed", 
+  "{n} se cayó": "{n} crashed",
+  "¿Detener este servidor?": "Stop this server?", 
   // Browser
   "Pestañas": "Tabs", "Dirección o búsqueda": "Address or search", "Abrir en tu navegador": "Open in your browser",
   "Ajustar al panel": "Fit the panel", "Tablet": "Tablet", "Celular": "Phone",
@@ -1667,7 +1505,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Prendida": "On",
   "La pestaña de su navegador se cayó": "Its browser tab crashed",
   "Libre": "Free",
-  "Chat": "Chat",
   "Ver qué hizo": "See what it did",
   // Agentes: lo que hizo, en una frase
   "buscó en Google": "searched Google",
@@ -1813,7 +1650,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Algunos días": "Some days",
   "Una sola vez": "Just once",
   "Minutos": "Minutes",
-  "Cron": "Cron",
   "Primero conectá el correo que tiene que mirar.": "First connect the mailbox it has to watch.",
   "Dirección de la página": "Page address",
   "Cualquier cambio": "Any change",
@@ -2065,7 +1901,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Buscar en la terminal": "Find in the terminal",
   "Más chico": "Smaller",
   "Más grande": "Bigger",
-  "Ver las novedades": "See what's new",
   "Abrir {x}": "Open {x}",
   "Un proyecto es una carpeta de tu computadora. Ahí trabajan las IAs que uses, todas a la vez si querés: Claude Code, Codex, OpenCode y más.": "A project is a folder on your computer. The AIs you use work in it, all at once if you like: Claude Code, Codex, OpenCode and more.",
   "Descargar y abrir": "Download and open",
