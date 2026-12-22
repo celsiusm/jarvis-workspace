@@ -304,6 +304,22 @@ def test_a_settings_panel_is_not_the_prompt():
     assert 'Tests' in bandeja.motivo_bloqueo(p, 'Tests')
 
 
+def test_a_dialog_with_only_keys_at_the_foot_is_a_question():
+    """«Auto mode can't check actions…»: no menu, and the person's last message right above it."""
+    pane = _pane('claude_2.1.355_auto_sin_revision.txt')
+    p = bandeja.pantalla_bloqueante(pane)
+    assert p['tipo'] == 'continuar' and p['pregunta'] == "Auto mode can't check actions in this session"
+    assert p['opciones'] == [{'tecla': 'mover:0', 'texto': 'Stay in auto mode'}] and p['contexto'].startswith("Auto mode's safety check")
+    assert bandeja.en_su_prompt(pane) is False
+    assert bandeja.extraer_pregunta(pane)['pregunta'] == p['pregunta']
+
+
+def test_the_last_message_in_the_chat_is_not_the_prompt_box():
+    """`/config` opened under a message: the «❯ …» above its rule is what was said before."""
+    pane = '❯ corré los tests\n\n● Listo.\n\n' + _pane('claude_2.1.355_config.txt').lstrip('\n')
+    assert bandeja.pantalla_bloqueante(pane)['tipo'] == 'panel' and bandeja.en_su_prompt(pane) is False
+
+
 @pytest.mark.parametrize('nombre', ['borrador', 'trabajando', 'terminado'])
 def test_the_prompt_box_is_not_a_dialog(nombre):
     assert bandeja.pantalla_bloqueante(_pane(f'claude_2.1.355_{nombre}.txt')) is None

@@ -264,6 +264,10 @@ _REGLA_RE = re.compile(r'^\s*[╭╰┌└]?[─━═╌╍┄┅┈┉]{6,}[�
 _REGLA_PLENA_RE = re.compile(r'^\s{0,3}[─━▔]{20,}\s*$')
 _TECLA_RE = re.compile(r'(?:ctrl|alt|shift|esc|tab|enter)\b', re.I)
 _CERRAR_RE = re.compile(r'\besc to (?:go back|close|exit|cancel|dismiss)\s*$', re.I)
+# A dialog without options: what Enter does is only at its foot («enter to stay in auto mode · … ·
+# esc to cancel»). «Enter to select» is the foot of a list: it says nothing about what is chosen.
+_PIE_ENTER_RE = re.compile(r'^enter to (?!(?:select|confirm|choose|open|submit|search|view|change|toggle|apply|edit|expand)\b)'
+                           r'([^·]{3,80}?)\s+·', re.I)
 # The CLI's own status line while it works: Claude Code and Codex «esc to interrupt»,
 # OpenCode «esc interrupt», Qwen «(esc to cancel, 3s)», Cursor «ctrl+c to stop».
 _INTERRUMPIR_RE = re.compile(r'\besc(?: to)? interrupt\b|\(esc to cancel, \d|\bctrl\+c to stop\b', re.I)
@@ -308,6 +312,9 @@ def _indice_prompt_entrada(lineas: list, crudas: list):
             continue
         if i > 0 and _es_regla(crudas[i - 1]):
             return i
+        # A dialog opens under a full-width rule: the bare «❯ …» above is what was said in the chat.
+        if _CERRAR_RE.search(lineas[-1]) and any(_REGLA_PLENA_RE.match(c) for c in crudas[i + 1:]):
+            return None
         arriba_vacia = i == 0 or not lineas[i - 1]
         abajo_vacia = i + 1 >= len(lineas) or not lineas[i + 1]
         if arriba_vacia and abajo_vacia:
@@ -510,6 +517,13 @@ def pantalla_bloqueante(texto):
                 'opciones': [{'tecla': 'mover:0', 'texto': L('Continuar', 'Continue')}],
                 'yn': False, 'contexto': '', 'trust': False}
     titulo = _panel(lineas, crudas) if i_prompt is None else None
+    pie = _PIE_ENTER_RE.match(next((l for l in reversed(lineas) if l), '')) if titulo else None
+    if pie:
+        i = next(k for k in range(_piso_dialogo(lineas, crudas, len(lineas) - 1), len(lineas)) if _es_contenido(lineas[k]))
+        resto = [k for k in range(i + 1, len(lineas) - 1) if lineas[k]]
+        return {'tipo': 'continuar', 'pregunta': titulo,
+                'opciones': [{'tecla': 'mover:0', 'texto': pie[1][:1].upper() + pie[1][1:]}],
+                'yn': False, 'contexto': ' '.join(lineas[k] for k in resto[:3])[:_TOPE_CONTEXTO], 'trust': False}
     if titulo:
         return {'tipo': 'panel', 'pregunta': titulo, 'opciones': [], 'yn': False,
                 'contexto': '', 'trust': False}
