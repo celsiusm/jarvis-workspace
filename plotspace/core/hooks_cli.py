@@ -6,9 +6,10 @@ para los dos eventos de herramientas:
 
   PostToolUse (Edit|Write|NotebookEdit) → registra la edición REAL en Jarvis.
   PreToolUse  (Edit|Write|NotebookEdit) → pregunta ANTES de escribir.
-  PreToolUse  (Bash) → frena git destructivo en el árbol compartido (stash,
-              reset --hard, clean -f, checkout/restore que descartan, add -A,
-              commit -a). Chequeo LOCAL en el hook: no llama al server.
+  PreToolUse  (Bash) → con otros agentes en el proyecto, frena el git que les
+              toca los archivos a todos (stash, reset --hard, clean -f, cambiar
+              de rama, rebase, add -A…). El comando se mira en el hook; al server
+              se le pregunta quién más está solo si lo iba a frenar.
 
 PreToolUse mira TODAS las escrituras, pero frena muy poco: la sobrescritura
 total de un archivo que otro tocó recién, y las ediciones que borran o

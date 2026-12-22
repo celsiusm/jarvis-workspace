@@ -56,6 +56,13 @@ def swarm_inbox(terminal_id: int, marcar: bool = True, de: str = None):
     return swarm_cli.inbox(terminal_id, marcar=marcar, de=de)
 
 
+@router.get("/swarm/presentes/{terminal_id}")
+def swarm_presentes(terminal_id: int):
+    """Who else is working in this agent's project (the git guard asks before refusing)."""
+    from plotspace.core import swarm_cli
+    return swarm_cli.presentes(terminal_id)
+
+
 @router.get("/swarm/estado/{terminal_id}")
 def swarm_estado(terminal_id: int):
     """Qué necesito saber AHORA: qué toqué yo, qué tocan los otros, qué me
@@ -347,12 +354,9 @@ async def swarm_check(body: HookOp):
                 if otro:
                     hace_min = max(1, int((time.time() - otro['ts']) // 60))
                     return {'permitir': False, 'dueno': otro['nombre'], 'motivo': (
-                        f"Vas a REESCRIBIR ENTERO `{path}`, y {otro['nombre']} lo "
-                        f"editó hace ~{hace_min} min. Si tu copia es anterior a ese "
-                        f"cambio, se pierde sin dejar rastro. Volvé a leer el archivo "
-                        f"y editá SOLO tu zona con Edit; si de verdad necesitás "
-                        f"reescribirlo entero, avisale a {otro['nombre']} con "
-                        f"`.jarvis/jv msg` primero.")}
+                        f"This rewrites the whole `{path}`, and {otro['nombre']} edited it "
+                        f"{hace_min} min ago: their change would be lost. Read it again and "
+                        f"edit only your part.")}
 
             # 2. Territorio ajeno: borrar/renombrar un símbolo de otro, o
             #    escribir dentro de una ruta que otro reclamó explícitamente.
@@ -382,7 +386,7 @@ async def swarm_claim(body: ReclamoSwarm):
     from plotspace.core import territorio
     row = await asyncio.to_thread(agent_live._row_terminal, body.terminal_id)
     if not row:
-        return {'ok': False, 'error': 'no encuentro tu terminal'}
+        return {'ok': False, 'error': 'this terminal is not open in Jarvis any more'}
     if body.soltar:
         territorio.soltar(row['pid'], body.terminal_id, body.patrones)
         return {'ok': True, 'soltados': body.patrones}

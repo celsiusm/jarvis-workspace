@@ -134,9 +134,9 @@ def chequear(pid, tid, path, antes='', despues='', ahora=None):
     for pat, r in vigentes:
         if r.get('explicito') and _cubre_ruta(pat, path):
             return {'motivo': (
-                f"`{path}` es territorio de {r['nombre']}, que lo reclamó "
-                f"explícitamente. Pedíselo con `.jarvis/jv ask \"{r['nombre']}\" \"…\"` antes de tocarlo "
-                f"(o esperá: el reclamo vence solo)."), 'dueno': r['nombre'],
+                f"{r['nombre']} is keeping `{path}`. Ask before you touch it: "
+                f"`.jarvis/jv ask \"{r['nombre']}\" \"…\"`, or work on something else: "
+                f"the claim runs out by itself."), 'dueno': r['nombre'],
                 'patron': pat}
 
     # 2. Borrar o renombrar un símbolo ajeno. Solo lo que DESAPARECE — usar el
@@ -146,10 +146,9 @@ def chequear(pid, tid, path, antes='', despues='', ahora=None):
         for pat, r in vigentes:
             if pat in perdidos:
                 return {'motivo': (
-                    f"Estás por borrar o renombrar `{pat}`, que es de "
-                    f"{r['nombre']}. Si de verdad tiene que irse, avisale con "
-                    f"`.jarvis/jv msg \"{r['nombre']}\" \"…\"` y que lo adapte él — si lo sacás ahora, "
-                    f"su código se rompe sin que se entere."),
+                    f"This edit removes or renames `{pat}`, which {r['nombre']} wrote and "
+                    f"is using. Keep it, or ask first: "
+                    f"`.jarvis/jv ask \"{r['nombre']}\" \"…\"`."),
                     'dueno': r['nombre'], 'patron': pat}
     return None
 
