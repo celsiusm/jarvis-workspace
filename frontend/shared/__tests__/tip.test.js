@@ -86,6 +86,7 @@ assert.strictEqual(T.debeConvertir(null), false);
 assert.deepStrictEqual(T.acordes('Ctrl K'), ['Ctrl K']);
 assert.deepStrictEqual(T.acordes('Ctrl K / Ctrl P'), ['Ctrl K', 'Ctrl P']);
 assert.deepStrictEqual(T.acordes('Esc, Ctrl W'), ['Esc', 'Ctrl W']);
+assert.deepStrictEqual(T.acordes('Ctrl ,'), ['Ctrl ,'], 'the comma is the key');
 assert.deepStrictEqual(T.acordes(''), []);
 assert.deepStrictEqual(T.acordes(null), []);
 

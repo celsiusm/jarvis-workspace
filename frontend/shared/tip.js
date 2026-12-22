@@ -116,7 +116,7 @@
 
   // data-tip-kbd → chords to render, one <kbd> each ("Ctrl K / Ctrl P").
   function acordes(kbd) {
-    return String(kbd || '').split(/\s+\/\s+|\s*,\s*/).map((s) => s.trim()).filter(Boolean);
+    return String(kbd || '').split(/\s+\/\s+|\s*,\s+/).map((s) => s.trim()).filter(Boolean);
   }
 
   // A tooltip that only repeats the label already on screen is noise
