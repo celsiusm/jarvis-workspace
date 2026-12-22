@@ -115,14 +115,46 @@ def test_varios_a_la_vez_van_de_a_uno(mundo):
     mundo.correr(guion)
 
 
-def test_al_irse_el_ultimo_nadie_queda_esperando(mundo):
-    pedidos = []
-
+def test_una_pregunta_sigue_abierta_para_quien_vuelve(mundo, monkeypatch):
+    """A reload, the other view, another project: the same question, with everything it had."""
     async def guion(s, c):
-        pedidos.append(pide())
+        mundo.dice(usa())
+        p = pide()
         await mundo.mirar(s)
+        await s.salir(c)
+        assert p.salida is None and not sala.mirando(4) and not s.tarea.done()
+        otro = await s.entrar()
+        assert (await otro.cola.get())['pendiente']['id'] == p.id
+        await s.salir(otro)
+        mundo.dice(resultado())                              # answered in the terminal, with nobody here
+        s.despierta.set()
+        await asyncio.wait_for(s.tarea, 3)
+        assert p.salida == {} and s.pendiente is None
     mundo.correr(guion)
-    assert pedidos[0].salida == {}
+
+
+def test_sin_preguntas_abiertas_al_irse_el_ultimo_no_queda_nada_corriendo(mundo):
+    async def guion(s, c):
+        await s.salir(c)
+        assert s.tarea is None
+    mundo.correr(guion)
+
+
+def test_un_permiso_leido_de_la_pantalla_dice_de_que_paso_es(mundo):
+    async def guion(s, c):
+        mundo.pantalla = MENU
+        mundo.dice(usa())
+        await mundo.mirar(s)
+        assert (s.pendiente['via'], s.pendiente['paso_id']) == ('teclas', 't1')
+    mundo.correr(guion)
+
+
+def test_la_caja_de_codex_no_es_otra_pantalla(mundo):
+    async def guion(s, c):
+        s.cli, mundo.pantalla = 'codex', '• Listo.\n\n› Ask Codex to do anything\n\n  GPT-5 medium · ~/projects/shop\n'
+        await mundo.mirar(s, 3)
+        assert s.pendiente is None
+    mundo.correr(guion)
 
 
 def test_lo_que_solo_se_ve_en_la_pantalla(mundo):

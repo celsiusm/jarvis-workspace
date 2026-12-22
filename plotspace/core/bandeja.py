@@ -185,7 +185,9 @@ def _contexto_menu(lineas: list, i_inicio: int, i_fin: int, i_primera: int) -> s
     entre = [_sin_vineta(l) or l for l in lineas[i_fin + 1:i_primera]
              if _es_contenido(l) and not _OPCION_RE.match(l)]
     if entre:
-        return '\n'.join(entre[:3])[:_TOPE_CONTEXTO]
+        # A command takes as many lines as it needs, and one that is cut has to look cut.
+        todo = '\n'.join(entre)
+        return todo if len(todo) <= _TOPE_CONTEXTO else todo[:_TOPE_CONTEXTO - 1] + '…'
     return _contexto(lineas, i_inicio)
 
 
@@ -272,6 +274,8 @@ _PIE_ENTER_RE = re.compile(r'^enter to (?!(?:select|confirm|choose|open|submit|s
 # OpenCode «esc interrupt», Qwen «(esc to cancel, 3s)», Cursor «ctrl+c to stop».
 _INTERRUMPIR_RE = re.compile(r'\besc(?: to)? interrupt\b|\(esc to cancel, \d|\bctrl\+c to stop\b', re.I)
 _INTERRUMPIR_COLA = 6
+# Codex's status line («GPT-5 medium · ~/projects/shop»): it is there while its box is.
+_PIE_CODEX_RE = re.compile(r'^\S[^·]{1,60} · [~/]')
 _SEL_MAX_OPCIONES = 12
 _TOPE_SEL_LINEA = 120
 
@@ -302,6 +306,11 @@ def _es_regla(cruda: str) -> bool:
     return bool(_REGLA_RE.match(cruda.replace('│', ' ').replace('┃', ' ')))
 
 
+def _al_pie_codex(lineas: list) -> bool:
+    """Codex has no rules around its box: what tells it from a menu is its status line right under it."""
+    return any(_PIE_CODEX_RE.match(l) for l in [l for l in lineas if l][-2:])
+
+
 def _indice_prompt_entrada(lineas: list, crudas: list):
     """Índice del ÚLTIMO prompt de entrada del CLI, o None: «❯ …» / «> …» con
     una regla horizontal pegada arriba (la caja de Claude Code, Gemini, qwen),
@@ -312,6 +321,8 @@ def _indice_prompt_entrada(lineas: list, crudas: list):
             continue
         if i > 0 and _es_regla(crudas[i - 1]):
             return i
+        if lineas[i][0] == '›' and _al_pie_codex(lineas[i + 1:]):
+            return i
         # A dialog opens under a full-width rule: the bare «❯ …» above is what was said in the chat.
         if _CERRAR_RE.search(lineas[-1]) and any(_REGLA_PLENA_RE.match(c) for c in crudas[i + 1:]):
             return None
@@ -320,6 +331,15 @@ def _indice_prompt_entrada(lineas: list, crudas: list):
         if arriba_vacia and abajo_vacia:
             return i
     return None
+
+
+def _fin_de_caja(lineas: list, crudas: list, i_prompt: int) -> int:
+    """The first line under the prompt box that starts at `i_prompt`."""
+    if i_prompt and _es_regla(crudas[i_prompt - 1]):
+        return next((k + 1 for k in range(i_prompt + 1, len(crudas)) if _es_regla(crudas[k])), len(crudas))
+    if lineas[i_prompt][0] == '›' and _al_pie_codex(lineas[i_prompt + 1:]):
+        return len(crudas)
+    return i_prompt + 1
 
 
 def _seleccion(lineas: list, crudas: list):
@@ -468,8 +488,10 @@ def pantalla_bloqueante(texto):
         return None
     i_prompt = _indice_prompt_entrada(lineas, crudas)
     if i_prompt is not None:
-        # Lo de arriba del prompt de entrada ya pasó: solo cuenta lo de abajo.
-        lineas, crudas = lineas[i_prompt + 1:], crudas[i_prompt + 1:]
+        # What is above the box is past, and what is inside is the person's own text (a numbered list there
+        # is not a menu): only what opened under it counts.
+        i = _fin_de_caja(lineas, crudas, i_prompt)
+        lineas, crudas = lineas[i:], crudas[i:]
         if not any(lineas):
             return None
     menu = _menu(lineas)
@@ -517,7 +539,8 @@ def pantalla_bloqueante(texto):
                 'opciones': [{'tecla': 'mover:0', 'texto': L('Continuar', 'Continue')}],
                 'yn': False, 'contexto': '', 'trust': False}
     titulo = _panel(lineas, crudas) if i_prompt is None else None
-    pie = _PIE_ENTER_RE.match(next((l for l in reversed(lineas) if l), '')) if titulo else None
+    n_pie = next((n for n, l in enumerate(reversed(lineas)) if not l), 0)      # in a narrow terminal the foot takes two lines
+    pie = _PIE_ENTER_RE.match(' '.join(lineas[-n_pie:])) if titulo else None
     if pie:
         i = next(k for k in range(_piso_dialogo(lineas, crudas, len(lineas) - 1), len(lineas)) if _es_contenido(lineas[k]))
         resto = [k for k in range(i + 1, len(lineas) - 1) if lineas[k]]

@@ -28,9 +28,48 @@ def cortada(pantalla: str) -> bool:
     return bool(l) and bool(_REGLA.match(l[-1]))
 
 
+_SGR = re.compile(r'\x1b\[([0-9;:]*)m')
+
+
+def _pintura(pantalla: str) -> list:
+    """[(background, dim) of the first cell of each line]: a capture carries them from one line to the next."""
+    fondo, tenue, out = None, False, []
+    for linea in (pantalla or '').split('\n'):
+        primera, pos = None, 0
+        for m in _SGR.finditer(linea):
+            if primera is None and m.start() > pos:
+                primera = (fondo, tenue)
+            pos, p = m.end(), re.split('[;:]', m[1] or '0')
+            while p:
+                n = p.pop(0)
+                if n in ('38', '48'):
+                    color, p = (p[:4], p[4:]) if p[:1] == ['2'] else (p[:2], p[2:])
+                    fondo = tuple(color) if n == '48' else fondo
+                elif n in ('', '0', '49'):
+                    fondo, tenue = None, tenue and n == '49'
+                elif n in ('2', '22'):
+                    tenue = n == '2'
+        out.append(primera or (fondo, tenue))
+    return out
+
+
+def _caja_pintada(pantalla: str):
+    """Codex draws its box as a block of another colour, without rules, when it can ask the terminal for its own.
+    What the person said before looks the same, with its arrow dimmed."""
+    l, pint = _lineas(pantalla), _pintura(pantalla)
+    i = next((k for k in range(len(l) - 1, -1, -1) if l[k].startswith('›')), None)
+    if i is None or pint[i][0] is None or pint[i][1]:
+        return None
+    f = next((k for k in range(i + 1, len(l)) if pint[k][0] != pint[i][0]), len(l))
+    return '\n'.join([l[i][1:].strip()] + [x.strip() for x in l[i + 1:f]]).strip() if len(l) - f <= 6 else None
+
+
 def caja(pantalla: str):
     """The text in the prompt box: '' = empty, None = there is no prompt box on screen (a menu, another program).
     `pantalla` is a capture WITH colors: they are what tells a placeholder from a draft."""
+    pintada = _caja_pintada(pantalla)
+    if pintada is not None:
+        return pintada
     l = _lineas(pantalla)
     r = [i for i, x in enumerate(l) if _REGLA.match(x)]
     if not r:

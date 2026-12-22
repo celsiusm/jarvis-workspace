@@ -267,6 +267,9 @@ async def pregunta_en_pantalla(terminal_id: int):
     return {**p, 'firma': _caja.firma(p)} if p else None
 
 
+_CAMPO = re.compile(r'type something', re.I)      # an option that is a text field
+
+
 async def _que_se_vaya(terminal_id: int, firma: str) -> None:
     """Waits for an answered question to leave the screen. Until then a second answer (a double click, another window)
     would find it there, and its key would land on whatever opens next."""
@@ -280,7 +283,8 @@ async def _que_se_vaya(terminal_id: int, firma: str) -> None:
 
 async def responder(terminal_id: int, tecla=None, texto=None, firma=None) -> dict:
     """Answers the question on screen, if it is still the one the person read: `tecla` chooses, `texto` is a free
-    answer. → {ok, estado}: `cambio` when it is another one (or none), `invalida` when the answer makes no sense."""
+    answer (with both, `tecla` is the option that opens a field: «Type something else»). → {ok, estado}: `cambio` when
+    it is another one (or none), `invalida` when the answer makes no sense."""
     plan = [('tecla', 'Escape')] if tecla == 'esc' else bandeja.plan_respuesta(tecla, texto)
     if plan is None:
         return {'ok': False, 'estado': 'invalida'}
@@ -292,6 +296,12 @@ async def responder(terminal_id: int, tecla=None, texto=None, firma=None) -> dic
             return {'ok': True, 'estado': 'recibido'}
         if (firma and (not p or p['firma'] != firma)) or (tecla is not None and not p):
             return {'ok': False, 'estado': 'cambio', 'pregunta': p}
+        if tecla is not None and texto:
+            campo = next((o for o in p.get('opciones') or [] if o['tecla'] == tecla and _CAMPO.match(o['texto'])), None)
+            escribir = bandeja.plan_respuesta(None, texto)
+            if not campo or not escribir:
+                return {'ok': False, 'estado': 'invalida'}
+            plan = plan + escribir
         if tecla is not None or (p or {}).get('yn'):
             motor = backend()
             for i, (clase, valor) in enumerate(plan):

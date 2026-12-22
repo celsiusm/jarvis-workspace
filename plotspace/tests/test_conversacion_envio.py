@@ -202,6 +202,15 @@ def test_dos_respuestas_a_la_vez_son_una(cli):
     assert [r['estado'] for r in asyncio.run(dos())] == ['recibido', 'cambio'] and c.teclas == ['1']
 
 
+def test_una_respuesta_propia_se_escribe_en_su_opcion(cli):
+    c = cli()
+    c.menu = '¿Qué base usamos?\n\n❯ 1. SQLite\n  2. Type something else\n\nenter to select · esc to cancel\n'
+    c.enviar_texto = lambda tid, t: c.teclas.append(t)
+    f = asyncio.run(envio.pregunta_en_pantalla(7))['firma']
+    assert asyncio.run(envio.responder(7, tecla='1', texto='Mongo', firma=f))['estado'] == 'invalida' and c.teclas == []
+    assert asyncio.run(envio.responder(7, tecla='2', texto='Mongo\nya', firma=f))['ok'] and c.teclas == ['2', 'Mongo ya', 'Enter']
+
+
 def test_si_alguien_movio_el_cursor_la_respuesta_no_cae_en_otra_opcion(cli):
     """A menu without numbers is answered with arrows counted from the cursor the person saw."""
     c = cli()
@@ -261,6 +270,15 @@ def test_un_texto_de_ejemplo_no_es_un_borrador():
     assert caja.caja(pantalla('\x1b[7mO\x1b[0;2mnce fixed, send a message\x1b[0m')) == ''
     assert caja.caja(pantalla('\x1b[2mAsk Codex to do anything\x1b[0m')) == ''
     assert caja.caja(pantalla('hola\x1b[7m \x1b[0m')) == 'hola'
+
+
+def test_la_caja_de_codex_es_un_fondo_de_color():
+    fondo = '\x1b[38;2;133;133;133m\x1b[48;2;30;30;30m'
+    dicho = f'{fondo}      \n\x1b[1;2m› \x1b[0m{fondo}lo de antes  \n      \n\x1b[39m\x1b[49m \n• Hola\n'
+    pie = '\x1b[39m\x1b[49m  GPT-5 medium · ~/projects/shop\n'
+    assert caja.caja(f'{dicho}{fondo}     \n\x1b[1m›\x1b[0m{fondo} uno\n  dos\n     \n{pie}') == 'uno\ndos'
+    assert caja.caja(dicho) is None                                  # what was said, not the box
+    assert caja.caja('› 1. Yes, proceed (y)\n  2. No (esc)\n') is None
 
 
 @pytest.mark.parametrize('n', sorted(os.listdir(PANES)))

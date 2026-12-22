@@ -116,8 +116,17 @@ assert.deepStrictEqual(P.preguntas(null), []);
   const item = { tipo: 'pregunta', preguntas: [{ question: '¿Dónde lo guardo?', options: [{ label: 'SQLite', description: 'Un archivo' }] }] };
   const menu = { via: 'teclas', clase: 'menu', titulo: '¿Dónde lo guardo?', detalle: 'Ask · Base', opciones: [{ tecla: '1', texto: 'SQLite' }, { tecla: '2', texto: 'Type something else' }] };
   const [m] = P.preguntas(menu, undefined, item);
-  assert.deepStrictEqual([m.detalle, m.opciones.map((o) => o.detalle)], ['', ['Un archivo', '']]);
+  assert.deepStrictEqual([m.detalle, m.opciones.map((o) => o.detalle || '')], ['', ['Un archivo', '']]);
   assert.strictEqual(P.preguntas({ ...menu, titulo: 'Otra' }, undefined, item)[0].detalle, 'Ask · Base', 'another question: what the screen says');
+}
+{
+  const una = P.preguntas({ via: 'teclas', clase: 'menu', titulo: '¿Qué base?', opciones: [{ tecla: '1', texto: 'SQLite' }, { tecla: '2', texto: 'Type something else' }] })[0];
+  assert.ok(una.opciones[1].valor === '2' && una.opciones[1].texto === 'Otra respuesta' && una.opciones[1].pideTexto, 'its own field is ours, with its key');
+  const corta = { via: 'teclas', clase: 'menu', titulo: 'Would you like to run the following command?', detalle: '$ touch', opciones: [{ tecla: '1', texto: 'Yes' }] };
+  const [orden] = P.preguntas(corta, undefined, { tipo: 'paso', clase: 'comando', detalle: 'touch /un/camino/largo.txt', que: '¿Puedo?' });
+  assert.deepStrictEqual([orden.codigo, orden.detalle], ['touch /un/camino/largo.txt', '¿Puedo?'], 'you say yes to the whole command');
+  const varias = P.preguntas({ via: 'teclas', clase: 'menu', titulo: '¿Qué partes?', opciones: [{ tecla: '1', texto: '[ ] API' }, { tecla: '2', texto: '[✔] Web' }] })[0];
+  assert.ok(!varias.opciones.length && varias.detalle, 'several at once can only be marked in the terminal');
 }
 assert.deepStrictEqual(P.preguntas({ id: 'pantalla', via: 'teclas', clase: 'panel', titulo: '', opciones: [] })[0].opciones.map((o) => o.valor), ['esc'], 'a screen nobody can read can at least be closed');
 console.log('conversacion.test.js OK');

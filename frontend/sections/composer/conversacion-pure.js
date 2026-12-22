@@ -234,8 +234,14 @@
     // Read off the screen: its own words and its own keys.
     const llana = (x) => String(x || '').replace(/\s+/g, ' ').trim();
     const q = (item?.preguntas || []).find((x) => llana(x.question) === llana(p.titulo));
-    return [{ clave: 'teclas', titulo: p.titulo || t('Te pregunta'), detalle: q ? '' : p.detalle || '',
-      opciones: (p.opciones || []).map((o) => ({ valor: o.tecla, texto: o.texto,
+    if ((p.opciones || []).some((o) => /^\[.?\] /.test(o.texto))) {
+      return [{ clave: 'teclas', titulo: p.titulo, detalle: t('Se pueden elegir varias: contestala en la terminal.'), opciones: [] }];
+    }
+    // A permission: the conversation has the whole command, the screen what fits.
+    const orden = item?.clase === 'comando' && /\b(run|proceed|command)\b/i.test(p.titulo) ? item.detalle : '';
+    return [{ clave: 'teclas', titulo: orden ? t('¿Corre este comando?') : p.titulo || t('Te pregunta'), codigo: orden || '',
+      detalle: orden ? item.que || '' : q ? '' : p.detalle || '',
+      opciones: (p.opciones || []).map((o) => (/^type something/i.test(o.texto) ? { valor: o.tecla, texto: t('Otra respuesta'), pideTexto: t('Escribila') } : { valor: o.tecla, texto: o.texto,
         ...(q && { detalle: (q.options || []).find((x) => llana(x.label) === llana(o.texto))?.description || '' }) })) }];
   }
 

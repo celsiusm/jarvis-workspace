@@ -304,9 +304,11 @@ def test_a_settings_panel_is_not_the_prompt():
     assert 'Tests' in bandeja.motivo_bloqueo(p, 'Tests')
 
 
-def test_a_dialog_with_only_keys_at_the_foot_is_a_question():
-    """«Auto mode can't check actions…»: no menu, and the person's last message right above it."""
-    pane = _pane('claude_2.1.355_auto_sin_revision.txt')
+@pytest.mark.parametrize('ancho', ['', '_angosto'])
+def test_a_dialog_with_only_keys_at_the_foot_is_a_question(ancho):
+    """«Auto mode can't check actions…»: no menu, and the person's last message right above it. In a narrow
+    terminal its foot takes two lines."""
+    pane = _pane(f'claude_2.1.355_auto_sin_revision{ancho}.txt')
     p = bandeja.pantalla_bloqueante(pane)
     assert p['tipo'] == 'continuar' and p['pregunta'] == "Auto mode can't check actions in this session"
     assert p['opciones'] == [{'tecla': 'mover:0', 'texto': 'Stay in auto mode'}] and p['contexto'].startswith("Auto mode's safety check")
@@ -333,3 +335,18 @@ def test_se_puede_interrumpir_is_the_cli_saying_it_works():
     assert bandeja.se_puede_interrumpir('• Working (3s • esc to interrupt)\n\n› Write tests\n') is True
     # the words in the answer of an agent are not the status line
     assert bandeja.se_puede_interrumpir('Press esc to interrupt the run.\n' + 'línea\n' * 12) is False
+
+
+def test_a_long_command_is_read_whole_or_looks_cut():
+    pane = 'Would you like to run the following command?\n\n  Environment: local\n\n  Reason: ¿Puedo?\n\n  $ rm\n  {}\n\n› 1. Yes, proceed (y)\n  2. No (esc)\n'
+    assert bandeja.pantalla_bloqueante(pane.format('/un/camino/largo.txt'))['contexto'].endswith('/un/camino/largo.txt')
+    assert bandeja.pantalla_bloqueante(pane.format('/un/camino/' + 'x' * 400))['contexto'].endswith('…')
+
+
+@pytest.mark.parametrize('caja', [
+    f"{'─' * 60}\n❯ {{}}\n{'─' * 60}\n  ⏵⏵ auto mode on (shift+tab to cycle)\n",
+    '› {}\n\n  GPT-5 medium · ~/projects/shop · Carrito\n  ← for agents · ? for shortcuts\n'])
+@pytest.mark.parametrize('borrador', ['hacé esto:\n  1. el login\n  2. el carrito', 'uno\n  dos\n  tres', '¿sigo? (y/n)', 'uno\n\n  dos'])
+def test_what_the_person_is_writing_is_never_a_menu(caja, borrador):
+    pane = f'● Listo.\n\n{caja.format(borrador)}'
+    assert bandeja.pantalla_bloqueante(pane) is None and bandeja.en_su_prompt(pane)

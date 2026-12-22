@@ -1,5 +1,6 @@
 """One room per terminal with a Chat open. While someone is in it, it follows the transcript, the screen and the
-requests of the CLI's hooks, and tells everybody inside; when the last one leaves, nothing runs for that terminal."""
+requests of the CLI's hooks, and tells everybody inside; when the last one leaves, nothing runs for that terminal
+(unless a question is open: then it waits for its answer)."""
 import asyncio
 import time
 
@@ -91,6 +92,7 @@ class Sala:
         c = Cliente()
         async with self._puerta:
             if not self.clientes:
+                await self._parar()
                 if self.vivo:
                     await asyncio.to_thread(self.vivo.abrir)
                 await self._mirar(primera=True)
@@ -105,17 +107,23 @@ class Sala:
         async with self._puerta:
             if self.clientes:
                 return
-            if self.tarea:
-                self.tarea.cancel()
-                self.tarea = None
-            pendientes.soltar(self.tid)      # nobody to ask: the terminal's own dialog decides
+            # A question already asked waits for who comes back (a reload, the other view): the terminal's own
+            # dialog can answer it meanwhile, and `_seguir` sees it.
+            if not pendientes.de(self.tid):
+                await self._parar()
             if self.vivo:
                 await asyncio.to_thread(self.vivo.cerrar)
 
+    async def _parar(self) -> None:
+        tarea, self.tarea = self.tarea, None
+        if tarea:
+            tarea.cancel()
+            await asyncio.gather(tarea, return_exceptions=True)
+
     async def _seguir(self) -> None:
-        while self.clientes:
+        while self.clientes or pendientes.de(self.tid):
             try:
-                await asyncio.wait_for(self.despierta.wait(), TICK_S)
+                await asyncio.wait_for(self.despierta.wait(), TICK_S if self.clientes else 1)
             except asyncio.TimeoutError:
                 pass
             self.despierta.clear()
@@ -185,7 +193,8 @@ class Sala:
             if m and m != self.estado.get('modo'):
                 self.estado['modo'] = m
                 self._decir({'type': 'ops', 'ops': [{'op': 'estado', 'estado': {'modo': m}}]})
-        self._sin_caja = self._sin_caja + 1 if caja.caja(self.pantalla) is None and not caja.cortada(self.pantalla) else 0
+        en_caja = caja.caja(self.pantalla) is not None or bandeja.en_su_prompt(self.pantalla) or caja.cortada(self.pantalla)
+        self._sin_caja = 0 if en_caja else self._sin_caja + 1
         cmd = (await asyncio.to_thread(liveness.panes_ahora) or {}).get(self.tid)
         self.caida = bool(cmd) and liveness.resolver(None, self.cli, cmd, True) == 'caido'
 
@@ -222,10 +231,11 @@ class Sala:
             p = bandeja.pantalla_bloqueante(self.pantalla)
             if p:
                 self._sin_caja = 0
+                # Claude Code tells which step hasn't started; Codex doesn't, so only when there is just one.
+                corren = [i for i, it in items.items() if it.get('estado') == 'corriendo' and not it.get('empezo')]
                 nuevo = {'id': caja.firma(p), 'via': 'teclas', 'clase': 'panel' if p.get('tipo') == 'panel' else 'menu', 'titulo': p.get('pregunta') or '',
                          'detalle': p.get('contexto') or '', 'opciones': p.get('opciones') or [], 'mas': 0,
-                         'paso_id': next((i for i, it in items.items() if it.get('estado') == 'corriendo'
-                                          and it.get('empezo') is False), None)}
+                         'paso_id': corren[0] if corren and (self.cli == 'claude' or len(corren) == 1) else None}
             elif self.cli in envio.CON_CAJA and self._sin_caja > 1 and self.pantalla.strip():
                 # A full-screen list, a viewer…: nothing can be sent until it is closed.
                 nuevo = {'id': envio.OTRA_PANTALLA, 'via': 'teclas', 'clase': 'panel', 'titulo': '', 'detalle': '',
@@ -319,5 +329,7 @@ def de(terminal_id: int):
 
 async def cerrar_todo() -> None:
     for s in list(_salas.values()):
+        pendientes.soltar(s.tid)
         for c in list(s.clientes):
             await s.salir(c)
+        await s._parar()

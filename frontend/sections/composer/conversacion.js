@@ -210,7 +210,7 @@
             resp[q.clave] = q.varias ? [...valor, ...(texto ? [texto] : [])] : (texto || valor);
             if (qi < qs.length - 1) { qi++; _preguntar(); return; }
             cuerpo = { decision: 'permitir', respuestas: resp };
-          } else if (q.clave === 'teclas') cuerpo = texto ? { texto } : { tecla: valor };
+          } else if (q.clave === 'teclas') cuerpo = { tecla: valor, ...(texto && { texto }) };
           else if (valor === 'negar') cuerpo = { decision: 'negar', mensaje: texto || '' };
           else cuerpo = q.clave === 'plan' ? { decision: 'permitir', modo: valor } : { decision: valor };
           await _contestar(esta, cuerpo);
