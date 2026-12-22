@@ -1736,10 +1736,10 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Crear una clave en Groq": "Create a key at Groq",
   "Pegala acá": "Paste it here",
   // Shortcuts
-  "Las que podés cambiar": "The ones you can change",
+  "Los que podés cambiar": "The ones you can change",
   "Mantenela apretada mientras hablás. Dos toques la dejan fija y Esc cancela.": "Hold it while you speak. Two taps keep it on, Esc cancels.",
   "Se prende en Avisos y voz.": "Turn it on in Alerts and voice.",
-  "Las demás": "The rest",
+  "Los demás": "The rest",
   "Copiar lo seleccionado en la terminal": "Copy the terminal's selection",
   // Accounts
   "Tus cuentas": "Your accounts",

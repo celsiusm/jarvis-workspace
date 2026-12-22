@@ -267,10 +267,10 @@
     const pintar = () => {
       // ⌘ on a Mac; the ones to copy and paste are Ctrl there too (terminal.js)
       const lista = window.JarvisTeclas.lista().map((a) => ({ ...a, kbd: window.ui.kbd(a.kbd) })), fijas = lista.filter((a) => !a.control).concat(_COPIAR);
-      h.innerHTML = grupo('Las que podés cambiar', lista.filter((a) => a.control).map((a) => fila(a.que, '', propia(a.control, a.kbd))).join('') +
+      h.innerHTML = grupo('Los que podés cambiar', lista.filter((a) => a.control).map((a) => fila(a.que, '', propia(a.control, a.kbd))).join('') +
           fila('Dictar', _ls.get(K_TECLA) === '1' ? 'Mantenela apretada mientras hablás. Dos toques la dejan fija y Esc cancela.' : 'Se prende en Avisos y voz.',
             propia('mic-ptt', window.JarvisControls.label('mic-ptt')))) +
-        grupo('Las demás', fijas.map((a) => fila(a.que, '', _teclas(a.kbd))).join(''), { denso: true });
+        grupo('Los demás', fijas.map((a) => fila(a.que, '', _teclas(a.kbd))).join(''), { denso: true });
       h.querySelectorAll('.set-keybind').forEach((b) => b.addEventListener('click', () => window.JarvisControls?.capturar?.(b.dataset.id)));
       h.querySelectorAll('.set-keybind-reset').forEach((b) => b.addEventListener('click', () => { window.JarvisControls?.reset?.(b.dataset.id); pintar(); }));
     };
