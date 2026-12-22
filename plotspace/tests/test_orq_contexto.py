@@ -78,6 +78,15 @@ def test_repartir_colas_prioriza_a_quien_espera_respuesta():
     assert len(infos[1]['cola']) < 6
 
 
+def test_guia_proyecto_sigue_el_import_de_agents_md(tmp_path):
+    (tmp_path / 'CLAUDE.md').write_text('@AGENTS.md\n', encoding='utf-8')
+    (tmp_path / 'AGENTS.md').write_text('# Tienda\n\nVende café.\n\n## Tests\nnpm test\n', encoding='utf-8')
+    g = oc.guia_proyecto(str(tmp_path))
+    assert g.startswith('(AGENTS.md') and 'Vende café' in g
+    (tmp_path / 'CLAUDE.md').write_text('# Propia\n\nReglas mías.\n', encoding='utf-8')
+    assert oc.guia_proyecto(str(tmp_path)).startswith('(CLAUDE.md')
+
+
 def test_guia_desde_markdown_da_intro_e_indice():
     md = '# Proyecto\n\nApp de notas en Flask.\n\n## Comandos\nx\n## Reglas\ny\n'
     g = oc.guia_desde_markdown(md)
