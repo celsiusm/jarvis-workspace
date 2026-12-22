@@ -5,7 +5,6 @@ editor deslizable).
 import asyncio
 import io
 import os
-import shutil
 import subprocess
 import threading
 import zipfile
@@ -242,8 +241,10 @@ def _construir_arbol(base: str, rel_path: str = '') -> list:
         except (PermissionError, OSError):
             continue
 
-    dirs.sort(key=lambda x: x['name'].lower())
-    files.sort(key=lambda x: x['name'].lower())
+    # The tools' own (.github, .jarvis, .prettierrc) after the project's.
+    orden = lambda x: (x['name'].startswith('.'), x['name'].lower())
+    dirs.sort(key=orden)
+    files.sort(key=orden)
     return dirs + files
 
 
@@ -354,13 +355,30 @@ async def obtener_arbol(project_id: int):
     }
 
 
+def _en_disco(base: str, rel: str):
+    """[mtime, size] as /files/read gives them, or None: the editor's cheap question
+    «did it change?» before reading the file again."""
+    try:
+        full = _safe_join(base, rel)
+        _guard_servible(full)
+        st = os.stat(full)
+    except (HTTPException, OSError):
+        return None
+    return [st.st_mtime, st.st_size]
+
+
 @router.get("/{project_id}/files/git-status")
-async def git_status(project_id: int):
-    """Estado git por archivo, para pintar el árbol. {git, branch, files:{path:code}}.
-    Si no es repo → {git:false} con HTTP 200. Subprocess corre en executor."""
+async def git_status(project_id: int, abierto: List[str] = Query([])):
+    """Git state per file, for the tree: {git, branch, files: {path: code}}. With
+    `abierto` (the files open in the editor), `disco`: {path: [mtime, size] | null}."""
     base = _get_project_path(project_id)
-    loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, _git_status_map, base)
+
+    def leer():
+        d = _git_status_map(base)
+        if abierto:
+            d['disco'] = {p: _en_disco(base, p) for p in abierto[:40]}
+        return d
+    return await asyncio.to_thread(leer)
 
 
 def _motivo(razon: str) -> str:
@@ -848,7 +866,7 @@ async def extraer_zip(project_id: int, datos: ExtractZipRequest):
     return {'ok': True, **resultado}
 
 
-# ─── Mkdir / Rename / Delete-dir (árbol CRUD) ───────────────────────────────
+# ─── New folder (move, delete, search: routers/archivos.py) ──────────────────
 
 class MkdirRequest(BaseModel):
     path: str
@@ -877,93 +895,3 @@ async def crear_directorio(project_id: int, datos: MkdirRequest):
 
     _marcar_creado(project_id, rel)   # creada desde la UI → borrable en el editor aun en Jarvis
     return {'ok': True, 'path': rel}
-
-
-def _arbol_tiene_sensibles(root: str) -> bool:
-    """Camina el árbol y devuelve True si encuentra un archivo/carpeta sensible
-    (protege secretos anidados antes de un borrado recursivo). Chequea por
-    realpath (_es_servible), no solo por basename: cubre data/ y plotspace/.env."""
-    for dirpath, dirnames, filenames in os.walk(root):
-        for name in filenames:
-            if not _es_servible(os.path.join(dirpath, name)):
-                return True
-        for name in dirnames:
-            if not _es_servible(os.path.join(dirpath, name)):
-                return True
-    return False
-
-
-@router.delete("/{project_id}/files/dir")
-async def borrar_directorio(project_id: int, path: str = Query("")):
-    """Borra una carpeta de forma recursiva y SEGURA:
-    rechaza la raíz, rechaza IGNORE_DIRS y aborta si hay secretos anidados."""
-    base = _get_project_path(project_id)
-    rel = (path or '').strip()
-
-    # Rechazar raíz (vacío, ".", "/")
-    if not rel or rel in ('.', '/', './'):
-        raise HTTPException(status_code=400, detail="No se puede borrar la raíz del proyecto")
-
-    full = _safe_join(base, rel)
-
-    # Defensa extra: el resultado no puede ser la propia base
-    if os.path.normpath(full) == os.path.normpath(base):
-        raise HTTPException(status_code=400, detail="No se puede borrar la raíz del proyecto")
-
-    # Blindaje anti auto-destrucción: en el árbol del propio Jarvis SOLO se borra lo
-    # que se creó desde el creador del editor; el resto (archivos reales) queda intocable.
-    from plotspace.routers.projects import _es_ruta_protegida
-    if _es_ruta_protegida(full) and not _fue_creado_ui(project_id, rel):
-        raise HTTPException(status_code=403, detail="Protegido: solo se pueden borrar archivos creados desde el editor")
-
-    nombre = os.path.basename(full)
-    if nombre in IGNORE_DIRS:
-        raise HTTPException(status_code=403, detail="No se puede borrar esta carpeta")
-    _guard_servible(full)   # nombre + realpath (no borrar data/ ni plotspace/.env)
-
-    if not os.path.exists(full):
-        raise HTTPException(status_code=404, detail="Carpeta no encontrada")
-    if not os.path.isdir(full):
-        raise HTTPException(status_code=400, detail="No es una carpeta. Usá el borrado de archivo.")
-
-    if _arbol_tiene_sensibles(full):
-        raise HTTPException(status_code=403, detail="La carpeta contiene archivos protegidos; borralos manualmente")
-
-    try:
-        # En un thread: rmtree de node_modules/ puede tardar 10-60s y clavaba
-        # el event loop entero (todas las terminales + pollers congelados).
-        await asyncio.to_thread(shutil.rmtree, full)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error borrando carpeta: {e}")
-
-    return {'ok': True, 'path': rel}
-
-
-# ─── Delete file ─────────────────────────────────────────────────────────────
-
-@router.delete("/{project_id}/files")
-async def borrar_archivo(project_id: int, path: str = Query(...)):
-    """Borra un archivo del proyecto. NO borra carpetas."""
-    base = _get_project_path(project_id)
-    full = _safe_join(base, path)
-    _guard_servible(full)   # nombre + realpath (no borrar secretos de data/ ni .env)
-
-    # Blindaje anti auto-destrucción: en Jarvis SOLO se borra lo creado desde el editor.
-    from plotspace.routers.projects import _es_ruta_protegida
-    if _es_ruta_protegida(full) and not _fue_creado_ui(project_id, path):
-        raise HTTPException(status_code=403, detail="Protegido: solo se pueden borrar archivos creados desde el editor")
-
-    if not os.path.exists(full):
-        raise HTTPException(status_code=404, detail="Archivo no encontrado")
-
-    if os.path.isdir(full):
-        raise HTTPException(status_code=400, detail="Es una carpeta, no un archivo. Usá el shell.")
-
-    try:
-        os.remove(full)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error borrando: {e}")
-    _olvidar_creado(project_id, path)
-
-    return {'ok': True, 'path': path}
-
