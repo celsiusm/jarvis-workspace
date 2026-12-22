@@ -16,6 +16,7 @@
      .cnv-pie                     where the entry box goes
        .cnv-ir                    «go to the end» */
 .cnv { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; background: var(--content); }
+html[data-kbd] :is(.cnv, .cnv-salida):focus-visible { box-shadow: var(--focus-ring); }
 .cnv-col { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: 768px; min-height: 100%; margin: 0 auto; padding: var(--sp-6) var(--sp-4) var(--sp-5); }
 .cnv-turno { display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--sp-8); content-visibility: auto; contain-intrinsic-size: auto 240px; }
 .cnv-turno:last-of-type { padding-bottom: var(--sp-3); content-visibility: visible; }
