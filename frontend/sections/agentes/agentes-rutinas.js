@@ -57,9 +57,9 @@
   // ── Panel ───────────────────────────────────────────────────────
   function _fila(r) {
     const pista = P.pistaRutina(r, Date.now(), t);
-    const ult = R.ultima(r, Date.now(), t);
+    const ult = R.ultima(r, Date.now(), t), abajo = R.sinRepetir(r.nombre, pista.texto);
     return `<div class="agd-rut${r.activa ? '' : ' off'}">${ic(_icono(r.disparador))}
-      <button class="agd-rut-b" type="button" data-a="rut-editar" data-rid="${esc(r.id)}" data-i18n-skip><b>${esc(r.nombre)}</b><span class="${pista.nivel}">${esc(pista.texto)}</span>${ult ? `<span class="${ult.nivel}">${esc(ult.texto)}</span>` : ''}</button>
+      <button class="agd-rut-b" type="button" data-a="rut-editar" data-rid="${esc(r.id)}" data-i18n-skip><b>${esc(r.nombre)}</b>${abajo ? `<span class="${pista.nivel}">${esc(abajo)}</span>` : ''}${ult ? `<span class="${ult.nivel}">${esc(ult.texto)}</span>` : ''}</button>
       <button class="btn-icon btn-icon--sm agd-mas" type="button" data-a="rut-menu" data-rid="${esc(r.id)}" aria-haspopup="menu" aria-label="${esc(t('Más opciones'))}" data-tip="${esc(t('Más opciones'))}">${ic('dots-h')}</button>
       <input type="checkbox" class="switch" role="switch" data-a="rut-sw" data-rid="${esc(r.id)}" ${r.activa ? 'checked' : ''} aria-label="${esc(r.nombre)}" data-i18n-skip></div>`;
   }
@@ -396,7 +396,7 @@
           <label class="field"><span class="field__label">${esc(t('Cifrado'))}</span><select class="input" data-campo="seguridad" data-i18n-skip><option value="tls">TLS</option><option value="starttls"${f.seguridad === 'starttls' ? ' selected' : ''}>STARTTLS</option></select></label></div>
           ${campo('Usuario (si no es la dirección)', 'usuario', 'text', 'autocomplete="off"')}` : ''}`}
         ${D.privacidad ? `<p class="agr-nota" data-i18n-skip>${esc(D.privacidad[lang()] || D.privacidad.es || '')}</p>` : ''}
-        <p class="${prueba && !prueba.ok ? 'field__error' : 'agr-nota'} agr-err" role="status" data-i18n-skip${prueba ? '' : ' hidden'}>${prueba ? esc(prueba.ok ? fill(t('Conectado: {n} mensajes en {x}.'), { n: prueba.mensajes, x: prueba.carpeta || 'INBOX' }) : prueba.detalle || t('No se pudo conectar.')) : ''}</p>`;
+        <p class="${prueba && !prueba.ok ? 'field__error' : 'agr-nota'} agr-err" role="status" data-i18n-skip${prueba ? '' : ' hidden'}>${prueba ? esc(prueba.ok ? prueba.mensajes === 1 ? t('Anda: hay 1 correo en la bandeja.') : fill(t('Anda: hay {n} correos en la bandeja.'), { n: prueba.mensajes }) : prueba.detalle || t('No se pudo conectar.')) : ''}</p>`;
     };
     const cuerpo = () => {
       const p = prov(), b = { proveedor: f.proveedor, direccion: f.direccion.trim(), nombre: con?.nombre || p.nombre || '' };

@@ -197,6 +197,13 @@
     return t('Automatización');
   }
 
+  /** What a row says under its name, without saying the name again («Cambios en x» ·
+   *  «Cambios en x» → nothing; «Correos nuevos» · «Correos nuevos en ana@…» → «en ana@…»). */
+  function sinRepetir(nombre, texto) {
+    const n = String(nombre || ''), x = String(texto || '');
+    return x === n ? '' : n && x.startsWith(`${n} `) ? x.slice(n.length + 1) : x;
+  }
+
   // The last run when it didn't go well: {texto, nivel, mensaje}. A good one says nothing.
   function ultima(r, ahora, t) {
     t = t || ident;
@@ -236,7 +243,7 @@
     return xs.filter((p) => p.soportado !== false).concat(xs.filter((p) => p.soportado === false));
   }
 
-  const api = { MIN_MINUTOS, DIAS, cronDe, presetDe, direcciones, formDe, familia, elegirFamilia, urlCompleta, cuerpo, nombreSugerido,
+  const api = { MIN_MINUTOS, DIAS, cronDe, presetDe, direcciones, formDe, familia, elegirFamilia, urlCompleta, cuerpo, nombreSugerido, sinRepetir,
     ultima, lineaHallazgo, duracion, fechaManana, ordenarProveedores };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesRutinasPure = api;

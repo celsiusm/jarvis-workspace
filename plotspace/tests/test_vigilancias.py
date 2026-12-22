@@ -334,6 +334,7 @@ def test_avisar_sin_modelo_sin_inundar_y_sin_marcar_leido(entorno):
         c = _conexion()
         r, _ = R.crear(a['id'], {'nombre': 'Correo', 'disparador': 'correo', 'config': {'conexion_id': c['id']}})
         assert r['accion'] == 'avisar' and R.dto(r)['cuando'] == 'Correos nuevos en ana@gmail.com'
+        assert V.cuando({**r, 'config': {**r['config'], 'solo_de': ['@cliente.com']}}) == 'Correos de @cliente.com en ana@gmail.com'
         await V.tick()
         assert A.mensajes(a['id']) == []                    # primera revisión: la base
         assert CO.obtener_conexion(c['id'])['cursor'] == {'uidvalidity': '1000', 'ultimo_uid': 1}

@@ -167,6 +167,9 @@ def cuando(r: dict, idioma: str = 'es') -> str:
     if r['disparador'] == 'correo':
         con = CO.obtener_conexion(cfg.get('conexion_id')) or {}
         d = con.get('direccion') or '?'
+        de = ', '.join(cfg.get('solo_de') or [])[:60]
+        if de:
+            return f'Correos de {de} en {d}' if es else f'Mail from {de} in {d}'
         return f'Correos nuevos en {d}' if es else f'New mail in {d}'
     url = cfg.get('url') or ''
     p = urlsplit(url) if url else None

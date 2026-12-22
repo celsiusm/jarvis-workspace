@@ -92,6 +92,9 @@ test('sin nombre, se llama como lo que hace; y cómo le fue la última vez', () 
   assert.strictEqual(R.nombreSugerido({ disparador: 'horario', prompt: 'Revisá mis pendientes. Después avisame.' }), 'Revisá mis pendientes');
   assert.strictEqual(R.nombreSugerido({ disparador: 'pagina', accion: 'avisar', url: 'https://www.tienda.example.com/p' }), 'Cambios en tienda.example.com');
   assert.strictEqual(R.nombreSugerido({ disparador: 'correo', accion: 'avisar' }), 'Correos nuevos');
+  assert.strictEqual(R.sinRepetir('Cambios en x.com', 'Cambios en x.com'), '');
+  assert.strictEqual(R.sinRepetir('Correos nuevos', 'Correos nuevos en ana@x.com'), 'en ana@x.com');
+  assert.strictEqual(R.sinRepetir('Resumen', 'Días hábiles a las 8:30'), 'Días hábiles a las 8:30');
   const largo = R.nombreSugerido({ disparador: 'horario', prompt: 'Armá un resumen larguísimo de todo lo que pasó ayer en la tienda' });
   assert.ok(largo.length <= 48 && largo.endsWith('…') && !largo.includes('pasó…a'));
   const ya = Date.parse('2026-12-03T12:00:00Z');
