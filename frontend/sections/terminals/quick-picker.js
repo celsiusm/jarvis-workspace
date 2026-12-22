@@ -145,7 +145,7 @@
           opciones: [{ valor: 'terminal', texto: 'Terminal' }, { valor: 'chat', texto: 'Chat' }],
           elegir(v) { _escribir(LS_VISTA, v); global.dispatchEvent(new CustomEvent('jw-vista-nueva', { detail: { vista: v } })); } },
       ]);
-      c.nota(falta ? t('{x} no está instalado en esta computadora. Lo que escribiste queda acá.').replace('{x}', nombre) : '');
+      c.nota(falta ? t('{x} no está instalado en esta computadora. Lo que escribas queda acá.').replace('{x}', nombre) : '');
     }
     const _alCambiar = () => _pintar();
     for (const ev of ['clis-estado', 'jw-vista-nueva', 'jarvis:lang']) global.addEventListener(ev, _alCambiar);
@@ -193,8 +193,11 @@
     const cuerpo = document.createElement('div');
     cuerpo.className = 'nt';
     let c = null;
+    // With an agent on screen nothing else says which project it goes to.
+    const donde = global.JarvisShell?.modo?.() === 'agente' && global.JarvisProyecto?.()?.nombre;
+    const titulo = donde ? t('Nueva terminal en {p}').replace('{p}', () => donde) : t('Nueva terminal');
     global.ui.dialogo({
-      titulo: t('Nueva terminal'), cuerpo, ancho: 'md', clase: 'nt-dlg',
+      titulo, cuerpo, ancho: 'md', clase: 'nt-dlg',
       alMontar(terminar) {
         _abierto = terminar;
         c = caja(cuerpo, { tarea, placeholder: 'Qué tiene que hacer. Podés dejarlo vacío', zona: cuerpo.closest('.dialog'), alAbrir: () => terminar(true) });

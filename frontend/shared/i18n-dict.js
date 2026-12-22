@@ -1045,6 +1045,8 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Elegí al menos un archivo.": "Choose at least one file.",
   "Primero subilo a GitHub.": "Push it to GitHub first.",
+  "1 archivo queda guardado en esta computadora.": "1 file is saved on this computer.",
+  "{n} archivos quedan guardados en esta computadora.": "{n} files are saved on this computer.",
   "1 archivo queda guardado en {rama}, en esta computadora. No se publica nada.": "1 file is saved on {rama}, on this computer. Nothing is published.",
   "{n} archivos quedan guardados en {rama}, en esta computadora. No se publica nada.": "{n} files are saved on {rama}, on this computer. Nothing is published.",
   "Se crea el repositorio privado {repo} en tu GitHub y se sube todo el proyecto. Solo lo ves vos.": "The private repository {repo} is created on your GitHub and the whole project is uploaded. Only you can see it.",
@@ -1700,7 +1702,8 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "sin IA": "no AI",
   "Terminal sola": "Plain terminal",
   "Un comando, si querés. Queda escrito, sin ejecutarse": "A command, if you want. It is typed, not run",
-  "{x} no está instalado en esta computadora. Lo que escribiste queda acá.": "{x} isn't installed on this computer. What you wrote stays here.",
+  "Nueva terminal en {p}": "New terminal in {p}",
+  "{x} no está instalado en esta computadora. Lo que escribas queda acá.": "{x} isn't installed on this computer. What you write stays here.",
   "Seguir una conversación": "Pick up a conversation",
   "Seguir una conversación anterior": "Pick up an earlier conversation",
   "Ver más": "See more",

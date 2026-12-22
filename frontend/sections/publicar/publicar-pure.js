@@ -126,7 +126,9 @@
     const n = c.elegidos, s = e.subir || 0;
     const di = (t, v) => out.push({ t, v: v || {} });
     if (c.destino === 'commit') {
-      di(_n(n, '1 archivo queda guardado en {rama}, en esta computadora. No se publica nada.',
+      // Without GitHub there is nowhere else it could go, and a branch means nothing.
+      if (!e.remoto) di(_n(n, '1 archivo queda guardado en esta computadora.', '{n} archivos quedan guardados en esta computadora.'), { n });
+      else di(_n(n, '1 archivo queda guardado en {rama}, en esta computadora. No se publica nada.',
         '{n} archivos quedan guardados en {rama}, en esta computadora. No se publica nada.'), { n, rama });
       return out;
     }

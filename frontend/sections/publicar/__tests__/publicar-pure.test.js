@@ -78,6 +78,7 @@ assert.strictEqual(di({ destino: 'pr', ramaNueva: 'agrega-carrito', e: { subir: 
   'Se crea la rama agrega-carrito, se sube y se abre un pull request contra main. Tus archivos quedan como están. También lleva 2 versiones guardadas en main que no habías subido.');
 assert.ok(/^Se crea una rama nueva, se sube/.test(di({ destino: 'pr', ramaNueva: '' })), 'no message yet: no made-up branch name');
 assert.ok(/No se publica nada/.test(di({ destino: 'commit' })));
+assert.strictEqual(di({ destino: 'commit', e: { remoto: null } }), '1 archivo queda guardado en esta computadora.', 'without GitHub, no branches and nothing about publishing');
 assert.ok(/público: lo puede ver cualquiera/.test(di({ destino: 'subir', publico: true })));
 assert.ok(/repositorio privado tienda/.test(di({ destino: 'subir', e: { remoto: null }, repo: 'tienda', privado: true })));
 assert.ok(/PR 12 \(rama carrito\)/.test(di({ destino: 'pr', sumar: { rama: 'carrito', numero: 12 } })));
