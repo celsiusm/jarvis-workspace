@@ -27,7 +27,7 @@ import os
 import re
 import time
 
-from plotspace.core.database import get_db
+from plotspace.core.database import get_db, sin_servicios
 from plotspace.core.datadir import ruta_data
 from plotspace.core.events import broadcaster
 from plotspace.core import logs as _logs
@@ -805,7 +805,7 @@ def _rows_activas():
         cursor.execute(
             'SELECT id AS tid, nombre AS tnombre, project_id AS pid, '
             'tipo_ia AS tipo_ia, fecha_creacion AS creada '
-            'FROM terminals WHERE activa = 1'
+            'FROM terminals WHERE activa = 1 AND ' + sin_servicios()   # un dev server no es un agente
         )
         return [dict(r) for r in cursor.fetchall()]
     finally:

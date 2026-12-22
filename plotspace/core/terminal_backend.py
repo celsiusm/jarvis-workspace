@@ -115,9 +115,10 @@ class TerminalBackend(ABC):
 
     @abstractmethod
     def capturar(self, terminal_id: int, lineas: Optional[int] = None,
-                 con_escapes: bool = False) -> Optional[str]:
+                 con_escapes: bool = False, unir: bool = False) -> Optional[str]:
         """Texto visible del pane. `lineas` = cuántas de scrollback hacia
-        atrás; None = solo la pantalla. None de retorno = no se pudo."""
+        atrás; None = solo la pantalla. `unir` = líneas enteras, como en
+        `capturar_async`. None de retorno = no se pudo."""
 
     def capturar_varios(self, terminal_ids, lineas: Optional[int] = None,
                         unir: bool = False) -> Dict[int, Optional[str]]:
@@ -363,10 +364,12 @@ class TmuxBackend(TerminalBackend):
 
     # ── lectura ──────────────────────────────────────────────────────────
     def capturar(self, terminal_id: int, lineas: Optional[int] = None,
-                 con_escapes: bool = False) -> Optional[str]:
+                 con_escapes: bool = False, unir: bool = False) -> Optional[str]:
         argv = ['tmux', 'capture-pane', '-t', self._pane_exacto(terminal_id), '-p']
         if con_escapes:
             argv.append('-e')          # conserva los colores del pane
+        if unir:
+            argv.append('-J')
         if lineas == TODO_EL_SCROLLBACK:
             argv += ['-S', '-']        # el buffer entero
         elif lineas:

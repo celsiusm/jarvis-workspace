@@ -36,7 +36,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from plotspace.core.database import get_db
+from plotspace.core.database import get_db, sin_servicios
 from plotspace.core.events import broadcaster
 from plotspace.core.idioma_ui import L
 
@@ -486,7 +486,7 @@ def _rows_de(project_id: int = None) -> list:
         sql = ('SELECT t.id AS tid, t.nombre AS tnombre, t.tipo_ia AS tipo_ia, '
                't.project_id AS pid, p.ruta AS ruta '
                'FROM terminals t JOIN projects p ON p.id = t.project_id '
-               'WHERE t.activa = 1')
+               'WHERE t.activa = 1 AND ' + sin_servicios('t'))
         if project_id is None:
             cursor.execute(sql)
         else:

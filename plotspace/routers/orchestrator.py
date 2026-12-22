@@ -274,7 +274,9 @@ async def _procesar_respuesta_orquestador(raw_text, usage, project, req, termina
         atype = action.get("type", "none")
 
         if atype == "spawn_terminal":
-            count_actual = len(terminals_activas) + len(created_terminals)
+            # (las que corren en segundo plano no ocupan un lugar del mosaico)
+            count_actual = (sum(1 for t in terminals_activas if not t.get('segundo_plano'))
+                            + len(created_terminals))
             tarea = action.get("tarea")
             nuevas = await _spawn_terminales(
                 project_id   = req.project_id,
@@ -856,125 +858,6 @@ async def chat_orquestador_stream(req: ChatRequest):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
-
-# ELIMINADO (2026-09-12): _es_embebible + GET /preview/probe. El Browser ahora
-# es server-side (core/remote_browser.py) y ya no decide nada por XFO/CSP.
-
-@router.get("/preview/{project_id}/servers")
-async def listar_servers_preview(project_id: int):
-    """Lo activo del proyecto para el menú de la barra: SOLO los localhost vivos
-    (cada dev server de agente detectado, con su puerto y qué terminal lo
-    levantó). NO lista terminales/shells de agentes
-    — el menú es exclusivamente de localhost detectados en los previews; las
-    terminales que están trabajando NO cuentan acá (pedido del usuario
-    2026-06-20)."""
-    from urllib.parse import urlparse
-    from plotspace.core.dev_detect import servers_detectados
-
-    servers = []
-    for s in servers_detectados(project_id):
-        servers.append({'url': s['url'], 'port': urlparse(s['url']).port,
-                        'terminal_id': s.get('terminal_id'),
-                        'terminal_nombre': s.get('terminal_nombre'),
-                        'tipo': s.get('tipo') or 'server'})
-
-    return {'servers': servers}
-
-
-@router.get("/preview/{project_id}/terminal/{terminal_id}/localhost")
-async def localhost_de_terminal(project_id: int, terminal_id: int):
-    """El localhost más reciente que levantó ESA terminal (server o demo) —
-    lo usa el salto del Web Preview al maximizar/seleccionar la card del
-    agente. Mira el snapshot vivo y, si no está (reinicio del server = estado
-    en memoria perdido, o la URL scrolleó fuera de la ventana del poller),
-    escanea el scrollback completo del pane con chequeo de liveness.
-    {'url': None} si la terminal no tiene ningún localhost vivo."""
-    from plotspace.core.dev_detect import buscar_url_de_terminal
-    s = await buscar_url_de_terminal(project_id, terminal_id)
-    return s or {'url': None}
-
-
-def _puerto_de_url(url: str) -> Optional[int]:
-    """Puerto de la url; malformado (p.ej. :99999) → 400 en vez de un 500."""
-    from urllib.parse import urlparse
-    try:
-        return urlparse(url).port
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"URL con puerto inválido: {url}")
-
-
-def _puertos_del_proyecto(project_id: int) -> set:
-    """Puertos que el ✕ puede matar para ESTE proyecto: los dev servers
-    detectados (no los demos, que no tienen proceso)."""
-    from urllib.parse import urlparse
-    from plotspace.core.dev_detect import servers_detectados
-    urls = [s['url'] for s in servers_detectados(project_id) if s.get('tipo') != 'demo']
-    puertos = set()
-    for u in urls:
-        try:
-            p = urlparse(u).port
-        except ValueError:
-            continue
-        if p:
-            puertos.add(p)
-    return puertos
-
-
-class StopPreviewBody(BaseModel):
-    url: Optional[str] = None
-
-
-@router.post("/preview/{project_id}/stop")
-async def detener_preview(project_id: int, body: Optional[StopPreviewBody] = None):
-    """Cierra un server de localhost de ese puerto (mata el proceso) y lo saca
-    del pill/menú. Con `url` en el body cierra ESE server puntual (el ✕ de cada
-    fila del menú de localhost); sin body cierra el más reciente (el ✕ del pill).
-    Un dev server detectado se mata por el puerto. NUNCA toca el 3000 (Jarvis) —
-    guard en matar_puerto.
-    Un DEMO del propio Jarvis (:3000/static/<dir>/…) no tiene proceso: acá solo
-    se OCULTA del menú (descartar) sin tocar absolutamente nada del workspace."""
-    from plotspace.core.dev_detect import descartar, es_demo_jarvis, url_detectada
-    from plotspace.core.puertos import matar_puerto
-
-    pedida = body.url if (body and body.url) else None
-    matado = None
-
-    objetivo = pedida or url_detectada(project_id)
-    if objetivo and es_demo_jarvis(objetivo):
-        descartar(project_id, objetivo)
-        return {'ok': True, 'mensaje': f'Demo oculto ({objetivo})'}
-
-    if pedida:
-        port = _puerto_de_url(pedida)
-        if port:
-            # Anti "mata-lo-que-sea": el body es input del cliente — solo se
-            # mata un puerto que ES de este proyecto (dev server detectado).
-            # Cualquier otro puerto no se toca.
-            if port not in _puertos_del_proyecto(project_id):
-                return {'ok': False,
-                        'mensaje': f'El puerto {port} no es un server de este proyecto — no se cerró'}
-            r = matar_puerto(port)
-            if r.get('ok'):
-                matado = r
-        descartar(project_id, pedida)
-        url = pedida
-    else:
-        # El ✕ del pill: el más reciente.
-        url = url_detectada(project_id)
-        if url:
-            port = _puerto_de_url(url)
-            if port:
-                r = matar_puerto(port)
-                if r.get('ok'):
-                    matado = r
-        descartar(project_id, url)
-
-    if matado:
-        return {'ok': True, 'mensaje': f'Server cerrado ({url})', 'pids': matado['pids']}
-    if url:
-        return {'ok': True, 'mensaje': f'Preview cerrado ({url})'}
-    return {'ok': True, 'mensaje': 'No había preview activo'}
 
 
 # ─── Entrega de tareas a los agentes ─────────────────────────────────────────

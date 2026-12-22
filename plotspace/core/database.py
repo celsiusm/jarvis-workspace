@@ -25,6 +25,14 @@ def get_db():
     return conn
 
 
+def sin_servicios(alias: str = '') -> str:
+    """SQL condition that leaves out the terminals running a SERVICE (a dev
+    server in the background, core/servicios.py): they aren't agents, so the
+    watchers and rosters of agents skip them."""
+    t = f'{alias}.' if alias else ''
+    return f"NOT (COALESCE({t}segundo_plano, 0) = 1 AND COALESCE({t}comando, '') <> '')"
+
+
 def init_db():
     """Crea las tablas si no existen"""
     conn = get_db()
@@ -77,6 +85,16 @@ def init_db():
     # objetivo corto (la orden del chat recortada) y `orquestacion_ts` (ISO).
     # Los leen el contexto del orquestador y GET /api/agentes.
     for col in ('origen', 'tarea', 'orquestacion', 'orquestacion_ts'):
+        if col not in cols_t:
+            cursor.execute(f"ALTER TABLE terminals ADD COLUMN {col} TEXT")
+    # Migration: SERVICES (core/servicios.py). `segundo_plano`=1 → the terminal
+    # runs in the background (not in the grid, not one of its 12 slots);
+    # `comando` + `carpeta` (relative to the project) → the command Jarvis runs
+    # in it and can restart. Rows with activa=0 are the per-project history of
+    # commands «Otro comando…» offers again.
+    if 'segundo_plano' not in cols_t:
+        cursor.execute("ALTER TABLE terminals ADD COLUMN segundo_plano INTEGER NOT NULL DEFAULT 0")
+    for col in ('comando', 'carpeta'):
         if col not in cols_t:
             cursor.execute(f"ALTER TABLE terminals ADD COLUMN {col} TEXT")
 

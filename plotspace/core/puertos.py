@@ -1,5 +1,5 @@
-# JARVIS — Puertos: matar el server de un puerto con guardas (el ✕ del menú de
-# localhost). La REGLA de puertos para los agentes (3000 es de Jarvis, chequear
+# JARVIS — Puertos: matar el server de un puerto con guardas («Detener» de un
+# server que Jarvis no lanzó, core/servicios.py). La REGLA de puertos para los agentes (3000 es de Jarvis, chequear
 # antes de servir) va en el bloque único de core/protocolo_proyecto.py.
 
 import os
@@ -11,10 +11,8 @@ import subprocess
 PUERTO_JARVIS = 3000
 
 
-# ─── Matar el server de un puerto (lo usa el ✕ del pill de preview) ───────────
-#
-# El ✕ del pill "● preview · :PUERTO" CIERRA el server de ese puerto (pedido del
-# usuario 2026-06-18). Guard duro: NUNCA el 3000 (Jarvis) ni el propio PID.
+# ─── Matar el server de un puerto ─────────────────────────────────────────────
+# Guard duro: NUNCA el 3000 (Jarvis) ni el propio PID.
 
 def parse_pids_puerto(salida_ss: str, port) -> set:
     """PIDs que ESCUCHAN en `port`, parseados de la salida de `ss -tlnp`. Puro
@@ -38,7 +36,7 @@ def pids_en_puerto(port) -> set:
     Vía psutil (multiplataforma: el mismo código sirve en Linux, macOS y
     Windows, donde `ss` directamente no existe). `ss -tlnp` queda de respaldo
     para el caso de que psutil no esté instalado o el kernel no deje leer las
-    conexiones — no vale la pena romper el ✕ del preview por eso."""
+    conexiones — no vale la pena romper «Detener» por eso."""
     try:
         port = int(port)
     except (TypeError, ValueError):
