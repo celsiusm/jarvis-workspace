@@ -153,11 +153,8 @@ def duenos_con_libro(vivos: list, libro: list, activas: dict) -> list:
 
 
 def _duenos_para(project_id: int) -> list:
-    """Mapeo dueño→archivos del proyecto: el estado VIVO de agent_live, el libro
-    de la provenance para lo que ya venció (duenos_con_libro) y la autoría
-    durable de core/autoria para lo que el libro no sabe (el libro vive en
-    memoria: tras un reinicio, o un corte sin shutdown, queda vacío).
-    Aislado en una función para poder mockearlo en los tests (seam)."""
+    """Who owns which files: live ownership, then the ledger for what expired, then the
+    durable authorship for what the ledger lost in a restart."""
     from plotspace.core import agent_live, autoria, provenance
     rows = agent_live._rows_de(project_id)
     snap = agent_live.snapshot(project_id, rows)
@@ -171,8 +168,7 @@ def _duenos_para(project_id: int) -> list:
 
 
 def _path_relativo_seguro(base: str, rel: str):
-    """Anti-traversal: devuelve el path relativo LIMPIO si cae dentro del
-    proyecto (léxico + symlinks), o None. Reusa el patrón de projects_files._safe_join."""
+    """The clean relative path if it stays inside the project (links included), or None."""
     rel = (rel or '').replace('\\', '/').lstrip('/')
     if not rel:
         return None
@@ -185,7 +181,6 @@ def _path_relativo_seguro(base: str, rel: str):
     if real_full != real_base and not real_full.startswith(real_base + os.sep):
         return None
     return os.path.relpath(full, base_norm)
-
 
 
 # ─── The list ─────────────────────────────────────────────────────────────────
@@ -325,7 +320,7 @@ def ver_diff(project_id: int, path: str = Query(...)):
     cwd = _ruta_proyecto(project_id)
     rel = _path_relativo_seguro(cwd, path)
     if rel is None:
-        raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
+        raise HTTPException(status_code=400, detail=L('Esa ruta está fuera del proyecto', 'That path is outside the project'))
     from plotspace.routers.projects_files import _es_servible
     if not _es_servible(os.path.join(cwd, rel)) or P.nombre_secreto(rel):
         return {'path': rel, 'diff': '', 'protegido': True}
@@ -363,17 +358,16 @@ async def comentar(project_id: int, body: dict = Body(default=None)):
 # ─── Discard (with undo) ─────────────────────────────────────────────────────
 
 def _rels_seguros(cwd: str, archivos) -> list:
-    """Valida la lista de paths del body: no vacía y todos DENTRO del proyecto.
-    Un rename del porcelain llega como 'viejo -> nuevo': se expande a los dos."""
+    """The paths of the body, all inside the project. A rename ('old -> new') is both."""
     if not isinstance(archivos, list) or not archivos:
-        raise HTTPException(status_code=400, detail="Faltan archivos")
+        raise HTTPException(status_code=400, detail=L('Faltan los archivos', 'The files are missing'))
     rels = []
     for raw in archivos:
         for parte in str(raw).split(' -> '):
             rel = _path_relativo_seguro(cwd, parte)
             if rel is None:
                 raise HTTPException(status_code=400,
-                                    detail=f"Ruta fuera del proyecto: {raw}")
+                                    detail=L(f'Esa ruta está fuera del proyecto: {raw}', f'That path is outside the project: {raw}'))
             if rel not in rels:
                 rels.append(rel)
     return rels
@@ -501,18 +495,18 @@ def olvidar_descarte(project_id: int, body: dict = Body(default=None)):
     return {"ok": True}
 
 
-# ─── Editor: gutter de cambios + blame por línea ─────────────────────────────
+# ─── The editor's margin: which lines changed ─────────────────────────────────
 
 def _parse_diff_hunks(diff: str) -> list:
-    """Parsea `git diff --unified=0` y devuelve rangos del archivo NUEVO:
-    [{'start','end','type'}] con type add|mod|del. Puro y testeable."""
+    """`git diff --unified=0` → ranges of the NEW file: [{'start','end','type': add|mod|del}].
+    Pure."""
     hunks = []
     cur = None
 
     def cerrar(h):
         start = int(h['start']); count = int(h['count'])
         if count <= 0:
-            ln = max(1, start)          # borrado puro: marcar la línea donde cayó
+            ln = max(1, start)          # only removed lines: the one that took their place
             return {'start': ln, 'end': ln, 'type': 'del'}
         tipo = 'add' if (h['mas'] and not h['menos']) else 'mod'
         return {'start': start, 'end': start + count - 1, 'type': tipo}
@@ -533,16 +527,16 @@ def _parse_diff_hunks(diff: str) -> list:
 
 @router.get("/projects/{project_id}/files/git-diff")
 def git_diff_archivo(project_id: int, path: str = Query(...)):
-    """Rangos de líneas cambiadas de UN archivo vs HEAD (gutter del editor)."""
+    """Which lines of a file changed since the last version."""
     cwd = _ruta_proyecto(project_id)
     rel = _path_relativo_seguro(cwd, path)
     if rel is None:
-        raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
+        raise HTTPException(status_code=400, detail=L('Esa ruta está fuera del proyecto', 'That path is outside the project'))
     if not git_repo.es_repo(cwd):
         return {'git': False, 'hunks': []}
 
     rc_track, _ = _git(cwd, 'ls-files', '--error-unmatch', '--', rel)
-    if rc_track != 0:   # untracked: el archivo entero es nuevo
+    if rc_track != 0:   # git doesn't know it: all of it is new
         full = os.path.join(cwd, rel)
         if os.path.isfile(full):
             try:

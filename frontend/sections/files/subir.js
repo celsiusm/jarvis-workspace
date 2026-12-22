@@ -19,8 +19,8 @@
   async function _subir(pid, dir, items, zips) {
     const q = dir ? `?target_dir=${encodeURIComponent(dir)}` : '';
     const subidos = [];
-    let no = 0;
-    const sumar = (d) => { subidos.push(...(d.subidos || [])); no += (d.rechazados || []).length; };
+    const no = [];
+    const sumar = (d) => { subidos.push(...(d.subidos || [])); no.push(...(d.rechazados || [])); };
     items = items.filter((x) => x.rel && !ignorada(x.rel));
     try {
       for (let i = 0; i < items.length; i += TANDA) {
@@ -32,8 +32,11 @@
     } catch (e) { global.toast?.(e.message, 'error'); }
     const n = subidos.length;
     if (n) global.toast?.(n === 1 ? T('Se agregó 1 archivo') : T('Se agregaron {n} archivos', { n }), 'success');
-    if (no) global.toast?.(no === 1 ? T('No se pudo agregar 1 archivo') : T('No se pudieron agregar {n} archivos', { n: no }), 'warning');
-    if (!n && !no && !items.length && !zips.length) global.toast?.(T('No había archivos para agregar'), 'info');
+    if (no.length) {
+      const { archivo: a, motivo: m } = no[0];
+      global.toast?.(no.length === 1 ? T('No se agregó {a}: {m}.', { a, m }) : T('No se agregaron {n} archivos. {a}: {m}.', { n: no.length, a, m }), 'warning', 8000);
+    }
+    if (!n && !no.length && !items.length && !zips.length) global.toast?.(T('No había archivos para agregar'), 'info');
     return subidos;
   }
 

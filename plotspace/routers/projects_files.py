@@ -1,7 +1,5 @@
-"""
-Endpoints para explorar y editar archivos de un proyecto (árbol del strip y
-editor deslizable).
-"""
+"""The files of a project: the tree, reading and saving for the editor, uploads and
+zips. Moving, deleting and searching live in routers/archivos.py."""
 import asyncio
 import io
 import os
@@ -40,23 +38,22 @@ class _RutaQueInvalidaGit(APIRoute):
 
 router = APIRouter(prefix="/api/projects", tags=["files"], route_class=_RutaQueInvalidaGit)
 
-# Directorios a ignorar en el árbol de archivos
+# Never listed.
 IGNORE_DIRS = {
     '.git', '.worktrees', '__pycache__', 'node_modules',
     'venv', '.venv', '.workspace', '.idea', '.vscode',
     'dist', 'build', '.next', '.cache',
 }
 
-# Archivos a ocultar (seguridad). Incluye los secretos del PROPIO Jarvis por si
-# su repo está registrado como proyecto navegable (el caso real que filtraba el
-# token y la API key vía el editor).
+# Never shown nor served. Jarvis's own secrets too: its repository can be one of the
+# projects.
 HIDDEN_FILES = {
     '.env', '.env.local', '.env.production', '.env.development',
     'jarvis_token.txt', 'telegram.json',
     'jarvis.db', 'jarvis.db-wal', 'jarvis.db-shm',
 }
 
-# Extensión → lenguaje Monaco
+# Extension → language, for the colours of the editor.
 LANG_BY_EXT = {
     '.py':    'python',
     '.js':    'javascript',
@@ -87,21 +84,17 @@ LANG_BY_EXT = {
     '.dockerfile': 'dockerfile',
 }
 
-# Tamaño máximo para leer un archivo en el editor (1 MB)
+# What the editor opens (1 MB), and what it opens if the person insists (5 MB).
 MAX_FILE_SIZE = 1 * 1024 * 1024
-
-# Tope duro al forzar la apertura de un archivo grande (5 MB)
 HARD_MAX_FILE_SIZE = 5 * 1024 * 1024
 
-# Extensiones tratadas como imagen (preview en vez de Monaco)
+# Shown as a picture instead of text.
 IMAGE_EXTS = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico'}
 
-# ─── Límites transversales (preparación; los consumen Fases 6 y 7) ──────────────
-# Upload (carpetas + zip): tope global de bytes y de cantidad de archivos.
-MAX_UPLOAD_TOTAL     = 200 * 1024 * 1024   # 200 MB sumando todos los archivos
-MAX_UPLOAD_FILES     = 2000                # nº máximo de archivos por subida
-# Zip: ratio máximo de descompresión (anti zip-bomb).
-MAX_ZIP_RATIO        = 100                 # bytes escritos / bytes comprimidos
+# One upload, or one zip.
+MAX_UPLOAD_TOTAL     = 200 * 1024 * 1024
+MAX_UPLOAD_FILES     = 2000
+MAX_ZIP_RATIO        = 100                 # written / compressed bytes: more is a zip bomb
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -113,47 +106,40 @@ def _get_project_path(project_id: int) -> str:
         cursor.execute('SELECT ruta FROM projects WHERE id = ?', (project_id,))
         row = cursor.fetchone()
         if not row:
-            raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+            raise HTTPException(status_code=404, detail=L('Proyecto no encontrado', 'Project not found'))
         ruta = row['ruta']
     finally:
         conn.close()
 
     if not os.path.isdir(ruta):
-        raise HTTPException(status_code=404, detail="La ruta del proyecto no existe en disco")
+        raise HTTPException(status_code=404, detail=L('La carpeta del proyecto ya no está en el disco', "The project's folder is no longer on disk"))
     return ruta
 
 
 def _safe_join(base: str, rel: str) -> str:
-    """Une base + rel evitando escapes con .. (normpath) y con symlinks (realpath).
-
-    Doble capa: normpath atrapa traversal léxico (../); realpath atrapa symlinks
-    que apuntan fuera del proyecto (defensa anti zip-slip / anti-traversal, spec §4.1).
-    """
+    """base + rel, never outside of base: normpath stops `../`, realpath stops links that
+    point elsewhere."""
     rel = rel.lstrip('/').replace('\\', '/')
     full = os.path.normpath(os.path.join(base, rel))
     base_norm = os.path.normpath(base)
     if not full.startswith(base_norm + os.sep) and full != base_norm:
-        raise HTTPException(status_code=400, detail="Ruta inválida (fuera del proyecto)")
+        raise HTTPException(status_code=400, detail=L('Esa ruta está fuera del proyecto', 'That path is outside the project'))
 
-    # Anti-symlink: la ruta REAL (resuelta) debe seguir dentro de la base REAL.
     real_full = os.path.realpath(full)
     real_base = os.path.realpath(base)
     if not real_full.startswith(real_base + os.sep) and real_full != real_base:
-        raise HTTPException(status_code=400, detail="Ruta inválida (fuera del proyecto)")
+        raise HTTPException(status_code=400, detail=L('Esa ruta está fuera del proyecto', 'That path is outside the project'))
 
     return full
 
 
-# ─── Guard de secretos (read/raw/stat/search/save/delete) ────────────────────
-# El _safe_join confina al proyecto, pero si el proyecto ES el repo de Jarvis,
-# data/jarvis_token.txt y plotspace/.env quedan DENTRO del proyecto y se servirían.
-# Este guard los bloquea por nombre Y por ruta real (cubre symlinks y el caso
-# repo-como-proyecto), pase lo que pase el _safe_join.
+# ─── Secrets: never read, searched, written or deleted from here ─────────────
+# _safe_join keeps us inside the project, but when the project is Jarvis's own repo its
+# token and its .env are inside. Blocked by name AND by real path.
 _JARVIS_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..'))
 _JARVIS_DATA = os.path.join(_JARVIS_ROOT, 'data')
-_JARVIS_ENV  = os.path.join(_JARVIS_ROOT, 'plotspace', '.env')   # (antes backend/.env: alias retirado)
-# Con JARVIS_DATA_DIR los datos pueden vivir FUERA del repo: ese directorio
-# activo (token/DB) tampoco debe poder servirse desde el editor.
+_JARVIS_ENV  = os.path.join(_JARVIS_ROOT, 'plotspace', '.env')
+# With JARVIS_DATA_DIR the data lives somewhere else.
 _DATA_ACTIVO = os.path.realpath(datadir.DATA_DIR)
 
 
@@ -167,12 +153,11 @@ def _nombre_secreto(nombre: str) -> bool:
 
 
 def _es_servible(full: str) -> bool:
-    """False si el archivo es un secreto que NO debe leerse/servirse/buscarse."""
+    """False for a secret."""
     if _nombre_secreto(os.path.basename(full)):
         return False
     real = os.path.realpath(full)
-    # El nombre REAL también: un symlink `notas.txt -> ../otro/.env` pasaba el
-    # chequeo por nombre (es `notas.txt`) y servía el .env de destino.
+    # Its real name too: `notes.txt` can be a link to a .env.
     if _nombre_secreto(os.path.basename(real)):
         return False
     if real == _JARVIS_ENV or real == _JARVIS_DATA or real.startswith(_JARVIS_DATA + os.sep):
@@ -183,9 +168,8 @@ def _es_servible(full: str) -> bool:
 
 
 def _guard_servible(full: str) -> None:
-    """Aborta con 403 si la ruta no es servible (secreto protegido)."""
     if not _es_servible(full):
-        raise HTTPException(status_code=403, detail="Archivo protegido")
+        raise HTTPException(status_code=403, detail=L('Ese archivo está protegido', 'That file is protected'))
 
 
 def _detectar_lenguaje(path: str) -> str:
@@ -199,7 +183,7 @@ def _detectar_lenguaje(path: str) -> str:
 
 
 def _construir_arbol(base: str, rel_path: str = '') -> list:
-    """Construye recursivamente el árbol de archivos. Carpetas primero, después archivos, ambos alfabéticos."""
+    """The whole tree: folders first, then files, each by name."""
     abs_dir = os.path.join(base, rel_path) if rel_path else base
     if not os.path.isdir(abs_dir):
         return []
@@ -215,7 +199,7 @@ def _construir_arbol(base: str, rel_path: str = '') -> list:
             continue
 
         full_path = os.path.join(abs_dir, entry)
-        if not _es_servible(full_path):   # no listar secretos (data/, .env, token, db…)
+        if not _es_servible(full_path):
             continue
         rel       = os.path.join(rel_path, entry) if rel_path else entry
         rel       = rel.replace('\\', '/')
@@ -249,10 +233,9 @@ def _construir_arbol(base: str, rel_path: str = '') -> list:
 
 
 def _git_run(base: str, *args: str) -> subprocess.CompletedProcess:
-    """Corre git -C <base> <args> síncrono, stdout/stderr SEPARADOS, con timeout.
-    Pensado para llamarse dentro de run_in_executor (NO en el handler async)."""
+    """Blocking: call it in a thread."""
     return subprocess.run(
-        ['git', '--no-optional-locks', '-C', base, *args],   # no pisar index.lock de los agentes
+        ['git', '--no-optional-locks', '-C', base, *args],   # the agents need index.lock
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=10,
@@ -260,12 +243,10 @@ def _git_run(base: str, *args: str) -> subprocess.CompletedProcess:
 
 
 def _mapear_xy(xy: str) -> str:
-    """Traduce los dos chars de estado XY de --porcelain a un código de 1 letra.
-    X = index, Y = working tree. '??' = untracked → 'U'."""
+    """The two letters of `status --porcelain` (index, working tree) → one."""
     if xy == '??':
         return 'U'
     x, y = xy[0], xy[1]
-    # Renombre/copia tienen prioridad de letra propia
     if 'R' in (x, y):
         return 'R'
     if 'C' in (x, y):
@@ -276,7 +257,6 @@ def _mapear_xy(xy: str) -> str:
         return 'A'
     if 'M' in (x, y):
         return 'M'
-    # Cualquier otra combinación con cambios la tratamos como modificada
     return 'M'
 
 
@@ -286,7 +266,6 @@ def _git_status_map(base: str) -> dict:
     if gitutil.ubicar(base) is None:
         return {'git': False, 'branch': None, 'files': {}}
 
-    # Rama actual (puede ser HEAD desprendido → None)
     branch = None
     try:
         b = _git_run(base, 'rev-parse', '--abbrev-ref', 'HEAD')
@@ -312,9 +291,8 @@ def _git_status_map(base: str) -> dict:
 
 # ─── Endpoints ────────────────────────────────────────────────────────────────
 
-# Archivos/carpetas creados DESDE el creador del editor (franja). SOLO estos se
-# pueden BORRAR desde el editor dentro del árbol protegido de Jarvis — los archivos
-# reales de Jarvis no. En memoria (se pierde al reiniciar). project_id → set(rel).
+# What was created from this window: in Jarvis's own folder only that can be deleted from
+# here. In memory. project_id → set(rel).
 _CREADOS_UI: dict = {}
 def _marcar_creado(pid, rel):    _CREADOS_UI.setdefault(int(pid), set()).add(rel)
 def _fue_creado_ui(pid, rel):    return rel in _CREADOS_UI.get(int(pid), set())
@@ -323,19 +301,15 @@ def _olvidar_creado(pid, rel):   _CREADOS_UI.get(int(pid), set()).discard(rel)
 
 @router.get("/{project_id}/files/tree")
 async def obtener_arbol(project_id: int):
-    """Devuelve el árbol completo de archivos del proyecto."""
     ruta = _get_project_path(project_id)
-    # En un thread: el walk recursivo (miles de stat()) en el event loop congelaba
-    # todas las terminales/pollers al abrir el editor en repos grandes (auditoría perf).
+    # Thousands of stat(): on the event loop they freeze every terminal.
     children = await asyncio.to_thread(_construir_arbol, ruta)
-    from plotspace.routers.projects import _es_ruta_protegida   # lazy: evita import circular
+    from plotspace.routers.projects import _es_ruta_protegida   # they import each other
     return {
         'root':      ruta,
         'name':      os.path.basename(ruta.rstrip('/')) or ruta,
         'children':  children,
-        # True para el propio Jarvis (/home/user/jarvis): el front SOLO deja borrar
-        # lo que se creó con el creador del editor (lista `creados`); el resto queda
-        # protegido y el backend rechaza el DELETE (blindaje anti auto-destrucción).
+        # Jarvis's own folder: only what is in `creados` can be deleted from here.
         'protegido': _es_ruta_protegida(ruta),
         'creados':   sorted(_CREADOS_UI.get(int(project_id), set())),
     }
@@ -412,7 +386,7 @@ def _leer_archivo(full: str, path: str, force: bool, version: Optional[str]) -> 
                 'solo_lectura': True, 'razon': 'binario', 'motivo': _motivo('binario')}
     limite = HARD_MAX_FILE_SIZE if force else MAX_FILE_SIZE
     if size > limite:
-        raise HTTPException(status_code=413, detail=f"Archivo demasiado grande (>{limite // 1024} KB)")
+        raise HTTPException(status_code=413, detail=L(f'El archivo es demasiado grande (más de {limite // 1024} KB)', f'The file is too big (over {limite // 1024} KB)'))
     with open(full, 'rb') as f:
         datos = f.read()
     if version and version == texto_archivo.version(datos):
@@ -432,7 +406,7 @@ async def leer_archivo(project_id: int, path: str = Query(...), force: bool = Qu
     _guard_servible(full)
 
     if not os.path.isfile(full):
-        raise HTTPException(status_code=404, detail="Archivo no encontrado")
+        raise HTTPException(status_code=404, detail=L('Ese archivo ya no existe', 'That file no longer exists'))
     try:
         return await asyncio.to_thread(_leer_archivo, full, path, force, version)
     except HTTPException:
@@ -440,7 +414,7 @@ async def leer_archivo(project_id: int, path: str = Query(...), force: bool = Qu
     except Exception as e:
         # The raw message (absolute paths, errno) stays in the log.
         print(f'[files] Error leyendo {full}: {e}')
-        raise HTTPException(status_code=500, detail="No se pudo leer el archivo")
+        raise HTTPException(status_code=500, detail=L('No se pudo leer el archivo', "Couldn't read the file"))
 
 
 class FileSaveRequest(BaseModel):
@@ -523,7 +497,6 @@ async def guardar_archivo(project_id: int, datos: FileSaveRequest):
     now, as /files/read gives it."""
     base = _get_project_path(project_id)
     full = _safe_join(base, datos.path)
-    # No permitir leer NI sobrescribir secretos (token/API key/db del propio Jarvis)
     _guard_servible(full)
     try:
         r = await asyncio.to_thread(_guardar_archivo, full, datos.path, datos.content, datos.version, datos.crear)
@@ -532,21 +505,20 @@ async def guardar_archivo(project_id: int, datos: FileSaveRequest):
     except Exception as e:
         # The raw message (absolute paths, errno) stays in the log.
         print(f'[files] Error guardando {full}: {e}')
-        raise HTTPException(status_code=500, detail="No se pudo guardar el archivo")
+        raise HTTPException(status_code=500, detail=L('No se pudo guardar el archivo', "Couldn't save the file"))
     if r.pop('nuevo'):
-        _marcar_creado(project_id, datos.path)   # creado desde la UI → borrable en el editor aun en Jarvis
+        _marcar_creado(project_id, datos.path)
     return r
 
 
-# ─── Upload (file picker + drag&drop desde el escritorio) ────────────────────
+# ─── Uploads ─────────────────────────────────────────────────────────────────
 
-# Tamaño máximo por archivo subido (50 MB — "cualquier tipo de archivo":
-# fotos, PDFs, videos cortos; el tope global MAX_UPLOAD_TOTAL sigue mandando)
+# One file; MAX_UPLOAD_TOTAL still rules over all of them.
 MAX_UPLOAD_SIZE = 50 * 1024 * 1024
 
-# Anti zip-bomb: límite de bytes DESCOMPRIMIDOS escritos (no los del header)
-MAX_UNZIP_TOTAL = 200 * 1024 * 1024    # 200 MB descomprimidos por zip
-_ZIP_CHUNK = 1024 * 1024                # lectura por miembro en trozos de 1 MB
+# Bytes really written by a zip, whatever its headers say.
+MAX_UNZIP_TOTAL = 200 * 1024 * 1024
+_ZIP_CHUNK = 1024 * 1024
 
 
 @router.post("/{project_id}/files/upload")
@@ -554,11 +526,10 @@ async def subir_archivos(
     project_id: int,
     files: List[UploadFile] = File(...),
     rel_paths: List[str] = Form([]),
-    target_dir: str = Query("", description="Subcarpeta relativa (vacío = raíz del proyecto)"),
+    target_dir: str = Query("", description="Folder inside the project (empty = its root)"),
 ):
-    """Sube uno o más archivos al proyecto. Acepta multipart/form-data.
-    rel_paths[i] (si viene y es truthy) preserva la estructura relativa del archivo i;
-    si no, se usa el basename. Útil para webkitdirectory, drag&drop de carpetas y picker manual."""
+    """One or more files. `rel_paths[i]` keeps the folder file i came in (a folder that
+    was dropped); without it, its name."""
     base = _get_project_path(project_id)
     full_target = _safe_join(base, target_dir) if target_dir else base
 
@@ -566,11 +537,11 @@ async def subir_archivos(
         try:
             os.makedirs(full_target, exist_ok=True)
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"No pude crear la carpeta destino: {e}")
+            raise HTTPException(status_code=400, detail=L(f'No pude crear la carpeta: {e}', f"Couldn't create the folder: {e}"))
 
     if len(files) > MAX_UPLOAD_FILES:
         raise HTTPException(status_code=413,
-                            detail=f"Demasiados archivos (>{MAX_UPLOAD_FILES})")
+                            detail=L(f'Son demasiados archivos (más de {MAX_UPLOAD_FILES})', f'Too many files (over {MAX_UPLOAD_FILES})'))
 
     subidos = []
     rechazados = []
@@ -582,42 +553,40 @@ async def subir_archivos(
         if not rel:
             continue
 
-        # Rechazar cualquier segmento en IGNORE_DIRS (no subir .git/node_modules/venv…)
         segmentos = [s for s in rel.split('/') if s and s != '.']
         if any(s in IGNORE_DIRS for s in segmentos):
-            rechazados.append({'archivo': rel, 'motivo': 'carpeta ignorada'})
+            rechazados.append({'archivo': rel, 'motivo': L('es de las que no se suben', 'that folder is never uploaded')})
             continue
 
         nombre = segmentos[-1] if segmentos else basename
-        # Bloquear sensibles (por nombre de archivo final)
         if _nombre_secreto(nombre):
-            rechazados.append({'archivo': rel, 'motivo': 'archivo sensible'})
+            rechazados.append({'archivo': rel, 'motivo': L('puede tener claves', 'may hold keys')})
             continue
 
         try:
             contenido = await f.read()
         except Exception as e:
-            rechazados.append({'archivo': rel, 'motivo': f'no se pudo leer: {e}'})
+            rechazados.append({'archivo': rel, 'motivo': L(f'no se pudo leer: {e}', f"couldn't be read: {e}")})
             continue
 
         if len(contenido) > MAX_UPLOAD_SIZE:
             rechazados.append({'archivo': rel,
-                               'motivo': f'demasiado grande (>{MAX_UPLOAD_SIZE // 1024} KB)'})
+                               'motivo': L(f'es demasiado grande (más de {MAX_UPLOAD_SIZE // 1024} KB)', f'too big (over {MAX_UPLOAD_SIZE // 1024} KB)')})
             continue
 
         total_bytes += len(contenido)
         if total_bytes > MAX_UPLOAD_TOTAL:
             rechazados.append({'archivo': rel,
-                               'motivo': f'supera el total permitido (>{MAX_UPLOAD_TOTAL // (1024 * 1024)} MB)'})
+                               'motivo': L(f'pasa el total de {MAX_UPLOAD_TOTAL // (1024 * 1024)} MB', f'over the total of {MAX_UPLOAD_TOTAL // (1024 * 1024)} MB')})
             break
 
         try:
-            dest = _safe_join(full_target, rel)   # anti-traversal
+            dest = _safe_join(full_target, rel)
         except HTTPException:
-            rechazados.append({'archivo': rel, 'motivo': 'ruta inválida'})
+            rechazados.append({'archivo': rel, 'motivo': L('la ruta no sirve', "that path can't be used")})
             continue
-        if not _es_servible(dest):   # no escribir dentro de data/ ni sobre .env (realpath)
-            rechazados.append({'archivo': rel, 'motivo': 'destino protegido'})
+        if not _es_servible(dest):
+            rechazados.append({'archivo': rel, 'motivo': L('ese lugar está protegido', 'that place is protected')})
             continue
 
         try:
@@ -626,15 +595,15 @@ async def subir_archivos(
                 out.write(contenido)
             rel_final = os.path.relpath(dest, base).replace('\\', '/')
             subidos.append(rel_final)
-            _marcar_creado(project_id, rel_final)   # subido desde la UI → borrable en el editor (aun en Jarvis)
+            _marcar_creado(project_id, rel_final)
         except Exception as e:
-            rechazados.append({'archivo': rel, 'motivo': f'no se pudo escribir: {e}'})
+            rechazados.append({'archivo': rel, 'motivo': L(f'no se pudo escribir: {e}', f"couldn't be written: {e}")})
 
     return {'ok': True, 'subidos': subidos, 'rechazados': rechazados}
 
 
 def _nombre_carpeta_zip(filename: str) -> str:
-    """Nombre de carpeta seguro derivado del nombre del zip ('' nunca)."""
+    """The name of the folder a zip becomes; never empty."""
     stem = os.path.basename(filename or '').replace('\\', '/').split('/')[-1]
     if stem.lower().endswith('.zip'):
         stem = stem[:-4]
@@ -643,8 +612,8 @@ def _nombre_carpeta_zip(filename: str) -> str:
 
 
 def _analizar_raiz_zip(nombres: list) -> tuple:
-    """(envolver, top_unico): envolver=True si el zip NO tiene una única carpeta
-    raíz que contenga todo (archivos sueltos arriba, o varias raíces)."""
+    """(True, '') when it has loose files or several folders at the top; (False, name)
+    when a single folder holds everything."""
     tops = set()
     archivo_arriba = False
     for nombre in nombres:
@@ -664,21 +633,15 @@ def _analizar_raiz_zip(nombres: list) -> tuple:
 
 def _extraer_zip_bytes(project_id: int, base: str, full_target: str,
                        raw: bytes, nombre_zip: str) -> dict:
-    """Núcleo SÍNCRONO de extracción (correr vía to_thread: una extracción de
-    decenas de MB clavaría el event loop). Compartido por upload-zip (multipart)
-    y extract-zip (zip ya en disco).
+    """Blocking: call it in a thread.
 
-    Regla (pedido del usuario 2026-07-16): el zip SIEMPRE se convierte en una
-    carpeta FRESCA con su nombre (sufijo -2/-3 si colisiona) y el contenido va
-    adentro. Única excepción al anidado: si el zip ya trae una única carpeta
-    raíz con el MISMO nombre (zipear una carpeta), esa raíz ES la carpeta —
-    nunca <nombre>/<nombre>/.
-
-    Anti zip-slip: cada miembro pasa por _safe_join. Anti zip-bomb: cuenta bytes
-    ESCRITOS (acumulados vs MAX_UNZIP_TOTAL y ratio vs MAX_ZIP_RATIO)."""
+    A zip always becomes a NEW folder with its name (-2, -3 if it is taken), never loose
+    files. If all it has is a folder with that same name, that one is the folder:
+    never <name>/<name>/. Each member goes through _safe_join, and what counts for the
+    limits is what is really written."""
     comprimido = len(raw)
     if not zipfile.is_zipfile(io.BytesIO(raw)):
-        raise HTTPException(status_code=400, detail="El archivo no es un .zip válido")
+        raise HTTPException(status_code=400, detail=L('Ese archivo no es un .zip válido', "That file isn't a valid .zip"))
 
     subidos = []
     rechazados = []
@@ -688,73 +651,66 @@ def _extraer_zip_bytes(project_id: int, base: str, full_target: str,
             nombres = z.namelist()
             if len(nombres) > MAX_UPLOAD_FILES:
                 raise HTTPException(status_code=413,
-                                    detail=f"El zip tiene demasiados archivos (>{MAX_UPLOAD_FILES})")
+                                    detail=L(f'El zip tiene demasiados archivos (más de {MAX_UPLOAD_FILES})', f'The zip has too many files (over {MAX_UPLOAD_FILES})'))
 
             stem = _nombre_carpeta_zip(nombre_zip)
             carpeta, n = stem, 2
             while os.path.exists(os.path.join(full_target, carpeta)):
                 carpeta = f"{stem}-{n}"
                 n += 1
-            # ¿El zip ya ES una carpeta con el mismo nombre (única raíz == stem)?
-            # → esa raíz pasa a ser `carpeta` (renombrada si hubo sufijo): así
-            # nunca queda <nombre>/<nombre>/.
             envolver, top = _analizar_raiz_zip(nombres)
             raiz_es_stem = (not envolver) and top == stem
 
             for nombre in nombres:
                 rel = nombre.replace('\\', '/').strip()
                 if not rel or rel.endswith('/'):
-                    continue  # entradas de directorio
+                    continue  # the folders themselves
 
                 segmentos = [s for s in rel.split('/') if s and s != '.']
                 if '..' in segmentos:
-                    # Rechazo EXPLÍCITO: un '..' podría colapsar dentro de la
-                    # carpeta envoltorio y escaparse de ella (aunque _safe_join
-                    # igual frene cualquier escape del proyecto).
-                    rechazados.append({'archivo': rel, 'motivo': 'ruta inválida'})
+                    # _safe_join only stops it from leaving the project, not the folder.
+                    rechazados.append({'archivo': rel, 'motivo': L('la ruta no sirve', "that path can't be used")})
                     continue
                 if raiz_es_stem:
-                    segmentos = segmentos[1:]   # la raíz del zip ES la carpeta
+                    segmentos = segmentos[1:]
                 segmentos = [carpeta] + segmentos
                 if len(segmentos) < 2:
-                    continue                    # quedó solo la carpeta, sin archivo
+                    continue
                 rel = '/'.join(segmentos)
                 if any(s in IGNORE_DIRS for s in segmentos):
-                    rechazados.append({'archivo': rel, 'motivo': 'carpeta ignorada'})
+                    rechazados.append({'archivo': rel, 'motivo': L('es de las que no se suben', 'that folder is never uploaded')})
                     continue
 
                 final = segmentos[-1]
                 if _nombre_secreto(final):
-                    rechazados.append({'archivo': rel, 'motivo': 'archivo sensible'})
+                    rechazados.append({'archivo': rel, 'motivo': L('puede tener claves', 'may hold keys')})
                     continue
 
                 try:
-                    dest = _safe_join(full_target, rel)   # anti zip-slip
+                    dest = _safe_join(full_target, rel)
                 except HTTPException:
-                    rechazados.append({'archivo': rel, 'motivo': 'ruta inválida'})
+                    rechazados.append({'archivo': rel, 'motivo': L('la ruta no sirve', "that path can't be used")})
                     continue
-                if not _es_servible(dest):   # no extraer dentro de data/ ni sobre .env
-                    rechazados.append({'archivo': rel, 'motivo': 'destino protegido'})
+                if not _es_servible(dest):
+                    rechazados.append({'archivo': rel, 'motivo': L('ese lugar está protegido', 'that place is protected')})
                     continue
 
-                # Anti zip-bomb ANTES de descomprimir: el tamaño declarado en el
-                # header ya alcanza para rechazar (z.read() inflaría todo en RAM).
+                # The declared size is enough to refuse it before unpacking.
                 try:
                     info = z.getinfo(nombre)
                 except KeyError as e:
-                    rechazados.append({'archivo': rel, 'motivo': f'no se pudo leer del zip: {e}'})
+                    rechazados.append({'archivo': rel, 'motivo': L(f'no se pudo leer del zip: {e}', f"couldn't be read from the zip: {e}")})
                     continue
                 if info.file_size > MAX_UPLOAD_SIZE:
                     rechazados.append({'archivo': rel,
-                                       'motivo': f'demasiado grande (>{MAX_UPLOAD_SIZE // 1024} KB)'})
+                                       'motivo': L(f'es demasiado grande (más de {MAX_UPLOAD_SIZE // 1024} KB)', f'too big (over {MAX_UPLOAD_SIZE // 1024} KB)')})
                     continue
                 if total_escrito + info.file_size > MAX_UNZIP_TOTAL:
                     rechazados.append({'archivo': rel,
-                                       'motivo': f'el zip descomprimido supera {MAX_UNZIP_TOTAL // (1024 * 1024)} MB'})
+                                       'motivo': L(f'el zip abierto pasa los {MAX_UNZIP_TOTAL // (1024 * 1024)} MB', f'the zip unpacks to more than {MAX_UNZIP_TOTAL // (1024 * 1024)} MB')})
                     break
 
-                # Lectura en streaming con tope: aunque el header mienta, nunca
-                # se descomprime más de MAX_UPLOAD_SIZE + 1 bytes por miembro.
+                # In chunks: the header may lie, and memory has a limit.
                 try:
                     partes = []
                     leidos = 0
@@ -767,23 +723,22 @@ def _extraer_zip_bytes(project_id: int, base: str, full_target: str,
                             leidos += len(chunk)
                     data = b''.join(partes)
                 except Exception as e:
-                    rechazados.append({'archivo': rel, 'motivo': f'no se pudo leer del zip: {e}'})
+                    rechazados.append({'archivo': rel, 'motivo': L(f'no se pudo leer del zip: {e}', f"couldn't be read from the zip: {e}")})
                     continue
 
                 if len(data) > MAX_UPLOAD_SIZE:
                     rechazados.append({'archivo': rel,
-                                       'motivo': f'demasiado grande (>{MAX_UPLOAD_SIZE // 1024} KB)'})
+                                       'motivo': L(f'es demasiado grande (más de {MAX_UPLOAD_SIZE // 1024} KB)', f'too big (over {MAX_UPLOAD_SIZE // 1024} KB)')})
                     continue
 
                 total_escrito += len(data)
                 if total_escrito > MAX_UNZIP_TOTAL:
                     rechazados.append({'archivo': rel,
-                                       'motivo': f'el zip descomprimido supera {MAX_UNZIP_TOTAL // (1024 * 1024)} MB'})
+                                       'motivo': L(f'el zip abierto pasa los {MAX_UNZIP_TOTAL // (1024 * 1024)} MB', f'the zip unpacks to more than {MAX_UNZIP_TOTAL // (1024 * 1024)} MB')})
                     break
-                # Anti zip-bomb por ratio: bytes ESCRITOS / bytes comprimidos
                 if comprimido > 0 and total_escrito / comprimido > MAX_ZIP_RATIO:
                     rechazados.append({'archivo': rel,
-                                       'motivo': f'ratio de descompresión excesivo (>{MAX_ZIP_RATIO}x)'})
+                                       'motivo': L('el zip se agranda demasiado al abrirlo', 'the zip grows too much when unpacked')})
                     break
 
                 try:
@@ -792,11 +747,11 @@ def _extraer_zip_bytes(project_id: int, base: str, full_target: str,
                         out.write(data)
                     rel_final = os.path.relpath(dest, base).replace('\\', '/')
                     subidos.append(rel_final)
-                    _marcar_creado(project_id, rel_final)   # extraído desde la UI → borrable en el editor
+                    _marcar_creado(project_id, rel_final)
                 except Exception as e:
-                    rechazados.append({'archivo': rel, 'motivo': f'no se pudo escribir: {e}'})
+                    rechazados.append({'archivo': rel, 'motivo': L(f'no se pudo escribir: {e}', f"couldn't be written: {e}")})
     except zipfile.BadZipFile:
-        raise HTTPException(status_code=400, detail="El archivo no es un .zip válido")
+        raise HTTPException(status_code=400, detail=L('Ese archivo no es un .zip válido', "That file isn't a valid .zip"))
 
     return {'subidos': subidos, 'rechazados': rechazados, 'carpeta': carpeta}
 
@@ -805,21 +760,17 @@ def _extraer_zip_bytes(project_id: int, base: str, full_target: str,
 async def subir_zip(
     project_id: int,
     file: UploadFile = File(...),
-    target_dir: str = Query("", description="Subcarpeta relativa (vacío = raíz del proyecto)"),
+    target_dir: str = Query("", description="Folder inside the project (empty = its root)"),
 ):
-    """Sube un .zip y lo extrae EN MODO CARPETA: siempre queda una carpeta
-    fresca <nombre-del-zip>/ (sufijo -2/-3 si ya existe) con el contenido
-    adentro — nunca se desparrama suelto en el destino."""
+    """A .zip from the person's computer, unpacked into its own folder."""
     base = _get_project_path(project_id)
     full_target = _safe_join(base, target_dir) if target_dir else base
     os.makedirs(full_target, exist_ok=True)
 
-    # Tope de lectura: nunca más de MAX_UPLOAD_TOTAL (+1 para detectar exceso)
-    # en RAM — un upload sin límite agota la memoria del server.
     raw = await file.read(MAX_UPLOAD_TOTAL + 1)
     if len(raw) > MAX_UPLOAD_TOTAL:
         raise HTTPException(status_code=413,
-                            detail=f"El zip supera el total permitido (>{MAX_UPLOAD_TOTAL // (1024 * 1024)} MB)")
+                            detail=L(f'El zip es demasiado grande (más de {MAX_UPLOAD_TOTAL // (1024 * 1024)} MB)', f'The zip is too big (over {MAX_UPLOAD_TOTAL // (1024 * 1024)} MB)'))
     resultado = await asyncio.to_thread(
         _extraer_zip_bytes, project_id, base, full_target, raw, file.filename or '')
     return {'ok': True, **resultado}
@@ -831,21 +782,19 @@ class ExtractZipRequest(BaseModel):
 
 @router.post("/{project_id}/files/extract-zip")
 async def extraer_zip(project_id: int, datos: ExtractZipRequest):
-    """Extrae un .zip que YA vive en el proyecto (click derecho en el árbol),
-    en modo carpeta y AL LADO del zip. El .zip NO se toca (pedido del usuario
-    2026-07-16): queda la carpeta nueva y el zip original conviviendo."""
+    """A .zip that is already in the project, unpacked next to it. The .zip stays."""
     base = _get_project_path(project_id)
     rel = (datos.path or '').strip()
     if not rel:
-        raise HTTPException(status_code=400, detail="Ruta vacía")
+        raise HTTPException(status_code=400, detail=L('Falta el nombre', 'The name is missing'))
 
     full = _safe_join(base, rel)
     _guard_servible(full)
     if not os.path.isfile(full):
-        raise HTTPException(status_code=404, detail="Archivo no encontrado")
+        raise HTTPException(status_code=404, detail=L('Ese archivo ya no existe', 'That file no longer exists'))
 
     raw = await asyncio.to_thread(lambda: open(full, 'rb').read())
-    full_target = os.path.dirname(full)   # extraer al lado del zip
+    full_target = os.path.dirname(full)
     resultado = await asyncio.to_thread(
         _extraer_zip_bytes, project_id, base, full_target, raw, os.path.basename(full))
 
@@ -860,24 +809,24 @@ class MkdirRequest(BaseModel):
 
 @router.post("/{project_id}/files/mkdir")
 async def crear_directorio(project_id: int, datos: MkdirRequest):
-    """Crea una carpeta (y sus padres). 409 si ya existe, 403 si el basename es sensible."""
+    """A folder, with its parents. 409 if there is something there."""
     base = _get_project_path(project_id)
     rel = (datos.path or '').strip()
     if not rel:
-        raise HTTPException(status_code=400, detail="Ruta vacía")
+        raise HTTPException(status_code=400, detail=L('Falta el nombre', 'The name is missing'))
 
     full = _safe_join(base, rel)
-    _guard_servible(full)   # nombre + realpath (no crear dentro de data/ ni .env)
+    _guard_servible(full)
 
     if os.path.exists(full):
-        raise HTTPException(status_code=409, detail="Ya existe")
+        raise HTTPException(status_code=409, detail=L('Ya existe', 'It already exists'))
 
     try:
         os.makedirs(full, exist_ok=False)
     except FileExistsError:
-        raise HTTPException(status_code=409, detail="Ya existe")
+        raise HTTPException(status_code=409, detail=L('Ya existe', 'It already exists'))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error creando carpeta: {e}")
+        raise HTTPException(status_code=500, detail=L(f'No pude crear la carpeta: {e}', f"Couldn't create the folder: {e}"))
 
-    _marcar_creado(project_id, rel)   # creada desde la UI → borrable en el editor aun en Jarvis
+    _marcar_creado(project_id, rel)
     return {'ok': True, 'path': rel}

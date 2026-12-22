@@ -69,7 +69,7 @@ def test_total_declarado_supera_tope_corta_antes_de_leer(monkeypatch):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["subidos"] == ["z/a.txt"], body
-    assert any("supera" in x["motivo"] for x in body["rechazados"]), body
+    assert any("pasa los" in x["motivo"] for x in body["rechazados"]), body
     assert descomprimido["n"] <= 1000, descomprimido
 
 
