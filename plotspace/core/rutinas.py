@@ -1,4 +1,4 @@
-"""JARVIS — Rutinas de los Agentes («Rutinas», como las routines de OpenBot + Grok Bot).
+"""JARVIS — the Agents' automations (table and code: «rutinas»).
 
 Una rutina es algo que un agente hace SOLO cuando toca:
 
@@ -934,7 +934,7 @@ class _Observador:
         if mmeta.get('tipo') == 'nada_importante':
             detalle = L('Nada importante.', 'Nothing important.')
         elif estado == 'error':
-            detalle = str(msg.get('texto') or '')[:300]
+            detalle = str(mmeta.get('error') or msg.get('texto') or '')[:300]
         else:
             detalle = ''
         set_ejecucion(eid, estado=estado, fin=iso(ahora()), mensaje_id=msg.get('id'), detalle=detalle)
@@ -1042,7 +1042,7 @@ async def poller_rutinas():
 
 
 def proximas(n: int = 20, desde: datetime = None) -> list:
-    """«Próximas» (Grok Upcoming): las rutinas con horario o fecha de TODOS los
+    """«Próximas»: las rutinas con horario o fecha de TODOS los
     agentes, la más cercana primero."""
     conn = get_db()
     try:

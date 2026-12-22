@@ -1,4 +1,4 @@
-"""JARVIS — Agentes persistentes (sección «Agentes», al estilo OpenBot / Grok Bot).
+"""JARVIS — persistent Agents (section «Agentes»).
 
 Un agente es un compañero con identidad propia — nombre, avatar vivo, color,
 instrucciones — que trabaja en SU carpeta (o en un proyecto de Jarvis) y con
@@ -443,6 +443,16 @@ def buscar_por_nombre(nombre: str, excepto=None) -> Optional[dict]:
     return None
 
 
+def _resumen_ultimo(row) -> dict:
+    """The last message, with only what the row in the list says of it."""
+    d = dict(row)
+    try:
+        meta = json.loads(d.pop('meta') or '{}')
+    except ValueError:
+        meta = {}
+    return {**d, **{k: meta[k] for k in ('tipo', 'rutina', 'error') if meta.get(k)}}
+
+
 def listar() -> list:
     """Todos los agentes con su último mensaje y los no leídos (para la lista)."""
     conn = get_db()
@@ -451,9 +461,13 @@ def listar() -> list:
         out = []
         for r in rows:
             d = _fila(r)
-            ult = conn.execute('SELECT id, rol, texto, ts, estado FROM agente_mensajes '
+            ult = conn.execute('SELECT id, rol, texto, ts, estado, meta FROM agente_mensajes '
                                'WHERE agente_id=? ORDER BY id DESC LIMIT 1', (d['id'],)).fetchone()
-            d['ultimo'] = dict(ult) if ult else None
+            d['ultimo'] = _resumen_ultimo(ult) if ult else None
+            # «Acción necesaria» cards still open: the row says it needs the person, also after a reload.
+            d['necesita'] = conn.execute(
+                "SELECT COUNT(*) FROM agente_mensajes WHERE agente_id=? AND rol='aviso' AND meta LIKE "
+                "'%\"tipo\": \"accion_necesaria\"%' AND meta LIKE '%\"resuelta\": false%'", (d['id'],)).fetchone()[0]
             # Ni lo propio ni los marcadores de rutina (rol 'rutina') son «no leídos».
             d['no_leidos'] = conn.execute(
                 "SELECT COUNT(*) FROM agente_mensajes WHERE agente_id=? AND id>? AND rol NOT IN ('yo', 'rutina')",
@@ -620,7 +634,7 @@ def _anotar_turno(aid, pid: Optional[int]) -> None:
         import psutil
         os.makedirs(os.path.dirname(ruta), exist_ok=True)
         with open(ruta, 'w', encoding='utf-8') as f:
-            json.dump({'pid': pid, 'nacio': psutil.Process(pid).create_time()}, f)
+            json.dump({'pid': pid, 'nacio': psutil.Process(pid).create_time(), 'jarvis': _ARRANQUE}, f)
     except Exception:
         pass        # sin ficha el turno corre igual
 
@@ -644,8 +658,8 @@ def cortar_turnos_huerfanos(avisar: bool = True) -> int:
             aid = int(os.path.basename(os.path.dirname(ruta)))
         except (OSError, ValueError):
             continue
-        if avisar and float(d.get('nacio') or 0) > _ARRANQUE:
-            continue                                # lo empezó este Jarvis
+        if avisar and d.get('jarvis') == _ARRANQUE:
+            continue                                # this very Jarvis started it
         if not avisar and aid in motor._turnos:
             motor._turnos[aid]['reinicio'] = True   # si alcanza a cerrarse antes, lo dice él
         try:
@@ -675,7 +689,7 @@ def _conversacion_perdida(fin: dict, crudo: list) -> bool:
     if fin and fin.get('ok'):
         return False
     txt = ' '.join([(fin or {}).get('texto') or ''] + list(crudo or []))
-    return bool(re.search(r'no conversation found|session\b.{0,80}\bnot found', txt, re.I))
+    return bool(re.search(r'no conversation found|session\b.{0,80}\bnot found|requires a valid session', txt, re.I))
 
 
 def prefacio_retomar(aid, mid) -> str:
@@ -1064,7 +1078,8 @@ class Motor:
             try:
                 await self._turno(aid, msg)
             except Exception as e:  # un turno roto no mata la cola
-                aviso = guardar_mensaje(aid, 'aviso', f'El turno falló: {str(e)[:300]}', estado='error')
+                aviso = guardar_mensaje(aid, 'aviso', estado='error', meta={'detalle': str(e)[:600], 'error': L(
+                    'Algo falló en Jarvis y no pudo responder.', "Something failed in Jarvis and it couldn't answer.")})
                 await self._avisar('guardado', aid, msg, aviso)
             finally:
                 self._turnos.pop(aid, None)
@@ -1087,9 +1102,10 @@ class Motor:
         binario = M.binario(cli)
         if not shutil.which(binario):
             nombre_cli = M.NOMBRES.get(cli, cli)
-            m = guardar_mensaje(aid, 'agente', f'No encuentro {nombre_cli} (`{os.path.basename(binario)}`). '
-                                'Instalalo desde «Nueva terminal» y volvé a escribirme.', estado='error',
-                                meta={'codigo': 'no_instalado', 'cli': cli})
+            m = guardar_mensaje(aid, 'agente', estado='error', meta={
+                'codigo': 'no_instalado', 'cli': cli,
+                'error': L(f'{nombre_cli} no está instalado en esta máquina. Instalalo y volvé a escribirme.',
+                           f"{nombre_cli} isn't installed on this machine. Install it and write to me again.")})
             await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': m})
             await self._avisar('guardado', aid, msg_yo, m)
             fut = self._esperas.pop(msg_yo['id'], None)
@@ -1156,29 +1172,26 @@ class Motor:
             if cli == 'claude':
                 registrar_sistema(aid, sesion, sistema)
         dur = int((time.time() - inicio) * 1000)
-        if turno.get('parado'):
+        en_vivo = turno['vivo'].strip()             # the paragraph it was writing when it was cut
+        if fin is None or turno.get('parado'):
             for p in turno['pasos']:
-                if p['estado'] == 'corriendo':      # lo cortó la persona: no «falló»
+                if turno.get('parado') and p['estado'] == 'corriendo':      # the person cut it: it didn't fail
                     p.update(estado='parado', fin=time.time())
             F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
-            estado, texto = 'parado', turno['texto']
-        elif fin is None and turno.get('reinicio'):
-            F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
-            estado, texto = 'error', aviso_reinicio()
-        elif fin is None:
-            from plotspace.core.orq_cli import diagnosticar
-            detalle = ' · '.join(crudo[-3:]) or 'el CLI terminó sin responder'
-            F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
-            estado = 'error'
-            texto = turno['texto'] or f'No pude terminar: {detalle}'
-            turno['meta_codigo'] = diagnosticar(detalle)['codigo']
+        texto = '\n\n'.join(x for x in (turno['texto'], en_vivo) if x)
+        meta = {}
+        if turno.get('parado'):
+            estado = 'parado'
+        elif fin and fin['ok']:
+            estado, texto = 'ok', turno['texto']
         else:
-            estado = 'ok' if fin['ok'] else 'error'
-            texto = turno['texto']
-            if not fin['ok']:
-                from plotspace.core.orq_cli import diagnosticar
-                turno['meta_codigo'] = diagnosticar(fin.get('texto') or '')['codigo']
-        meta = {'codigo': turno['meta_codigo']} if turno.get('meta_codigo') else {}
+            estado = 'error'
+            if fin is None and turno.get('reinicio'):
+                meta = {'error': aviso_reinicio()}
+            else:
+                crudo_err = (fin.get('texto') if fin else ' · '.join(crudo[-3:])) or ''
+                meta = F.error_claro(crudo_err, cli)
+                texto = F.sin_repetir_error(texto, crudo_err)
         if aparte:          # el puente se lo cuenta a la persona en su próximo turno
             meta['aparte'] = {'fuente': fuente, 'nombre': entrada.get('rutina') or entrada.get('de') or ''}
         salida = {'rol': 'agente', 'texto': texto, 'pasos': turno['pasos'], 'estado': estado,
@@ -1193,7 +1206,7 @@ class Motor:
         await self._avisar('guardado', aid, msg_yo, m)
         fut = self._esperas.pop(msg_yo['id'], None)
         if fut and not fut.done():
-            fut.set_result(texto if estado == 'ok' else f'({estado}) {texto}'.strip())
+            fut.set_result(texto if estado == 'ok' else ' '.join(x for x in (f'({estado})', meta.get('error'), texto) if x))
 
     async def _correr_cli(self, aid, turno: dict, cli: str, argv: list, env: dict, prompt: str, directorio: str) -> tuple:
         """Corre el CLI hasta el final y vuelca sus eventos en `turno`. → (fin, sesion, líneas sueltas)."""

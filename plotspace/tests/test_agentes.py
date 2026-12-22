@@ -39,6 +39,16 @@ FAKE = textwrap.dedent('''\
              'errors': ['No conversation found with session ID: ses-vieja']}})
         sys.exit(1)
     out({{'type': 'system', 'subtype': 'init', 'session_id': 'ses-fake'}})
+    if 'corte' in prompt:               # writes half an answer and hangs
+        out({{'type': 'stream_event', 'parent_tool_use_id': None, 'event': {{'type': 'content_block_delta',
+             'delta': {{'type': 'text_delta', 'text': 'Media respuesta'}}}}}})
+        time.sleep(20)
+    if 'limite' in prompt:              # the CLI repeats the API error as if it were its answer
+        e = "API Error: Request rejected (429) · You've hit your limit · resets 5pm"
+        out({{'type': 'assistant', 'parent_tool_use_id': None, 'message': {{'content': [{{'type': 'text', 'text': 'Empecé.'}}]}}}})
+        out({{'type': 'assistant', 'parent_tool_use_id': None, 'message': {{'content': [{{'type': 'text', 'text': e}}]}}}})
+        out({{'type': 'result', 'subtype': 'success', 'is_error': True, 'result': e, 'session_id': 'ses-fake'}})
+        sys.exit(1)
     if 'lento' in prompt:
         time.sleep(3)
     out({{'type': 'stream_event', 'parent_tool_use_id': None, 'event': {{'type': 'content_block_delta',
@@ -124,6 +134,23 @@ def test_listar_cuenta_no_leidos(entorno):
     assert fila['no_leidos'] == 1 and fila['ultimo']['texto'] == 'listo'
     A.marcar_leido(a['id'])
     assert A.listar()[0]['no_leidos'] == 0
+
+
+def test_la_fila_dice_lo_que_paso(entorno):
+    a = A.crear({'nombre': 'Writer'})
+    A.guardar_mensaje(a['id'], 'rutina', '', meta={'tipo': 'saltada', 'rutina': 'Resumen'})
+    (fila,) = A.listar()
+    assert fila['ultimo']['tipo'] == 'saltada' and fila['ultimo']['rutina'] == 'Resumen' and 'meta' not in fila['ultimo']
+    assert fila['necesita'] == 0
+    # A card nobody solved keeps the row asking, also after a reload; old ones without the mark don't.
+    A.guardar_mensaje(a['id'], 'aviso', 'viejo', meta={'tipo': 'accion_necesaria', 'motivo': 'conectar_correo'})
+    A.guardar_mensaje(a['id'], 'aviso', 'x', meta={'tipo': 'accion_necesaria', 'motivo': 'conectar_correo', 'resuelta': False})
+    assert A.listar()[0]['necesita'] == 1
+    from plotspace.core import agentes_computadora as C
+    asyncio.run(C.resolver_avisos('correo_credencial'))
+    assert A.listar()[0]['necesita'] == 1
+    asyncio.run(C.resolver_avisos('conectar_correo'))
+    assert A.listar()[0]['necesita'] == 0
 
 
 def test_argv_y_sistema():
@@ -247,11 +274,8 @@ def test_un_turno_huerfano_se_corta_al_arrancar_y_se_cuenta(entorno, monkeypatch
     A._anotar_turno(b['id'], os.getpid())
     d = json.load(open(ficha))
     json.dump({**d, 'nacio': d['nacio'] - 500}, open(ficha, 'w'))
-    json.dump({'pid': p.pid, 'nacio': psutil.Process(p.pid).create_time()}, open(A._ficha_turno(a['id']), 'w'))
     assert A.cortar_turnos_huerfanos() == 0 and psutil.pid_exists(p.pid)       # a turn of THIS Jarvis
     monkeypatch.setattr(A, '_ARRANQUE', time.time() + 1)
-    A._anotar_turno(b['id'], os.getpid())
-    json.dump({**d, 'nacio': d['nacio'] - 500}, open(ficha, 'w'))
     assert A.cortar_turnos_huerfanos() == 1 and not psutil.pid_exists(p.pid)
     assert not os.path.exists(ficha) and not os.path.exists(A._ficha_turno(a['id']))
     m = A.mensajes(a['id'])[-1]
@@ -286,6 +310,33 @@ def test_cola_quitar_y_parar(entorno):
     assert msgs[-1]['estado'] == 'parado'
     ev = [e for e in eventos if e['type'] == 'agente_cola' and e.get('quitados')]
     assert ev and ev[-1]['quitados'] == [m2['id']] and ev[-1]['devolver'] is True
+
+
+def test_parar_conserva_lo_que_ya_habia_escrito(entorno):
+    async def correr():
+        m = A.motor
+        a = A.crear({'nombre': 'Ops'})
+        await m.enviar(a['id'], 'corte')
+        await _esperar(lambda: (m.vivo(a['id']) or {}).get('vivo'))
+        assert await m.parar(a['id'], devolver=True, esperar=True)
+        return a
+    a = asyncio.run(correr())
+    ultimo = A.mensajes(a['id'])[-1]
+    assert ultimo['estado'] == 'parado' and ultimo['texto'] == 'Media respuesta'
+
+
+def test_un_error_se_cuenta_en_palabras(entorno):
+    async def correr():
+        a = A.crear({'nombre': 'Ops'})
+        await A.motor.enviar(a['id'], 'limite')
+        await _esperar(lambda: len(A.mensajes(a['id'])) == 2 and not A.motor.trabajando(a['id']))
+        return a
+    a = asyncio.run(correr())
+    m = A.mensajes(a['id'])[-1]
+    assert m['estado'] == 'error' and m['texto'] == 'Empecé.'          # what it did write stays, without the raw error
+    assert m['meta']['codigo'] == 'limite' and '5pm' in m['meta']['error'] and 'API Error' not in m['meta']['error']
+    assert 'API Error' in m['meta']['detalle']
+    assert A.listar()[0]['ultimo']['error'] == m['meta']['error']
 
 
 def test_borrar_el_chat_en_medio_de_un_turno_lo_deja_vacio(entorno):

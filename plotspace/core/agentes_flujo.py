@@ -11,6 +11,9 @@ a los eventos que pinta el chat del agente, y decide qué pide permiso:
 Sin E/S: todo testeable con líneas grabadas del CLI real.
 """
 import json
+import re
+
+from plotspace.core.idioma_ui import L
 
 # ─── Permisos ─────────────────────────────────────────────────────────────────
 # Lo que la persona elige por agente: «Preguntar» o «Permitir». Mirar no pregunta
@@ -334,3 +337,44 @@ def aplicar(turno: dict, ev: dict, ahora: float) -> dict:
                 p['estado'] = 'ok' if ev.get('ok') else 'error'
                 p['fin'] = ahora
     return turno
+
+
+# ─── What went wrong, in the person's words ───────────────────────────────────
+_SIN_RED = re.compile(r'ECONNREFUSED|ENOTFOUND|ETIMEDOUT|ECONNRESET|EAI_AGAIN|connection (?:error|refused)|'
+                      r'unable to connect|fetch failed|network error', re.I)
+_CAIDO = re.compile(r'\b50[0-4]\b|internal server error|api_error|server-side', re.I)
+
+
+def error_claro(crudo: str, cli: str = 'claude') -> dict:
+    """The CLI's error text → {codigo, error, detalle}: a sentence the person can act on, and the
+    original apart (the chat keeps it one click away)."""
+    from plotspace.core.orq_cli import diagnosticar
+    crudo = str(crudo or '').strip()
+    d = diagnosticar(crudo)
+    codigo = d['codigo']
+    quien = 'Claude' if cli == 'claude' else 'OpenCode'
+    if codigo == 'otro':
+        codigo = 'sin_red' if _SIN_RED.search(crudo) else 'sobrecarga' if _CAIDO.search(crudo) else 'otro'
+    if codigo == 'limite':
+        vuelve = L(f' Vuelve: {d["reset"]}.', f' Resets {d["reset"]}.') if d.get('reset') else ''
+        error = L(f'Se terminó el uso de tu cuenta de {quien}.{vuelve}', f'Your {quien} account reached its limit.{vuelve}')
+    elif codigo == 'login':
+        error = L(f'Tu cuenta de {quien} pide que inicies sesión de nuevo.', f'Your {quien} account needs you to sign in again.')
+    elif codigo == 'sobrecarga':
+        error = L(f'{quien} no está respondiendo bien. Probá de nuevo en unos minutos.',
+                  f"{quien} isn't responding well. Try again in a few minutes.")
+    elif codigo == 'sin_red':
+        error = L(f'No pude conectarme con {quien}. Revisá tu conexión a internet.',
+                  f"I couldn't reach {quien}. Check your internet connection.")
+    elif codigo == 'no_instalado':
+        error = L(f'{quien} no está instalado en esta máquina.', f"{quien} isn't installed on this machine.")
+    else:
+        error = L(f'{quien} se cortó antes de terminar. Escribile «seguí» para que lo retome.',
+                  f'{quien} stopped before finishing. Write “go on” to pick it up.')
+    return {'codigo': codigo, 'error': error, 'detalle': crudo[:600]}
+
+
+def sin_repetir_error(texto: str, error: str) -> str:
+    """What the agent wrote, without the error the CLI repeats as if it were its answer."""
+    texto, error = str(texto or '').strip(), str(error or '').strip()
+    return texto[:-len(error)].strip() if error and texto.endswith(error) else texto

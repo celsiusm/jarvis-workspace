@@ -248,6 +248,39 @@ async def _resolver(aid, mid):
     await _emit({'type': 'agente_accion_resuelta', 'agente_id': int(aid), 'mensaje_id': int(mid)})
 
 
+def avisos_abiertos(clave: str, valor=None, **campos) -> list:
+    """[(agente_id, mensaje_id)] of the «Acción necesaria» cards nobody solved yet whose meta has
+    `clave` (= `valor`, if given) and those fields."""
+    from plotspace.core.database import get_db
+    conn = get_db()
+    try:
+        filas = conn.execute("SELECT id, agente_id, meta FROM agente_mensajes WHERE rol='aviso' AND meta LIKE "
+                             "'%\"resuelta\": false%'").fetchall()
+    finally:
+        conn.close()
+    out = []
+    for f in filas:
+        try:
+            meta = json.loads(f['meta'] or '{}')
+        except ValueError:
+            continue
+        if clave in meta and (valor is None or meta[clave] == valor) and all(meta.get(k) == v for k, v in campos.items()):
+            out.append((f['agente_id'], f['id']))
+    return out
+
+
+async def resolver_avisos(motivo: str, **campos) -> None:
+    """The person did what those cards asked for (connected the mail, resumed the automation…)."""
+    for aid, mid in avisos_abiertos('motivo', motivo, **campos):
+        await _resolver(aid, mid)
+
+
+def cerrar_avisos_viejos() -> None:
+    """At boot: what a page of its browser asked for is gone, because that browser is off."""
+    for _aid, mid in avisos_abiertos('necesidad'):
+        actualizar_meta(mid, {'resuelta': True})
+
+
 def avisos_pendientes(aid) -> list:
     return [{'fuente': k[1], 'grupo': k[2], 'mensaje_id': v['mensaje_id']}
             for k, v in _avisos.items() if k[0] == int(aid)]

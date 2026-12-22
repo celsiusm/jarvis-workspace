@@ -605,3 +605,13 @@ def _llamadas(entorno):
 
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-q']))
+
+
+def test_la_direccion_se_completa_sola(entorno):
+    cfg = V.validar_config('pagina', {'url': ' tienda.com/producto '})
+    assert cfg['url'] == 'https://tienda.com/producto'
+    assert V.validar_config('pagina', {'url': 'http://tienda.com'})['url'] == 'http://tienda.com'
+    for mala, dice in (('localhost:5500', 'públicas'), ('http://192.168.1.4/', 'públicas'), ('hola que tal', 'dirección'),
+                       ('', 'dirección'), ('tienda', 'dirección'), ('javascript:alert(1)', 'dirección')):
+        with pytest.raises(ValueError, match=dice):
+            V.validar_config('pagina', {'url': mala})

@@ -1,7 +1,6 @@
 """JARVIS — Vigilancias: el motor que mira por los agentes SIN gastar tokens.
 
-Grok Bot 1.4 lo resumió: «las rutinas por evento corren sólo cuando el evento
-pasa». Acá el chequeo es determinista (IMAP, HTTP + hash) y cuesta cero tokens
+Una rutina por evento corre sólo cuando el evento pasa. El chequeo es determinista (IMAP, HTTP + hash) y cuesta cero tokens
 de modelo; al agente se lo despierta — o a la persona se le avisa — sólo cuando
 llegó algo nuevo. Las vigilancias son rutinas (core/rutinas.py) con
 `disparador` 'correo' o 'pagina', así comparten lista, historial y marcadores.
@@ -92,6 +91,12 @@ def _lista_remitentes(v) -> list:
     return out[:50]
 
 
+def direccion_web(texto) -> str:
+    """What people type («tienda.com/x») → a full address."""
+    url = str(texto or '').strip()
+    return url if not url or re.match(r'^[a-z][a-z0-9+.-]*://', url, re.I) else 'https://' + url
+
+
 def validar_config(disparador: str, cfg, previo=None) -> dict:
     """La config de una vigilancia, limpia. ValueError legible."""
     cfg = cfg if isinstance(cfg, dict) else {}
@@ -110,17 +115,20 @@ def validar_config(disparador: str, cfg, previo=None) -> dict:
                 'solo_importantes': _bool(base.get('solo_importantes'), False),
                 'confiar': _bool(base.get('confiar'), False)}
     if disparador == 'pagina':
-        url = str(base.get('url') or '').strip()
+        url = direccion_web(base.get('url'))
         try:
             p = urlsplit(url)
         except ValueError:
             p = None
-        if not p or p.scheme not in ('http', 'https') or not p.hostname or len(url) > 2000:
-            raise ValueError(L('La página tiene que ser una dirección http(s) completa.',
-                               'The page must be a full http(s) address.'))
+        if not p or p.scheme not in ('http', 'https') or not p.hostname or ' ' in url or len(url) > 2000:
+            raise ValueError(L('Escribí la dirección de una página, por ejemplo tienda.com/producto.',
+                               'Write the address of a page, for example shop.com/product.'))
         if _host_privado_literal(p.hostname):
-            raise ValueError(L('Sólo se vigilan páginas públicas (no localhost ni la red local).',
-                               'Only public pages can be watched (not localhost or the local network).'))
+            raise ValueError(L('Sólo se pueden vigilar páginas públicas de internet, no las de esta máquina ni las de tu red.',
+                               'Only public web pages can be watched, not the ones on this machine or your network.'))
+        if not re.search(r'[.:]', p.hostname):
+            raise ValueError(L('Escribí la dirección de una página, por ejemplo tienda.com/producto.',
+                               'Write the address of a page, for example shop.com/product.'))
         que = str(base.get('que_mirar') or 'texto').strip().lower()
         if que not in QUE_MIRAR:
             raise ValueError(L('Qué mirar: texto, numero o existe.', 'What to watch: texto, numero or existe.'))
@@ -160,7 +168,7 @@ def config_publica(disparador, cfg: dict) -> dict:
 
 
 def cuando(r: dict, idioma: str = 'es') -> str:
-    """Grok 1.6: el hint dice QUÉ vigila, nunca cada cuánto."""
+    """El texto dice QUÉ vigila, nunca cada cuánto."""
     es = not str(idioma).startswith('en')
     cfg = r.get('config') or {}
     if r['disparador'] == 'correo':
@@ -345,7 +353,7 @@ async def avisar_pagina(r: dict, cambio: dict, prueba: bool = False) -> None:
 
 
 async def _accion_necesaria(aid, motivo: str, texto: str, **extra) -> None:
-    await _aviso(aid, texto, {'tipo': 'accion_necesaria', 'motivo': motivo, **extra})
+    await _aviso(aid, texto, {'tipo': 'accion_necesaria', 'motivo': motivo, 'resuelta': False, **extra})
 
 
 # ─── Correo ───────────────────────────────────────────────────────────────────
@@ -654,7 +662,7 @@ async def revisar_pagina(r: dict, momento: datetime = None, prueba: bool = False
 # ─── Probar / Ejecutar ahora ──────────────────────────────────────────────────
 
 async def probar_rutina(r: dict) -> dict:
-    """«Probar» (Grok Test) una vigilancia: revisa YA y, si no hubo nada nuevo,
+    """«Probar» una vigilancia: revisa YA y, si no hubo nada nuevo,
     hace el trabajo con lo último que hay (marcado como prueba)."""
     if r['disparador'] == 'correo':
         cid = (r.get('config') or {}).get('conexion_id')

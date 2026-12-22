@@ -9,7 +9,7 @@ tercero no confiable (correo, página, webhook), crear, editar o borrar una ruti
 SÍ pregunta (categoría 'automatizacion', core/agentes_flujo) — y un horario nunca
 corre más seguido que cada 5 minutos (core/rutinas.MIN_INTERVALO_MIN).
 
-  rutina_crear{nombre, cuando, que_hacer, accion?}   «elegí vos el disparador» (Grok)
+  rutina_crear{nombre, cuando, que_hacer, accion?}   «elegí vos el disparador»
   rutina_listar · rutina_editar{id,…} · rutina_pausar{id, pausada} · rutina_borrar{id}
   correo_buscar{consulta?, n?, conexion?} · correo_leer{id}
 
@@ -223,7 +223,7 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
             except _SinCorreo:
                 m = R.A.guardar_mensaje(aid, 'aviso', L('Para vigilar el correo, conectá tu bandeja.',
                                                         'To watch your mail, connect your mailbox.'),
-                                        meta={'tipo': 'accion_necesaria', 'motivo': 'conectar_correo'})
+                                        meta={'tipo': 'accion_necesaria', 'motivo': 'conectar_correo', 'resuelta': False})
                 await motor._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': m})
                 return _texto('No hay ningún correo conectado. Le dejé a la persona una tarjeta para conectar su '
                               'bandeja (Gmail, iCloud, Yahoo, Fastmail u otro IMAP). Contale eso y probá de nuevo '

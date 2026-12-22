@@ -176,3 +176,21 @@ def test_puente_mcp_responde_el_protocolo():
 if __name__ == '__main__':
     import pytest
     sys.exit(pytest.main([__file__, '-q']))
+
+
+def test_errores_del_cli_en_palabras():
+    casos = {
+        'Failed to authenticate. API Error: 401 OAuth token has expired': 'login',
+        'API Error: 500 Internal server error. This is a server-side issue': 'sobrecarga',
+        'API Error: 529 overloaded_error': 'sobrecarga',
+        'API Error: Connection error (ECONNREFUSED)': 'sin_red',
+        'Error: --resume requires a valid session ID. Usage: claude -p --resume <id>': 'otro',
+        '': 'otro',
+    }
+    for crudo, codigo in casos.items():
+        e = F.error_claro(crudo)
+        assert e['codigo'] == codigo, crudo
+        assert 'API Error' not in e['error'] and '--resume' not in e['error'] and e['detalle'] == crudo
+    assert 'OpenCode' in F.error_claro('algo raro', 'opencode')['error']
+    assert F.sin_repetir_error('Hice uno.\n\nAPI Error: 500', 'API Error: 500') == 'Hice uno.'
+    assert F.sin_repetir_error('Hice uno.', '') == 'Hice uno.'

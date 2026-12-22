@@ -5,7 +5,7 @@
   /api/rutinas/{rid}/ejecuciones   «Ejecutar ahora» / Probar (202) · las últimas 20
   /api/rutinas/{rid}/webhook       URL nueva (el token se ve UNA vez)
   /api/rutinas/{rid}/hallazgos     lo último que encontró una vigilancia
-  /api/rutinas/proximas            «Próximas» de todos los agentes (Grok Upcoming)
+  /api/rutinas/proximas            «Próximas» de todos los agentes
   /api/rutinas/vista-previa        un cron o una fecha → palabras + las próximas 5
   /api/rutinas/zona                PUT: la zona horaria de la persona (la manda el navegador)
   /api/correo/proveedores          Gmail, iCloud, … con la ayuda de cada uno
@@ -25,6 +25,7 @@ from plotspace.core import correo as CO
 from plotspace.core import cron as C
 from plotspace.core import rutinas as R
 from plotspace.core import vigilancias as V
+from plotspace.core.agentes_computadora import resolver_avisos
 from plotspace.core.idioma_ui import L
 
 router = APIRouter(tags=['rutinas'])
@@ -141,6 +142,8 @@ async def editar(rid: str, datos: dict = Body(...)):
         raise HTTPException(404, str(e))
     except ValueError as e:
         raise HTTPException(400, str(e))
+    if datos.get('activa'):
+        await resolver_avisos('pagina_bloqueada', rutina_id=rid)
     await R.emitir_cambio(r['agente_id'])
     return R.dto(r)
 
@@ -163,13 +166,14 @@ async def silenciar(rid: str, datos: dict = Body(default={})):
 async def borrar(rid: str):
     r = _rutina(rid)
     R.borrar(rid)
+    await resolver_avisos('pagina_bloqueada', rutina_id=rid)
     await R.emitir_cambio(r['agente_id'])
     return {'ok': True}
 
 
 @router.post('/api/rutinas/{rid}/ejecuciones', status_code=202)
 async def ejecutar_ahora(rid: str):
-    """«Ejecutar ahora» / «Probar» (Grok Test): hace el trabajo de verdad, aunque
+    """«Ejecutar ahora» / «Probar»: hace el trabajo de verdad, aunque
     la rutina esté pausada. Una vigilancia revisa YA y, si no hay nada nuevo,
     trabaja con lo último que hay."""
     r = _rutina(rid)
@@ -237,6 +241,7 @@ async def crear_conexion(datos: dict = Body(...)):
         if not prueba['ok']:
             return JSONResponse(status_code=400, content={'detail': prueba['detalle'], 'prueba': prueba})
     c = CO.crear_conexion(datos)
+    await resolver_avisos('conectar_correo')
     return CO.dto_conexion(c)
 
 
@@ -287,6 +292,7 @@ async def borrar_conexion(cid: str, forzar: bool = False):
                      detalle=L('Se quitó el correo que vigilaba.', 'The mailbox it watched was removed.'))
         await R.emitir_cambio(u['agente_id'])
     CO.borrar_conexion(cid)
+    await resolver_avisos('correo_credencial', conexion_id=cid)
     return {'ok': True}
 
 
@@ -301,6 +307,7 @@ async def probar_conexion(cid: str):
         CO.set_conexion(cid, estado='ok', detalle='', fallas=0)
         V._prox_correo.pop(cid, None)
         await A.motor._emit({'type': 'conexion_estado', 'id': cid, 'estado': 'ok', 'detalle': ''})
+        await resolver_avisos('correo_credencial', conexion_id=cid)
     return res
 
 

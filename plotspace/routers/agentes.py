@@ -393,6 +393,8 @@ async def al_arrancar():
     """Lo que un Jarvis que murió dejó prendido (escritorios, navegadores) se apaga."""
     from plotspace.core.agentes_escritorio import limpiar_restos
     n = await asyncio.to_thread(limpiar_restos) + await asyncio.to_thread(A.cortar_turnos_huerfanos)
+    from plotspace.core.agentes_computadora import cerrar_avisos_viejos
+    await asyncio.to_thread(cerrar_avisos_viejos)
     if n:
         print(f'[agentes] cerré {n} procesos que habían quedado de antes')
 
