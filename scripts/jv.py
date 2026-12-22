@@ -142,8 +142,8 @@ def _enviar(tid, para, texto, espera=False):
               f"its uncommitted changes are listed in {_yo()} status")
         return d
     if d.get('destino_bloqueado'):
-        print(f"jv: message saved, but {d['para']} can't read it yet: "
-              f"{d['destino_bloqueado']}.")
+        print(f"jv: message saved, but {d['para']} can't read it yet: its terminal shows "
+              "something only the person can answer.")
         return d
     print(f"jv: message delivered to {d['para']}")
     return d
