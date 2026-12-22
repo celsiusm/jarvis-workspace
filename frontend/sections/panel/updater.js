@@ -165,7 +165,11 @@
 
   // ── Applying it ────────────────────────────────────────────────────
   let _aviso = null;                 // what is on screen while the server isn't there
-  function _quitarAviso() { _aviso?.remove(); _aviso = null; }
+  function _quitarAviso() {
+    if (!_aviso) return;
+    _aviso.remove(); _aviso = null;
+    global.JarvisTarjetas?.enfocar?.();       // it had the keyboard
+  }
   function _tapar(que) {
     _quitarAviso();
     _aviso = document.createElement('div');
