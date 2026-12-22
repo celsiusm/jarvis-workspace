@@ -47,7 +47,7 @@
 
   const HACER = {
     buscar: () => (global.JarvisPaleta?.abierta?.() ? global.JarvisPaleta.cerrar() : global.JarvisPaleta?.abrir?.()),
-    archivo: () => global.JarvisPaleta?.abrir?.('/'),
+    archivo: () => global.JarvisPaleta?.abrir?.({ archivos: true }),
     terminal: () => global.JarvisNuevoAgente(),
     panel: () => global.JarvisDock?.toggle?.(),
     lista: () => global.JarvisPlegado.alternar(),

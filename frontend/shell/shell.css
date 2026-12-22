@@ -74,28 +74,18 @@ body.jw-rail .jw-strip { width: var(--jw-rail-w); }
 }
 body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 
-/* ── Content row: editor · terminals · agent host · splitter · dock ── */
+/* ── Content row: terminals (or the agent's chat) · splitter · panel (panel.css) ── */
 .jw-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: var(--content); }
-.jw-content .panel-terminales { flex: 1; min-width: 0; }
-/* The code editor loads on first use (sections/editor-slide/): its place, and nothing while closed. */
-.panel-terminales { order: 1; }
-#jw-editor-split { order: 2; }
-#jw-editor { order: 3; }
-.jw-dock-splitter { order: 4; }
-.jw-dock { order: 5; }
-.jw-content:not([data-editor-open]) :is(#jw-editor, #jw-editor-split) { display: none; }
-.panel-terminales { display: flex; flex-direction: column; overflow: hidden; background: var(--content); }
+.panel-terminales { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--content); }
 .panel-terminales-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
 
 /* Agent mode (JarvisShell.modo() === 'agente'): the agent chat owns the main
-   column; terminals and editor step aside (display:none — xterm freezes its
-   size under 60×40 and refits when the project comes back). */
+   column; the terminals step aside (display:none — xterm freezes its size under
+   60×40 and refits when the project comes back). */
 .jw-agente-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
   overflow: hidden; background: var(--content); }
 .jw-agente-main[hidden] { display: none; }
-.jw-content[data-modo="agente"] .panel-terminales,
-.jw-content[data-modo="agente"] #jw-editor,
-.jw-content[data-modo="agente"] #jw-editor-split { display: none !important; }
+.jw-content[data-modo="agente"] > .panel-terminales { display: none; }
 
 /* ── Empty states ──────────────────────────────────────────────── */
 .terminals-empty, .jw-welcome {
@@ -116,49 +106,30 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 .es-desc { margin: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--muted); max-width: 46ch; }
 .es-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); }
 
-/* ── Command palette (Ctrl+K, shell/paleta.js): opens under the search field ── */
-.pal-scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--scrim);
-  display: flex; justify-content: center; align-items: flex-start;
-  padding-top: calc(var(--h-bar) + 4px);
-  animation: ob-fade-in var(--dur-2) var(--ease-out); }
-.pal {
-  width: min(600px, calc(var(--jw-vw, 100vw) - 32px));
-  max-height: calc(var(--jw-vh, 100vh) * .7);
+/* ── Search (Ctrl+K, shell/paleta.js): opens over the field, what it finds under it ── */
+.pal-scrim { position: fixed; inset: 0; z-index: var(--z-modal); }
+.pal { position: absolute; top: 5px; width: min(600px, calc(var(--jw-vw, 100vw) - 16px)); max-height: calc(var(--jw-vh, 100vh) * .7);
   display: flex; flex-direction: column; overflow: hidden;
-  background: var(--raised); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog);
-  animation: ob-modal-in var(--dur-3) var(--ease-out);
-}
-.pal-in { display: flex; align-items: center; gap: var(--sp-2); height: 42px; padding: 0 var(--sp-4);
-  border-bottom: 1px solid var(--line); color: var(--muted); flex: none; }
-.pal-in > svg { flex: none; }
-.pal-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
-  font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--text); }
+  background: var(--raised); border-radius: var(--radius); box-shadow: var(--shadow-dialog); }
+.pal-in { flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--line); color: var(--muted); }
+.pal-in > svg { flex: none; width: 14px; height: 14px; }
+.pal-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--text); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
 .pal-in input::placeholder { color: var(--muted); opacity: 1; }
-.pal-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1_5); }
-.pal-group { padding: var(--sp-2) var(--sp-3) var(--sp-1); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
-.pal-row {
-  display: flex; align-items: center; gap: var(--sp-2); width: 100%;
-  height: var(--h-md); padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-xs);
-  background: transparent; color: var(--text); text-align: left; cursor: default;
-  font: 400 var(--text-base)/var(--leading-base) var(--font-ui);
-}
-.pal-row[aria-selected="true"] { background: var(--raised-hover); color: var(--text); }
-.pal-ic { flex: none; width: 18px; height: 18px; display: grid; place-items: center; color: var(--muted); }
-.pal-ic > svg, .pal-ic > img { width: 16px; height: 16px; }
-.pal-tile { width: 16px; height: 16px; border-radius: var(--radius-xs); display: grid; place-items: center;
-  font: 600 var(--text-sm)/1 var(--font-ui); background: var(--selected); color: var(--text); }
+.pal-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1); }
+.pal-group { padding: var(--sp-2) var(--sp-2) var(--sp-0_5); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
+.pal-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: var(--h-md); padding: 0 var(--sp-2);
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--text); text-align: left; cursor: default;
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.pal-row[aria-selected="true"] { background: var(--raised-hover); }
+.pal-ic { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--muted); }
+.pal-ic > :is(svg, img) { width: 16px; height: 16px; }
 .pal-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pal-t mark { background: none; color: var(--text); font-weight: 600; }
-.pal-m { margin-left: auto; flex: 0 1 auto; min-width: 0; padding-left: var(--sp-3);
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pal-row .kbd { flex: none; margin-left: auto; }
-.pal-m + .kbd { margin-left: var(--sp-2); }
-.pal-vacio { padding: var(--sp-6) var(--sp-4); text-align: center; color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
-.pal-foot { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--h-lg); padding: 0 var(--sp-4);
-  border-top: 1px solid var(--line); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
-.pal-foot .kbd { margin-right: var(--sp-1); }
+.pal-t mark { background: none; color: inherit; font-weight: 600; }
+.pal-m { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--muted); }
+.pal-marca { flex: none; font: 600 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--wait); }
+.pal-marca[data-estado="error"] { color: var(--err); }
+.pal-vacio { padding: var(--sp-4) var(--sp-3); color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) {
-  .terminals-empty, .jw-welcome, .pal-scrim, .pal { animation: none; }
+  .terminals-empty, .jw-welcome { animation: none; }
 }

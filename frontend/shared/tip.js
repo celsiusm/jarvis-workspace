@@ -200,7 +200,7 @@
     _kbd.textContent = '';
     for (const c of acordes(trigger.getAttribute('data-tip-kbd'))) {
       const k = document.createElement('kbd');
-      k.textContent = c;
+      k.textContent = window.ui?.kbd?.(c) ?? c;
       _kbd.appendChild(k);
     }
     _kbd.hidden = !_kbd.childElementCount;

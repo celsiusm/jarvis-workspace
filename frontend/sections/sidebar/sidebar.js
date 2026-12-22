@@ -69,7 +69,6 @@
 
   // ── Projects and terminals ─────────────────────────────────────────
   const _terminalActiva = () => document.querySelector('.terminal-card.activa')?.id.replace('terminal-card-', '');
-  const _esMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
   const _CHEV = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
   function pintarProyectos(deslizar) {
@@ -95,7 +94,7 @@
       return _fila({ clase: `sb-proy${f.abierto ? ' abierto' : ''}${f.archivado ? ' sb-apagada' : ''}`, cara: `<span class="sb-letra">${esc(P.inicial(f.nombre))}</span>`,
         datos: `data-id="${esc(f.id)}" data-seccion="${esc(f.seccion)}" data-tid="${f.tid ?? ''}" draggable="true"`,
         nombre: f.nombre, marca: f.marca, tip: f.tip, menu: true, actual: f.abierto && !enAgente && activa == null,
-        kbd: f.numero ? (_esMac ? `⌘${f.numero}` : `Ctrl ${f.numero}`) : '' });
+        kbd: f.numero ? global.ui.kbd(`Ctrl ${f.numero}`) : '' });
     }
     return _fila({ clase: `sb-term${f.oculta ? ' sb-apagada' : ''}`, cara: global.cliLogo(f.cli, 14), datos: `data-tid="${esc(f.id)}" data-pid="${esc(f.pid)}"`,
       nombre: f.nombre, marca: f.marca, tip: f.tip, menu: true, actual: !enAgente && String(f.id) === activa,

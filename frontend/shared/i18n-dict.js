@@ -2550,6 +2550,11 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Todas a la vista": "All in sight",
   "Una a la vez, en grande": "One at a time, full size",
   "Proyectos y agentes": "Projects and agents",
+  "Archivado": "Archived",
+  "Pedírselo a una terminal nueva": "Ask a new terminal",
+  "Nombre del archivo…": "File name…",
+  "Guardar los cambios": "Save the changes",
+  "Ver los archivos": "See the files",
   "Una": "One",
   "Te espera": "Needs you",
 });

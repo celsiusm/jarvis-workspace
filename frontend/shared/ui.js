@@ -223,6 +223,10 @@
     return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
+  /** «Ctrl Shift F» as this computer's keyboard says it (⌘⇧F on a Mac; Ctrl works there too). */
+  const _MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  const kbd = (s) => (_MAC ? String(s).replace(/Ctrl /g, '⌘').replace(/Shift /g, '⇧').replace(/Alt /g, '⌥') : String(s));
+
   /** A modal dialog is on screen and owns the keyboard: global shortcuts stand down.
    *  A dialog that stays in the page while closed (`hidden`) doesn't count. */
   function hayDialogo() { return !!document.querySelector('.dialog-scrim:not([hidden])'); }
@@ -480,7 +484,7 @@
       b.innerHTML = html;
       b.querySelector('.menu__label').textContent = it.label || '';
       if (it.hint) b.querySelector('.menu__hint').textContent = it.hint;
-      if (it.kbd) b.querySelector('.menu__kbd').textContent = it.kbd;
+      if (it.kbd) b.querySelector('.menu__kbd').textContent = kbd(it.kbd);
       if (it.tip) b.setAttribute('data-tip', it.tip);
       if (it.items) { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); }
       filas.push({ it, b });
@@ -719,5 +723,5 @@
   window.apiFetch = apiFetch;
   window.cliLogo = cliLogo;
   // The primitives namespace (shared/DESIGN.md): ui.menu / ui.popover / ui.dialogo…
-  window.ui = Object.assign(window.ui || {}, { esc, icon, toast, confirmar, pedirTexto, dialogo, hayDialogo, menu, popover, cliLogo });
+  window.ui = Object.assign(window.ui || {}, { esc, kbd, icon, toast, confirmar, pedirTexto, dialogo, hayDialogo, menu, popover, cliLogo });
 })();
