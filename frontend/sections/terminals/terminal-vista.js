@@ -117,6 +117,7 @@
       if (tab) ver(tab.dataset.id);
     });
     _tabs.addEventListener('auxclick', (e) => { const tab = e.button === 1 && e.target.closest('.t-tab'); if (tab) { e.preventDefault(); JT()?.cerrar?.(tab.dataset.id); } });
+    _tabs.addEventListener('wheel', (e) => { if (!e.deltaX) _tabs.querySelector('.t-tabs__l').scrollLeft += e.deltaY; }, { passive: true });
     _tabs.addEventListener('dblclick', (e) => { const tab = e.target.closest('.t-tab'); if (tab && !e.target.closest('[data-act]')) JT()?.renombrar?.(tab.dataset.id); });
     _tabs.addEventListener('contextmenu', (e) => { const tab = e.target.closest('.t-tab'); if (tab && !e.ctrlKey) { e.preventDefault(); JT()?.menu?.({ x: e.clientX, y: e.clientY }, tab.dataset.id); } });
     return _tabs;

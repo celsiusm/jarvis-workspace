@@ -153,7 +153,8 @@
 .t-tab .t-name { color: var(--ob-fg-2); font-weight: 400; }
 .t-tab:hover { --t-sup: var(--ob-bg-2); background: var(--t-sup); }
 .t-tab:hover .t-name { color: var(--ob-fg-0); }
-.t-tab[aria-selected="true"] { flex-shrink: .4; max-width: 420px; --t-sup: var(--ob-bg-3); background: var(--t-sup); }
+.t-tab:has(> .t-aviso) { min-width: 132px; }
+.t-tab[aria-selected="true"] { flex-shrink: 0; min-width: 0; max-width: min(420px, 60%); --t-sup: var(--ob-bg-3); background: var(--t-sup); }
 :root[data-mode="light"] .t-tab[aria-selected="true"] { --t-sup: var(--ob-bg-void); }
 .t-tab[aria-selected="true"] .t-name { color: var(--ob-fg-0); font-weight: 500; }
 .t-tab__x { position: absolute; right: 2px; top: 50%; translate: 0 -50%; background: var(--t-sup); opacity: 0; pointer-events: none; }
@@ -257,7 +258,7 @@
 .tsnap-bar.tsnap-pick .tsnap-tile:hover .tsnap-zone > i { background: var(--ob-line-3); }
 .tsnap-tile.hot .tsnap-zone > i { background: transparent; box-shadow: inset 0 0 0 1px var(--ob-line-2); }
 .tsnap-tile.hot .tsnap-zone.on > i { background: var(--ob-accent); box-shadow: none; }
-.tsnap-label { width: 92px; text-align: center; font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3);
+.tsnap-label { width: 108px; text-align: center; font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tsnap-tile.hot .tsnap-label, .tsnap-bar.tsnap-pick .tsnap-tile:hover .tsnap-label { color: var(--ob-fg-0); }
 

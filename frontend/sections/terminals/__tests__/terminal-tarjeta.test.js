@@ -6,7 +6,8 @@ const { estadoTarjeta, tipLogo, detalleUtil } = require('../terminal-tarjeta.js'
 const e = (a, x) => estadoTarjeta(a, x).estado;
 assert.strictEqual(e(null), '', 'nothing known yet');
 assert.strictEqual(e({ estado: 'trabajando' }, { trabajando: true }), 'trabajando');
-assert.strictEqual(e({ estado: 'arrancando' }, {}), 'trabajando');
+assert.strictEqual(e({ estado: 'arrancando', tipo_ia: 'claude' }, {}), 'trabajando');
+assert.strictEqual(e({ estado: 'arrancando', tipo_ia: 'manual' }, {}), '', 'a shell has nothing to start');
 assert.strictEqual(e({ estado: 'esperando' }, {}), 'espera');
 assert.strictEqual(e({ atencion: { motivo: 'espera' } }, { trabajando: true }), 'espera', 'needing you beats working');
 assert.strictEqual(e({ atencion: { motivo: 'limite' } }), 'error');
