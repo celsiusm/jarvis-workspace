@@ -6,7 +6,7 @@ panel. Texts are for someone who barely knows git: say what will happen, never a
 - **Files:** `publicar.js` (state + poll + bar + actions without a dialog), `publicar-dialogo.js`
   (form → progress → result; the ways out of an error), `publicar-pr.js` (PR panel, choosing an
   agent), `publicar-pure.js` (what the bar shows, destinations, the sentence, the branch name —
-  Node-tested), `publicar.css` (pb- bar · pbd- dialog · pbp- panel).
+  Node-tested), `publicar.css` (pb- bar, eager) · `publicar-dialogo.css` (pbd- dialog · pbp- panel).
 - **State:** `GET /publicar/estado` every 10 s while visible (local, no network) → window event
   `jw-cambios` {pid, estado}. GitHub is asked (`POST /publicar/refrescar`) when a project opens and
   every 10 min; `GET /publicar/pr/{n}` every 20 s only while its checks run.

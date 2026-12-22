@@ -34,7 +34,7 @@ vendor/   xterm.js 5.3 + addons, Hanken Grotesk, JetBrains Mono — licenses ins
 
 ## Serving and caching
 - `/static` is versioned by CONTENT (`core/estaticos.py`): write plain `/static/x.js` in `workspace.html`; the server adds `?v=<hash>`. Never add or bump versions by hand.
-- What isn't needed for the first paint goes in a group of the `#jw-carga` block and loads on first use with `JarvisCargar('group')`; `JarvisCargar.puente()` leaves a stand-in so callers don't change.
+- What isn't needed for the first paint goes in a group of the `#jw-carga` block and loads on first use with `JarvisCargar('group')`; `JarvisCargar.puente()` (inline, right after the block) leaves a stand-in so callers don't change. A method called from outside its group must be in the stand-in (`cargar.test.js` checks), and a group's CSS can't hold rules others need.
 - `localStorage`: every read and write in try/catch, keys `jarvis.<thing>[.<projectId>]`, and tolerate old values.
 
 ## Text (ES ⇄ EN)
