@@ -129,7 +129,7 @@ async def abrir_con_tarea(pid: int, cli: str, nombre: str, tarea: str) -> Tuple[
         return None, L('ese agente no está instalado', 'that agent is not installed')
     conn = get_db()
     try:
-        n = conn.execute('SELECT COUNT(*) FROM terminals WHERE project_id = ? AND activa = 1', (pid,)).fetchone()[0]
+        n = conn.execute('SELECT COUNT(*) FROM terminals WHERE project_id = ? AND activa = 1 AND COALESCE(segundo_plano, 0) = 0', (pid,)).fetchone()[0]
     finally:
         conn.close()
     nuevas = await orq._spawn_terminales(pid, nombre, cli, 1, n)
