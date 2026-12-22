@@ -32,6 +32,7 @@ POLLS_PARA_TRABAJANDO = 4
 POLLS_PARA_QUIETO = 4
 CONFIRMACION_FIN_S = 4      # still for this long after that: an agent that commits and goes on didn't finish
 SUPRESION_S = 10            # a TASK_* closing already made its sound
+SUPRESION_FRENO_S = 15      # nor is it news that it ended when the person stopped it
 SUPRESION_HOOK_S = 40       # the Stop hook too, and the quiet screen notices up to ~16 s later
 GRACIA_ARRANQUE_S = 60      # a CLI starts in bursts (banner, quiet, last burst): not a finished task
 TECLEO_GRACIA_S = 1.6       # what changes this soon after a key is the person's, not the CLI's
@@ -53,6 +54,7 @@ _ultimo_keyword: dict = {}
 _ultimo_hook: dict = {}
 _turno: dict = {}           # tid → when the current turn started, if somebody told us
 _tecleo: dict = {}          # tid → {'ts', 'linea', 'comando'}
+_frenada: dict = {}         # tid → when the person stopped what it was doing
 _reabierta: dict = {}       # tid → when its CLI was asked to open again
 _servidor: dict = {}        # tid → the tmux server its screen was last read from
 
@@ -63,7 +65,7 @@ def _ahora() -> float:
 
 def reiniciar() -> None:
     for d in (_estados, _fin_pendiente, _ultimo_resize, _ultimo_keyword, _ultimo_hook, _turno, _tecleo,
-              _reabierta, _servidor):
+              _frenada, _reabierta, _servidor):
         d.clear()
 
 
@@ -235,10 +237,13 @@ def registrar_tecleo(terminal_id: int, data: str) -> bool:
         t['linea'] = ''
         if linea.startswith('/'):
             t['comando'] = ahora
+        _frenada.pop(terminal_id, None)
         t['ts'] = 0.0                              # sent: from here on it is the CLI's
         t['envio'] = ahora
-    elif resto in ('\x03', '\x15'):
+    elif resto in ('\x03', '\x15', '\x1b'):
         t['linea'] = ''
+        if resto != '\x15':
+            frenar(terminal_id)
     elif resto == '\x7f':
         t['linea'] = t['linea'][:-1]
     elif resto and resto[0] != '\x1b':
@@ -259,8 +264,16 @@ def _abrio_un_menu(terminal_id: int) -> bool:
     return _ahora() - (_tecleo.get(terminal_id) or {}).get('comando', 0.0) < COMANDO_PROPIO_S
 
 
+def frenar(terminal_id: int) -> None:
+    """The person stopped it (Esc, Ctrl+C, the button of the Chat): they already know that it ended."""
+    if (_estados.get(terminal_id) or {}).get('fase') == 'trabajando' or terminal_id in _turno:
+        _frenada[terminal_id] = _ahora()
+        _turno.pop(terminal_id, None)
+
+
 def turno_empezo(terminal_id: int) -> None:
     """Somebody knows a turn started (UserPromptSubmit hook, a task Jarvis sent)."""
+    _frenada.pop(terminal_id, None)
     _turno[terminal_id] = _ahora()
 
 
@@ -281,10 +294,11 @@ def registrar_fin_hook(terminal_id: int, ts: float = None):
 
 
 def suprimido(terminal_id: int, ahora: float = None) -> bool:
-    """Was this end already announced (Stop hook, TASK_*)?"""
+    """Was this end already announced (Stop hook, TASK_*), or is it the person's own doing?"""
     ahora = _ahora() if ahora is None else ahora
     th, tk = _ultimo_hook.get(terminal_id), _ultimo_keyword.get(terminal_id)
-    return (th is not None and ahora - th < SUPRESION_HOOK_S) or (tk is not None and ahora - tk < SUPRESION_S)
+    return ((th is not None and ahora - th < SUPRESION_HOOK_S) or (tk is not None and ahora - tk < SUPRESION_S)
+            or ahora - _frenada.get(terminal_id, -1e9) < SUPRESION_FRENO_S)
 
 
 def reabriendo(terminal_id: int) -> None:
@@ -517,7 +531,7 @@ def _purgar(vivas: set) -> None:
 
 
 def olvidar(tid: int) -> None:
-    for d in (_estados, _fin_pendiente, _ultimo_resize, _ultimo_keyword, _ultimo_hook, _turno, _tecleo, _reabierta, _servidor):
+    for d in (_estados, _fin_pendiente, _ultimo_resize, _ultimo_keyword, _ultimo_hook, _turno, _tecleo, _frenada, _reabierta, _servidor):
         d.pop(tid, None)
     rotacion_cuentas.olvidar(tid)
     estado_terminal.olvidar(tid)

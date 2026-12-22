@@ -323,6 +323,8 @@ async def interrumpir(terminal_id: int) -> dict:
         p = await pregunta_en_pantalla(terminal_id)
         if p and p.get('opciones'):
             return {'ok': False, 'estado': 'cambio', 'pregunta': p}
+        from plotspace.core import agent_watch
+        agent_watch.frenar(terminal_id)
         await asyncio.to_thread(backend().enviar_tecla, terminal_id, 'Escape')
     return {'ok': True, 'estado': 'recibido'}
 
