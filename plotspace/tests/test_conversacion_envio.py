@@ -183,6 +183,18 @@ def test_contestar_otra_pregunta_que_la_que_se_leyo_no_hace_nada(cli):
     assert asyncio.run(envio.responder(7, tecla='1'))['estado'] == 'cambio'        # nothing is asked any more
 
 
+def test_si_alguien_movio_el_cursor_la_respuesta_no_cae_en_otra_opcion(cli):
+    """A menu without numbers is answered with arrows counted from the cursor the person saw."""
+    c = cli()
+    c.menu = open(os.path.join(PANES, 'claude_2.1.346_trust.txt'), encoding='utf-8').read()
+    leida = asyncio.run(envio.pregunta_en_pantalla(7))
+    si = leida['opciones'][1]
+    assert si == {'tecla': 'mover:1', 'texto': 'Yes, I trust this folder'}
+    c.menu = c.menu.replace('❯ No, exit', '  No, exit').replace('  Yes, I trust', '❯ Yes, I trust')
+    r = asyncio.run(envio.responder(7, tecla=si['tecla'], firma=leida['firma']))
+    assert (r['estado'], c.teclas) == ('cambio', [])
+
+
 def test_una_pantalla_que_no_se_entiende_solo_se_puede_cerrar(cli):
     c = cli()
     c.menu = '● Listo.\n\n  Showing detailed transcript · ctrl+o to toggle\n'
