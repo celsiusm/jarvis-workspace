@@ -1,88 +1,76 @@
-/* ═══════════════════════════════════════════════════════════════
-   SECTION — «Cambios» (dock tab): files grouped by the agent that wrote
-   them, the diff right under each one, comments on lines. Prefix rv- ·
-   primitives from shared/controls.css · tokens only. The dock changes
-   width → container queries (one line-number column when narrow).
-═══════════════════════════════════════════════════════════════ */
+/* «Cambios» tab of the panel (sections/review/): files grouped by who wrote them, the diff
+   right under each one, comments on lines. One column of line numbers when it is narrow. */
 
-.rv { display: flex; flex-direction: column; width: 100%; height: 100%; background: var(--content); overflow: hidden; container-type: inline-size; }
+.rv { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; background: var(--content); color: var(--text); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); container-type: inline-size; }
 .rv [hidden] { display: none; }
-
-/* Header */
-.rv-h { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4); }
-.rv-h1 { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--h-md); }
-.rv-h1 > .btn { margin-left: auto; }
-.rv-n { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); font-variant-numeric: tabular-nums; }
-.rv-n .mas, .rv-n .menos { font-weight: 500; font-size: var(--text-sm); }
 .rv .mas { color: var(--ok); } .rv .menos { color: var(--err); }
-.rv-h2 { display: flex; align-items: center; gap: var(--sp-1_5); min-width: 0; color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
-.rv-h2 > svg { flex: none; }
-.rv-rama { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--font-mono); font-size: var(--text-sm); }
-.rv-ult { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rv-ult:not(:empty)::before { content: "·"; margin-right: var(--sp-1_5); }
 
-.rv-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; box-shadow: inset 0 1px 0 var(--line); }
-.rv-prs { border-bottom: 1px solid var(--line); }
-.rv-l { padding: var(--sp-1) 0 var(--sp-6); }
-.rv-nada { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-3) var(--sp-4); color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
+/* «Descartaste 2 archivos hace 3 min · Deshacer»: stays until it is undone or closed. */
+.rv-desc { flex: none; display: flex; align-items: center; gap: var(--sp-1); margin: 0; padding: var(--sp-1_5) var(--sp-2) var(--sp-1_5) var(--sp-3); border-bottom: 1px solid var(--line); }
+.rv-desc > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-desc small { font-size: var(--text-sm); color: var(--muted); }
 
-/* Group = who wrote it */
+.rv-l { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding-bottom: var(--sp-6); scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.rv-nada { display: flex; align-items: center; justify-content: center; margin: 0; padding: var(--sp-4); color: var(--muted); }
+
+/* ── Who ── */
 .rv-g { padding: var(--sp-1) 0; }
 .rv-g + .rv-g { border-top: 1px solid var(--line); }
-.rv-gh { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-3); min-height: 36px; }
-.rv-gt { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 var(--sp-1); border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); font: 400 var(--text-sm)/1 var(--font-ui); text-align: left; cursor: default; }
-.rv-gt b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; line-height: var(--leading-sm); color: var(--text); }
-.rv-g--aparte .rv-gt b { font-weight: 500; color: var(--muted); }
+.rv-gh { display: flex; align-items: center; gap: var(--sp-1); height: var(--h-lg); padding: 0 var(--sp-2) 0 var(--sp-2); }
+.rv-gt { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; height: var(--h-md); padding: 0 var(--sp-1); border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; text-align: left; cursor: default; }
+.rv-gt b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rv-gt .rv-num { min-width: 0; }
+.rv-g--aparte .rv-gt b { font-weight: 400; color: var(--muted); }
 .rv-dg { opacity: 0; color: var(--muted); }
-.rv-g:hover > .rv-gh .rv-dg, .rv-dg:focus-visible { opacity: 1; }
+.rv-g:hover > .rv-gh .rv-dg, .rv-dg:focus-visible, .rv-dg[aria-busy] { opacity: 1; }
 
-/* File row */
-.rv-fila { display: flex; align-items: center; gap: var(--sp-1_5); min-height: 32px; margin: 0 var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--radius-sm); cursor: default; outline: none; position: relative; }
+/* ── A file ── */
+.rv-fila { position: relative; display: flex; align-items: center; gap: var(--sp-1_5); height: var(--h-md); margin: 0 var(--sp-1); padding: 0 var(--sp-1) 0 var(--sp-2); border-radius: var(--radius-xs); white-space: nowrap; cursor: default; outline: none; }
 .rv-fila:hover { background: var(--hover); }
-.abierto > .rv-fila { position: sticky; top: 0; z-index: 2; margin: 0; padding: 0 var(--sp-3) 0 var(--sp-4); border-radius: 0; background: var(--raised); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); }
 :root[data-kbd] .rv-fila:focus-visible { box-shadow: var(--focus-ring); }
+.abierto > .rv-fila { position: sticky; top: 0; z-index: 2; margin: 0; padding-left: var(--sp-3); padding-right: var(--sp-2); border-radius: 0; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); }
 .rv-chev { flex: none; color: var(--muted); }
 .abierto > .rv-fila > .rv-chev { transform: rotate(90deg); }
-.rv-nom { display: flex; align-items: baseline; gap: var(--sp-1_5); flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
-.rv-nom > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--text); }
-.rv-nom > small { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 400 var(--text-sm)/1 var(--font-mono); color: var(--muted); }
-.rv-tam { font-variant-numeric: tabular-nums; }
-.rv-num { flex: none; display: inline-flex; gap: var(--sp-1_5); justify-content: flex-end; min-width: 34px; font: 400 var(--text-sm)/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.rv-nom { display: flex; align-items: baseline; gap: var(--sp-1_5); flex: 1; min-width: 0; overflow: hidden; }
+.rv-nom > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rv-nom > small { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-sm); color: var(--muted); }
+.rv-fila em { flex: none; display: inline-flex; align-items: center; gap: var(--sp-0_5); font-size: var(--text-sm); font-style: normal; color: var(--muted); }
+.rv-fila em.ojo { color: var(--wait); } .rv-fila em.mal { color: var(--err); }
+.rv-num { flex: none; display: inline-flex; gap: var(--sp-1_5); justify-content: flex-end; min-width: 34px; padding-right: var(--sp-1); font: 400 var(--text-sm)/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
 .rv-acc { display: none; align-items: center; flex: none; }
-.rv-fila:hover > .rv-acc, .rv-fila:focus-within > .rv-acc { display: inline-flex; }
+.rv-fila:is(:hover, :focus-within) > .rv-acc { display: inline-flex; }
 
-/* Diff */
+/* ── Its diff ── */
 .rv-diff { padding-bottom: var(--sp-2); border-bottom: 1px solid var(--line); font: 400 var(--text-sm)/19px var(--font-mono); }
-.rv-tramo { padding: 3px var(--sp-3) 3px var(--sp-4); background: var(--hover); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rv-li { display: flex; align-items: stretch; color: var(--text); }
-.rv-li > code { flex: 1 1 auto; min-width: 0; padding-right: var(--sp-3); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+.rv-file:last-child > .rv-diff { border-bottom: 0; }
+.rv-tramo { padding: 3px var(--sp-3); background: var(--hover); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-li { position: relative; display: flex; align-items: stretch; }
+.rv-li > code { flex: 1; min-width: 0; padding-right: var(--sp-3); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .rv-sg { flex: none; width: 16px; text-align: center; user-select: none; }
 .rv-ln { display: flex; flex: none; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-variant-numeric: tabular-nums; text-align: right; cursor: default; user-select: none; }
 .rv-ln > i { box-sizing: border-box; min-width: 38px; padding-right: 6px; font-style: normal; }
 .rv-diff--nuevo .rv-ln > i:first-child { display: none; }
-.rv-ln:hover { background: var(--accent); color: var(--on-accent); }
-.rv-li.add { background: var(--ok-bg); color: var(--text); }
-.rv-li.del { background: var(--err-bg); color: var(--text); }
-.rv-li.add > .rv-sg { color: var(--ok); font-weight: 600; }
-.rv-li.del > .rv-sg { color: var(--err); font-weight: 600; }
-.rv-mas { margin: var(--sp-2) var(--sp-4) 0; }
-/* Narrow dock: ONE number — the new one, or the old one of a removed line. */
+.rv-li.add { background: var(--ok-bg); } .rv-li.del { background: var(--err-bg); }
+.rv-li.add > .rv-sg { color: var(--ok); font-weight: 600; } .rv-li.del > .rv-sg { color: var(--err); font-weight: 600; }
+/* The line under the mouse is the one a click comments on. */
+.rv-li:hover { box-shadow: inset 2px 0 0 var(--accent-line); }
+.rv-li:hover > .rv-ln { color: var(--text); }
+.rv-mas { margin: var(--sp-2) var(--sp-3) 0; }
+.rv-pista { margin: 0; padding: var(--sp-1_5) var(--sp-3); color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
 @container (max-width: 480px) {
   .rv-li:not(.del) .rv-ln > i:first-child, .rv-li.del .rv-ln > i:last-child { display: none; }
 }
 
-.rv-file:last-child > .rv-diff { border-bottom: 0; }
-.rv-li:hover > .rv-ln:not(:hover) { color: var(--link); }
-.rv-pista { margin: 0; padding: var(--sp-1_5) var(--sp-4); color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
-
-/* Comments */
-.rv-nota, .rv-ed { max-width: 720px; margin: var(--sp-1_5) var(--sp-3) var(--sp-1_5) var(--sp-4); border: 1px solid var(--control); border-radius: var(--radius); background: var(--raised); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
-.rv-nota { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1_5) var(--sp-1_5) var(--sp-1_5) var(--sp-3); }
-.rv-nota p { flex: 1 1 auto; margin: 0; padding: var(--sp-1) 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-.rv-ed { padding: var(--sp-2); }
-.rv-ed .textarea { min-height: 56px; }
-.rv-ed > div { display: flex; justify-content: flex-end; gap: var(--sp-1); margin-top: var(--sp-2); }
-.rv-envio { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-height: 48px; padding: 0 var(--sp-3) 0 var(--sp-4); border-top: 1px solid var(--line); background: var(--raised); color: var(--text); font: 500 var(--text-sm)/1 var(--font-ui); }
-.rv-envio > span { flex: 1 1 auto; white-space: nowrap; }
-.rv-envio [data-mandar] { min-width: 0; flex: 0 1 auto; overflow: hidden; }
-.rv-envio [data-mandar] > span { overflow: hidden; text-overflow: ellipsis; }
+/* ── Comments ── */
+.rv-nota, .rv-ed { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.rv-diff > :is(.rv-nota, .rv-ed) { max-width: 680px; margin: var(--sp-1) var(--sp-3) var(--sp-2) 44px; }
+.rv-nota { display: flex; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-left: 2px solid var(--accent-line); }
+.rv-nota p { flex: 1; min-width: 0; margin: 0; padding: 3px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rv-nota small { display: block; font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--muted); }
+.rv-ed .textarea { min-height: 52px; }
+.rv-ed > div { display: flex; justify-content: flex-end; gap: var(--sp-1); margin-top: var(--sp-1_5); }
+.rv-envio { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: 40px; padding: 0 var(--sp-2); border-top: 1px solid var(--line); }
+.rv-envio [data-mandar] { min-width: 0; flex: 0 1 auto; margin-left: auto; overflow: hidden; }
+.rv-envio [data-mandar] > span { overflow: hidden; text-overflow: ellipsis; line-height: var(--leading-sm); }
+.rv-notas { display: flex; flex-direction: column; gap: var(--sp-1); width: 340px; max-width: 100%; }
+.rv-notas > .btn { align-self: flex-start; }

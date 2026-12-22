@@ -1,8 +1,5 @@
-/* ═══════════════════════════════════════════════════════════════
-   SECTION — Publicar: the dialog (pbd-) and the pull request panel (pbp-).
-   Loads with them (group «publicar» of shell/workspace.html). The top bar's
-   buttons are in publicar.css.
-═══════════════════════════════════════════════════════════════ */
+/* «Guardar» / «Publicar»: the dialog (pbd-) and the pull request panel (pbp-). They load
+   with them (group «publicar» of shell/workspace.html); the title bar's buttons: publicar.css. */
 
 /* ── Dialog ── fixed footer, scrolling content */
 .dialog.pbd-dialogo { width: min(620px, 100%); }
@@ -11,20 +8,20 @@
 .pbd-c { display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-4) var(--sp-6) var(--sp-4); overflow-y: auto; min-height: 0; }
 .pbd-pie[hidden], .pbd-frase[hidden] { display: none; }
 .pbd-pie { padding-top: var(--sp-4); }
-.pbd-pie > .btn > svg { width: 16px; height: 16px; }
+.pbd-izq { margin-right: auto; margin-left: calc(var(--sp-3) * -1); }
 .pbd-carga { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-4) 0 var(--sp-6); color: var(--muted); }
 .pbd-p { margin: 0; font: 400 var(--text-base)/var(--leading-md) var(--font-ui); color: var(--text); }
 .pbd-chico { margin: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
 .pbd-link { padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
 .pbd-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 .pbd-s { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.pbd-s[hidden] { display: none; }
+.pbd-s[hidden], .pbd-sh[hidden] { display: none; }
 .pbd-sh { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--h-sm); }
 .pbd-sh h3 { margin: 0; font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
 .pbd-sh > .btn { margin-left: auto; }
 .pbd-cuenta { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); font-variant-numeric: tabular-nums; }
 
-.pbd-arch { max-height: min(224px, calc(var(--jw-vh, 100vh) * .25)); overflow-y: auto; padding: var(--sp-1); border: 1px solid var(--control); border-radius: var(--radius); background: var(--content); }
+.pbd-arch { max-height: min(224px, calc(var(--jw-vh, 100vh) * .25)); overflow-y: auto; padding: var(--sp-1) 0; border-block: 1px solid var(--line); }
 .pbd-g, .pbd-f, .pbd-commit { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; padding: 0 var(--sp-2); border-radius: var(--radius-sm); }
 .pbd-f { padding-left: 32px; cursor: default; }
 .pbd-f:hover { background: var(--hover); }
@@ -33,9 +30,9 @@
 .pbd-fn { display: flex; align-items: baseline; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; color: var(--text); font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); }
 .pbd-fn > span { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .pbd-fn > small { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-sm); color: var(--muted); }
-.pbd-f em, .rv-fila em { flex: none; font: 400 var(--text-sm)/1 var(--font-ui); font-style: normal; color: var(--muted); }
-.pbd-f em.ojo, .rv-fila em.ojo { color: var(--wait); }
-.pbd-f em.mal, .rv-fila em.mal { color: var(--err); }
+.pbd-f em { flex: none; font: 400 var(--text-sm)/1 var(--font-ui); font-style: normal; color: var(--muted); }
+.pbd-f em.ojo { color: var(--wait); }
+.pbd-f em.mal { color: var(--err); }
 .pbd-num { flex: none; min-width: 58px; text-align: right; font: 400 var(--text-sm)/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
 .pbd-num .mas { color: var(--ok); } .pbd-num .menos { color: var(--err); }
 .pbd-commit > svg { color: var(--ok); flex: none; }
@@ -71,9 +68,6 @@
 .pbd-nota p { margin: 0; }
 .pbd-nota--mal { background: var(--err-bg); }
 .pbd-nota--mal > svg { color: var(--err); }
-.pbd-lista { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; color: var(--text); }
-.pbd-lista li { display: flex; align-items: flex-start; gap: var(--sp-2); }
-.pbd-lista svg { flex: none; margin-top: 3px; color: var(--ok); }
 
 /* Steps */
 .pbd-pasos { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }

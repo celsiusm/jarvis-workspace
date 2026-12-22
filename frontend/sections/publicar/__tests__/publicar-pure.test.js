@@ -13,15 +13,32 @@ assert.strictEqual(P.ramaLibre('x', ['x', 'x-2']), 'x-3');
 const estado = (o) => ({ git: true, n: 0, subir: 0, traer: 0, rama: 'main', base: 'main', en_base: true, prs: [],
   remoto: { repo: 'acme/tienda' }, mezclado: null, ...o });
 
-// The bar shows only what applies.
-let b = P.barra(estado());
-assert.deepStrictEqual([b.visible, b.publicar, b.cambios, b.prs.length, b.traer, b.mas], [true, false, 0, 0, 0, true]);
-b = P.barra(estado({ remoto: null }));
-assert.deepStrictEqual([b.publicar, b.mas], [false, true], 'all saved, not on GitHub: only the menu, which offers it');
-b = P.barra(estado({ n: 3, subir: 1, prs: [{ numero: 1, resumen: 'ok' }, { numero: 2, resumen: 'fallo' }] }));
-assert.deepStrictEqual([b.publicar, b.cambios, b.resumen], [true, 3, 'fallo']);
-assert.strictEqual(P.barra(estado({ subir: 2 })).publicar, true, 'commits that are not on GitHub count');
-assert.deepStrictEqual([P.barra({ git: false, nuevo: true }).empezar, P.barra(null).visible], [true, false]);
+// The bar: one filled button at most, and only when there is something to do.
+const ir = (o) => P.barra(estado(o)).ir;
+assert.deepStrictEqual(P.barra(null), { traer: 0, mezclado: false, prs: [], resumen: '', ir: null, ocupado: false });
+assert.strictEqual(ir({}), null, 'nothing to save: no button');
+assert.strictEqual(ir({ n: 3 }), 'publicar');
+assert.strictEqual(ir({ n: 3, remoto: null }), 'guardar', 'not on GitHub: nothing is published');
+assert.strictEqual(ir({ subir: 2 }), 'subir');
+assert.strictEqual(ir({ n: 1, subir: 2 }), 'publicar');
+assert.strictEqual(ir({ subir: 2, remoto: null }), null);
+assert.strictEqual(P.barra({ git: false, nuevo: true, n: 1 }).ir, 'guardar');
+assert.strictEqual(P.barra({ git: false, nuevo: true, n: 0 }).ir, null, 'an empty folder has nothing to save');
+let b = P.barra(estado({ traer: 2, prs: [{ numero: 1, resumen: 'ok' }, { numero: 2, resumen: 'fallo' }] }));
+assert.deepStrictEqual([b.traer, b.resumen, b.ir], [2, 'fallo', null]);
+b = P.barra(estado({ trabajo: true }));
+assert.deepStrictEqual([b.ir, b.ocupado], ['publicar', true]);
+
+// The message that costs nothing.
+const F = (...xs) => xs.map((x) => (Array.isArray(x) ? { path: x[0], estado: x[1] } : { path: x, estado: 'M' }));
+assert.strictEqual(P.mensajeDeArchivos(F('src/app.js', 'a.css')), 'Cambia app.js y a.css');
+assert.strictEqual(P.mensajeDeArchivos(F('src/app.js', 'a.css'), { es: false, tipos: true }), 'chore: update app.js and a.css');
+assert.strictEqual(P.mensajeDeArchivos(F(['img/', 'A'])), 'Agrega img');
+assert.strictEqual(P.mensajeDeArchivos(F(['a.js', 'D']), { es: false }), 'Remove a.js');
+assert.strictEqual(P.mensajeDeArchivos(F('README.md', 'docs/x.md'), { tipos: true }), 'docs: cambia README.md y x.md');
+assert.strictEqual(P.mensajeDeArchivos(F(['tests/a.test.js', 'A']), { tipos: true }), 'test: agrega a.test.js');
+assert.strictEqual(P.mensajeDeArchivos(F('a', 'b', 'c', 'd', 'e')), 'Cambia a, b y 3 archivos más');
+assert.strictEqual(P.mensajeDeArchivos([]), '');
 
 // The selection.
 const grupos = [
@@ -65,6 +82,8 @@ assert.ok(/repositorio privado tienda/.test(di({ destino: 'subir', e: { remoto: 
 assert.ok(/PR 12 \(rama carrito\)/.test(di({ destino: 'pr', sumar: { rama: 'carrito', numero: 12 } })));
 assert.ok(/actualiza el PR 9/.test(di({ destino: 'pr', e: { en_base: false, rama: 'x', prs: [{ rama: 'x', numero: 9 }] } })));
 assert.ok(/en el navegador/.test(di({ destino: 'pr', ramaNueva: 'x', sinGh: true })));
+assert.strictEqual(P.firmaDe([{ archivos: [{ path: 'b' }] }, { archivos: [{ path: 'a' }] }]), 'a\nb');
+assert.strictEqual(P.verbo({ destino: 'subir', estado: estado(), elegidos: 0 }).t, 'Subir');
 assert.deepStrictEqual(P.verbo({ destino: 'pr', estado: estado(), sumar: { numero: 12 } }), { t: 'Actualizar el PR {n}', v: { n: 12 } });
 
 assert.deepStrictEqual([5, 65, 120, 3700].map(P.duracion), ['5 s', '1 min 5 s', '2 min', '1 h 1 min']);

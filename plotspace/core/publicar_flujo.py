@@ -237,7 +237,9 @@ def estado(pid, cwd: str) -> dict:
             prs.remove(p)
     huella = git_estado.huella(cwd, filas)
     dentro = en_prs(cwd, filas, prs, huella)
-    pendientes = [f for f in filas if f['clase'] != 'artefacto' and f['path'] not in dentro]
+    # A new file that by its name holds keys starts out of the dialog: it is not «something to save».
+    pendientes = [f for f in filas if f['clase'] != 'artefacto' and f['path'] not in dentro
+                  and not (f['nuevo'] and P.nombre_secreto(f['path']))]
     mezclado = next((p for p in prs if p.get('estado') == 'MERGED'), None)
     traer = r['traer']
     if mezclado and mezclado['rama'] == r['rama'] and r['base']:
@@ -598,7 +600,7 @@ def publicar(pid, cwd: str, datos: dict) -> Trabajo:
             raise Traba('nada', L('No hay nada elegido para publicar.', 'There is nothing selected to publish.'))
     if r['suelta'] and destino != 'pr':
         raise Traba('suelta', L('Esta copia no está en ninguna rama.', 'This copy is not on any branch.'),
-                    L('Pedí una revisión: Jarvis crea la rama por vos.', 'Ask for a review: Jarvis creates the branch for you.'))
+                    L('Elegí «Pull request»: Jarvis crea la rama por vos.', 'Choose «Pull request»: Jarvis creates the branch for you.'))
     if rels and not P.tiene_identidad(cwd):
         raise Traba('identidad', G.texto_sin_identidad(), accion='identidad')
 

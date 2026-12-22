@@ -1,15 +1,16 @@
-// JARVIS — «Publicar»: from the changed files to GitHub.
+// JARVIS — «Guardar» / «Publicar»: from the changed files to GitHub.
 //
-// This file owns the state of the project towards GitHub (the ONE poll the top
-// bar and the «Cambios» tab share: GET /publicar/estado, 10 s while visible, local
-// and cheap), paints #jw-publicar and runs the actions that need no dialog. The
-// dialogs live in publicar-dialogo.js, the pull request panel in publicar-pr.js.
+// This file owns the state of the project towards GitHub (the ONE poll the title bar
+// and the «Cambios» tab share: GET /publicar/estado, 10 s while visible, local and
+// cheap), paints #jw-publicar and runs the actions that need no dialog. The bar has one
+// filled button, and only when there is something to save or push. The dialogs live in
+// publicar-dialogo.js, the pull request panel in publicar-pr.js.
 //
 // GitHub itself is asked only when a project opens, every 10 min while visible,
 // every 20 s while the checks of a visible PR are running, and on demand.
 //
 //   window.JarvisPublicar = { estado(), refrescar({github}), abrir(opts), traer(btn),
-//     version(), conectar(), alCambiar(cb) } · window event `jw-cambios` {pid, estado}.
+//     opciones() (menu items about GitHub), conectar(), alCambiar(cb) }.
 (function (global) {
   'use strict';
   const P = global.JarvisPublicarPure;
@@ -55,7 +56,6 @@
     _pintar();
     _programarChecks();
     for (const cb of _oyentes) { try { cb(e); } catch (err) { console.error(err); } }
-    global.dispatchEvent(new CustomEvent('jw-cambios', { detail: { pid: _pid, estado: e } }));
   }
   let _enVuelo = null;
   function refrescar(o = {}) {
@@ -107,64 +107,49 @@
       b.addEventListener('click', click);
       return b;
     };
-    _btn.traer = mk('pb-traer', 'btn btn--sm btn--ghost pb-b', `${ico('download', 14)}<span class="pb-lbl"></span>`, () => traer(_btn.traer));
-    _btn.pr = mk('pb-pr', 'btn btn--sm btn--ghost pb-b', '<span class="pb-luz"></span><span class="pb-lbl pb-lbl--fijo"></span>', () => {
-      global.JarvisPublicarPr?.popover?.(_btn.pr);
-    });
-    _btn.cambios = mk('pb-cambios', 'btn btn--sm btn--ghost pb-b', `${ico('list-checks', 14)}<span class="pb-lbl">${esc(T('Cambios'))}</span><span class="badge pb-n"></span>`, () => {
-      const D = global.JarvisDock;
-      if (D?.isOpen?.() && D.activeTab?.() === 'review') D.close(); else D?.setTab?.('review');
-    });
-    _btn.ir = mk('pb-ir', 'btn btn--sm btn--primary pb-b', `${ico('upload', 14)}<span class="pb-lbl"></span>`, () => abrir());
-    _btn.mas = mk('pb-mas', 'btn-icon btn-icon--sm', ico('dots-h', 16), (ev) => menuMas(_btn.mas, ev.detail === 0));
+    _btn.traer = mk('pb-traer', 'btn btn--sm', `${ico('download', 14)}<span class="pb-lbl"></span>`, () => traer(_btn.traer));
+    _btn.pr = mk('pb-pr', 'btn btn--sm btn--ghost', '<span class="pb-luz"></span><span></span>', () => { global.JarvisPublicarPr?.popover?.(_btn.pr); });
+    _btn.ir = mk('pb-ir', 'btn btn--sm btn--primary', '', () => abrir());
   }
   // Only when it changes: tip.js re-shows a tooltip whose text is written again.
   const _tip = (b, tip) => { if (b.dataset.tip !== tip && b.getAttribute('aria-expanded') !== 'true') { b.setAttribute('data-tip', tip); b.setAttribute('aria-label', tip); } };
+  const IR = {
+    guardar: ['Guardar', 'Guardar los cambios como una versión'],
+    publicar: ['Publicar', 'Guardar los cambios y llevarlos a GitHub'],
+    subir: ['Subir', 'Subir a GitHub lo que ya guardaste'],
+  };
 
   function _pintar() {
     const host = $('jw-publicar');
     if (!host) return;
     _crear();
-    const b = P.barra(_estado);
-    const enProyecto = (global.JarvisShell?.modo?.() ?? 'proyecto') === 'proyecto';
-    const hijos = [];
-    if (b.visible && enProyecto) {
+    const b = P.barra(_estado), hijos = [];
+    if ((global.JarvisShell?.modo?.() ?? 'proyecto') === 'proyecto') {
       if (b.traer) {
         const n = b.traer;
-        _btn.traer.querySelector('.pb-lbl').textContent = b.mezclado ? T('Traer lo mezclado') : T('Traer {n}', { n });
+        _btn.traer.lastElementChild.textContent = T('Traer');
         _tip(_btn.traer, b.mezclado ? T('Actualizar tus archivos con lo que se mezcló')
           : n === 1 ? T('Hay 1 cambio en GitHub que no tenés') : T('Hay {n} cambios en GitHub que no tenés', { n }));
         hijos.push(_btn.traer);
       }
       if (b.prs.length) {
         const uno = b.prs.length === 1;
-        _btn.pr.querySelector('.pb-luz').innerHTML = luz(b.resumen);
-        _btn.pr.querySelector('.pb-lbl').textContent = uno ? `PR ${b.prs[0].numero}` : `${b.prs.length} PR`;
+        _btn.pr.firstElementChild.innerHTML = luz(b.resumen);
+        _btn.pr.lastElementChild.textContent = uno ? `PR ${b.prs[0].numero}` : `${b.prs.length} PR`;
         _tip(_btn.pr, uno ? `${b.prs[0].titulo || `PR ${b.prs[0].numero}`} · ${textoResumen(b.resumen)}` : textoResumen(b.resumen));
         hijos.push(_btn.pr);
       }
-      if (b.cambios) {
-        const n = b.cambios;
-        _btn.cambios.querySelector('.pb-lbl').textContent = T('Cambios');
-        _btn.cambios.querySelector('.pb-n').textContent = n > 99 ? '99+' : String(n);
-        _tip(_btn.cambios, n === 1 ? T('Ver 1 archivo cambiado') : T('Ver {n} archivos cambiados', { n }));
-        _btn.cambios.setAttribute('aria-pressed', String(_revisando()));
-        hijos.push(_btn.cambios);
-      }
-      if (b.publicar) {
-        _btn.ir.querySelector('.pb-lbl').textContent = b.empezar ? T('Guardar versiones') : T('Publicar');
-        _tip(_btn.ir, b.empezar ? T('Empezar a guardar versiones de este proyecto') : T('Guardar los cambios y llevarlos a GitHub'));
-        // One blue button at a time: with «Cambios» open, its own Publicar is the one.
-        _btn.ir.classList.toggle('btn--primary', !_revisando());
-        if (_estado.trabajo) _btn.ir.setAttribute('aria-busy', 'true'); else _btn.ir.removeAttribute('aria-busy');
+      if (b.ir) {
+        const [texto, tip] = IR[b.ir];
+        if (_btn.ir.textContent !== T(texto)) _btn.ir.textContent = T(texto);
+        _tip(_btn.ir, T(tip));
+        if (b.ocupado) _btn.ir.setAttribute('aria-busy', 'true'); else _btn.ir.removeAttribute('aria-busy');
         hijos.push(_btn.ir);
       }
-      if (b.mas) { _tip(_btn.mas, T('Más de GitHub')); hijos.push(_btn.mas); }
     }
     const ya = [...host.children];
     if (ya.length !== hijos.length || ya.some((x, i) => x !== hijos[i])) host.replaceChildren(...hijos);
   }
-  const _revisando = () => !!(global.JarvisDock?.isOpen?.() && global.JarvisDock.activeTab?.() === 'review');
 
   function luz(resumen) {
     if (resumen === 'corriendo') return '<span class="spinner"></span>';
@@ -175,13 +160,13 @@
       : r === 'ok' ? T('Los checks están bien') : T('Sin checks');
   }
 
-  function menuMas(ancla, teclado) {
+  /** What can be done with GitHub besides saving, as `ui.menu` items: the project's menu,
+   *  the search and the dialog show them. Empty while nothing applies. */
+  function opciones() {
     const e = _estado || {}, web = e.remoto?.web;
-    if (!e.remoto) {
-      global.ui.menu(ancla, [{ label: T('Crear repositorio en GitHub…'), icon: 'upload', onSelect: () => abrir({ destino: 'subir' }) }], { alinear: 'end', teclado });
-      return;
-    }
-    global.ui.menu(ancla, [
+    if (!e.git || e.nuevo) return [];
+    if (!e.remoto) return [{ label: T('Subir a GitHub…'), icon: 'upload', onSelect: () => abrir({ destino: 'subir' }) }];
+    return [
       { label: T('Nueva versión…'), icon: 'sparkles', onSelect: () => global.JarvisPublicarDialogo?.version?.() },
       { label: T('Buscar novedades en GitHub'), icon: 'refresh', onSelect: async () => {
         const antes = _estado?.traer || 0;
@@ -189,14 +174,14 @@
         if (r?.error_red) global.toast(r.error_red, 'warning');
         else if (r && (r.traer || 0) <= antes) global.toast(r.traer ? T('Hay {n} cambios para traer', { n: r.traer }) : T('Ya tenés lo último'), 'info');
       } },
-      ...(web ? ['-', { label: T('Abrir en GitHub'), icon: 'external-link', onSelect: () => global.open(web, '_blank', 'noopener') }] : []),
-    ], { alinear: 'end', teclado });
+      ...(web ? [{ label: T('Abrir en GitHub'), icon: 'external-link', onSelect: () => global.open(web, '_blank', 'noopener') }] : []),
+    ];
   }
 
   // ── Actions ─────────────────────────────────────────────────────────
   function abrir(o) { return global.JarvisPublicarDialogo?.abrir?.(o || {}); }
 
-  /** «Traer N»: never overwrites unsaved work; when it would, says which files. */
+  /** «Traer»: never overwrites unsaved work; when it would, says which files. */
   async function traer(boton) {
     const pid = _pid;
     boton?.setAttribute('aria-busy', 'true');
@@ -233,7 +218,7 @@
       try { g = await api('/gh?fresco=true'); } catch (_) {}
       if (g?.conectado) {
         refrescar({ github: true, forzar: true });
-        global.toast(T('GitHub quedó conectado'), 'success', 10000, { accion: { texto: T('Publicar'), alHacer: () => abrir() } });
+        global.toast(T('GitHub quedó conectado'), 'success', 10000, { accion: { texto: T('Seguir'), alHacer: () => abrir({ destino: _estado?.remoto ? undefined : 'subir' }) } });
         return;
       }
       if (Date.now() < hasta) _espera = setTimeout(mirar, 4000);
@@ -262,16 +247,10 @@
     document.addEventListener('visibilitychange', () => { if (_seVe()) refrescar(); });
     global.addEventListener('jw-modo', () => { _pintar(); if (_seVe()) refrescar(); });
     global.addEventListener('jarvis:lang', _pintar);
-    // The dock opening/closing «Cambios» moves the blue button.
-    const dock = $('jw-dock'), pane = $('jw-pane-review');
-    const obs = new MutationObserver(_pintar);
-    if (dock) obs.observe(dock, { attributes: true, attributeFilter: ['hidden'] });
-    if (pane) obs.observe(pane, { attributes: true, attributeFilter: ['hidden'] });
   }
 
   global.JarvisPublicar = {
-    init, estado: () => _estado, pid: () => _pid, refrescar, abrir, traer, conectar, verPr, menuMas,
-    version: () => global.JarvisPublicarDialogo?.version?.(),
+    init, estado: () => _estado, pid: () => _pid, refrescar, abrir, traer, conectar, verPr, opciones,
     onProjectChanged: _proyecto,
     alCambiar(cb) { _oyentes.add(cb); return () => _oyentes.delete(cb); },
     poner: (e) => _poner(e, _pid), pintar: () => _pintar(),
