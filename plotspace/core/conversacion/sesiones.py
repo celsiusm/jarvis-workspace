@@ -113,13 +113,16 @@ def _nombres_codex() -> dict:
 
 
 def _abiertas() -> dict:
+    """{session: terminal}. One that was just closed counts while its CLI is still running (it can be undone)."""
+    from plotspace.core import liveness
     from plotspace.core.database import get_db
+    vivas = liveness.panes_ahora(forzar=True) or {}
     conn = get_db()
     try:
-        return {f['session_uuid']: f['id'] for f in conn.execute(
-            "SELECT id, session_uuid FROM terminals WHERE activa = 1 AND session_uuid IS NOT NULL")}
+        filas = conn.execute('SELECT id, session_uuid, activa FROM terminals WHERE session_uuid IS NOT NULL ORDER BY activa').fetchall()
     finally:
         conn.close()
+    return {f['session_uuid']: f['id'] for f in filas if f['activa'] or f['id'] in vivas}
 
 
 def listar(proyecto: str) -> list:

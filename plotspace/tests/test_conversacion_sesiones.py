@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from plotspace.core import cli_accounts
+from plotspace.core import cli_accounts, liveness
 from plotspace.core.conversacion import sesiones, vinculo
 from plotspace.core.database import get_db
 from plotspace.routers import terminals as rt
@@ -21,6 +21,7 @@ def casa(tmp_path, monkeypatch):
     monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.setattr(cli_accounts, 'codex_home_activo', lambda: None)
     monkeypatch.setattr(sesiones, '_leidas', {})
+    monkeypatch.setattr(liveness, 'panes_ahora', lambda **k: {})
     proyecto = tmp_path / 'mi.tienda'
     proyecto.mkdir()
     conn = get_db()
@@ -87,6 +88,18 @@ def test_la_que_esta_abierta_lo_dice_y_no_se_abre_dos_veces(casa):
     conn.close()
     assert sesiones.listar(casa.ruta)[0]['abierta'] == tid
     assert sesiones.se_puede_seguir(casa.ruta, 'claude', A) == 'abierta'
+
+
+def test_una_recien_cerrada_sigue_abierta_mientras_su_cli_viva(casa, monkeypatch):
+    casa.claude(A, [_claude('hola')], 100)
+    conn = get_db()
+    tid = conn.execute("INSERT INTO terminals (project_id, nombre, tipo_ia, activa, fecha_creacion, session_uuid) VALUES (1, 'A', 'claude', 0, '', ?)", (A,)).lastrowid
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(liveness, 'panes_ahora', lambda **k: {tid: 'claude'})
+    assert sesiones.se_puede_seguir(casa.ruta, 'claude', A) == 'abierta'
+    monkeypatch.setattr(liveness, 'panes_ahora', lambda **k: None)
+    assert sesiones.se_puede_seguir(casa.ruta, 'claude', A) == ''
 
 
 @pytest.mark.parametrize('cli,sesion', [('claude', B), ('codex', A), ('opencode', A), ('claude', '../../x'), ('claude', "a'; rm -rf ~ #")])
