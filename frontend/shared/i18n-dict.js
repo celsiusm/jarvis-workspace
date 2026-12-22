@@ -2406,3 +2406,20 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
 window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Tinta": "Ink",
 });
+
+// The entry box (sections/composer)
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  "Archivo sin nombre": "Unnamed file",
+  "Hay un archivo que no se pudo subir: sacalo o tocalo para probar de nuevo.": "A file couldn't be uploaded: remove it or click it to try again.",
+  "Mensaje": "Message",
+  "No se pudo enviar": "Couldn't send it",
+  "Quitar {x}": "Remove {x}",
+  "Se envía cuando termine": "It will be sent when it finishes",
+  "Soltá para adjuntar": "Drop to attach",
+  "Te pregunta": "It asks you",
+  "Terminar de dictar": "Stop dictating",
+  "Texto pegado": "Pasted text",
+  "Texto pegado · {n} líneas": "Pasted text · {n} lines",
+  "Tocá para poner lo pegado en el texto": "Click to put it in the text",
+  "Tocá para probar de nuevo": "Click to try again",
+});
