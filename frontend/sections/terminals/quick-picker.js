@@ -54,10 +54,11 @@
     return listas.some((o) => o.tipo === ultima) ? ultima : (listas[0] || OPCIONES[0]).tipo;
   }
 
-  /** What the CLI is born with: the text and the paths of what was attached. */
-  function tareaCon(texto, adjuntos) {
-    const rutas = (adjuntos || []).map((a) => a.ruta).filter(Boolean);
-    return [String(texto || '').trim(), rutas.join('\n')].filter(Boolean).join('\n\n');
+  /** What it is born with → [task, paths]. An AI receives the files as files; a plain
+   *  terminal only has its line, so there the paths go in the text. */
+  function tareaCon(tipo, texto, adjuntos) {
+    const rutas = (adjuntos || []).map((a) => a.ruta).filter(Boolean), s = String(texto || '').trim();
+    return tipo === 'manual' ? [[s, ...rutas].filter(Boolean).join(' '), []] : [s, rutas];
   }
 
   /** «hace 5 min» as [template, n]: the caller translates it. */
@@ -108,8 +109,8 @@
       async enviar({ texto, adjuntos }) {
         if (!_clis()) await _I()?.refrescar?.();           // first visit: is it installed?
         if (_falta(tipo)) { _pintar(); await _I()?.instalar?.(tipo); return false; }
-        const vista = _vista();
-        const ok = await global.JarvisCrearTerminal(tipo, tareaCon(texto, adjuntos), { vista, propia: true });
+        const [que, rutas] = tareaCon(tipo, texto, adjuntos);
+        const ok = await global.JarvisCrearTerminal(tipo, que, { vista: _vista(), adjuntos: rutas, propia: true });
         if (ok) { _escribir(LS_ULTIMA, tipo === 'manual' ? (_leer(LS_ULTIMA) || '') : tipo); alAbrir?.(); }
         return ok;
       },

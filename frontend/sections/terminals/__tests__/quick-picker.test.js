@@ -32,10 +32,10 @@ assert.strictEqual(n('ok'), 'Claude Code', 'too short to say anything');
 assert.strictEqual(n('npm test', 'manual'), 'Terminal', 'a command is not a name');
 
 // tareaCon
-assert.strictEqual(Q.tareaCon(' hola ', []), 'hola');
-assert.strictEqual(Q.tareaCon('mirá', [{ ruta: '/tmp/a.png' }, { ruta: '/tmp/b.txt' }]), 'mirá\n\n/tmp/a.png\n/tmp/b.txt');
-assert.strictEqual(Q.tareaCon('', [{ ruta: '/tmp/a.png' }]), '/tmp/a.png');
-assert.strictEqual(Q.tareaCon('', null), '');
+assert.deepStrictEqual(Q.tareaCon('claude', ' hola ', []), ['hola', []]);
+assert.deepStrictEqual(Q.tareaCon('claude', 'mirá', [{ ruta: '/tmp/a.png' }, {}]), ['mirá', ['/tmp/a.png']]);
+assert.deepStrictEqual(Q.tareaCon('manual', 'cat', [{ ruta: '/tmp/a.txt' }]), ['cat /tmp/a.txt', []], 'a plain terminal gets the path in its line');
+assert.deepStrictEqual(Q.tareaCon('claude', '', null), ['', []]);
 
 // hace, seguibles
 const H = (min) => Q.hace(new Date(1e12 - min * 60000).toISOString(), 1e12);
