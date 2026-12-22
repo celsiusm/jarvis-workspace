@@ -15,8 +15,6 @@ from datetime import datetime
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
 # Cargar variables de entorno desde plotspace/.env antes de cualquier import que las use
 _env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env')
@@ -32,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from plotspace.core import estaticos
 from plotspace.core.database import init_db
 from plotspace.core.events import broadcaster
 from plotspace.routers import agentes, browser, cuentas, fs, live, memory, review, orchestrator, plugins, projects, projects_files, rutinas, system, tasks, terminals, voice, workspace
@@ -144,6 +143,10 @@ async def _startup():
         print('[startup] Whisper on-demand (WHISPER_PRELOAD=off): carga al primer '
               'dictado y se descarga tras ocio')
     _bg_tasks.append(asyncio.create_task(voice.vigilar_ocio_whisper()))
+
+    # 1b. UI files read, hashed and gzipped in a thread: the first page load
+    #     finds them in memory (core/estaticos.py).
+    _bg_tasks.append(asyncio.create_task(asyncio.to_thread(_workspace.precalentar)))
 
     # 2. Reconciliar sesiones tmux en background — no bloquea el startup
     _bg_tasks.append(asyncio.create_task(terminals.reconciliar_sesiones_tmux()))
@@ -345,6 +348,21 @@ async def _shutdown():
         pass
 
 
+# ─── Archivos estáticos ────────────────────────────────────────────────────────
+# Todo el árbol frontend/ en /static; el HTML referencia rutas reales (frontend
+# organizado por sección: shell/, shared/, sections/<x>/). Sale comprimido,
+# versionado por contenido y cacheado sin quedar viejo: core/estaticos.py.
+# Una URL de DIRECTORIO ('/static/<demo>/') sirve su index.html: los agentes
+# anuncian sus demos así y el iframe del Web Preview recibía 404 (pedido del
+# usuario 2026-07-11).
+# Mounted BEFORE the routers: routes are matched in order, and a page load asks
+# for ~100 files.
+FRONTEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'frontend')
+_estaticos = estaticos.Estaticos(FRONTEND)
+_workspace = estaticos.Pagina(_estaticos, 'shell/workspace.html')
+app.mount("/static", _estaticos, name="static")
+
+
 # ─── Routers ──────────────────────────────────────────────────────────────────
 
 app.include_router(live.router)
@@ -370,7 +388,8 @@ app.include_router(agentes_computadora.router)  # /api/computadora + escritorio 
 # ─── Host / Origin (anti DNS-rebinding y CSRF). No hay token de acceso. ──────
 
 from fastapi import Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.datastructures import MutableHeaders
 from urllib.parse import urlencode
 from plotspace.core import auth as jarvis_auth
 
@@ -391,19 +410,6 @@ SECURITY_HEADERS = {
     'Content-Security-Policy': "frame-ancestors 'self'",
     'Referrer-Policy': 'no-referrer',
 }
-
-# Documentos HTML que sirve el shell. Estos referencian los .js/.css con ?v=N;
-# si el browser los cachea por heurística (tienen ETag/Last-Modified pero NINGÚN
-# Cache-Control → RFC 7234 §4.2.2: el browser PUEDE cachear ~10% de la antigüedad
-# del archivo = HORAS de staleness silencioso), queda apuntando a los ?v viejos
-# → carga JS viejo aunque el server ya tenga el nuevo en disco. `no-cache` NO es
-# "no guardar": obliga a REVALIDAR contra el server en cada navegación (con el
-# ETag que ya emiten → 304 barato si no cambió, HTML fresco con el ?v nuevo si
-# cambió). Así un F5 SIEMPRE trae el HTML actual y, con él, los scripts actuales.
-# Solo el DOCUMENTO lleva no-cache: los .js/.css versionados con ?v= siguen
-# cacheándose fuerte (la URL cambia cuando cambia el contenido).
-_HTML_PAGES = {'/workspace'}
-
 
 # Tope de tamaño de request (256 MB). Cubre uploads/zip; el editor y la API real
 # mandan payloads chicos. Configurable por env para casos legítimos grandes.
@@ -471,75 +477,86 @@ def _exenta_de_token(path: str) -> bool:
             or jarvis_auth.es_ruta_webhook(path))   # el token de la URL es la credencial (core/auth)
 
 
-@app.middleware("http")
-async def _middleware_http(request: Request, call_next):
-    path = request.url.path
+class GuardiaMiddleware:
+    """Every HTTP request goes through here: access token, Host, body size and
+    Origin; every response leaves with SECURITY_HEADERS. Plain ASGI on purpose
+    (not `@app.middleware('http')`): that wrapper runs each request in an extra
+    task and re-streams the body, a cost the 100 files of a page load pay."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] != 'http':
+            return await self.app(scope, receive, send)
+        cookie = None     # set when the person came in through the ?token= link
+
+        async def enviar(mensaje):
+            if mensaje['type'] == 'http.response.start':
+                cab = MutableHeaders(scope=mensaje)
+                for k, v in SECURITY_HEADERS.items():
+                    cab.setdefault(k, v)
+                if cookie:
+                    cab.append('set-cookie', cookie)
+            await send(mensaje)
+
+        resp, cookie = _revisar(Request(scope))
+        await (resp or self.app)(scope, receive, enviar)
+
+
+def _revisar(request: Request):
+    """(response that cuts the request short | None, cookie to set | None)."""
+    path, metodo = request.url.path, request.method
     # Acceso desde OTRA máquina cuando el server escucha en la red → token
     # (core/auth). Con token válido el Host puede ser un nombre (http://tower:3000).
     client = request.client.host if request.client else ''
     permitido, con_token = jarvis_auth.acceso_por_token(
         client, request.headers, request.cookies, request.query_params)
-    resp = None
     if not permitido and not _exenta_de_token(path):
-        if path.startswith('/api/') or request.method not in ('GET', 'HEAD'):
-            resp = JSONResponse(status_code=401, content={'detail': 'Falta el token de acceso'})
-        else:
-            resp = HTMLResponse(jarvis_auth.pagina_login_html(), status_code=401)
+        if path.startswith('/api/') or metodo not in ('GET', 'HEAD'):
+            return JSONResponse(status_code=401, content={'detail': 'Falta el token de acceso'}), None
+        return HTMLResponse(jarvis_auth.pagina_login_html(), status_code=401), None
     # Anti DNS-rebinding: rechazar Host que no sea localhost/IP (un dominio del
     # atacante resolviendo a 127.0.0.1 quedaría afuera). El acceso legítimo
     # —localhost o la IP de LAN— pasa.
-    elif (not con_token and not jarvis_auth.es_ruta_webhook(path)
-          and not jarvis_auth.host_permitido(request.headers.get('host'), jarvis_auth.hosts_extra())):
-        resp = JSONResponse(status_code=400, content={'detail': 'Host no permitido'})
-    elif _body_demasiado_grande(request.headers.get('content-length')):
-        # Tope de body ANTES de leerlo: un POST multipart de varios GB (upload /
-        # upload-zip) llenaba /tmp o reventaba la RAM de uvicorn (Starlette spool-ea
-        # las partes-archivo sin cuota). Rechazar por Content-Length cubre TODOS los
-        # endpoints de una. (auditoría 2ª pasada — DoS)
-        resp = JSONResponse(status_code=413, content={'detail': 'Cuerpo demasiado grande'})
-    else:
-        # CSRF: una mutación disparada por una web maliciosa viaja con Origin
-        # cross-site → afuera. Origin ausente = curl o same-origin → permitido.
-        if (path.startswith('/api/')
-                and request.method not in ('GET', 'HEAD', 'OPTIONS')
-                and not jarvis_auth.origen_permitido(request.headers.get('origin'),
-                                                     jarvis_auth.hosts_extra(),
-                                                     host=request.headers.get('host', ''),
-                                                     confiar_host=con_token)):
-            resp = JSONResponse(status_code=403, content={'detail': 'Origin no permitido'})
-        elif con_token and request.query_params.get('token'):
-            # Entró con el link ?token=…: cookie (el navegador lo recuerda) y, si es
-            # una página, redirect a la misma URL SIN el token (no queda en la barra).
-            if request.method == 'GET' and not path.startswith('/api/'):
-                resto = [(k, v) for k, v in request.query_params.multi_items() if k != 'token']
-                destino = path + (('?' + urlencode(resto)) if resto else '')
-                resp = RedirectResponse(destino, status_code=303)
-            else:
-                resp = await call_next(request)
-            seguro = (request.url.scheme == 'https'
-                      or request.headers.get('x-forwarded-proto') == 'https')
-            resp.set_cookie(jarvis_auth.TOKEN_COOKIE, jarvis_auth.token_actual(),
-                            max_age=60 * 60 * 24 * 365, httponly=True, samesite='lax',
-                            secure=seguro, path='/')
-        if resp is None:
-            resp = await call_next(request)
-    # Endurecer headers en toda respuesta (setdefault: no pisa headers propios de la ruta).
-    for _k, _v in SECURITY_HEADERS.items():
-        resp.headers.setdefault(_k, _v)
-    # El DOCUMENTO HTML del shell se revalida siempre (no-cache) → F5 trae el HTML
-    # actual con los ?v=N actuales y nunca queda servido un index/workspace viejo
-    # que apunte a JS viejo. Los estáticos (/static/...) NO se tocan: su ?v= ya
-    # hace cache-busting determinista. setdefault por si una ruta fija el suyo.
-    # Cualquier .html de /static es un DOCUMENTO igual que el shell:
-    # referencia .js/.css con ?v=N, así que también revalida.
-    if request.url.path in _HTML_PAGES or request.url.path.endswith('.html'):
-        resp.headers.setdefault('Cache-Control', 'no-cache')
-    return resp
+    if (not con_token and not jarvis_auth.es_ruta_webhook(path)
+            and not jarvis_auth.host_permitido(request.headers.get('host'), jarvis_auth.hosts_extra())):
+        return JSONResponse(status_code=400, content={'detail': 'Host no permitido'}), None
+    # Tope de body ANTES de leerlo: un POST multipart de varios GB (upload /
+    # upload-zip) llenaba /tmp o reventaba la RAM de uvicorn (Starlette spool-ea
+    # las partes-archivo sin cuota). Rechazar por Content-Length cubre TODOS los
+    # endpoints de una. (auditoría 2ª pasada — DoS)
+    if _body_demasiado_grande(request.headers.get('content-length')):
+        return JSONResponse(status_code=413, content={'detail': 'Cuerpo demasiado grande'}), None
+    # CSRF: una mutación disparada por una web maliciosa viaja con Origin
+    # cross-site → afuera. Origin ausente = curl o same-origin → permitido.
+    if (path.startswith('/api/')
+            and metodo not in ('GET', 'HEAD', 'OPTIONS')
+            and not jarvis_auth.origen_permitido(request.headers.get('origin'),
+                                                 jarvis_auth.hosts_extra(),
+                                                 host=request.headers.get('host', ''),
+                                                 confiar_host=con_token)):
+        return JSONResponse(status_code=403, content={'detail': 'Origin no permitido'}), None
+    if not (con_token and request.query_params.get('token')):
+        return None, None
+    # Entró con el link ?token=…: cookie (el navegador lo recuerda) y, si es
+    # una página, redirect a la misma URL SIN el token (no queda en la barra).
+    seguro = request.url.scheme == 'https' or request.headers.get('x-forwarded-proto') == 'https'
+    galleta = Response()
+    galleta.set_cookie(jarvis_auth.TOKEN_COOKIE, jarvis_auth.token_actual(),
+                       max_age=60 * 60 * 24 * 365, httponly=True, samesite='lax',
+                       secure=seguro, path='/')
+    resp = None
+    if metodo == 'GET' and not path.startswith('/api/'):
+        resto = [(k, v) for k, v in request.query_params.multi_items() if k != 'token']
+        resp = RedirectResponse(path + (('?' + urlencode(resto)) if resto else ''), status_code=303)
+    return resp, galleta.headers['set-cookie']
+
+
+app.add_middleware(GuardiaMiddleware)
 
 
 # ─── Páginas HTML ─────────────────────────────────────────────────────────────
-
-FRONTEND = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'frontend')
 
 
 def destino_inicio(proyectos, evitar=None) -> str:
@@ -585,8 +602,8 @@ async def pagina_home(request: Request, evitar: str = ''):
 
 
 @app.get("/workspace")
-async def pagina_workspace():
-    return FileResponse(os.path.join(FRONTEND, 'shell', 'workspace.html'))
+async def pagina_workspace(request: Request):
+    return await _workspace.responder(request.headers, request.method)
 
 
 @app.get("/editor")
@@ -604,20 +621,26 @@ async def health():
 
 
 @app.get("/favicon.ico")
-async def favicon():
+async def favicon(request: Request):
     # Fallback multiresolución (16/32/48) para navegadores sin soporte de favicon SVG
     # y para requests directos a la raíz. El SVG se sirve vía /static/shared/favicon.svg.
-    return FileResponse(os.path.join(FRONTEND, 'shared', 'favicon.ico'), media_type='image/x-icon')
+    return await _archivo(request, 'shared/favicon.ico', 'public, max-age=86400')
 
 
 @app.get("/manifest.webmanifest")
-async def manifest():
+async def manifest(request: Request):
     # Web App Manifest servido desde la RAÍZ (scope "/") para que Jarvis sea
     # instalable como app standalone: en ese modo el navegador corre sin barra de
     # pestañas ni omnibox y —clave— SIN el botón nativo de "salir de pantalla
     # completa" de Chrome (ese ✕ que aparece al llevar el mouse arriba en F11).
-    return FileResponse(os.path.join(FRONTEND, 'manifest.webmanifest'),
-                        media_type='application/manifest+json')
+    return await _archivo(request, 'manifest.webmanifest')
+
+
+async def _archivo(request: Request, ruta: str, cache: str = estaticos.REVALIDAR):
+    r = await asyncio.to_thread(_estaticos.recurso, ruta)
+    if r is None:
+        return JSONResponse(status_code=404, content={'detail': 'No existe'})
+    return estaticos.responder(r, request.headers, request.method, cache)
 
 
 # ─── WebSocket de eventos por proyecto ───────────────────────────────────────
@@ -647,12 +670,3 @@ async def ws_events(websocket: WebSocket, project_id: int):
         pass
     finally:
         broadcaster.disconnect(websocket, project_id)
-
-
-# ─── Archivos estáticos ────────────────────────────────────────────────────────
-# Se monta todo el árbol frontend/ en /static; el HTML referencia rutas reales
-# (frontend organizado por sección: shell/, shared/, sections/<x>/).
-# html=True: una URL de DIRECTORIO ('/static/<demo>/') sirve su index.html —
-# los agentes anuncian sus demos así (sin index.html) y el iframe del Web
-# Preview recibía 404 (pedido del usuario 2026-07-11).
-app.mount("/static", StaticFiles(directory=FRONTEND, html=True), name="static")
