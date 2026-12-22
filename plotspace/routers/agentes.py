@@ -17,8 +17,9 @@ from plotspace.core import agentes_herramientas as H
 from plotspace.core import agentes_motores as M
 from plotspace.core import auth as jarvis_auth
 from plotspace.core import proveedores as PV
+from plotspace.core import agentes_vista as VI
 from plotspace.core.agentes_escritorio import escritorios
-from plotspace.core.agentes_pc import backend_pantalla, computadoras
+from plotspace.core.agentes_pc import computadoras
 from plotspace.core.events import broadcaster
 from plotspace.core.idioma_ui import L
 
@@ -39,11 +40,8 @@ def _vivo(a: dict) -> dict:
     a['estado_vivo'] = motor.estado(aid)
     a['en_cola'] = motor.en_cola(aid)
     a['pendientes'] = len(motor.pendientes(aid))
-    nav = computadoras.navs.get(aid)
-    a['navegador'] = {'abierto': bool(nav and nav.abierto), 'control': nav.control if nav else 'agente'}
-    esc = escritorios.items.get(aid)
-    a['escritorio'] = {'activo': bool(esc and esc.activo), 'control': esc.control if esc else 'agente'}
-    a['pantalla_en_uso'] = (computadoras.pantalla.en_uso_por() or {}).get('id') == aid
+    nav, esc = computadoras.navs.get(aid), escritorios.items.get(aid)
+    a['computadora'] = {'prendida': bool((esc and esc.activo) or (nav and nav.abierto)), 'control': VI.de(aid)[1].quien}
     a['espera_control'] = motor.control_esperado(aid)
     return a
 
@@ -53,8 +51,9 @@ async def opciones():
     return {'colores': list(A.COLORES), 'formas': list(A.FORMAS), 'modelos': M.MODELOS_CLAUDE,
             'clis': list(A.CLIS),
             'motores': [{'id': c, 'nombre': M.NOMBRES[c], 'instalado': M.instalado(c)} for c in M.MOTORES],
-            'pantalla': backend_pantalla(), 'carpeta_base': A.CARPETA_BASE,
-            'categorias': list(A.F.CATEGORIAS), 'permisos_defecto': A.F.PERMISOS_DEFECTO}
+            'carpeta_base': A.CARPETA_BASE,
+            'categorias': list(A.F.CATEGORIAS), 'permisos_defecto': A.F.PERMISOS_DEFECTO,
+            'aislamiento': await asyncio.to_thread(A.I.estado)}
 
 
 @router.get('/api/bots/modelos/todos')
@@ -161,7 +160,6 @@ async def borrar(aid: int):
     _agente(aid)
     await motor.parar(aid, esperar=True)
     await computadoras.olvidar(aid)
-    await escritorios.olvidar(aid)
     A.borrar(aid)
     await broadcaster.broadcast_global({'type': 'agentes_lista'})
     return {'ok': True}
@@ -251,88 +249,115 @@ async def memoria_borrar(aid: int, mid: str):
 
 @router.get('/api/bots/{aid}/computadora')
 async def computadora(aid: int):
-    """Navegador (con pestañas, diálogo y «necesita»), pantalla, escritorio
-    virtual y partes (core/agentes_computadora.info_agente)."""
+    """Si está prendida, dónde está su navegador, quién tiene el control y qué le falta
+    a esta máquina (core/agentes_computadora.info_agente)."""
     from plotspace.core.agentes_computadora import info_agente
     return await info_agente(_agente(aid))
 
 
 @router.post('/api/bots/{aid}/control')
 async def control(aid: int, datos: dict = Body(...)):
-    """Tomar/devolver el control. `fuente`: navegador (defecto) | escritorio."""
+    """Tomar/devolver el control de su computadora (una sola: navegador y programas)."""
     _agente(aid)
-    fuente = 'escritorio' if datos.get('fuente') == 'escritorio' else 'navegador'
-    obj = escritorios.de(aid) if fuente == 'escritorio' else computadoras.nav(aid)
-    if datos.get('accion') == 'tomar':
-        obj.tomar()
+    return {'quien': await _control(aid, datos.get('accion') == 'tomar')}
+
+
+async def _control(aid: int, tomar: bool) -> str:
+    ctl = VI.de(aid)[1]
+    if tomar:
+        ctl.tomar()
     else:
-        obj.devolver()
-    await broadcaster.broadcast_global({'type': 'agente_control', 'agente_id': aid, 'quien': obj.control,
-                                        'fuente': fuente})
-    return {'quien': obj.control, 'fuente': fuente}
+        nav = computadoras.navs.get(aid)
+        if nav:
+            await nav.devolver()             # el agente sigue en la pestaña que quedó a la vista
+        else:
+            ctl.devolver()
+    await broadcaster.broadcast_global({'type': 'agente_control', 'agente_id': aid, 'quien': ctl.quien,
+                                        'esperando': ctl.esperando})
+    return ctl.quien
+
+
+@router.post('/api/bots/{aid}/computadora')
+async def computadora_accion(aid: int, datos: dict = Body(...)):
+    """{accion: 'abrir', app: navegador|terminal|archivos} · {accion: 'apagar'}."""
+    _agente(aid)
+    accion = str(datos.get('accion') or '')
+    if accion == 'apagar':
+        await computadoras.dormir(aid)
+        return {'ok': True}
+    if accion != 'abrir':
+        raise HTTPException(400, 'accion: abrir | apagar')
+    app = str(datos.get('app') or 'navegador')
+    try:
+        if escritorios.disponible():
+            await escritorios.de(aid).abrir(app)
+        else:
+            nav = computadoras.nav(aid)
+            await nav.asegurar()
+            if app == 'archivos':
+                await nav.ver_archivos()
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(409, str(e)[:300])
+    return {'ok': True}
 
 
 @router.websocket('/ws/bots/{aid}/pantalla')
 async def ws_pantalla(websocket: WebSocket, aid: int):
-    """Vista en vivo del navegador del agente: frames + url + quién tiene el
-    control. Con el control tomado, el mouse/teclado de la persona va a la página.
-    `?fuente=escritorio` = su escritorio virtual (con control); `?fuente=pantalla`
-    = la pantalla de la persona (sólo mirar). Cada frame lleva `fuente`."""
+    """La computadora del agente en vivo (la prende si dormía). Baja: estado en JSON
+    (`control`, `estado`, `nav`, `pestanas`, `dialogo`, `necesita`, `portapapeles`, `err`)
+    e imagen en binario (agentes_vista.cabecera + JPEG de lo que cambió). Sube: `ok` por
+    cada imagen, `tomar`/`devolver` y, con el control, mouse · wheel · key · texto ·
+    pegar · copiar."""
     ok, codigo = jarvis_auth.ws_permitido(websocket)
     if not ok:
         await websocket.close(code=codigo)
         return
-    agente = A.obtener(aid)
-    if not agente:
+    if not A.obtener(aid):
         await websocket.close(code=4404)
         return
-    fuente = websocket.query_params.get('fuente') or 'navegador'
-    if fuente != 'navegador':          # escritorio virtual propio / pantalla de la persona
-        from plotspace.core.agentes_escritorio import servir_ws
-        await servir_ws(websocket, aid, fuente, agente)
-        return
     await websocket.accept()
-    nav = computadoras.nav(aid)
-    cola: asyncio.Queue = asyncio.Queue(maxsize=4)
-    try:
-        if not nav.abierto:
-            await computadoras.reservar(aid)
-        await nav.mirar(cola)
-    except Exception as e:
-        await websocket.send_json({'t': 'err', 'msg': f'no se pudo abrir el navegador: {e}'})
+    from plotspace.core import agentes_computadora as C
+    if not C.parte_activa('computadora'):
+        await websocket.send_json({'t': 'err', 'msg': L('La computadora de los agentes está apagada en ⚙ → Agentes.',
+                                                        "The agents' computer is turned off in ⚙ → Agents."), 'fatal': True})
         await websocket.close()
         return
-    fin = asyncio.Event()
+    fuente = escritorios.de(aid) if escritorios.disponible() else computadoras.nav(aid)
+    e = VI.Espectador()
 
-    async def leer():
+    async def bajar():
+        while True:
+            item = await e.cola.get()
+            if isinstance(item, bytes):
+                await websocket.send_bytes(item)
+            else:
+                await websocket.send_json(item)
+
+    async def prender():
         try:
-            async for msg in websocket.iter_json():
-                if msg.get('t') == 'tomar':
-                    nav.tomar()
-                elif msg.get('t') == 'devolver':
-                    nav.devolver()
-                else:
-                    await nav.input_persona(msg)
-        except Exception:
-            pass
-        finally:
-            fin.set()
+            await fuente.mirar(e)
+        except Exception as ex:
+            print(f'[agentes] computadora de {aid}: {ex}')
+            e.poner({'t': 'err', 'msg': L(f'No pude prender su computadora: {str(ex)[:300]}',
+                                          f"I couldn't turn its computer on: {str(ex)[:300]}"), 'fatal': True})
 
-    tarea = asyncio.create_task(leer())
+    bajada, arranque = asyncio.create_task(bajar()), asyncio.create_task(prender())
     try:
-        while not fin.is_set():
-            try:
-                item = await asyncio.wait_for(cola.get(), timeout=0.25)
-            except asyncio.TimeoutError:
-                continue
-            await websocket.send_json(item)
-    except (WebSocketDisconnect, RuntimeError):
-        pass
-    except Exception:
+        async for msg in websocket.iter_json():
+            t = msg.get('t') if isinstance(msg, dict) else None
+            if t == 'ok':
+                e.recibido()
+                fuente.recibido(e)
+            elif t in ('tomar', 'devolver'):
+                await _control(aid, t == 'tomar')
+            elif t:
+                await fuente.input_persona(msg)
+    except (WebSocketDisconnect, RuntimeError, ValueError):
         pass
     finally:
-        tarea.cancel()
-        await nav.dejar_de_mirar(cola)
+        bajada.cancel()
+        await asyncio.wait({arranque}, timeout=20)
+        await fuente.dejar_de_mirar(e)
 
 
 # ─── Puente MCP (lo llama el CLI del agente) ──────────────────────────────────
@@ -354,7 +379,16 @@ async def mcp_llamar(aid: int, request: Request, datos: dict = Body(...)):
     return await H.llamar(motor, _agente(aid), str(datos.get('nombre') or ''), datos.get('args') or {})
 
 
+async def al_arrancar():
+    """Lo que un Jarvis que murió dejó prendido (escritorios, navegadores) se apaga."""
+    from plotspace.core.agentes_escritorio import limpiar_restos
+    n = await asyncio.to_thread(limpiar_restos)
+    if n:
+        print(f'[agentes] cerré {n} procesos de computadoras que habían quedado abiertas')
+
+
 async def cerrar_todo():
+    from plotspace.core.agentes_red import red
     await motor.cerrar_todo()
     await computadoras.cerrar_todo()
-    await escritorios.cerrar_todo()
+    await red.cerrar_todo()

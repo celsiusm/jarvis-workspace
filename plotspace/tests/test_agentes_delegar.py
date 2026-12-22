@@ -192,7 +192,7 @@ def test_delegar_y_esperar_el_cierre(entorno):
 
 
 def test_delegar_sin_esperar_y_consultar(entorno):
-    a = A.crear({'nombre': 'Ana'})
+    a = A.crear({'nombre': 'Ana', 'toca': 'maquina'})
 
     async def correr():
         r = await H.llamar(A.motor, a, 'terminal_tarea', {'proyecto': 'web', 'tarea': 'hacé X', 'esperar': False})
@@ -219,7 +219,7 @@ def test_delegar_sin_esperar_y_consultar(entorno):
 
 
 def test_errores_de_delegacion(entorno, monkeypatch):
-    a = A.crear({'nombre': 'Ana'})
+    a = A.crear({'nombre': 'Ana', 'toca': 'maquina'})
 
     async def correr():
         r = await H.llamar(A.motor, a, 'terminal_tarea', {'proyecto': 'web', 'tarea': ''})
@@ -236,7 +236,7 @@ def test_errores_de_delegacion(entorno, monkeypatch):
         assert r['isError'] and 'tope' in r['content'][0]['text']
         C.guardar_partes({'terminales': False})
         r = await H.llamar(A.motor, a, 'terminal_tarea', {'proyecto': 1, 'tarea': 'x'})
-        assert r['isError'] and 'apagó esa parte' in r['content'][0]['text']
+        assert r['isError'] and 'apagó eso' in r['content'][0]['text']
     monkeypatch.setattr(C, 'ruta_data', lambda *p: str(entorno['repo'].parent.joinpath('d', *p)))
     monkeypatch.setattr(C, '_cache', None)
     asyncio.run(correr())

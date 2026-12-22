@@ -260,7 +260,7 @@ def test_sistema_del_orquestador():
 def test_permiso_desde_el_plugin_de_opencode(oc):
     async def correr():
         m = A.motor
-        aid = A.crear({'nombre': 'Barato', 'cli': 'opencode'})['id']
+        aid = A.crear({'nombre': 'Barato', 'cli': 'opencode', 'toca': 'maquina'})['id']
         t = asyncio.create_task(m.permiso(aid, {'tool_name': 'edit', 'motor': 'opencode',
                                                 'input': {'filePath': 'a.py', 'oldString': 'x', 'newString': 'y'}}))
         await _esperar(lambda: m.pendientes(aid))

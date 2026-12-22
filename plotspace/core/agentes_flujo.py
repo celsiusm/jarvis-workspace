@@ -13,20 +13,17 @@ Sin E/S: todo testeable con líneas grabadas del CLI real.
 import json
 
 # ─── Permisos ─────────────────────────────────────────────────────────────────
-# Lo que la persona elige por agente (como OpenBot: «Preguntar» o «Permitir»).
-# `escritorio` = la pantalla de la PERSONA; `escritorio_propio` = el escritorio
-# virtual del agente (Xvfb: aislado por construcción, por eso arranca permitido).
-CATEGORIAS = ('comandos', 'archivos', 'navegador', 'escritorio', 'web', 'escritorio_propio')
-# Como OpenBot: todo lo que cambia algo arranca en «Preguntar»; mirar no pregunta
-# nunca (leer archivos, abrir/ver/scrollear páginas, buscar en la web).
+# Lo que la persona elige por agente: «Preguntar» o «Permitir». Mirar no pregunta
+# nunca. DÓNDE puede tocar es otra cosa (core/agentes_aislado, «Qué puede tocar»):
+# un agente nuevo está encerrado en su carpeta y ahí adentro no pregunta.
+CATEGORIAS = ('comandos', 'archivos', 'navegador', 'web')
 PERMISOS_DEFECTO = {
     'comandos': 'preguntar',
     'archivos': 'preguntar',
     'navegador': 'preguntar',
-    'escritorio': 'preguntar',
     'web': 'permitir',
-    'escritorio_propio': 'permitir',
 }
+PERMISOS_AISLADO = {**PERMISOS_DEFECTO, 'comandos': 'permitir', 'archivos': 'permitir'}
 # Del navegador, sólo lo que ACTÚA sobre la página pide permiso (por sitio).
 _NAV_ACTUA = {'navegador_click', 'navegador_escribir', 'navegador_tecla', 'navegador_dialogo'}
 # Herramientas de Jarvis que corren un programa o lanzan un agente: como Bash.
@@ -64,15 +61,13 @@ def categoria(nombre: str) -> str:
         return 'navegador'
     if corta.startswith('navegador_'):
         return 'lectura'
-    if corta.startswith('pantalla_'):     # mirar la pantalla de la persona también pregunta
-        return 'escritorio'
     if corta in _COMO_COMANDO:
         return 'comandos'
     if corta == 'escritorio_ver':
         return 'lectura'
-    if corta.startswith('escritorio_'):
-        return 'escritorio_propio'
-    if corta in ('proyectos_ver', 'terminal_estado'):
+    if corta.startswith('escritorio_'):   # sobre una terminal es un comando: lo ve Motor.permiso
+        return 'navegador'
+    if corta in ('proyectos_ver', 'terminal_estado', 'pull_requests'):
         return 'lectura'
     if corta in _AUTOMATIZA:
         return AUTOMATIZACION
@@ -179,11 +174,11 @@ def paso_de(nombre: str, entrada: dict) -> dict:
     if corta.startswith('navegador_'):
         return {'tipo': 'navegador', 'titulo': 'Usó el navegador', 'detalle': _corto(e.get('tecla') or e.get('direccion') or '')}
     if corta == 'escritorio_ver':
-        return {'tipo': 'escritorio', 'titulo': 'Miró su escritorio virtual', 'detalle': ''}
+        return {'tipo': 'escritorio', 'titulo': 'Miró su pantalla', 'detalle': ''}
     if corta == 'escritorio_abrir_app':
-        return {'tipo': 'escritorio', 'titulo': 'Abrió un programa en su escritorio', 'detalle': _corto(e.get('comando'), 200)}
+        return {'tipo': 'escritorio', 'titulo': 'Abrió un programa', 'detalle': _corto(e.get('comando'), 200)}
     if corta.startswith('escritorio_'):
-        return {'tipo': 'escritorio', 'titulo': 'Usó su escritorio virtual',
+        return {'tipo': 'escritorio', 'titulo': 'Usó su pantalla',
                 'detalle': _corto(e.get('texto') or e.get('tecla') or
                                   (f'{e.get("x")}, {e.get("y")}' if 'x' in e else ''), 80)}
     if corta == 'terminal_tarea':
@@ -194,12 +189,8 @@ def paso_de(nombre: str, entrada: dict) -> dict:
         return {'tipo': 'terminal', 'titulo': 'Miró cómo va una terminal', 'detalle': _corto(f'#{e.get("terminal_id")}')}
     if corta == 'proyectos_ver':
         return {'tipo': 'terminal', 'titulo': 'Miró los proyectos y sus terminales', 'detalle': ''}
-    if corta == 'pantalla_ver':
-        return {'tipo': 'pantalla', 'titulo': 'Miró la pantalla', 'detalle': ''}
-    if corta.startswith('pantalla_'):
-        return {'tipo': 'pantalla', 'titulo': 'Usó la computadora',
-                'detalle': _corto(e.get('texto') or e.get('tecla') or
-                                  (f'{e.get("x")}, {e.get("y")}' if 'x' in e else ''), 80)}
+    if corta == 'pull_requests':
+        return {'tipo': 'pr', 'titulo': 'Miró los pull requests', 'detalle': _corto(f'#{e["numero"]}' if e.get('numero') else '')}
     if corta == 'pedir_a_agente':
         return {'tipo': 'agente', 'titulo': 'Le pidió algo a otro agente', 'detalle': _corto(e.get('agente'))}
     if corta == 'recordar':

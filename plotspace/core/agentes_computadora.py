@@ -1,52 +1,36 @@
-"""JARVIS — «Esta computadora»: la máquina detrás de los Agentes (fase A).
+"""JARVIS — «La computadora de los agentes»: qué puede usar esta máquina y lo que
+esa computadora le cuenta al chat.
 
-Como las *parts* de OpenBot (desktop · browser · agents, cada una con su
-switch): acá son cuatro partes que la persona prende o apaga en ⚙ →
-Computadora, persistidas en data/agentes-computadora.json («Tu pantalla» viene
-apagada; las demás, prendidas):
+Dos partes que la persona prende o apaga en ⚙ → Agentes (data/agentes-computadora.json):
 
-  navegador    el Chromium propio de cada agente (navegador_*)
-  pantalla     la computadora de la persona (pantalla_*; además el agente
-               necesita «Puede usar tu computadora» encendido)
-  escritorio   un escritorio virtual propio por agente (Xvfb; escritorio_*)
+  computadora  la propia de cada agente (navegador_* y escritorio_*)
   terminales   pasarle tareas a terminales de Jarvis (terminal_tarea …)
 
-Apagada = ningún agente recibe esas herramientas (`agentes_herramientas.catalogo`
-filtra, como `withoutParts`). `diagnostico()` dice qué falta instalar en esta
-máquina para cada parte (xdotool, ImageMagick, Xvfb, powershell.exe, Chromium,
-tmux) con el comando exacto.
+Apagada = ningún agente recibe esas herramientas (`agentes_herramientas.catalogo`).
+`estado()` dice si esta máquina puede dar un escritorio (Xvfb + openbox; si no, el
+navegador corre sin ventana) y si puede aislar comandos (core/agentes_aislado), con
+el comando exacto para instalar lo que falte.
 
-También vive acá lo que la computadora le cuenta al chat del agente:
-  · las tarjetas «Acción necesaria» (un diálogo de la página, un captcha, un
-    muro de login, una pestaña caída) — `on_aviso`, enganchado a
-    `agentes_pc.computadoras.on_aviso`;
-  · los RECIBOS de cada turno (idea #8): antes/después de cada acción sobre el
-    navegador, el escritorio virtual o la pantalla, en data/agentes/<id>/recibos;
-  · el freno de pánico de la pantalla de la persona (`parar_pantalla`).
+También vive acá:
+  · las tarjetas «Acción necesaria» (un diálogo de la página, un captcha, un muro de
+    login, una pestaña caída) — `on_aviso`, enganchado a `agentes_pc.computadoras`;
+  · los RECIBOS de cada turno: antes/después de cada acción, en data/agentes/<id>/recibos.
 """
 import asyncio
 import base64
-import getpass
 import json
 import os
-import platform
 import re
 import shutil
-import socket
 import time
 from typing import Optional
 
 from plotspace.core.datadir import ruta_data
 
-PARTES = ('navegador', 'pantalla', 'escritorio', 'terminales')
-# «Tu pantalla» (mouse y teclado de la persona) es opt-in: la parte más riesgosa y
-# la de soporte más angosto (WSL o X11). Lo que la persona ya eligió — la clave
-# está en el archivo — se respeta; las demás partes arrancan prendidas.
-_DEFECTO = {'navegador': True, 'pantalla': False, 'escritorio': True, 'terminales': True}
+PARTES = ('computadora', 'terminales')
+_DEFECTO = {'computadora': True, 'terminales': True}
 _cache: Optional[dict] = None
 
-APT_ESCRITORIO = 'sudo apt install xvfb openbox x11-utils xdotool imagemagick'
-APT_PANTALLA_X11 = 'sudo apt install xdotool imagemagick libnotify-bin'
 INSTALAR_CHROMIUM = 'python -m playwright install chromium'
 APT_TMUX = 'sudo apt install tmux'
 
@@ -69,7 +53,8 @@ def _archivo() -> str:
 
 
 def partes() -> dict:
-    """{navegador, pantalla, escritorio, terminales} → bool."""
+    """{computadora, terminales} → bool. Un archivo de antes traía `navegador` y
+    `escritorio` por separado: la computadora queda prendida si lo estaba alguno."""
     global _cache
     if _cache is None:
         d = dict(_DEFECTO)
@@ -77,6 +62,8 @@ def partes() -> dict:
             with open(_archivo(), encoding='utf-8') as f:
                 guardado = json.load(f)
             if isinstance(guardado, dict):
+                if 'computadora' not in guardado and ('navegador' in guardado or 'escritorio' in guardado):
+                    guardado['computadora'] = bool(guardado.get('navegador', True) or guardado.get('escritorio', True))
                 d.update({k: bool(guardado[k]) for k in PARTES if k in guardado})
         except (OSError, ValueError):
             pass
@@ -128,142 +115,41 @@ def _chromium_encontrado(entorno: dict, existe, which) -> Optional[str]:
     return None
 
 
-def diagnostico_de(which, entorno: dict, wsl: bool, existe=os.path.exists, activas: dict = None) -> dict:
-    """Qué tiene y qué le falta a esta máquina para cada parte. PURA salvo por
-    los callables (`which`, `existe`) que el test reemplaza.
-    → {checks: [{id, nombre, ok, ruta, para}], partes: [{id, nombre, descripcion,
-       activa, disponible, faltan: [{id, nombre}], instalar, backend?, nota?}]}"""
-    activas = activas if activas is not None else dict(_DEFECTO)
-    w = {b: which(b) for b in ('xdotool', 'import', 'Xvfb', 'openbox', 'notify-send',
-                               'powershell.exe', 'tmux')}
-    chromium = _chromium_encontrado(entorno, existe, which)
-    display = (entorno.get('DISPLAY') or '').strip()
-    pantalla_off = entorno.get('JARVIS_AGENTES_PANTALLA') == 'off'
-
-    def chk(id_, nombre, ok, ruta, para):
-        return {'id': id_, 'nombre': nombre, 'ok': bool(ok), 'ruta': ruta or None, 'para': para}
-
-    checks = [
-        chk('chromium', 'Chromium', chromium, chromium, ['navegador']),
-        chk('xdotool', 'xdotool', w['xdotool'], w['xdotool'], ['pantalla', 'escritorio']),
-        chk('imagemagick', 'ImageMagick (import)', w['import'], w['import'], ['pantalla', 'escritorio']),
-        chk('xvfb', 'Xvfb', w['Xvfb'], w['Xvfb'], ['escritorio']),
-        chk('openbox', 'openbox', w['openbox'], w['openbox'], ['escritorio']),
-        chk('notify_send', 'notify-send', w['notify-send'], w['notify-send'], ['pantalla']),
-        chk('powershell', 'powershell.exe', w['powershell.exe'], w['powershell.exe'], ['pantalla']),
-        chk('display', 'DISPLAY', display, display, ['pantalla']),
-        chk('tmux', 'tmux', w['tmux'], w['tmux'], ['terminales']),
-    ]
-
-    def falta(id_, nombre):
-        return {'id': id_, 'nombre': nombre}
-
-    # Navegador
-    nav = {'id': 'navegador', 'faltan': [] if chromium else [falta('chromium', 'Chromium')],
-           'instalar': None if chromium else INSTALAR_CHROMIUM}
-    # Pantalla de la persona: WSL (powershell.exe) o X11 (DISPLAY + xdotool + import)
-    if pantalla_off:
-        pan = {'id': 'pantalla', 'backend': None, 'faltan': [], 'instalar': None,
-               'nota': _L('Apagada con JARVIS_AGENTES_PANTALLA=off.', 'Turned off with JARVIS_AGENTES_PANTALLA=off.')}
-    elif wsl:
-        ok = bool(w['powershell.exe'])
-        pan = {'id': 'pantalla', 'backend': 'wsl' if ok else None,
-               'faltan': [] if ok else [falta('powershell', 'powershell.exe')],
-               'instalar': None,
-               'nota': None if ok else _L('Encendé la interoperabilidad de WSL (powershell.exe tiene que estar en el PATH).',
-                                          'Turn on WSL interop (powershell.exe must be on the PATH).')}
+def estado_de(plataforma: str, which, chromium: Optional[str], pillow: bool, aislamiento: dict, activas: dict) -> dict:
+    """Qué puede dar esta máquina, en dos respuestas: la computadora y el aislamiento.
+    PURA (el que llama trae las sondas).
+    → {computadora: {modo: escritorio|navegador|no, faltan, instalar}, aislamiento: {ok, faltan,
+       instalar, motivo}, terminales: {ok, instalar}, partes}"""
+    from plotspace.core import agentes_escritorio as E
+    faltan = E.faltantes(which, lambda: pillow, plataforma)
+    if not chromium:
+        comp = {'modo': 'no', 'faltan': ['Chromium'], 'instalar': INSTALAR_CHROMIUM}
+    elif not faltan:
+        comp = {'modo': 'escritorio', 'faltan': [], 'instalar': None}
+        if not which('xterm'):
+            comp.update(faltan=['xterm'], instalar='sudo apt install xterm')
+    elif faltan == ['linux']:
+        comp = {'modo': 'navegador', 'faltan': [], 'instalar': None}      # macOS: no hay qué instalar
     else:
-        f = []
-        if not display:
-            f.append(falta('display', 'DISPLAY'))
-        if not w['xdotool']:
-            f.append(falta('xdotool', 'xdotool'))
-        if not w['import']:
-            f.append(falta('imagemagick', 'ImageMagick (import)'))
-        nota = None
-        if not display:
-            nota = _L('No hay una sesión gráfica X11 (DISPLAY vacío): Wayland y los servidores sin pantalla no se pueden manejar.',
-                      'There is no X11 graphical session (DISPLAY is empty): Wayland and headless servers cannot be driven.')
-        pan = {'id': 'pantalla', 'backend': None if f else 'x11', 'faltan': f,
-               'instalar': APT_PANTALLA_X11 if any(x['id'] != 'display' for x in f) else None, 'nota': nota}
-    # Escritorio virtual propio
-    f = [falta(i, n) for i, n, b in (('xvfb', 'Xvfb', 'Xvfb'), ('xdotool', 'xdotool', 'xdotool'),
-                                     ('imagemagick', 'ImageMagick (import)', 'import')) if not w[b]]
-    esc = {'id': 'escritorio', 'faltan': f, 'instalar': APT_ESCRITORIO if f else None,
-           'nota': None if (f or w['openbox']) else _L(
-               'Sin openbox las ventanas no tienen marco (funciona igual).',
-               'Without openbox windows have no frame (it still works).')}
-    # Terminales de Jarvis
-    ter = {'id': 'terminales', 'faltan': [] if w['tmux'] else [falta('tmux', 'tmux')],
-           'instalar': None if w['tmux'] else APT_TMUX}
-
-    textos = {
-        'navegador': (_L('Navegador propio de cada agente', "Each agent's own browser"),
-                      _L('Un Chromium con su perfil (sus sesiones quedan iniciadas). Lo mirás en vivo y podés tomar el control.',
-                         'A Chromium with its own profile (its sign-ins persist). Watch it live and take control.')),
-        'pantalla': (_L('Tu pantalla', 'Your screen'),
-                     _L('Que un agente use tu mouse y teclado. Viene apagada: prendela sólo si lo necesitás. '
-                        'Además, cada agente necesita «Puede usar tu computadora».',
-                        'Let an agent use your mouse and keyboard. Off by default: turn it on only if you need it. '
-                        'Each agent also needs «Can use your computer».')),
-        'escritorio': (_L('Escritorio virtual', 'Virtual desktop'),
-                       _L('Una pantalla aparte para cada agente: abre programas con ventanas sin tocar la tuya.',
-                          'A separate screen for each agent: it opens windowed apps without touching yours.')),
-        'terminales': (_L('Terminales de Jarvis', 'Jarvis terminals'),
-                       _L('Que un agente le pase tareas de código a una terminal (Claude Code, Codex…) en tus proyectos.',
-                          'Let an agent hand coding tasks to a terminal (Claude Code, Codex…) in your projects.')),
-    }
-    salida = []
-    for p in (nav, pan, esc, ter):
-        nombre, desc = textos[p['id']]
-        disponible = not p['faltan'] and not (p['id'] == 'pantalla' and (pantalla_off or not p.get('backend')))
-        salida.append({**p, 'nombre': nombre, 'descripcion': desc,
-                       'activa': bool(activas.get(p['id'], True)), 'disponible': disponible})
-    return {'checks': checks, 'partes': salida}
+        comp = {'modo': 'navegador', 'faltan': faltan, 'instalar': E.PIP if faltan == ['Pillow'] else E.APT}
+    return {'computadora': comp, 'aislamiento': aislamiento,
+            'terminales': {'ok': bool(which('tmux')), 'instalar': None if which('tmux') else APT_TMUX},
+            'partes': dict(activas)}
 
 
-def es_wsl() -> bool:
-    from plotspace.core.agentes_pc import es_wsl as _w
-    return _w()
-
-
-def diagnostico() -> dict:
-    return diagnostico_de(shutil.which, dict(os.environ), es_wsl(), activas=partes())
-
-
-def host() -> dict:
-    distro = ''
-    try:
-        with open('/etc/os-release', encoding='utf-8') as f:
-            for linea in f:
-                if linea.startswith('PRETTY_NAME='):
-                    distro = linea.split('=', 1)[1].strip().strip('"')
-    except OSError:
-        pass
-    try:
-        usuario = getpass.getuser()
-    except Exception:
-        usuario = ''
-    return {'nombre': socket.gethostname(), 'so': platform.system(), 'version': platform.release(),
-            'distro': distro, 'wsl': es_wsl(), 'usuario': usuario, 'arquitectura': platform.machine()}
-
-
-def estado() -> dict:
-    """GET /api/computadora: la máquina y sus partes (con lo que falta)."""
-    d = diagnostico()
-    return {'host': host(), 'partes': d['partes']}
+def estado(refrescar: bool = False) -> dict:
+    """GET /api/computadora."""
+    import sys
+    from plotspace.core import agentes_aislado as I
+    from plotspace.core import agentes_escritorio as E
+    return estado_de(sys.platform, shutil.which, _chromium_encontrado(dict(os.environ), os.path.exists, shutil.which),
+                     E._hay_pillow(), I.estado(refrescar), partes())
 
 
 def disponible(parte: str) -> bool:
     """¿La parte está prendida Y se puede usar en esta máquina?"""
     if not parte_activa(parte):
         return False
-    if parte == 'pantalla':
-        from plotspace.core.agentes_pc import backend_pantalla
-        return bool(backend_pantalla())
-    if parte == 'escritorio':
-        from plotspace.core.agentes_escritorio import faltantes
-        return not faltantes()
     if parte == 'terminales':
         return bool(shutil.which('tmux'))
     return True
@@ -372,35 +258,6 @@ def _ahora() -> str:
     return datetime.now().isoformat(timespec='seconds')
 
 
-# ─── Pantalla de la persona: turno, freno de pánico ───────────────────────────
-
-async def _pantalla_cambio(dueno, nombre):
-    await _emit({'type': 'pantalla_en_uso', 'agente_id': dueno, 'nombre': nombre or ''})
-
-
-async def parar_pantalla(aids=None) -> list:
-    """Freno de pánico (Esc Esc en el indicador o POST /api/computadora/parar):
-    ningún agente que esté trabajando vuelve a tocar la pantalla de la persona
-    en su tarea actual. Avisa en el chat de cada uno."""
-    from plotspace.core import agentes as A
-    from plotspace.core.agentes_pc import computadoras
-    m = A.motor
-    candidatos = set(int(a) for a in (aids or []))
-    candidatos |= {aid for aid in list(m._turnos)}
-    frenados = await computadoras.pantalla.parar(candidatos)
-    for aid in frenados:
-        ok = m._tarea_ok.get(aid)
-        if ok:
-            ok.discard('escritorio')
-        if A.obtener(aid) and m.trabajando(aid):
-            msg = A.guardar_mensaje(aid, 'aviso', _L('Paraste el uso de tu pantalla en esta tarea.',
-                                                     'You stopped the use of your screen for this task.'),
-                                    meta={'tipo': 'pantalla_parada'})
-            await _emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': msg})
-    await _emit({'type': 'pantalla_parada', 'agentes': frenados})
-    return frenados
-
-
 # ─── Recibos (idea #8) ────────────────────────────────────────────────────────
 
 def recibos_activos() -> bool:
@@ -469,7 +326,7 @@ def _guardar_accion(aid, turno, herramienta, fuente, args, ok, resultado, antes,
         if img:
             nombre = f'{n:03d}-{cual}.jpg'
             with open(os.path.join(carpeta, nombre), 'wb') as f:
-                f.write(base64.b64decode(img))
+                f.write(img)
             item[cual] = nombre
     d['acciones'].append(item)
     _escribir_recibo(carpeta, d)
@@ -479,7 +336,7 @@ def _guardar_accion(aid, turno, herramienta, fuente, args, ok, resultado, antes,
 
 async def con_recibo(aid, herramienta: str, args: dict, fuente: str, captura, accion):
     """Corre `accion()` (la herramienta) guardando una captura antes y otra
-    después en el recibo del turno en curso. `captura` es async → b64|None.
+    después en el recibo del turno en curso. `captura` es async → jpeg|None.
     Sin turno (o con JARVIS_AGENTES_RECIBOS=off) corre la acción y listo."""
     turno = turno_actual(aid)
     if not turno or not recibos_activos():
@@ -580,64 +437,59 @@ async def _vincular_respuesta(aid: int, mensaje: dict):
 # ─── Lo que cada agente sabe de su computadora (system prompt) ───────────────
 
 def parrafos_sistema(agente: dict) -> list:
+    from plotspace.core import agentes_aislado as I
+    from plotspace.core.agentes_escritorio import escritorios
     out = []
-    if disponible('escritorio'):
-        out.append('Tenés un ESCRITORIO VIRTUAL propio (una pantalla aparte: la persona no la usa y vos no '
-                   'tocás la suya): escritorio_abrir_app abre un programa con ventanas, escritorio_ver te '
-                   'muestra la pantalla y escritorio_click/escribir/tecla/scroll la manejan. Mirá antes de '
-                   'cada clic.')
-    if disponible('terminales'):
+    if parte_activa('computadora'):
+        escritorio = escritorios.disponible()
+        out.append('Tenés tu PROPIA computadora' + (' (una pantalla aparte con tu navegador, una terminal y tus archivos)'
+                                                    if escritorio else ', con tu navegador') +
+                   ': la persona la mira en vivo y puede tomar el control; si lo tiene, tus acciones esperan. Tus '
+                   'sesiones iniciadas quedan. Para la web usá navegador_*: navegador_abrir y cada acción te devuelven '
+                   'dónde quedaste y los elementos con su número (valen los de la última lista); navegador_ver suma una '
+                   'captura y más texto, usala sólo cuando necesites mirar.'
+                   + (' Para lo que no es una página web están escritorio_ver, _abrir_app, _click, _escribir, _tecla y '
+                      '_scroll, sobre esa misma pantalla.' if escritorio else ''))
+    donde = I.raices(agente)
+    if donde is not None:
+        out.append('Sólo podés tocar ' + (' y '.join(donde)) + ': fuera de ahí no podés leer ni escribir, y no llegás '
+                   'a los servicios de la máquina de la persona. Si la tarea necesita otra carpeta, pedile que te la dé '
+                   'en tus ajustes («Qué puede tocar»).')
+    if disponible('terminales') and I.modo_de(agente) != 'computadora':
         out.append('Podés pasarle una tarea de código a una terminal de Jarvis (Claude Code, Codex, OpenCode…) '
                    'en un proyecto de la persona con terminal_tarea (mirá sus proyectos y terminales con '
                    'proyectos_ver). Escribí la tarea autosuficiente: objetivo, archivos y criterio de éxito. '
                    'Con esperar=true te devuelvo cómo cerró; si no, consultala con terminal_estado.')
-    if agente.get('computadora') and disponible('pantalla'):
-        out.append('Un permiso para usar la pantalla de la persona vale para toda la tarea. Si la persona '
-                   'aprieta Esc dos veces (o «Parar»), dejá de usarla y contale qué estabas haciendo.')
     return out
 
 
 # ─── Estado de la computadora de UN agente (GET /api/bots/{id}/computadora) ──
 
 async def info_agente(agente: dict) -> dict:
+    from plotspace.core import agentes_vista as VI
     from plotspace.core.agentes_escritorio import escritorios
-    from plotspace.core.agentes_pc import backend_pantalla, computadoras
+    from plotspace.core.agentes_pc import computadoras
     aid = int(agente['id'])
-    nav = computadoras.navs.get(aid)
-    info = {'abierto': False, 'url': '', 'titulo': '', 'control': 'agente', 'esperando_control': False,
-            'pestanas': [], 'necesita': None, 'dialogo': None}
-    if nav:
-        info.update(control=nav.control, esperando_control=nav.esperando_control)
+    nav, esc = computadoras.navs.get(aid), escritorios.items.get(aid)
+    ctl = VI.de(aid)[1]
+    info = {'abierto': False, 'url': '', 'titulo': '', 'necesita': None, 'dialogo': None}
     if nav and nav.abierto:
         try:
-            info.update(abierto=True, url=nav.page.url, pestanas=await nav.pestanas(),
-                        dialogo=nav.dialogo_publico(),
-                        necesita=({'tipo': 'detenida'} if nav.caida else nav.necesita))
-            info['titulo'] = next((p['titulo'] for p in info['pestanas'] if p['activa']), '')
+            info.update(abierto=True, url=nav.page.url, titulo=await asyncio.wait_for(nav.page.title(), 3),
+                        dialogo=nav.dialogo_publico(), necesita=({'tipo': 'detenida'} if nav.caida else nav.necesita))
         except Exception:
             pass
-    p = computadoras.pantalla
-    return {
-        'navegador': info,
-        'pantalla': {'backend': backend_pantalla(), 'activa': bool(agente.get('computadora')),
-                     'parte': parte_activa('pantalla'), 'en_uso_por': p.en_uso_por(),
-                     'parada': p.parada(aid)},
-        'escritorio': escritorios.estado(aid),
-        'terminales': {'parte': parte_activa('terminales'), 'disponible': disponible('terminales')},
-        'partes': partes(),
-        'avisos': avisos_pendientes(aid),
-        'directorio': agente.get('directorio') or '',
-    }
+    e = await asyncio.to_thread(estado)
+    return {'modo': e['computadora']['modo'], 'faltan': e['computadora']['faltan'], 'instalar': e['computadora']['instalar'],
+            'prendida': bool((esc and esc.activo) or info['abierto']), 'navegador': info,
+            'control': ctl.quien, 'esperando_control': ctl.esperando, 'aislamiento': e['aislamiento'],
+            'partes': e['partes'], 'avisos': avisos_pendientes(aid)}
 
 
 # ─── Listener (eventos del broadcaster) ───────────────────────────────────────
 
 async def _on_evento(data: dict):
-    t = data.get('type')
-    if t == 'agente_estado' and data.get('estado') == 'libre':
-        from plotspace.core.agentes_pc import computadoras
-        await computadoras.pantalla.fin_de_tarea(int(data['agente_id']))
-    elif t == 'agente_mensaje':
+    if data.get('type') == 'agente_mensaje':
         m = data.get('mensaje') or {}
         if m.get('rol') == 'agente':
             await _vincular_respuesta(int(data['agente_id']), m)
@@ -647,8 +499,8 @@ _registrado = False
 
 
 def registrar():
-    """Engancha la computadora al chat (una vez): avisos, turno de la pantalla,
-    freno de pánico, recibos y el cierre de las delegaciones."""
+    """Engancha la computadora al chat (una vez): avisos, recibos y el cierre de
+    las delegaciones."""
     global _registrado
     if _registrado:
         return
@@ -657,8 +509,6 @@ def registrar():
         from plotspace.core.events import broadcaster
         from plotspace.core import agentes_delegar
         computadoras.on_aviso = on_aviso
-        computadoras.pantalla.on_cambio = _pantalla_cambio
-        computadoras.pantalla.on_parar = parar_pantalla
         broadcaster.escuchar(_on_evento)
         broadcaster.escuchar(agentes_delegar.on_evento)
         _registrado = True

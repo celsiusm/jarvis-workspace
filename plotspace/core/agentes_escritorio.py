@@ -1,220 +1,269 @@
-"""JARVIS — «Escritorio propio» de cada Agente (fase B: un escritorio virtual).
+"""The computer of each agent: a real virtual desktop (Xvfb + openbox, 1280×800) with
+its browser, a terminal and its files, that the person watches live and can drive.
 
-Como el *agent display* de nightly-labs/openbot: cada agente tiene una pantalla
-APARTE (Xvfb `:<100+id>`, 1280×800, con openbox si está) donde abre programas
-con ventanas — LibreOffice, una herramienta de escritorio, un Chromium con su
-interfaz — sin tocar nunca la pantalla de la persona. Se prende cuando hace
-falta y se apaga sola tras 15 min sin uso ni espectadores (como el navegador).
+Everything an agent sees is what the person sees: the browser of `navegador_*`
+(core/agentes_pc) is a window INSIDE this desktop and `escritorio_*` acts on the
+same screen. It turns on when someone needs it, sleeps after 15 min idle
+(`computadoras`) and wakes with its tabs.
 
-Herramientas (`HERRAMIENTAS`, vía el puente MCP): escritorio_ver · _click ·
-_escribir · _tecla · _scroll · _abrir_app{comando}. Reusan las capas puras de
-agentes_pc (`escalar`, `a_real`, `teclas_xdotool`) con `DISPLAY=:N`.
+  · Isolation (core/agentes_aislado): the programs run in bubblewrap with the
+    folders the agent may touch, a clean environment (no Jarvis token, no API keys),
+    HOME = its own folder and the network behind the filtering proxy. The display
+    asks for a cookie: another agent's programs can't read it.
+  · Live view: Xvfb keeps the screen in a file in memory (`-fbdir`). A tick copies
+    it and compares it with the previous one (~1 ms): only the rectangle that changed
+    is encoded, only while someone watches, up to ~12 times/s (faster right after an
+    input), and once more in full quality when it settles.
+  · Input goes through core/agentes_x11 (XTEST): exact accents, paste, wheel.
 
-Vista en vivo: frames de `import -window root` a ~3 fps SÓLO mientras alguien
-mira, por el WS existente `/ws/bots/{id}/pantalla?fuente=escritorio` (cada
-frame lleva `fuente`). «Tomar el control» reenvía mouse y teclado con xdotool
-a ese display; mientras la persona lo tiene, las acciones del agente esperan.
-
-Sin Xvfb / xdotool / ImageMagick no se ofrece nada (el diagnóstico dice el
-`apt install` exacto). Las capas puras (`argv_*`, `keysym_de`) se testean sin X.
+Run files live in a memory folder per agent (`_dir_de`), named after this Jarvis'
+data folder: whatever a killed server left behind is found and cleaned at the
+next start (`limpiar_restos`), never another Jarvis' desktops.
 """
 import asyncio
-import base64
 import hashlib
+import io
+import mmap
 import os
+import secrets
+import shlex
 import shutil
 import signal
+import struct
 import subprocess
+import tempfile
 import time
 from typing import Optional
 
+from plotspace.core import agentes_aislado as I
 from plotspace.core import agentes_pc as PC
-from plotspace.core.agentes_pc import CALIDAD, MAX_ANCHO_PANTALLA, a_real, escalar, teclas_xdotool
+from plotspace.core import agentes_vista as VI
+from plotspace.core import agentes_x11 as X
 from plotspace.core.datadir import ruta_data
 
-ANCHO, ALTO = 1280, 800
-BASE_DISPLAY = 100
-OCIOSO_S = 15 * 60
-FPS = 3
-REQUERIDOS = ('Xvfb', 'xdotool', 'import')
-APT = 'sudo apt install xvfb openbox x11-utils xdotool imagemagick'
-_ENV_FUERA = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
-              'JARVIS_AGENTE_TOKEN')
+ANCHO, ALTO = PC.ANCHO, PC.ALTO
+FONDO = 0x2B3036                 # the desk: a quiet slate, like Jarvis' own
+APT = 'sudo apt install xvfb openbox xterm'
+PIP = 'python -m pip install pillow'
+APPS = ('navegador', 'terminal', 'archivos')
 
 
-# ─── Puras ────────────────────────────────────────────────────────────────────
+# ─── Pure ─────────────────────────────────────────────────────────────────────
 
-def display_de(aid) -> int:
-    return BASE_DISPLAY + int(aid)
-
-
-def faltantes(which=shutil.which) -> list:
-    return [b for b in REQUERIDOS if not which(b)]
+def _hay_pillow() -> bool:
+    import importlib.util
+    return importlib.util.find_spec('PIL') is not None
 
 
-def argv_xvfb(n: int, ancho: int = ANCHO, alto: int = ALTO) -> list:
-    return ['Xvfb', f':{int(n)}', '-screen', '0', f'{int(ancho)}x{int(alto)}x24',
-            '-nolisten', 'tcp', '-noreset', '-br']
+def faltantes(which=shutil.which, pillow=_hay_pillow, plataforma: str = None) -> list:
+    """What this machine lacks to have desktops ([] = ready)."""
+    import sys
+    if (plataforma or sys.platform) != 'linux':
+        return ['linux']
+    return [b for b in ('Xvfb', 'openbox') if not which(b)] + ([] if pillow() else ['Pillow'])
 
 
-def argv_captura(ws: int, hs: int, calidad: int = CALIDAD) -> list:
-    return ['import', '-window', 'root', '-resize', f'{int(ws)}x{int(hs)}!', '-quality', str(int(calidad)), 'jpeg:-']
+def argv_xvfb(n: int, carpeta: str) -> list:
+    return ['Xvfb', f':{int(n)}', '-screen', '0', f'{ANCHO}x{ALTO}x24', '-nolisten', 'tcp', '-noreset',
+            '-auth', os.path.join(carpeta, 'xauth'), '-fbdir', os.path.join(carpeta, 'fb')]
 
 
-_BOTON = {'izquierdo': '1', 'left': '1', 'medio': '2', 'middle': '2', 'derecho': '3', 'right': '3'}
+def argv_terminal(titulo: str, rc: str) -> list:
+    """xterm with Jarvis' colors. `rc` puts our prompt back after the system bashrc."""
+    return ['xterm', '-u8', '-fa', 'monospace', '-fs', '11', '-geometry', '110x32+90+90', '-bg', '#16191d', '-fg', '#d9dee4',
+            '-cr', '#d9dee4', '-sl', '4000', '-bc', '-b', '8', '-T', titulo, '-class', 'Terminal',
+            '-xrm', '*VT100*translations: #override Ctrl Shift<Key>V: insert-selection(CLIPBOARD) \\n'
+                    ' Ctrl Shift<Key>C: copy-selection(CLIPBOARD)',
+            '-e', 'bash', '--rcfile', rc, '-i']
 
 
-def argv_click(x: int, y: int, boton: str = 'izquierdo', doble: bool = False) -> list:
-    n = _BOTON.get(str(boton or 'izquierdo').lower(), '1')
-    return ['xdotool', 'mousemove', str(int(x)), str(int(y)), 'click',
-            *(['--repeat', '2', '--delay', '80'] if doble else []), n]
+def rc_openbox() -> str:
+    """One desktop, no surprises: no menu on the desk, the browser fills the screen."""
+    return '''<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <focus><focusNew>yes</focusNew><followMouse>no</followMouse><focusLast>yes</focusLast></focus>
+  <placement><policy>Smart</policy><center>yes</center></placement>
+  <theme><name>Onyx</name><titleLayout>LIMC</titleLayout><keepBorder>yes</keepBorder><animateIconify>no</animateIconify>
+    <font place="ActiveWindow"><name>sans</name><size>10</size><weight>bold</weight></font>
+    <font place="InactiveWindow"><name>sans</name><size>10</size></font></theme>
+  <desktops><number>1</number><popupTime>0</popupTime></desktops>
+  <keyboard><keybind key="A-F4"><action name="Close"/></keybind><keybind key="A-Tab"><action name="NextWindow"/></keybind></keyboard>
+  <mouse><dragThreshold>3</dragThreshold><doubleClickTime>400</doubleClickTime>
+    <context name="Titlebar"><mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+      <mousebind button="Left" action="Drag"><action name="Move"/></mousebind>
+      <mousebind button="Left" action="DoubleClick"><action name="ToggleMaximize"/></mousebind></context>
+    <context name="Client"><mousebind button="Left" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+      <mousebind button="Middle" action="Press"><action name="Focus"/><action name="Raise"/></mousebind>
+      <mousebind button="Right" action="Press"><action name="Focus"/><action name="Raise"/></mousebind></context>
+    <context name="Bottom BRCorner"><mousebind button="Left" action="Drag"><action name="Resize"><edge>bottomright</edge></action></mousebind></context>
+    <context name="BLCorner"><mousebind button="Left" action="Drag"><action name="Resize"><edge>bottomleft</edge></action></mousebind></context>
+    <context name="Close"><mousebind button="Left" action="Click"><action name="Close"/></mousebind></context>
+    <context name="Maximize"><mousebind button="Left" action="Click"><action name="ToggleMaximize"/></mousebind></context>
+    <context name="Iconify"><mousebind button="Left" action="Click"><action name="Iconify"/></mousebind></context></mouse>
+  <applications><application class="Chromium*" type="normal"><decor>no</decor><maximized>yes</maximized></application>
+    <application class="chromium*" type="normal"><decor>no</decor><maximized>yes</maximized></application>
+    <application class="Google-chrome*" type="normal"><decor>no</decor><maximized>yes</maximized></application></applications>
+</openbox_config>'''
 
 
-def argv_escribir(texto: str) -> list:
-    return ['xdotool', 'type', '--delay', '12', '--', str(texto or '')]
+def app_de_clase(clase: str) -> str:
+    c = str(clase or '').lower()
+    return 'navegador' if 'chrom' in c else 'terminal' if c in ('terminal', 'xterm') else 'otra'
 
 
-def argv_tecla(combo: str) -> list:
-    return ['xdotool', 'key', '--clearmodifiers', teclas_xdotool(combo)]
+def _raiz_run() -> str:
+    base = '/dev/shm' if os.access('/dev/shm', os.W_OK) else tempfile.gettempdir()
+    marca = hashlib.sha1(os.path.realpath(ruta_data()).encode()).hexdigest()[:8]
+    return os.path.join(base, f'jarvis-{os.getuid()}-{marca}')
 
 
-def argv_scroll(x: int, y: int, direccion: str = 'abajo', cantidad: int = 3) -> list:
-    n = max(1, min(int(cantidad or 3), 20))
-    return ['xdotool', 'mousemove', str(int(x)), str(int(y)), 'click', '--repeat', str(n),
-            '4' if str(direccion) == 'arriba' else '5']
+def _dir_de(aid) -> str:
+    return f'{_raiz_run()}-{int(aid)}'
 
 
-# KeyboardEvent.key del navegador de la persona → keysym de X (None = ignorar).
-_KEYSYM = {'Enter': 'Return', 'Backspace': 'BackSpace', 'Tab': 'Tab', 'Escape': 'Escape',
-           'Delete': 'Delete', 'Insert': 'Insert', 'ArrowUp': 'Up', 'ArrowDown': 'Down',
-           'ArrowLeft': 'Left', 'ArrowRight': 'Right', 'Home': 'Home', 'End': 'End',
-           'PageUp': 'Prior', 'PageDown': 'Next', ' ': 'space', 'ContextMenu': 'Menu'}
-_SOLO_MOD = {'Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'NumLock', 'OS', 'Dead', 'Unidentified'}
-# Bits de modificadores como los manda la vista en vivo (los de CDP): Alt=1 Ctrl=2 Meta=4 Shift=8.
-_MODS = ((2, 'ctrl'), (1, 'alt'), (4, 'super'), (8, 'shift'))
+def procesos_con(texto: str, procesos) -> list:
+    """PIDs whose argv mentions `texto` (a run folder: nobody else knows it)."""
+    return [pid for pid, argv in procesos if any(texto in a for a in argv)]
 
 
-def keysym_de(key: str) -> Optional[str]:
-    k = str(key or '')
-    if not k or k in _SOLO_MOD:
-        return None
-    if k in _KEYSYM:
-        return _KEYSYM[k]
-    if len(k) >= 2 and k[0] == 'F' and k[1:].isdigit() and 1 <= int(k[1:]) <= 24:
-        return k
-    if len(k) == 1:
-        return k
-    return None
-
-
-def argv_tecla_persona(key: str, mods: int = 0) -> Optional[list]:
-    """Una tecla de la persona (keydown) → argv de xdotool. Un carácter sin
-    Ctrl/Alt/Meta se TIPEA (vale para tildes, ñ, signos); lo demás va como
-    combinación."""
-    ks = keysym_de(key)
-    if ks is None:
-        return None
-    mods = int(mods or 0)
-    if len(str(key)) == 1 and not mods & (1 | 2 | 4):
-        return ['xdotool', 'type', '--', str(key)]
-    pre = [nombre for bit, nombre in _MODS if mods & bit and not (nombre == 'shift' and len(str(key)) == 1)]
-    return ['xdotool', 'key', '--clearmodifiers', '+'.join(pre + [ks])]
-
-
-def argv_mouse_persona(a: str, x, y, b: str = 'left') -> Optional[list]:
-    n = {'left': '1', 'middle': '2', 'right': '3'}.get(str(b or 'left'), '1')
-    xs, ys = str(int(float(x or 0))), str(int(float(y or 0)))
-    if a == 'move':
-        return ['xdotool', 'mousemove', xs, ys]
-    if a == 'down':
-        return ['xdotool', 'mousemove', xs, ys, 'mousedown', n]
-    if a == 'up':
-        return ['xdotool', 'mousemove', xs, ys, 'mouseup', n]
-    return None
-
-
-def argv_rueda_persona(x, y, dx, dy) -> Optional[list]:
-    dx, dy = float(dx or 0), float(dy or 0)
-    if abs(dy) >= abs(dx):
-        if not dy:
-            return None
-        boton, mag = ('5' if dy > 0 else '4'), abs(dy)
+def limpiar_restos(aid=None) -> int:
+    """Kills and deletes what a Jarvis that died left behind (all agents, or one)."""
+    marca = (_dir_de(aid) + '/') if aid is not None else (_raiz_run() + '-')
+    pids = [p for p in procesos_con(marca, PC._procesos()) if p != os.getpid()]
+    if aid is None:
+        pids += [p for p in procesos_con(f'--user-data-dir={ruta_data("agentes")}{os.sep}', PC._procesos()) if p not in pids]
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)        # Xvfb deletes its lock and its socket
+        except OSError:
+            pass
+    fin = time.monotonic() + 2
+    while pids and time.monotonic() < fin and any(_vivo(p) for p in pids):
+        time.sleep(0.05)
+    for pid in pids:
+        if _vivo(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+    base = os.path.dirname(marca)
+    if aid is not None:
+        shutil.rmtree(_dir_de(aid), ignore_errors=True)
     else:
-        boton, mag = ('7' if dx > 0 else '6'), abs(dx)
-    n = max(1, min(10, int(round(mag / 100)) or 1))
-    return ['xdotool', 'mousemove', str(int(float(x or 0))), str(int(float(y or 0))),
-            'click', '--repeat', str(n), boton]
+        for n in os.listdir(base):
+            if os.path.join(base, n).startswith(marca):
+                shutil.rmtree(os.path.join(base, n), ignore_errors=True)
+    return len(pids)
 
 
-def texto_ventanas(ventanas: list) -> str:
-    if not ventanas:
-        return 'No hay ventanas abiertas (abrí un programa con escritorio_abrir_app).'
-    return 'Ventanas abiertas:\n' + '\n'.join(f'- «{v}»' for v in ventanas)
+def cerrar_para_reexec():
+    """«Actualizar» replaces this process in place (os.execv): its children would stay as
+    zombies of the new server. Tabs are already on disk (saved on every navigation)."""
+    import psutil
+    limpiar_restos()
+    hijos = [p for p in psutil.Process().children() if any('playwright' in a for a in _argv_de(p))]
+    for p in hijos:
+        p.terminate()
+    psutil.wait_procs(hijos, timeout=2)
+    for e in escritorios.items.values():
+        for p in (*e.apps, e.wm, e.xvfb):
+            if p is not None:
+                p.poll()
 
 
-# ─── Impuras ──────────────────────────────────────────────────────────────────
+def _argv_de(p) -> list:
+    try:
+        return p.cmdline()
+    except Exception:
+        return []
+
 
 def _vivo(pid: int) -> bool:
     try:
-        os.kill(int(pid), 0)
-        return True
-    except (OSError, ValueError):
+        with open(f'/proc/{int(pid)}/stat') as f:
+            return f.read().rsplit(')', 1)[1].split()[0] != 'Z'
+    except (OSError, IndexError):
         return False
 
 
-def _cmdline(pid: int) -> str:
-    try:
-        with open(f'/proc/{int(pid)}/cmdline', 'rb') as f:
-            return f.read().replace(b'\0', b' ').decode('utf-8', 'replace')
-    except OSError:
-        return ''
+# ─── The screen ───────────────────────────────────────────────────────────────
+
+class Pantalla:
+    """Xvfb's framebuffer file (XWD format), read without asking the X server."""
+
+    def __init__(self, archivo: str):
+        import numpy as np
+        self.np = np
+        with open(archivo, 'rb') as f:
+            self._mm = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ)
+        cab = struct.unpack('>25I', self._mm[:100])
+        self.ancho, self.alto = cab[4], cab[5]
+        self._vivo = np.frombuffer(self._mm, dtype=np.uint32, count=cab[12] // 4 * self.alto,
+                                   offset=cab[0] + cab[19] * 12).reshape(self.alto, cab[12] // 4)[:, :self.ancho]
+        self.actual = self._vivo.copy()
+
+    def cambio(self) -> Optional[tuple]:
+        """The rectangle (x0, y0, x1, y1) that changed since the last call."""
+        np = self.np
+        nuevo = self._vivo.copy()
+        if np.array_equal(nuevo, self.actual):
+            return None
+        dif = nuevo != self.actual
+        ys = np.flatnonzero(dif.any(axis=1))
+        xs = np.flatnonzero(dif[ys[0]:ys[-1] + 1].any(axis=0))
+        self.actual = nuevo
+        # Aligned to the JPEG blocks: neighbouring updates join without seams.
+        return (int(xs[0]) & ~15, int(ys[0]) & ~15, min(self.ancho, (int(xs[-1]) | 15) + 1),
+                min(self.alto, (int(ys[-1]) | 15) + 1))
+
+    def jpeg(self, r: tuple = None, calidad: int = 82, fino: bool = True) -> bytes:
+        from PIL import Image
+        x0, y0, x1, y1 = r or (0, 0, self.ancho, self.alto)
+        trozo = self.actual[y0:y1, x0:x1]
+        b = io.BytesIO()
+        Image.frombuffer('RGB', (x1 - x0, y1 - y0), trozo.tobytes(), 'raw', 'BGRX', 0, 1).save(
+            b, 'JPEG', quality=calidad, subsampling=0 if fino else 2)
+        return b.getvalue()
 
 
-def _pid_lock(n: int) -> Optional[int]:
-    try:
-        with open(f'/tmp/.X{int(n)}-lock') as f:
-            return int(f.read().strip() or 0) or None
-    except (OSError, ValueError):
-        return None
-
+# ─── One desktop ──────────────────────────────────────────────────────────────
 
 class EscritorioAgente:
     def __init__(self, aid: int):
         self.aid = int(aid)
-        self.n = display_de(aid)
+        self.vista, self.ctl = VI.de(aid)
+        self.dir = _dir_de(aid)
+        self.n = 0
+        self.x: Optional[X.X11] = None
+        self.pantalla: Optional[Pantalla] = None
         self.xvfb = None
         self.wm = None
-        self.pid_adoptado: Optional[int] = None
         self.apps: list = []
         self.lock = asyncio.Lock()
         self.ultimo_uso = time.time()
-        self.espectadores: set = set()
-        self.control = 'agente'
-        self.control_ts = 0.0
-        self.acciones_persona = 0
-        self.esperando_control = False
-        self.geo = {'k': 1.0, 'x0': 0, 'y0': 0}
-        self.ancho, self.alto = ANCHO, ALTO
-        self._frames = None
-        self._ultimo_mov = 0.0
-
-    @property
-    def display(self) -> str:
-        return f':{self.n}'
+        self._bucle_t = None
+        self._entrada: Optional[asyncio.Queue] = None
+        self._entrada_t = None
+        self._rueda = [0.0, 0.0]
+        self._estado: dict = {}
+        self.agente: dict = {}
 
     @property
     def activo(self) -> bool:
-        if self.xvfb is not None and self.xvfb.poll() is None:
-            return True
-        return bool(self.pid_adoptado and _vivo(self.pid_adoptado))
+        return self.xvfb is not None and self.xvfb.poll() is None and bool(self.x and self.x.vivo)
 
-    def env(self) -> dict:
-        e = {k: v for k, v in os.environ.items() if k not in _ENV_FUERA}
-        e['DISPLAY'] = self.display
-        e.pop('WAYLAND_DISPLAY', None)
-        return e
+    @property
+    def dir_bajadas(self) -> str:
+        return os.path.join(self.dir, 'bajadas')
 
-    # ── arrancar / parar ──
+    @property
+    def casa(self) -> str:
+        return self.agente.get('carpeta_propia') or self.agente.get('directorio') or ruta_data('agentes', str(self.aid))
+
+    def env(self, **extra) -> dict:
+        return I.env_limpio(self.casa, {'DISPLAY': f':{self.n}', 'XAUTHORITY': os.path.join(self.dir, 'xauth'), **extra})
+
+    # ── on / off ──
     async def asegurar(self):
         self.ultimo_uso = time.time()
         if self.activo:
@@ -222,322 +271,437 @@ class EscritorioAgente:
         async with self.lock:
             if self.activo:
                 return
-            await asyncio.to_thread(self._iniciar)
-            self._push({'t': 'estado', 'activo': True, 'display': self.display})
+            from plotspace.core import agentes as A
+            from plotspace.core import agentes_red as R
+            self.agente = await asyncio.to_thread(A.obtener, self.aid) or {}
+            try:
+                await asyncio.to_thread(self._iniciar)
+                await R.red.abrir_socket(os.path.join(self.dir, 'red.sock'))
+            except Exception:
+                await asyncio.to_thread(self._detener)
+                raise
+            PC.computadoras.nav(self.aid)           # starts the janitor
+            self._estado = {}
 
     def _iniciar(self):
         falta = faltantes()
         if falta:
-            raise RuntimeError(f'Para el escritorio virtual falta instalar {", ".join(falta)}: {APT}')
-        pid = _pid_lock(self.n)
-        if pid and _vivo(pid):
-            # Un Xvfb de un Jarvis anterior (re-exec de «Actualizar»): se adopta.
-            if 'Xvfb' in _cmdline(pid):
-                self.pid_adoptado = pid
-                return
-            raise RuntimeError(f'El display {self.display} ya lo usa otro programa.')
-        self.xvfb = subprocess.Popen(argv_xvfb(self.n, self.ancho, self.alto), stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, start_new_session=True)
-        sock = f'/tmp/.X11-unix/X{self.n}'
-        for _ in range(120):
-            if os.path.exists(sock):
+            raise RuntimeError(f'A esta máquina le falta {", ".join(falta)} para la computadora de los agentes: {APT}')
+        self._detener()
+        limpiar_restos(self.aid)
+        os.makedirs(os.path.join(self.dir, 'fb'), mode=0o700)
+        os.chmod(self.dir, 0o700)
+        os.makedirs(self.dir_bajadas, exist_ok=True)
+        os.makedirs(self.casa, exist_ok=True)
+        with open(os.path.join(self.dir, 'rc.xml'), 'w', encoding='utf-8') as f:
+            f.write(rc_openbox())
+        nombre = shlex.quote((self.agente.get('nombre') or 'agente').lower().split()[0])
+        with open(os.path.join(self.dir, 'bashrc'), 'w', encoding='utf-8') as f:
+            f.write(f'[ -f ~/.bashrc ] && . ~/.bashrc\nPS1={nombre}\':\\w\\$ \'\n')
+        self.n = X.display_libre()
+        for _ in range(8):
+            cookie = secrets.token_bytes(16)
+            with open(os.path.join(self.dir, 'xauth'), 'wb') as f:
+                f.write(X.xauthority(cookie, self.n))
+            self.xvfb = subprocess.Popen(argv_xvfb(self.n, self.dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, start_new_session=True)
+            fin = time.monotonic() + 8
+            while self.xvfb.poll() is None and time.monotonic() < fin:
+                try:
+                    self.x = X.X11(self.n, cookie)
+                    break
+                except (OSError, X.ErrorX):
+                    time.sleep(0.03)
+            if self.x:
                 break
-            if self.xvfb.poll() is not None:
-                raise RuntimeError('Xvfb no arrancó.')
-            time.sleep(0.05)
-        else:
-            raise RuntimeError('Xvfb tardó demasiado en arrancar.')
-        time.sleep(0.15)
-        if shutil.which('openbox'):
-            try:
-                self.wm = subprocess.Popen(['openbox'], env=self.env(), stdout=subprocess.DEVNULL,
-                                           stderr=subprocess.DEVNULL, start_new_session=True)
-            except OSError:
-                self.wm = None
+            if self.xvfb.poll() is None:
+                raise RuntimeError('La computadora tardó demasiado en arrancar.')
+            self.n = X.display_libre(self.n + 1)    # someone took that number first
+        if not self.x:
+            raise RuntimeError('No pude prender la computadora del agente.')
+        self.x.fondo(FONDO)
+        self.wm = subprocess.Popen(['openbox', '--sm-disable', '--config-file', os.path.join(self.dir, 'rc.xml')],
+                                   env=dict(self.env(), HOME=self.dir), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        self.pantalla = Pantalla(os.path.join(self.dir, 'fb', 'Xvfb_screen0'))
 
     async def detener(self):
+        from plotspace.core import agentes_red as R
+        for t in (self._bucle_t, self._entrada_t):
+            if t:
+                t.cancel()
+        self._bucle_t = self._entrada_t = None
+        await R.red.cerrar_socket(os.path.join(self.dir, 'red.sock'))
         await asyncio.to_thread(self._detener)
-        self._push({'t': 'estado', 'activo': False, 'display': self.display})
+        self.vista.push({'t': 'estado', 'modo': 'escritorio', 'activo': False})
 
     def _detener(self):
-        for p in list(self.apps) + [self.wm, self.xvfb]:
-            if p is not None and p.poll() is None:
-                try:
-                    os.killpg(p.pid, signal.SIGTERM)
-                except OSError:
-                    try:
-                        p.terminate()
-                    except OSError:
-                        pass
-        for p in list(self.apps) + [self.wm, self.xvfb]:
-            if p is not None:
-                try:
-                    p.wait(timeout=3)
-                except Exception:
-                    try:
-                        p.kill()
-                    except OSError:
-                        pass
-        if self.pid_adoptado and _vivo(self.pid_adoptado):
+        if self.x:
+            self.x.cerrar_conexion()
+        self.x, self.pantalla = None, None
+        for p in [*self.apps, self.wm, self.xvfb]:
+            if p is None or p.poll() is not None:
+                continue
             try:
-                os.kill(self.pid_adoptado, signal.SIGTERM)
+                os.killpg(p.pid, signal.SIGTERM)
             except OSError:
                 pass
-        self.apps, self.wm, self.xvfb, self.pid_adoptado = [], None, None, None
-
-    # ── E/S con X ──
-    def _run(self, argv: list, timeout: float = 20, binario: bool = False):
-        r = subprocess.run(argv, env=self.env(), capture_output=True, timeout=timeout, text=not binario)
-        if r.returncode != 0:
-            err = r.stderr if not binario else r.stderr.decode('utf-8', 'replace')
-            raise RuntimeError((err or 'falló').strip()[:300])
-        return r.stdout
-
-    def _capturar(self, maximo: int = MAX_ANCHO_PANTALLA, calidad: int = CALIDAD) -> tuple:
-        k, ws, hs = escalar(self.ancho, self.alto, maximo)
-        jpg = self._run(argv_captura(ws, hs, calidad), binario=True)
-        self.geo = {'k': k, 'x0': 0, 'y0': 0}
-        return base64.b64encode(jpg).decode('ascii'), ws, hs
-
-    async def capturar(self) -> tuple:
-        await self.asegurar()
-        return await asyncio.to_thread(self._capturar)
-
-    async def captura(self) -> Optional[str]:
-        """Para los recibos (None si el escritorio no está prendido)."""
-        if not self.activo:
-            return None
-        try:
-            img, _, _ = await asyncio.to_thread(self._capturar, MAX_ANCHO_PANTALLA, 50)
-            return img
-        except Exception:
-            return None
-
-    def _ventanas(self) -> list:
-        try:
-            ids = self._run(['xdotool', 'search', '--onlyvisible', '--name', '.'], timeout=5).split()
-        except Exception:
-            return []
-        nombres = []
-        for wid in ids[:30]:
-            try:
-                n = self._run(['xdotool', 'getwindowname', wid], timeout=3).strip()
-            except Exception:
+        for p in [*self.apps, self.wm, self.xvfb]:
+            if p is None:
                 continue
-            if n and n not in nombres and n.lower() != 'openbox':
-                nombres.append(n[:120])
-        return nombres[:15]
+            try:
+                p.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                    p.wait(timeout=2)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+        self.apps, self.wm, self.xvfb = [], None, None
+        if os.path.isdir(self.dir):
+            limpiar_restos(self.aid)
 
-    async def ver(self) -> tuple:
-        img, w, h = await self.capturar()
-        ventanas = await asyncio.to_thread(self._ventanas)
-        return img, (f'Tu escritorio virtual ({self.display}), captura de {w}×{h}: usá estas coordenadas.\n'
-                     + texto_ventanas(ventanas))
+    # ── programs ──
+    @property
+    def aislado(self) -> bool:
+        """Its programs are confined (the setting asks for it AND this machine can)."""
+        return I.aislado(self.agente) and I.disponible()
 
-    async def accion(self, tipo: str, args: dict) -> str:
+    def _confinar(self, argv: list, escribe: list = (), lee: list = (), con_red: bool = False) -> list:
+        if not self.aislado:
+            return argv
+        red = '' if con_red else os.path.join(self.dir, 'red.sock')
+        return I.envolver(argv, [*(I.raices(self.agente) or [self.casa]), *escribe],
+                          [os.path.join(self.dir, 'xauth'), os.path.join(self.dir, 'bashrc'), f'/tmp/.X11-unix/X{self.n}', *lee], red)
+
+    def lanzador_navegador(self, chromium: str, perfil: str) -> str:
+        """The executable Playwright runs: a script that starts Chromium where it belongs."""
+        real = os.path.realpath(chromium)
+        argv = self._confinar([real], [perfil, self.dir_bajadas], [os.path.dirname(real)], con_red=True)
+        ruta = os.path.join(self.dir, 'navegador.sh')
+        with open(ruta, 'w', encoding='utf-8') as f:
+            f.write(f'#!/bin/bash\nexec {shlex.join(argv)} "$@"\n')
+        os.chmod(ruta, 0o700)
+        return ruta
+
+    def _abrir_programa(self, argv: list) -> subprocess.Popen:
+        env = self.env(**(I.env_red() if self.aislado else {}))
+        with open(ruta_data('agentes', str(self.aid), 'programas.log'), 'wb') as log:
+            p = subprocess.Popen(self._confinar(argv), cwd=self.casa, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+        self.apps = [a for a in self.apps if a.poll() is None] + [p]
+        return p
+
+    async def abrir(self, app: str) -> str:
+        """The three buttons of the bar: brings the window to the front, or opens it."""
         await self.asegurar()
-        self.ultimo_uso = time.time()
-        return await asyncio.to_thread(self._accion, tipo, args or {})
+        self.vista.toque()
+        nav = PC.computadoras.nav(self.aid)
+        if app in ('navegador', 'archivos'):
+            await nav.asegurar()
+            if app == 'archivos':
+                await nav.ver_archivos()
+            await asyncio.to_thread(self._al_frente, 'navegador')
+        elif app == 'terminal':
+            if not shutil.which('xterm'):
+                raise RuntimeError(f'Falta una terminal en esta máquina: {APT}')
+            if not await asyncio.to_thread(self._al_frente, 'terminal'):
+                await asyncio.to_thread(self._abrir_programa, argv_terminal('Terminal', os.path.join(self.dir, 'bashrc')))
+                for _ in range(30):
+                    await asyncio.sleep(0.1)
+                    if await asyncio.to_thread(self._al_frente, 'terminal'):
+                        break
+        else:
+            raise ValueError(f'app desconocida: {app}')
+        self.vista.toque()
+        await self.contar_estado(forzar=True)
+        return app
 
-    def _accion(self, tipo: str, a: dict) -> str:
-        if tipo in ('click', 'scroll'):
-            x, y = a_real(a.get('x', 0), a.get('y', 0), self.geo)
-        if tipo == 'click':
-            self._run(argv_click(x, y, a.get('boton') or 'izquierdo', bool(a.get('doble'))))
-            time.sleep(0.25)
-            return f'Clic en ({a.get("x")}, {a.get("y")}) de tu escritorio.'
-        if tipo == 'escribir':
-            texto = str(a.get('texto') or '')
-            self._run(argv_escribir(texto), timeout=60)
-            return f'Escribí {len(texto)} caracteres en tu escritorio.'
-        if tipo == 'tecla':
-            combo = str(a.get('tecla') or '')
-            self._run(argv_tecla(combo))
-            time.sleep(0.2)
-            return f'Tecla {combo}.'
-        if tipo == 'scroll':
-            self._run(argv_scroll(x, y, str(a.get('direccion') or 'abajo'), a.get('cantidad') or 3))
-            return 'Scroll hecho.'
-        raise ValueError(f'acción desconocida: {tipo}')
+    def _al_frente(self, app: str) -> bool:
+        for v in reversed(self.x.ventanas()):
+            if app_de_clase(v['clase']) == app:
+                self.x.activar(v['id'])
+                return True
+        return False
 
-    async def abrir_app(self, comando: str, cwd: str = None) -> str:
+    async def abrir_comando(self, comando: str) -> str:
         comando = str(comando or '').strip()
         if not comando:
             raise RuntimeError('Falta el comando del programa.')
         await self.asegurar()
-        self.ultimo_uso = time.time()
-        log = ruta_data('agentes', str(self.aid), 'escritorio.log')
-        os.makedirs(os.path.dirname(log), exist_ok=True)
-        cwd = cwd if cwd and os.path.isdir(cwd) else None
-
-        def lanzar():
-            with open(log, 'ab') as salida:
-                return subprocess.Popen(['bash', '-lc', comando], cwd=cwd, env=self.env(), stdin=subprocess.DEVNULL,
-                                        stdout=salida, stderr=subprocess.STDOUT, start_new_session=True)
-        p = await asyncio.to_thread(lanzar)
-        self.apps = [x for x in self.apps if x.poll() is None] + [p]
+        p = await asyncio.to_thread(self._abrir_programa, ['bash', '-c', comando])
+        self.vista.toque()
         await asyncio.sleep(1.5)
         if p.poll() not in (None, 0):
             try:
-                with open(log, 'rb') as f:
-                    f.seek(max(0, os.path.getsize(log) - 600))
-                    cola = f.read().decode('utf-8', 'replace').strip()
+                with open(ruta_data('agentes', str(self.aid), 'programas.log'), 'rb') as f:
+                    cola = f.read()[-400:].decode('utf-8', 'replace').strip()
             except OSError:
                 cola = ''
-            raise RuntimeError(f'«{comando}» terminó con código {p.returncode}. {cola[-400:]}')
-        return (f'Abrí «{comando}» en tu escritorio virtual (pid {p.pid}). Mirá con escritorio_ver: '
-                'las ventanas pueden tardar unos segundos en aparecer.')
+            raise RuntimeError(f'«{comando}» terminó con código {p.returncode}. {cola}')
+        return f'Abrí «{comando}». Mirá con escritorio_ver: la ventana puede tardar unos segundos.'
 
-    # ── control de la persona ──
-    def _push(self, item: dict):
-        for q in list(self.espectadores):
-            try:
-                q.put_nowait(item)
-            except asyncio.QueueFull:
-                try:
-                    q.get_nowait()
-                    q.put_nowait(item)
-                except Exception:
-                    pass
-
-    def estado_control(self) -> dict:
-        return {'t': 'control', 'quien': self.control, 'esperando': self.esperando_control}
-
-    def tomar(self):
-        self.control, self.control_ts = 'persona', time.time()
-        self._push(self.estado_control())
-
-    def devolver(self):
-        self.control = 'agente'
-        self._push(self.estado_control())
-
-    def persona_tiene_control(self) -> bool:
-        if self.control == 'persona' and time.time() - self.control_ts > PC.CONTROL_VUELVE_S:
-            self.devolver()
-        return self.control == 'persona'
-
-    async def esperar_control(self, tope: float = None) -> dict:
-        tope = PC.ESPERA_CONTROL_S if tope is None else tope
-        antes = self.acciones_persona
-        fin = time.monotonic() + tope
-        self.esperando_control = True
-        self._push(self.estado_control())
+    def ventanas(self) -> list:
         try:
-            while self.persona_tiene_control():
-                if time.monotonic() >= fin:
-                    return {'sigue': True}
-                await asyncio.sleep(0.25)
-        finally:
-            self.esperando_control = False
-            self._push(self.estado_control())
-        return {'sigue': False, 'cambio': self.acciones_persona != antes}
+            return self.x.ventanas() if self.activo else []
+        except X.ErrorX:
+            return []
 
-    async def input_persona(self, msg: dict):
-        if self.control != 'persona' or not self.activo:
-            return
-        self.control_ts = time.time()
-        self.ultimo_uso = time.time()
-        t, a = msg.get('t'), msg.get('a')
-        argv = None
-        if t == 'mouse':
-            if a == 'move':
-                ahora = time.monotonic()
-                if ahora - self._ultimo_mov < 0.04:          # ~25 movimientos/s alcanzan
-                    return
-                self._ultimo_mov = ahora
-            else:
-                self.acciones_persona += 1
-            argv = argv_mouse_persona(a, msg.get('x'), msg.get('y'), msg.get('b') or 'left')
-        elif t == 'wheel':
-            self.acciones_persona += 1
-            argv = argv_rueda_persona(msg.get('x'), msg.get('y'), msg.get('dx'), msg.get('dy'))
-        elif t == 'key' and a != 'up':
-            self.acciones_persona += 1
-            argv = argv_tecla_persona(msg.get('key'), msg.get('mods') or 0)
-        if not argv:
-            return
-        try:
-            await asyncio.to_thread(self._run, argv, 10)
-        except Exception as e:
-            self._push({'t': 'err', 'msg': str(e)[:200]})
+    def titulo_navegador(self) -> str:
+        return next((v['titulo'] for v in self.ventanas() if app_de_clase(v['clase']) == 'navegador'), '')
 
-    # ── vista en vivo ──
-    async def mirar(self, cola: asyncio.Queue):
-        self.espectadores.add(cola)
+    def en_navegador(self) -> bool:
+        """The keyboard goes to the browser (and not to a terminal)."""
+        v = next((v for v in self.ventanas() if v['activa']), None)
+        return bool(v) and app_de_clase(v['clase']) == 'navegador'
+
+    # ── what the agent does ──
+    def apuntar(self, x, y):
+        if self.activo:
+            self.x.mover(x, y)
+            self.vista.toque()
+
+    async def ver(self) -> tuple:
+        """(jpeg, text) of the whole screen."""
         await self.asegurar()
-        self._push(self.estado_control())
-        self._push({'t': 'estado', 'activo': True, 'display': self.display, 'ancho': self.ancho, 'alto': self.alto})
-        if self._frames is None or self._frames.done():
-            self._frames = asyncio.create_task(self._bucle_frames())
+        if not await asyncio.to_thread(self.ventanas):
+            await PC.computadoras.nav(self.aid).asegurar()      # never an empty desk
+            await asyncio.sleep(0.8)
+        img = await asyncio.to_thread(self._foto)
+        vs = await asyncio.to_thread(self.ventanas)
+        lista = '\n'.join(f'- «{v["titulo"]}»' + (' ← al frente' if v['activa'] else '') for v in vs)
+        return img, (f'Tu computadora, {ANCHO}×{ALTO}: las coordenadas de escritorio_* son las de esta captura.\n'
+                     + (f'Ventanas:\n{lista}' if lista else 'No hay ventanas abiertas (escritorio_abrir_app).'))
 
-    async def dejar_de_mirar(self, cola):
-        self.espectadores.discard(cola)
+    def _foto(self, calidad: int = 65) -> bytes:
+        self.pantalla.actual = self.pantalla._vivo.copy()
+        for e in list(self.vista.espectadores):
+            e.nuevo = True                      # the reference moved: whoever watches starts over
+        return self.pantalla.jpeg(None, calidad)
 
-    async def _bucle_frames(self):
-        ultimo = None
-        while self.espectadores and self.activo:
+    async def captura(self) -> Optional[bytes]:
+        """For the receipts (None when it is off)."""
+        if not self.activo:
+            return None
+        try:
+            return await asyncio.to_thread(self._foto, 50)
+        except Exception:
+            return None
+
+    async def accion(self, tipo: str, a: dict) -> str:
+        await self.asegurar()
+        self.vista.toque()
+        r = await asyncio.to_thread(self._accion, tipo, a or {})
+        self.vista.toque()
+        return r
+
+    def _accion(self, tipo: str, a: dict) -> str:
+        x, y = float(a.get('x') or 0), float(a.get('y') or 0)
+        if tipo == 'click':
+            boton = {'derecho': 3, 'medio': 2}.get(str(a.get('boton') or '').lower(), 1)
+            self.x.click(x, y, boton, 2 if a.get('doble') else 1)
+            time.sleep(0.25)
+            return f'Clic en ({x:.0f}, {y:.0f}).'
+        if tipo == 'escribir':
+            texto = str(a.get('texto') or '')
+            if len(texto) > 400:
+                self.x.pegar(texto)
+            else:
+                self.x.escribir(texto, 0.008)
+            return f'Escribí {len(texto)} caracteres.'
+        if tipo == 'tecla':
+            mods, k = X.combo(a.get('tecla'))
+            self.x.tecla(k, mods)
+            time.sleep(0.2)
+            return f'Apreté {a.get("tecla")}.'
+        if tipo == 'scroll':
+            n = max(1, min(int(a.get('cantidad') or 3), 20))
+            self.x.rueda(x, y, -n if str(a.get('direccion')) == 'arriba' else n)
+            return 'Scroll hecho.'
+        raise ValueError(f'acción desconocida: {tipo}')
+
+    # ── what the person does ──
+    async def input_persona(self, msg: dict):
+        if self.ctl.quien != 'persona' or not self.activo:
+            return
+        self.ctl.ts = self.ultimo_uso = time.time()
+        if msg.get('t') != 'mouse' or msg.get('a') == 'down':
+            self.ctl.acciones += 1
+        if self._entrada_t is None or self._entrada_t.done():
+            self._entrada = asyncio.Queue()
+            self._entrada_t = asyncio.create_task(self._bucle_entrada(self._entrada))
+        self._entrada.put_nowait(msg)
+
+    async def _bucle_entrada(self, cola: asyncio.Queue):
+        while self.activo:
+            lote = [await cola.get()]
+            while not cola.empty():
+                lote.append(cola.get_nowait())
+            try:
+                await asyncio.to_thread(self._aplicar, lote)
+            except Exception as e:
+                self.vista.push({'t': 'err', 'msg': str(e)[:200]})
+            self.vista.toque()
+
+    def _aplicar(self, lote: list):
+        """In order, in one thread; of several mouse moves in a row only the last one."""
+        x = self.x
+        for i, m in enumerate(lote):
+            t, a = m.get('t'), m.get('a')
+            mods = [n for bit, n in ((2, 'ctrl'), (1, 'alt'), (4, 'super'), (8, 'shift')) if int(m.get('mods') or 0) & bit]
+            if t == 'mouse':
+                if a == 'move':
+                    sig = lote[i + 1] if i + 1 < len(lote) else {}
+                    if not (sig.get('t') == 'mouse' and sig.get('a') == 'move'):
+                        x.mover(m.get('x') or 0, m.get('y') or 0)
+                    continue
+                n = {'middle': 2, 'right': 3}.get(m.get('b'), 1)
+                x.mover(m.get('x') or 0, m.get('y') or 0)
+                if a == 'down':
+                    x._mods(mods, True)
+                    x.boton(n, True)
+                else:
+                    x.boton(n, False)
+                    x._mods(['ctrl', 'alt', 'super', 'shift'], False)
+            elif t == 'wheel':
+                pasos = []
+                for eje, d in ((1, m.get('dy')), (0, m.get('dx'))):
+                    self._rueda[eje] += float(d or 0) / 100
+                    k = int(self._rueda[eje])
+                    self._rueda[eje] -= k
+                    pasos.append(k)
+                if any(pasos):
+                    x.rueda(m.get('x') or 0, m.get('y') or 0, *pasos)
+            elif t == 'texto':
+                x.escribir(str(m.get('x') or '')[:5000], 0)
+            elif t == 'pegar':
+                x.pegar(str(m.get('x') or ''))
+            elif t == 'key':
+                k = str(m.get('key') or '')
+                x.tecla(k.lower() if len(k) == 1 and mods else k, mods)
+            elif t == 'copiar':
+                time.sleep(0.12)
+                self._desde_hilo({'t': 'portapapeles', 'texto': x.copiado()[:200_000]})
+
+    def _desde_hilo(self, item: dict):
+        self._loop.call_soon_threadsafe(self.vista.push, item)
+
+    # ── live view ──
+    async def mirar(self, e):
+        self._loop = asyncio.get_running_loop()
+        await self.asegurar()
+        self.vista.espectadores.add(e)
+        e.poner({'t': 'estado', 'modo': 'escritorio', 'activo': True, 'ancho': ANCHO, 'alto': ALTO, **self._apps([])})
+        e.poner(self.ctl.publico())
+        self._estado = {}
+        self.vista.despertar.set()
+        if self._bucle_t is None or self._bucle_t.done():
+            self._bucle_t = asyncio.create_task(self._bucle())
+        nav = PC.computadoras.nav(self.aid)
+        if not nav.abierto and not await asyncio.to_thread(self.ventanas):
+            await nav.asegurar()                # it never shows an empty desk
+        if nav.abierto:
+            await nav.contar_estado(e)
+
+    async def dejar_de_mirar(self, e):
+        self.vista.espectadores.discard(e)
+
+    def recibido(self, _e):
+        self.vista.despertar.set()
+
+    def _apps(self, ventanas: list) -> dict:
+        frente = next((app_de_clase(v['clase']) for v in ventanas if v['activa']), '')
+        return {'apps': [a for a in APPS if a != 'terminal' or shutil.which('xterm')], 'al_frente': frente}
+
+    async def contar_estado(self, forzar: bool = False):
+        d = self._apps(await asyncio.to_thread(self.ventanas))
+        if forzar or d != self._estado:
+            self._estado = d
+            self.vista.push({'t': 'estado', 'modo': 'escritorio', 'activo': True, 'ancho': ANCHO, 'alto': ALTO, **d})
+
+    async def _bucle(self):
+        """Looks at the screen while someone watches. See the module docstring."""
+        cambio = estado = time.monotonic()
+        while self.activo and self.vista.espectadores:
+            self.vista.despertar.clear()
             t0 = time.monotonic()
             try:
-                img, w, h = await asyncio.to_thread(self._capturar, MAX_ANCHO_PANTALLA, 55)
-                huella = hashlib.sha1(img.encode('ascii')).digest()
-                if huella != ultimo:
-                    ultimo = huella
-                    self._push({'t': 'frame', 'fuente': 'escritorio', 'data': img, 'w': w, 'h': h})
-                self.ultimo_uso = time.time()
+                r = await asyncio.to_thread(self.pantalla.cambio)
+                if r:
+                    cambio = t0
+                await self._repartir(r, t0 - cambio > 0.35)
+                if t0 - estado > 1.2:
+                    estado = t0
+                    await self.contar_estado()
+            except asyncio.CancelledError:
+                raise
             except Exception as e:
-                self._push({'t': 'err', 'msg': str(e)[:200]})
+                if not self.activo:
+                    break
+                self.vista.push({'t': 'err', 'msg': str(e)[:200]})
                 await asyncio.sleep(1)
-            await asyncio.sleep(max(0.05, 1 / FPS - (time.monotonic() - t0)))
+            self.ultimo_uso = time.time()
+            recien = t0 - self.vista.interaccion
+            cada = 0.03 if recien < 0.35 else 0.08 if min(recien, t0 - cambio) < 1.5 else 0.25
+            try:
+                await asyncio.wait_for(self.vista.despertar.wait(), max(0.005, cada - (time.monotonic() - t0)))
+                # Let the app paint what the input caused; never above ~25 times/s.
+                await asyncio.sleep(max(0.012, 0.04 - (time.monotonic() - t0)))
+            except asyncio.TimeoutError:
+                pass
+
+    async def _repartir(self, r: Optional[tuple], quieta: bool):
+        hechos: dict = {}
+        for e in list(self.vista.espectadores):
+            e.sucio = (0, 0, ANCHO, ALTO) if e.nuevo else VI.unir(e.sucio, r)
+            e.nuevo = False
+            fino = True
+            if not e.sucio and quieta and e.borroso:
+                e.sucio, e.borroso = e.borroso, None        # it settled: the same, now sharp
+            elif e.sucio:
+                x0, y0, x1, y1 = e.sucio
+                fino = quieta or (x1 - x0) * (y1 - y0) < ANCHO * ALTO // 4
+            if not e.sucio or not e.listo:
+                continue
+            clave = (e.sucio, fino)
+            if clave not in hechos:
+                x0, y0, x1, y1 = e.sucio
+                hechos[clave] = VI.cabecera(x0, y0, x1 - x0, y1 - y0, ANCHO, ALTO) + await asyncio.to_thread(
+                    self.pantalla.jpeg, e.sucio, 85 if fino else 62, fino)
+            if not fino:
+                e.borroso = VI.unir(e.borroso, e.sucio)
+            e.sucio = None
+            e.cuadro(hechos[clave])
 
 
 class Escritorios:
     def __init__(self):
         self.items: dict = {}
-        self._janitor = None
 
     def de(self, aid) -> EscritorioAgente:
         aid = int(aid)
         if aid not in self.items:
             self.items[aid] = EscritorioAgente(aid)
-        if self._janitor is None or self._janitor.done():
-            try:
-                self._janitor = asyncio.get_running_loop().create_task(self._limpiar())
-            except RuntimeError:
-                pass
         return self.items[aid]
 
-    def estado(self, aid) -> dict:
+    @staticmethod
+    def disponible() -> bool:
         from plotspace.core import agentes_computadora as C
-        falta = faltantes()
-        e = self.items.get(int(aid))
-        return {'parte': C.parte_activa('escritorio'), 'disponible': not falta, 'faltan': falta,
-                'instalar': APT if falta else None, 'activo': bool(e and e.activo),
-                'display': f':{display_de(aid)}', 'ancho': ANCHO, 'alto': ALTO,
-                'control': e.control if e else 'agente', 'esperando_control': bool(e and e.esperando_control),
-                'apps': len([p for p in (e.apps if e else []) if p.poll() is None])}
+        return C.parte_activa('computadora') and not faltantes()
 
-    async def _limpiar(self):
-        while any(e.activo for e in self.items.values()):
-            await asyncio.sleep(60)
-            for e in list(self.items.values()):
-                if e.activo and not e.espectadores and time.time() - e.ultimo_uso > OCIOSO_S:
-                    await e.detener()
-
-    async def cerrar_todo(self):
-        for e in list(self.items.values()):
-            if e.activo:
-                await e.detener()
-
-    async def olvidar(self, aid):
-        e = self.items.pop(int(aid), None)
-        if e and e.activo:
-            await e.detener()
+    async def para_navegador(self, aid) -> Optional[EscritorioAgente]:
+        """The desktop its browser opens in (None = this machine can't: headless)."""
+        if not self.disponible():
+            return None
+        e = self.de(aid)
+        await e.asegurar()
+        return e
 
 
 escritorios = Escritorios()
 
 
-# ─── Herramientas MCP ─────────────────────────────────────────────────────────
+# ─── MCP tools ────────────────────────────────────────────────────────────────
 
 _MOTIVO = {'type': 'string', 'description': 'Por qué lo hacés, en una línea (se muestra si hay que pedir permiso).'}
 
@@ -548,21 +712,20 @@ def _t(nombre, descripcion, props=None, req=None):
 
 
 HERRAMIENTAS = [
-    _t('escritorio_ver', 'Mira TU escritorio virtual (una pantalla aparte: no es la de la persona). Devuelve una '
-       'captura y las ventanas abiertas; las coordenadas de las otras herramientas escritorio_* son las de ESTA '
-       'captura.', {'motivo': _MOTIVO}),
-    _t('escritorio_abrir_app', 'Abre un programa con ventanas en tu escritorio virtual (ej. "libreoffice --calc '
-       'informe.ods", "xterm", "chromium https://…"). Corre en tu carpeta.',
+    _t('escritorio_ver', 'Mira la pantalla entera de tu computadora (tu navegador y los programas que abriste): una '
+       'captura y las ventanas. Para páginas web usá navegador_*, que es más preciso.', {'motivo': _MOTIVO}),
+    _t('escritorio_abrir_app', 'Abre un programa en tu computadora: «terminal», «archivos», «navegador» o un comando '
+       '(ej. "libreoffice --calc informe.ods"). Corre en tu carpeta.',
        {'comando': {'type': 'string'}, 'motivo': _MOTIVO}, ['comando']),
-    _t('escritorio_click', 'Clic en tu escritorio virtual, en coordenadas de la última captura.',
+    _t('escritorio_click', 'Clic en tu pantalla, en coordenadas de la última captura de escritorio_ver.',
        {'x': {'type': 'number'}, 'y': {'type': 'number'},
         'boton': {'type': 'string', 'enum': ['izquierdo', 'derecho', 'medio']},
         'doble': {'type': 'boolean'}, 'motivo': _MOTIVO}, ['x', 'y']),
-    _t('escritorio_escribir', 'Escribe texto donde esté el foco en tu escritorio virtual.',
+    _t('escritorio_escribir', 'Escribe texto donde esté el foco en tu pantalla.',
        {'texto': {'type': 'string'}, 'motivo': _MOTIVO}, ['texto']),
-    _t('escritorio_tecla', 'Aprieta una tecla o combinación en tu escritorio virtual (enter, ctrl+s, alt+f4…).',
+    _t('escritorio_tecla', 'Aprieta una tecla o combinación en tu pantalla (enter, ctrl+s, alt+f4…).',
        {'tecla': {'type': 'string'}, 'motivo': _MOTIVO}, ['tecla']),
-    _t('escritorio_scroll', 'Scrollea en un punto de tu escritorio virtual.',
+    _t('escritorio_scroll', 'Scrollea en un punto de tu pantalla.',
        {'x': {'type': 'number'}, 'y': {'type': 'number'},
         'direccion': {'type': 'string', 'enum': ['abajo', 'arriba']}, 'cantidad': {'type': 'integer'},
         'motivo': _MOTIVO}, ['x', 'y']),
@@ -570,136 +733,32 @@ HERRAMIENTAS = [
 NOMBRES = {t['name'] for t in HERRAMIENTAS}
 
 
-def _texto(t: str, error: bool = False) -> dict:
-    r = {'content': [{'type': 'text', 'text': t}]}
-    if error:
-        r['isError'] = True
-    return r
+def en_terminal(aid) -> bool:
+    """What the agent types now would go to a terminal or another program, not to the browser."""
+    e = escritorios.items.get(int(aid))
+    return bool(e and e.activo and e.ventanas() and not e.en_navegador())
 
 
 async def llamar(agente: dict, nombre: str, args: dict) -> dict:
+    """Runs one `escritorio_*` (the control was already checked by agentes_herramientas)."""
+    import base64
     from plotspace.core import agentes_computadora as C
     aid = int(agente['id'])
     e = escritorios.de(aid)
-    if nombre != 'escritorio_ver' and e.persona_tiene_control():
-        from plotspace.core import agentes as A
-        await A.motor.espera_control(aid, 'escritorio', True)
-        try:
-            r = await e.esperar_control()
-        finally:
-            await A.motor.espera_control(aid, 'escritorio', False, quien=e.control)
-        if r['sigue']:
-            return _texto('La persona tiene el control de tu escritorio virtual y no te lo devolvió. Probá más '
-                          'tarde o preguntale.', True)
-        if r['cambio']:
-            return _texto('La persona usó tu escritorio virtual mientras lo tenía. No hice nada: mirá con '
-                          'escritorio_ver y seguí desde ahí.')
     if nombre == 'escritorio_ver':
         img, texto = await e.ver()
-        return {'content': [{'type': 'image', 'data': img, 'mimeType': 'image/jpeg'},
+        return {'content': [{'type': 'image', 'data': base64.b64encode(img).decode('ascii'), 'mimeType': 'image/jpeg'},
                             {'type': 'text', 'text': texto}]}
     if nombre == 'escritorio_abrir_app':
-        r = await C.con_recibo(aid, nombre, args, 'escritorio', e.captura,
-                               lambda: e.abrir_app(args.get('comando'), agente.get('directorio')))
-        return _texto(r)
-    if nombre in NOMBRES:
-        tipo = nombre.split('_', 1)[1]
-        r = await C.con_recibo(aid, nombre, args, 'escritorio', e.captura, lambda: e.accion(tipo, args))
-        return _texto(r)
-    return _texto(f'Herramienta desconocida: {nombre}', True)
+        comando = str(args.get('comando') or '').strip()
 
-
-# ─── Vista en vivo (WS) de las fuentes que no son el navegador ────────────────
-
-async def servir_ws(websocket, aid: int, fuente: str, agente: dict):
-    """`/ws/bots/{id}/pantalla?fuente=escritorio|pantalla` (el router ya
-    validó auth y que el agente existe). escritorio = su Xvfb (con «Tomar el
-    control»); pantalla = la de la persona, sólo mirar (~1 fps)."""
-    await websocket.accept()
-    cola: asyncio.Queue = asyncio.Queue(maxsize=4)
-    fin = asyncio.Event()
-    if fuente == 'escritorio':
-        from plotspace.core import agentes_computadora as C
-        if not C.parte_activa('escritorio'):
-            await websocket.send_json({'t': 'err', 'msg': 'El escritorio virtual está apagado en «Esta computadora».'})
-            await websocket.close()
-            return
-        e = escritorios.de(aid)
-        try:
-            await e.mirar(cola)
-        except Exception as ex:
-            await websocket.send_json({'t': 'err', 'msg': f'no se pudo prender el escritorio: {ex}'})
-            await websocket.close()
-            return
-
-        async def entrada(msg):
-            if msg.get('t') == 'tomar':
-                e.tomar()
-            elif msg.get('t') == 'devolver':
-                e.devolver()
-            else:
-                await e.input_persona(msg)
-        salir = e.dejar_de_mirar
-    elif fuente == 'pantalla':
-        from plotspace.core.agentes_pc import backend_pantalla, computadoras
-        if not agente.get('computadora') or not backend_pantalla():
-            await websocket.send_json({'t': 'err', 'msg': 'Este agente no usa tu pantalla (o no hay cómo verla).'})
-            await websocket.close()
-            return
-
-        async def bucle():
-            ultimo = None
-            while not fin.is_set():
-                try:
-                    img, w, h = await computadoras.pantalla.capturar()
-                    huella = hashlib.sha1(img.encode('ascii')).digest()
-                    if huella != ultimo:
-                        ultimo = huella
-                        try:
-                            cola.put_nowait({'t': 'frame', 'fuente': 'pantalla', 'data': img, 'w': w, 'h': h})
-                        except asyncio.QueueFull:
-                            pass
-                except Exception as ex:
-                    try:
-                        cola.put_nowait({'t': 'err', 'msg': str(ex)[:200]})
-                    except asyncio.QueueFull:
-                        pass
-                    await asyncio.sleep(2)
-                await asyncio.sleep(1)
-        capturador = asyncio.create_task(bucle())
-        cola.put_nowait({'t': 'en_uso', 'por': computadoras.pantalla.en_uso_por()})
-
-        async def entrada(msg):
-            return None
-
-        async def salir(_cola):
-            capturador.cancel()
+        async def accion():
+            if comando.lower() in APPS:
+                await e.abrir(comando.lower())
+                return f'Abrí {comando.lower()}. Mirá con {"navegador_ver" if comando.lower() != "terminal" else "escritorio_ver"}.'
+            return await e.abrir_comando(comando)
     else:
-        await websocket.send_json({'t': 'err', 'msg': f'fuente desconocida: {fuente}'})
-        await websocket.close()
-        return
-
-    async def leer():
-        try:
-            async for msg in websocket.iter_json():
-                if isinstance(msg, dict):
-                    await entrada(msg)
-        except Exception:
-            pass
-        finally:
-            fin.set()
-
-    lector = asyncio.create_task(leer())
-    try:
-        while not fin.is_set():
-            try:
-                item = await asyncio.wait_for(cola.get(), timeout=0.25)
-            except asyncio.TimeoutError:
-                continue
-            await websocket.send_json(item)
-    except Exception:
-        pass
-    finally:
-        fin.set()
-        lector.cancel()
-        await salir(cola)
+        def accion():
+            return e.accion(nombre.split('_', 1)[1], args)
+    r = await C.con_recibo(aid, nombre, args, 'escritorio', e.captura, accion)
+    return {'content': [{'type': 'text', 'text': r}]}
