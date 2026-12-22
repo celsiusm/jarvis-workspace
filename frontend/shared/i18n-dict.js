@@ -1013,7 +1013,6 @@
     "Archivo no detectado": "File not detected",
     "no se pudo abrir el browser: {e}": "couldn't open the browser: {e}",
     "Audio demasiado grande (>{n} MB)": "Audio too large (>{n} MB)",
-    "edge-tts falló con todas las voces: {e}": "edge-tts failed with every voice: {e}",
     "traducción vacía": "empty translation",
     "Slug inválido: {slug}": "Invalid slug: {slug}",
     "Ya existe una memoria '{slug}' — editala": "A memory '{slug}' already exists — edit it",
