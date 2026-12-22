@@ -21,9 +21,9 @@ assert.deepStrictEqual(M.lista(null, ''), []);
 assert.strictEqual(M.nota(mems[1]), '');
 assert.strictEqual(M.nota(mems[0]), 'Se descartó: no volver a hacerlo');
 assert.strictEqual(M.nota(mems[3]), 'Ya no se usa');
-assert.strictEqual(M.autor({ autor: 'usuario' }), 'la escribiste vos');
-assert.strictEqual(M.autor({ autor: 'scan-automatico' }), 'la escribió Jarvis');
-assert.strictEqual(M.autor({ autor: 'Tests' }), 'la escribió Tests');
+assert.strictEqual(M.autor({ autor: 'usuario' }), 'La escribiste vos');
+assert.strictEqual(M.autor({ autor: 'scan-automatico' }), 'La escribió Jarvis');
+assert.strictEqual(M.autor({ autor: 'Tests' }), 'La escribió Tests');
 assert.strictEqual(M.autor({}), '');
 
 const edges = [{ from: 'xterm-foco', to: 'puertos' }, { from: 'puertos', to: 'xterm-foco' }, { from: 'deck-viejo', to: 'puertos' }, { from: 'puertos', to: 'no-existe' }];

@@ -1,6 +1,7 @@
 /* Memoria del proyecto (memory.js), inside the view of settings/pagina.css: the notes on
    the left, the open one in the middle. */
 .mem-t { margin: 0 var(--sp-2); font: 600 var(--text-base)/var(--leading-base) var(--font-ui); }
+#mem-nueva { flex: none; justify-content: flex-start; padding: 0 var(--sp-2); }
 .mem-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .mem-row { content-visibility: auto; contain-intrinsic-size: auto 28px; }
 .mem-row.vieja .row__title { color: var(--muted); text-decoration: line-through; }

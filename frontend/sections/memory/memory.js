@@ -217,7 +217,8 @@
     const listo = () => { b.disabled = !t.value.trim(); };
     listo();
     t.addEventListener('input', listo);
-    t.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); c.focus(); } });
+    // After the title comes the text, not the buttons that sit next to it.
+    t.addEventListener('keydown', (e) => { if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) { e.preventDefault(); c.focus(); } });
     if (_modo === 'nueva') t.focus(); else { c.focus(); c.setSelectionRange(0, 0); c.scrollTop = 0; }
   }
 
