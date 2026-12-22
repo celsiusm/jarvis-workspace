@@ -49,12 +49,13 @@
     return { score: score + posiciones[0], posiciones };
   }
 
-  /** Los mejores `max` archivos para la consulta. Puro. */
+  /** Los mejores `max` archivos para la consulta; los de carpetas ocultas (.jarvis,
+   *  .github…) van al final. Puro. */
   function filtrar(q, archivos, max = 200) {
     const res = [];
     for (const a of archivos || []) {
       const m = fuzzy(q, a.path);
-      if (m) res.push({ ...a, score: m.score, posiciones: m.posiciones });
+      if (m) res.push({ ...a, score: m.score + (/(^|\/)\./.test(a.path) ? 200 : 0), posiciones: m.posiciones });
     }
     res.sort((x, y) => x.score - y.score || x.path.length - y.path.length);
     return res.slice(0, max);

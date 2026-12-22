@@ -585,6 +585,10 @@ button.row { width: 100%; }
 .md pre { padding: var(--sp-2) var(--sp-3); overflow-x: auto; border-radius: var(--radius-sm); background: var(--ob-hover); }
 .md pre code { padding: 0; background: none; font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); color: var(--ob-fg-1); white-space: pre; }
 .md blockquote { padding-left: var(--sp-3); border-left: 2px solid var(--ob-line-2); color: var(--ob-fg-2); }
+.md .md-tabla { margin: 0 0 var(--sp-3); overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: var(--text-base); line-height: var(--leading-base); }
+.md :is(th, td) { padding: var(--sp-1) var(--sp-4) var(--sp-1) 0; border-bottom: 1px solid var(--ob-line-1); text-align: left; vertical-align: top; }
+.md th { font-weight: 500; color: var(--ob-fg-2); white-space: nowrap; }
 .md hr { border: 0; height: 1px; margin: var(--sp-4) 0; background: var(--ob-line-1); }
 
 /* ── Shared float entrance (menus, popovers) ── */

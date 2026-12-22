@@ -31,5 +31,6 @@ assert.strictEqual(res[0].path, 'src/ui/boton.js');
 assert.deepStrictEqual(res[0].posiciones, [7, 8, 9]);
 // Sin consulta: todos, los más cortos primero
 assert.deepStrictEqual(A.filtrar('', A.aplanar(arbol)).map(f => f.path), ['README.md', 'src/app.py', 'src/ui/boton.js']);
+assert.deepStrictEqual(A.filtrar('app', [{ path: '.jarvis/app.md' }, { path: 'src/lib/app.py' }]).map(f => f.path), ['src/lib/app.py', '.jarvis/app.md'], 'hidden folders last');
 
 console.log('abrir-rapido OK');

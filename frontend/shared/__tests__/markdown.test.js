@@ -29,6 +29,8 @@ es('```js\nconst a = "<x>";\n```\nfin', '<pre><code>const a = &quot;&lt;x&gt;&qu
 es('```\nsin cerrar', '<pre><code>sin cerrar</code></pre>', 'still streaming');
 es('> ojo\n> con esto', '<blockquote>ojo<br>con esto</blockquote>');
 es('a\n\n---\n\nb', '<p>a</p><hr><p>b</p>');
+es('| A | B |\n|---|:-:|\n| `x` | <i> |\n| 2 |\nfin', '<div class="md-tabla"><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td><code>x</code></td><td>&lt;i&gt;</td></tr><tr><td>2</td><td></td></tr></tbody></table></div><p>fin</p>', 'tables; missing cells stay empty');
+es('| no es tabla |', '<p>| no es tabla |</p>');
 es(null, ''); es('', '');
 
 // ── memory links ──

@@ -208,7 +208,8 @@ function _sesionChat(pid) {
     let s = [];
     try {
       const v = JSON.parse(localStorage.getItem(_CHAT_LS(pid)) || '[]');
-      if (Array.isArray(v)) s = v.filter((m) => m && typeof m.rol === 'string' && typeof m.texto === 'string');
+      // (older versions saved their greeting as the first message)
+      if (Array.isArray(v)) s = v.filter((m) => m && typeof m.rol === 'string' && typeof m.texto === 'string' && m.texto !== '¿Qué hacemos, señor?');
     } catch (_) {}
     chatSesiones[pid] = s;
   }
@@ -425,9 +426,6 @@ function _renderMensaje(rol, texto, extras) {
   _panel()?.addMessage({
     id:        crypto.randomUUID?.() ?? String(Date.now() + Math.random()),
     role:      rol === 'jarvis' ? 'jarvis' : 'user',
-    author:    rol === 'jarvis' ? 'Jarvis' : 'Tú',
-    badge:     rol === 'jarvis' ? 'orchestrator' : undefined,
-    timestamp: new Date(),
     // .orch-msg-body es zona i18n-skip: los textos de Jarvis (avisos propios y
     // del backend) se traducen acá con t() (exacto/plantilla; lo demás queda igual).
     content:   rol === 'jarvis' ? _chatT(texto) : texto,
@@ -872,24 +870,11 @@ function _restaurarChat() {
   const p = _panel();
   if (!p) return;
   const sesion = _sesionChat(projectId);
-  if (sesion?.length > 0) {
-    p.setMessages(sesion.map((m, i) => ({
-      id:        `restore-${projectId}-${i}`,
-      role:      m.rol === 'jarvis' ? 'jarvis' : 'user',
-      author:    m.rol === 'jarvis' ? 'Jarvis' : 'Tú',
-      badge:     m.rol === 'jarvis' ? 'orchestrator' : undefined,
-      timestamp: new Date(),
-      content:   m.rol === 'jarvis' ? _chatT(m.texto) : m.texto,
-    })));
-  } else {
-    p.setMessages([{
-      id: `welcome-${projectId}`,
-      role: 'jarvis', author: 'Jarvis', badge: 'orchestrator',
-      timestamp: new Date(),
-      content: _chatT('¿Qué hacemos, señor?'),
-      quickReplies: ['Ver estado', 'Lanzar Claude Code', 'Nueva terminal'],
-    }]);
-  }
+  p.setMessages((sesion || []).map((m, i) => ({
+    id: `restore-${projectId}-${i}`,
+    role: m.rol === 'jarvis' ? 'jarvis' : 'user',
+    content: m.rol === 'jarvis' ? _chatT(m.texto) : m.texto,
+  })));
 }
 
 // ─── TTS ──────────────────────────────────────────────────────────
@@ -1135,19 +1120,8 @@ async function inicializar() {
       try {
         const res = await fetch(`/api/projects/${projectId}/files/tree`);
         if (!res.ok) return [];
-        const tree = await res.json();
-        const flat = [];
-        (function flatten(nodes) {
-          for (const n of nodes) {
-            if (n.type === 'file') flat.push({ name: n.name, path: n.path });
-            if (n.children) flatten(n.children);
-          }
-        })(tree.children || []);
-        if (!query) return flat.slice(0, 12);
-        const q = query.toLowerCase();
-        return flat.filter(f =>
-          f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)
-        ).slice(0, 12);
+        const F = window.JarvisAbrirRapido;
+        return F.filtrar(query, F.aplanar((await res.json()).children), 12);
       } catch { return []; }
     };
 
@@ -2942,8 +2916,6 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
       else { _sesionChat(pid).push({ rol: 'jarvis', texto: data.response }); _guardarChat(pid); }
     }
 
-    if (data?.error_codigo && pid === projectId) _accionErrorChat(data.error_codigo);
-
     // Acciones/terminales — SOLO si seguimos en el MISMO proyecto (si el usuario
     // navegó, el trabajo ya quedó hecho server-side para `pid` y se verá al volver allí).
     if (pid === projectId) {
@@ -2956,8 +2928,9 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
 
   } catch (err) {
     if (pid === projectId) {
-      agregarMensajeChat('jarvis', `Error: ${err.message}`);
-      if (err.codigo) _accionErrorChat(err.codigo);
+      // no answer at all (server restarting, connection cut) or a bare HTTP code: say it plainly
+      const mudo = err instanceof TypeError || /^HTTP \d/.test(err.message);
+      agregarMensajeChat('jarvis', _sbT(mudo ? 'No se pudo hablar con Jarvis. Probá de nuevo en un momento.' : err.message), _remedioChat(err.codigo));
     }
   } finally {
     if (_orchAbort === abort) _orchAbort = null;
@@ -3052,18 +3025,20 @@ async function _chatStream(body, pid, signal) {
       } else if (ev.type === 'done') {
         done = ev;
       } else if (ev.type === 'error') {
-        done = { response: acumulado || ('⚠ ' + _chatT(ev.detail || 'Error')), actions: [],
-                 created_terminals: [], closed_all: false, error_codigo: ev.codigo || null };
+        // what had arrived stays; below it, what went wrong and how to fix it
+        done = { response: [acumulado, _chatT(ev.detail || 'Jarvis no pudo contestar.')].filter(Boolean).join('\n\n'), actions: [],
+                 created_terminals: [], closed_all: false, extras: _remedioChat(ev.codigo) };
       }
     }
   }
 
   if (!done) {
     if (!recibido) throw new Error('stream vacío');   // → fallback
-    done = { response: acumulado || ('⚠ ' + _sbT('La respuesta se cortó.')), actions: [],
-             created_terminals: [], closed_all: false };
+    done = { response: [acumulado, _sbT('La respuesta se cortó.')].filter(Boolean).join('\n\n'), actions: [],
+             created_terminals: [], closed_all: false, extras: _remedioChat() };
   }
   mostrar(done.response || acumulado);   // texto final autoritativo
+  if (done.extras && pid === projectId) _panel()?.updateMessage(msgId, done.response, done.extras);
   _sesionChat(pid).push({ rol: 'jarvis', texto: done.response || acumulado });
   _guardarChat(pid);
   return done;
@@ -3086,20 +3061,26 @@ async function _chatNoStream(body) {
   return await res.json();
 }
 
-// Falla del motor de Jarvis con remedio conocido → un botón que lleva al remedio
-// (el chat ya mostró el motivo; esto es el «qué hago»). codigo: orq_cli.diagnosticar.
-function _accionErrorChat(codigo) {
-  if (codigo === 'login' || codigo === 'limite') {
-    toast(_sbT(codigo === 'login' ? 'Jarvis necesita una sesión de Claude' : 'La cuenta de Claude llegó a su límite'),
-      'warning', 12000, { accion: { texto: _sbT('Abrir Cuentas'), alHacer: () => window.JarvisSettings?.open?.('cuentas') } });
-  } else if ((codigo === 'no_instalado' || codigo === 'no_cli') && window.JarvisCliInstalar?.instalar) {
-    toast(_sbT('Falta el CLI de Claude'), 'warning', 12000,
-      { accion: { texto: _sbT('Instalar'), alHacer: async () => {
-        const CI = window.JarvisCliInstalar;
-        if (!CI.cliPorId('claude')) await CI.refrescar();   // estado de /api/clis aún sin cargar
-        CI.instalar('claude');
-      } } });
-  }
+// A failed answer carries the button that fixes it (orchestrator-pure.js remedio).
+function _remedioChat(codigo) {
+  const r = window.JarvisChatPure?.remedio?.(codigo);
+  if (!r) return { error: true };
+  return { error: true, accion: { texto: r.texto, alHacer: async () => {
+    if (r.hacer === 'cuentas') window.JarvisSettings?.open?.('cuentas');
+    else if (r.hacer === 'instalar') {
+      const CI = window.JarvisCliInstalar;
+      if (!CI?.cliPorId?.('claude')) await CI?.refrescar?.();   // /api/clis not loaded yet
+      CI?.instalar?.('claude');
+    } else {
+      // ask again in place: the failed question and its error give way to the retry
+      const s = _sesionChat(projectId);
+      const i = s.findLastIndex((m) => m.rol === 'user');
+      if (i < 0) return;
+      const [ultimo] = s.splice(i);
+      _restaurarChat();
+      enviarMensaje(ultimo.texto);
+    }
+  } } };
 }
 
 // ─── Grid de terminales ───────────────────────────────────────────
@@ -3701,20 +3682,12 @@ window._onDockTabShown = _onDockTabShown;
 // ═══════════════════════════════════════════════════════════════════
 //  ORQUESTADOR — Nueva conversación
 // ═══════════════════════════════════════════════════════════════════
-// (El historial de threads guardados, su modal y el export a .md se
-// eliminaron en 2026-12: «Nueva conversación» / /clear solo limpia el chat.)
-
-// Bridge del header del panel orquestador
-window._orchOnHeaderAction = async (action) => {
-  if (action === 'new-thread') nuevaConversacion();
-};
-
-function nuevaConversacion() {
+window._orchOnNueva = () => {
   window.jarvisPanel?.clearMessages?.();
   chatSesiones[projectId] = [];
   _guardarChat(projectId);
-  agregarMensajeChat('jarvis', '¿Qué hacemos, señor?');
-}
+  _panelTA()?.focus();
+};
 
 // El viejo "preview badge/pill" de la barra (● preview · :PUERTO) se eliminó:
 // los localhost vivos se ven y se cierran desde el menú #jw-localhosts-btn

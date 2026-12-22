@@ -3,7 +3,7 @@
    written by agents: the Jarvis chat and the project memory. It ESCAPES FIRST and marks
    up after, so nothing in the text can become a tag; links are only http(s).
    Supported: # headings, lists (-, *, 1.), > quotes, ``` blocks, `code`, **bold**,
-   *italics* / _italics_, [text](https://…), bare URLs, --- and, with opts.nota, the
+   *italics* / _italics_, [text](https://…), bare URLs, ---, | tables | and, with opts.nota, the
    memory's [[links]]: opts.nota(texto) → HTML for one. */
 (function (root, factory) {
   const api = factory();
@@ -31,6 +31,11 @@
     return h;
   }
 
+  // «| a | b |» → ['a','b'] (a \\| inside a cell is a literal bar)
+  const celdas = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
+  const esFila = (l) => /^\s*\|.*\|\s*$/.test(l || '');
+  const esGuia = (l) => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l || '') && l.includes('|');
+
   function html(src, opts) {
     const lineas = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n');
     const L = (l) => linea(l, opts);
@@ -49,6 +54,13 @@
         const buf = [];
         while (++i < lineas.length && !/^\s*```\s*$/.test(lineas[i])) buf.push(lineas[i]);
         out.push(`<pre><code>${escapar(buf.join('\n'))}</code></pre>`);
+      } else if (esFila(l) && esGuia(lineas[i + 1])) {
+        cerrar();
+        const cab = celdas(l), filas = [];
+        i++;
+        while (esFila(lineas[i + 1])) filas.push(celdas(lineas[++i]));
+        out.push(`<div class="md-tabla"><table><thead><tr>${cab.map((c) => `<th>${L(c)}</th>`).join('')}</tr></thead>`
+          + `<tbody>${filas.map((f) => `<tr>${cab.map((_, k) => `<td>${L(f[k] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
       } else if (!l.trim()) {
         // a blank line between two items of the same list doesn't split it
         const sig = lineas[i + 1] || '';

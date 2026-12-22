@@ -1,8 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════
    JARVIS — «Jarvis» dock chat (sections/orchestrator/orchestrator.js)
-   A plain thread. User turns are neutral bubbles, Jarvis is plain text,
-   a spinner row while it works, one composer box with a circular send. No starfield, orb, halo,
-   gradients, glow or serif. Tokens + shared primitives only.
+   A plain thread: user turns are neutral bubbles, Jarvis is text (.md), a
+   spinner row while it works, one composer box with a circular send.
+   Tokens + shared primitives only.
 ═══════════════════════════════════════════════════════════════ */
 
 .orch-panel {
@@ -14,18 +14,9 @@
   container-type: inline-size;
 }
 
-/* ── Header ── */
-.orch-header {
-  display: flex; align-items: center; gap: 8px;
-  min-height: 40px; padding: 6px 8px 6px 16px;
-  flex: none;
-}
-.orch-title { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); }
-.orch-state {
-  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
-}
-.orch-nuevo { margin-left: auto; }
+/* «Nueva conversación»: only once there is one. */
+.orch-top { flex: none; display: flex; justify-content: flex-end; padding: var(--sp-1_5) var(--sp-2) 0; }
+.orch-panel[data-conv="0"] .orch-top { display: none; }
 
 /* ── Thread ── */
 .orch-messages-wrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
@@ -37,11 +28,9 @@
   outline: none;
 }
 .orch-msg { display: flex; flex-direction: column; gap: 8px; min-width: 0; animation: ob-fade-in var(--dur-2) var(--ease-out); }
-.orch-msg-body {
-  font: 400 var(--text-md)/var(--leading-md) var(--font-ui);
-  color: var(--ob-fg-1);
-  overflow-wrap: anywhere;
-}
+.orch-msg-body { font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-1); overflow-wrap: anywhere; min-width: 0; }
+.orch-msg.error { padding-left: var(--sp-3); border-left: 2px solid var(--ob-err); }
+.orch-accion { align-self: flex-start; }
 .orch-msg[data-role="user"] { align-items: flex-end; }
 .orch-msg[data-role="user"] .orch-msg-body {
   max-width: 85%;
@@ -50,15 +39,6 @@
   background: var(--ob-active);
   color: var(--ob-fg-0);
 }
-.orch-msg-body code {
-  padding: 1px 4px; border-radius: var(--radius-xs);
-  background: var(--ob-hover);
-  font: 400 .92em/1 var(--font-mono); color: var(--ob-fg-0);
-}
-.orch-msg-body em { font-style: italic; }
-.orch-quick-replies { display: flex; flex-wrap: wrap; gap: 6px; }
-.orch-chip > svg { color: var(--ob-fg-3); }
-
 /* Live row: spinner + what Jarvis is doing (setTypingStatus) */
 .orch-typing {
   display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -81,18 +61,10 @@
   display: flex; flex-direction: column; align-items: stretch; gap: 4px;
   margin: auto 0; padding: 0 0 24px;
 }
-.orch-empty-t { margin: 0 8px; font: 600 var(--text-lg)/var(--leading-lg) var(--font-ui); letter-spacing: -0.005em; color: var(--ob-fg-0); }
-.orch-empty-d { margin: 0 8px 12px; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
+.orch-empty-d { margin: 0 var(--sp-2) var(--sp-3); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-2); }
 .orch-sugs { display: flex; flex-direction: column; gap: 1px; }
-.orch-sug { color: var(--ob-fg-1); }
-.orch-voice { display: none; margin: 0 8px 12px; }
-.orch-voice-label { margin: 0; display: flex; align-items: center; gap: 8px; font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-1); }
-.orch-voice-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ob-info); flex: none; }
-.orch-empty[data-voice="thinking"] .orch-voice-label::before { background: var(--ob-fg-3); }
-.orch-voice-transcript { margin: 4px 0 0; font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-2); overflow-wrap: anywhere; }
-.orch-voice-transcript:empty { display: none; }
-.orch-empty[data-voice] .orch-voice { display: block; }
-.orch-empty[data-voice] .orch-empty-d { display: none; }
+.orch-sug { color: var(--ob-fg-1); height: auto; min-height: var(--h-md); padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
+.orch-sug .row__title { white-space: normal; }
 
 /* ── Composer ── */
 .orch-composer { position: relative; flex: none; padding: 0 12px 12px; }
@@ -118,8 +90,8 @@
 }
 .orch-textarea::placeholder { color: var(--ob-fg-4); }
 .orch-textarea:focus, .orch-textarea:focus-visible { outline: none; box-shadow: none; }
-.orch-input-bar { display: flex; align-items: center; gap: 2px; margin: 0 -4px 0 -6px; }
-.orch-input-sp { flex: 1 1 auto; }
+.orch-input-bar { display: flex; align-items: center; justify-content: space-between; margin: 0 -4px 0 -8px; }
+.orch-input-bar .btn { color: var(--ob-fg-2); }
 .orch-send-btn {
   display: inline-grid; place-items: center;
   width: 32px; height: 32px; flex: none;
@@ -137,7 +109,7 @@
 .orch-image-preview.on { display: flex; }
 .orch-image-preview img { width: 48px; height: 48px; object-fit: cover; border-radius: var(--radius); box-shadow: 0 0 0 1px var(--ob-line-2); }
 
-/* @ files and / commands: a menu above the composer */
+/* @ files: a menu above the composer */
 .orch-float-menu {
   position: absolute; left: 12px; right: 12px; bottom: calc(100% - 4px); z-index: var(--z-popover);
   display: none; flex-direction: column;
