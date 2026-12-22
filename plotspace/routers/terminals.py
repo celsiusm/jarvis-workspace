@@ -1327,12 +1327,51 @@ async def teardown_terminal(terminal_id: int):
 
 @router.delete("/api/terminals/{terminal_id}", status_code=204)
 async def eliminar_terminal(terminal_id: int):
-    """Elimina permanentemente: mata sesión tmux y marca inactiva en DB."""
+    """Closes it. For a while `restaurar` brings back the same session (core/cierre.py)."""
+    from plotspace.core import cierre
+    await cierre.cerrar(terminal_id)
+
+
+async def _accion_cierre(corrutina):
+    from plotspace.core import cierre
+    try:
+        return await corrutina
+    except cierre.NoSePuede as e:
+        raise HTTPException(status_code=e.codigo, detail=str(e))
+
+
+@router.post("/api/terminals/{terminal_id}/restaurar", response_model=TerminalResponse)
+async def restaurar_terminal(terminal_id: int):
+    """«Deshacer» of a closing."""
+    from plotspace.core import cierre
+    return await _accion_cierre(cierre.deshacer(terminal_id))
+
+
+@router.post("/api/terminals/{terminal_id}/reabrir", status_code=204)
+async def reabrir_terminal(terminal_id: int):
+    """«Volver a abrir»: its CLI again, in the shell it left, with its conversation."""
+    from plotspace.core import cierre
+    await _accion_cierre(cierre.reabrir(terminal_id))
+
+
+async def _avisar_libre(terminal_id: int) -> None:
+    """The window that had taken this terminal let go of it: the one that lost it can have it
+    back without a click. Late on purpose: a reload lets go and takes it again."""
+    from plotspace.core.control_mode import con_dueno
+    from plotspace.core.events import broadcaster
+    await asyncio.sleep(1.5)
+    if con_dueno(terminal_id):
+        return
+    fila = await asyncio.to_thread(_fila_activa, terminal_id)
+    if fila:
+        await broadcaster.broadcast(fila['project_id'], {'type': 'terminal_libre', 'terminal_id': terminal_id})
+
+
+def _fila_activa(terminal_id: int):
     conn = get_db()
     try:
-        cursor = conn.cursor()
-        cursor.execute('UPDATE terminals SET activa = 0 WHERE id = ?', (terminal_id,))
-        conn.commit()
+        r = conn.execute('SELECT * FROM terminals WHERE id = ? AND activa = 1', (terminal_id,)).fetchone()
+        return dict(r) if r else None
     finally:
         conn.close()
 
@@ -1558,8 +1597,7 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
         conn.close()
 
     if not terminal:
-        await websocket.send_text("\r\n\x1b[31mTerminal no encontrada o inactiva\x1b[0m\r\n")
-        await websocket.close()
+        await websocket.close(code=4404, reason='cerrada')
         return
 
     project_path = terminal['project_path']
@@ -1588,7 +1626,9 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
     finally:
         conn2.close()
     if not fila2 or not fila2['activa']:
-        await _matar_sesion_tmux(terminal_id)
+        from plotspace.core import cierre
+        if terminal_id not in cierre.en_gracia():
+            await _matar_sesion_tmux(terminal_id)
         try:
             await websocket.close(code=4404, reason='terminal-borrada')
         except Exception:
@@ -1766,7 +1806,7 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                                            reseed_seguro, resolver_modos,
                                            seed_degradado, sincronizar_modos)
 
-    from plotspace.core import agent_watch, estado_terminal
+    from plotspace.core import agent_watch, cierre, estado_terminal
     session = f'jarvis_{terminal_id}'
     r_ini, c_ini = _winsize_inicial(cols, rows)
     decoder = _nuevo_decoder_utf8()
@@ -1843,6 +1883,8 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                         try:
                             if desplazado:
                                 await websocket.close(code=4010, reason='desplazado')
+                            elif await cierre.termino_sola(terminal_id, cliente.razon_salida):
+                                await websocket.close(code=4404, reason='cerrada')
                             else:
                                 await websocket.close(code=4000, reason='pty-eof')
                         except Exception:
@@ -2143,6 +2185,15 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
             elif tipo == 'visible':
                 flujo.set_visible(bool(msg.get('v', True)))
 
+            elif tipo == 'limpiar':
+                if not observer:
+                    vivos = await asyncio.to_thread(motor_terminales().comandos_vivos, 0.0)
+                    programa = agent_watch.programa_de((vivos or {}).get(session))
+                    en_prompt = programa in agent_watch._SHELLS
+                    await asyncio.to_thread(motor_terminales().limpiar, terminal_id, en_prompt)
+                    # The browser's own history (and its screen, when no program redrew it).
+                    cola.put_nowait('\x1b[3J' if en_prompt else '\x1bc')
+
             elif tipo == 'refresh':
                 # RE-SEED real ("F5 sin F5"): era un no-op y el frontend tiene
                 # 3 caminos de auto-sanación que confían en él — el peor hacía
@@ -2169,8 +2220,8 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
         pass
     finally:
         cerrando = True
-        if not observer:
-            liberar_dueno(terminal_id, cliente)
+        if not observer and liberar_dueno(terminal_id, cliente):
+            _en_fondo(_avisar_libre(terminal_id))
         if tarea_reseed is not None:
             tarea_reseed.cancel()
         if tarea_sync is not None:

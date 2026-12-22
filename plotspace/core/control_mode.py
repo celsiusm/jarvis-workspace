@@ -383,6 +383,7 @@ class ClienteControl:
         self.salidas = 0
         self._on_output = None      # callback(bytes) — corre en el loop
         self._on_exit = None        # callback() — corre en el loop, una vez
+        self.razon_salida = ''      # why tmux ended the client ('' = its session is over)
         self._leyendo = False
         self._cerrado = False
         # TODO comando que escribimos al stdin de tmux produce UN bloque
@@ -429,6 +430,7 @@ class ClienteControl:
         except OSError:
             data = b''
         if not data:
+            self.razon_salida = 'lost tmux'          # it always says goodbye with %exit
             self._terminar()
             return
         # BYTES de punta a punta: el stream lleva UTF-8 crudo (tmux NO escapa
@@ -444,6 +446,7 @@ class ClienteControl:
         elif ev[0] in ('respuesta', 'respuesta_error'):
             self._resolver_respuesta(ev)
         elif ev[0] == 'exit':
+            self.razon_salida = ev[1]
             self._terminar()
 
     def _resolver_respuesta(self, ev):
@@ -618,6 +621,7 @@ class ClienteControl:
 # (?qa=1) no participan. Vive acá (y no en terminals.py) para que el cierre
 # pre-execv no dependa del router.
 
+_desplazados: set = set()   # terminals some window lost to another and would take back
 _duenos: dict = {}   # terminal_id -> {'cliente': ClienteControl, 'desplazar': callable}
 
 
@@ -626,15 +630,27 @@ def registrar_dueno(terminal_id: int, cliente: 'ClienteControl', desplazar):
     El caller decide cómo desplazarlo (cerrar su WS con 4010)."""
     anterior = _duenos.get(terminal_id)
     _duenos[terminal_id] = {'cliente': cliente, 'desplazar': desplazar}
+    if anterior is not None:
+        _desplazados.add(terminal_id)
     return anterior
 
 
 def liberar_dueno(terminal_id: int, cliente: 'ClienteControl'):
     """Des-registra SOLO si el dueño vigente es este cliente: una conexión
-    vieja que muere tarde no debe des-registrar al dueño nuevo."""
+    vieja que muere tarde no debe des-registrar al dueño nuevo. True = it is free now and
+    another window was left without it."""
     reg = _duenos.get(terminal_id)
-    if reg is not None and reg['cliente'] is cliente:
-        del _duenos[terminal_id]
+    if reg is None or reg['cliente'] is not cliente:
+        return False
+    del _duenos[terminal_id]
+    if terminal_id in _desplazados:
+        _desplazados.discard(terminal_id)
+        return True
+    return False
+
+
+def con_dueno(terminal_id: int) -> bool:
+    return terminal_id in _duenos
 
 
 def cerrar_clientes_para_reexec():

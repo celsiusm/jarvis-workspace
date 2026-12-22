@@ -20,7 +20,7 @@ import os
 import re
 import time
 
-from plotspace.core import atencion, estado_terminal, pane_capture, rotacion_cuentas
+from plotspace.core import atencion, cierre, estado_terminal, liveness, pane_capture, rotacion_cuentas
 from plotspace.core.database import get_db, sin_servicios
 from plotspace.core.events import broadcaster
 
@@ -427,7 +427,7 @@ async def _avanzar(row, texto: str, comando, con_server: bool) -> None:
     if not lectura or st.get('h') != h:
         lectura = estado_terminal.leer_pantalla(texto)
     iguales = st.get('iguales', 0) + 1 if st.get('h', st['hash']) == h else 0
-    st = dict(st, h=h, iguales=iguales, lectura=lectura, pantalla=lectura['pantalla'])
+    st = dict(st, h=h, iguales=iguales, lectura=lectura, pantalla=lectura['pantalla'], ausente=0)
     programa = programa_de(comando)
     st = _cerrada(st, row, programa, lectura, ahora)
     ia = ((row.get('tipo_ia') or '').strip().lower() not in TIPOS_SHELL and not st.get('cerrada')) or programa in _PROGRAMAS_IA
@@ -527,16 +527,28 @@ def olvidar(tid: int) -> None:
 
 async def _emitir_trabajo_proyecto(pid) -> None:
     """Working ⇄ quiet of a whole project, once per change, to every window."""
-    trabajando = any(p['pid'] == pid and p['marca'] == 'trabajando' for p in estado_terminal._publicado.values())
+    trabajando = any(p['pid'] == pid and p['marca'] == 'trabajando' and tid not in cierre.en_gracia()
+                     for tid, p in estado_terminal._publicado.items())
     if _proyecto_trabajo_last.get(pid, False) == trabajando:
         return
     _proyecto_trabajo_last[pid] = trabajando
     await broadcaster.broadcast_global({'type': 'proyecto_trabajo', 'project_id': pid, 'trabajando': trabajando})
 
 
+async def _sin_pantalla(tid: int, comandos) -> None:
+    """No screen to read: it keeps what it had. If its session is gone for good while the others
+    live, somebody left it with `exit` and no window was looking."""
+    st = _estados.get(tid)
+    if not st or comandos is None or comandos.get(tid) or not liveness._reconcile_terminado():
+        return
+    st['ausente'] = st.get('ausente', 0) + 1
+    if st['ausente'] >= 3:
+        await cierre.termino_sola(tid)
+
+
 async def _ciclo():
     rows = await asyncio.to_thread(_rows_activas)
-    _purgar({r['tid'] for r in rows})
+    _purgar({r['tid'] for r in rows} | cierre.en_gracia())     # a closed one may come back
     for pid in set(_proyecto_trabajo_last) - {r['pid'] for r in rows}:
         _proyecto_trabajo_last.pop(pid, None)
     if not rows:
@@ -546,7 +558,8 @@ async def _ciclo():
     for row, texto in zip(rows, textos):
         tid = row['tid']
         if not texto:
-            continue                       # no session right now: it keeps what it had
+            await _sin_pantalla(tid, comandos)
+            continue
         await rotacion_cuentas._quizas_rotar(row, texto)
         await _avanzar(row, texto, comandos.get(tid) if comandos is not None else None, tid in con_server)
         await publicar(tid, row['pid'], row['tnombre'])

@@ -569,6 +569,16 @@ class TmuxBackend(TerminalBackend):
         _SERVIDOR_PREPARADO = True
         subprocess.run(['tmux', 'set', '-g', 'status', 'off'], capture_output=True)
 
+    def limpiar(self, terminal_id: int, en_su_prompt: bool) -> None:
+        """Clears the screen AND the history: without the second, a reload brings it all back.
+        A shell at its prompt redraws itself (Ctrl+L keeps what is half typed); anything else
+        gets its terminal reset. Clearing pushes the screen into the history, so that goes last."""
+        pane = self._pane_exacto(terminal_id)
+        for args in (['send-keys', '-t', pane, 'C-l'] if en_su_prompt else ['send-keys', '-R', '-t', pane],
+                     ['clear-history', '-t', pane]):
+            subprocess.run(['tmux', *args], capture_output=True, timeout=TIMEOUT_CONTROL)
+            time.sleep(0.12)
+
     def matar_sesion_por_nombre(self, nombre: str) -> None:
         """Kill de una sesión que no cuelga de un terminal_id (zombis del
         reconcile). Target exacto, mismo motivo que `_target_exacto`."""
