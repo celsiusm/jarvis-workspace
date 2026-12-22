@@ -1,7 +1,8 @@
 // JARVIS — window.JarvisPlegado: when the list on the left is folded (44 px: logos with
-// their state). The person's choice (Ctrl+Shift+B) is remembered; besides, it folds by
-// itself when the window is narrow or the open panel leaves the terminals without room, and
-// comes back when that ends. Rules: sidebar-pure.js debePlegarse.
+// their state). The person's choice is remembered (Ctrl+Shift+B, or the search; folded, the
+// arrow at its foot opens it); besides, it folds by itself when the window is narrow or the
+// open panel leaves the terminals without room, and comes back when that ends. Rules:
+// sidebar-pure.js debePlegarse.
 (function (global) {
   'use strict';
   const P = global.JarvisSidebarPure;
@@ -19,7 +20,6 @@
     const plegada = debe ? !_abiertaIgual : _elegida();
     if (plegada === document.body.classList.contains('jw-rail')) return;
     document.body.classList.toggle('jw-rail', plegada);
-    document.getElementById('jw-plegar')?.setAttribute('aria-expanded', String(!plegada));
     global.TerminalLayout?.relayoutAll?.();      // in one step: animating the width would reflow every terminal
   }
   function alternar() {

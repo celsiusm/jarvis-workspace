@@ -67,6 +67,7 @@
 .sb-pie { flex: none; display: flex; flex-direction: column; padding-top: var(--sp-1); }
 .sb-pie .sb-ir { flex: none; width: 100%; }
 .sb-pie .sb-cara > svg { width: 16px; height: 16px; color: var(--muted); }
+.sb-desplegar { display: none; }
 .sb-uso { flex: none; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); font-variant-numeric: tabular-nums; }
 .sb-uso.medio { color: var(--wait); }
 .sb-uso.alto { color: var(--err); }
@@ -75,6 +76,7 @@
 .jw-rail .jw-strip { padding: var(--sp-1_5) var(--sp-1); }
 .jw-rail .jw-strip :is(.sb-n, .kbd, .sb-cab, .sb-archivados, .sb-mostrar, .sb-uso, .sb-nada, .sb-mas, .sb-marca:not(.spinner, .dot), .jw-up-lbl) { display: none; }
 .jw-rail :is(.sb-nueva, .jw-strip .sb-ir) { justify-content: center; padding: 0; height: var(--h-lg); }
+.jw-rail .sb-desplegar { display: flex; }
 .jw-rail .sb-proy .sb-cara { display: grid; }
 .jw-rail .sb-marca { position: absolute; right: 4px; bottom: 4px; }
 .jw-rail .sb-marca.spinner { width: 9px; height: 9px; }
