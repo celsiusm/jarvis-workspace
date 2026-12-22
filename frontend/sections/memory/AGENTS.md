@@ -9,5 +9,5 @@ A list of notes and the note: read, write, correct, delete, search. The notes ar
 - `memory-meta.js` (pure) — `partir/armar` keep the frontmatter out of the editor and intact on
   disk; search, dates, links. Text is rendered by `shared/markdown.js`.
 - Endpoints: `GET/POST /api/projects/{id}/memory`, `GET/PUT/DELETE …/memory/{slug}`.
-- Gone, don't bring back: the graph, categories and health panels, tags in the composer. The
-  linter (`core/memoria_lint.py`) still archives lessons nobody confirmed, on its own.
+- `core/memoria_lint.py`: the janitor (off by default) archives old notes nobody reads.
+- Gone, don't bring back: the graph, categories and health panels, tags in the composer.

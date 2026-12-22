@@ -941,7 +941,12 @@ async function inicializar() {
         _cambioPush = o.push !== false;
         try { await cambiarProyecto(id); } finally { _cambioPush = true; }
       },
-      refit: () => { window.TerminalLayout?.relayoutAll?.(); terminales.forEach((_, id) => refitTerminal?.(id)); },
+      // Terminals born while the project was hidden (page opened on an agent) measure their
+      // cell a frame AFTER they show: a first fit sees no cell, so fit again, forced.
+      refit: () => {
+        window.TerminalLayout?.relayoutAll?.();
+        setTimeout(() => terminales.forEach((_, id) => refitTerminal?.(id, true)), 150);
+      },
     });
     if (!projectId) {   // ?agente=<id> without a remembered project: the most recent one
       try {
@@ -977,7 +982,6 @@ async function inicializar() {
     // pane quedaba en blanco (o cargaba con projectId null). Re-disparamos la
     // pestaña activa ya con todo inicializado.
     if (window.JarvisDock?.isOpen?.()) _onDockTabShown(window.JarvisDock.activeTab());
-    document.getElementById('jw-gear')?.addEventListener('click', () => window.JarvisSettings?.open());
     window.JarvisGroqSetup?.init?.();
     // Persistent agents live in the main column: mount the two hosts once
     // (contract shell ⇄ agentes) and open ?agente=<id> if the URL asks for it.
@@ -1171,7 +1175,6 @@ async function cargarProyecto() {
 // ─── Sidebar: lista de proyectos (V4) ────────
 
 let _sbProyectos = [];        // cache local de todos los proyectos
-let _sbQuery     = '';        // texto de búsqueda actual
 let _sbFirma     = '';        // firma del último render (skip si nada cambió)
 
 function _sbHash(s) {
@@ -1299,28 +1302,12 @@ async function _sbSubirAhora(pid) {
   });
 }
 
-function _sbMatch(proyecto, q) {
-  if (!q) return true;
-  const ql = q.toLowerCase();
-  return (proyecto.nombre || '').toLowerCase().includes(ql)
-      || (proyecto.branch || '').toLowerCase().includes(ql)
-      || (proyecto.ruta   || '').toLowerCase().includes(ql);
-}
 
 // ─── Archivos del proyecto: cache del árbol + íconos ────────────────
 // El árbol vive en la pestaña «Archivos» del panel derecho (sections/files/);
 // acá quedan el cache de /files/tree y las acciones que comparte con el shell
 // (crear, subir, eliminar, abrir en el editor).
 const _sbTreeCache = {};          // id → JSON del árbol (lazy fetch)
-const _SB_CHEV   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-const _SB_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H3z"/></svg>';
-const _SB_FILE   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3v5h5"/><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/></svg>';
-const _SB_NEWFILE   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M18 14v6M15 17h6"/></svg>';
-const _SB_NEWFOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h6l2 2h10v5M3 6v13a2 2 0 0 0 2 2h8"/><path d="M18 14v6M15 17h6"/></svg>';
-const _SB_TRASH  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M9.5 6V4.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V6M6 6.5l1 13a1 1 0 0 0 1 .9h8a1 1 0 0 0 1-.9l1-13"/></svg>';
-const _SB_REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>';
-const _SB_UPLOAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>';
-const _SB_ZIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M10.5 7h1.5M10.5 10h1.5M10.5 13h1.5"/></svg>';
 // Traductor para los textos de la franja (zona i18n-skip: el observer NO la toca,
 // así que hay que traducir en el render con t()). Se re-renderiza al cambiar idioma.
 const _sbT = (s) => window.JarvisI18n?.t?.(s) ?? s;
@@ -1355,19 +1342,18 @@ function renderSidebar() {
   const _prevTop = new Map();
   elSidebarNav.querySelectorAll('.sb-row').forEach(r =>
     _prevTop.set(r.dataset.id, r.getBoundingClientRect().top));
-  const filtrados = _sbProyectos.filter(p => _sbMatch(p, _sbQuery));
 
-  if (filtrados.length === 0) {
-    elSidebarNav.innerHTML = `<div class="sb-vacio">${_sbT(_sbQuery ? 'Sin resultados' : 'Todavía no hay proyectos')} <a class="link" data-sb-nuevo-proy>${_sbT('Abrir uno')}</a></div>`;
+  if (_sbProyectos.length === 0) {
+    elSidebarNav.innerHTML = `<div class="sb-vacio">${_sbT('Todavía no hay proyectos')} <a class="link" data-sb-nuevo-proy>${_sbT('Abrir uno')}</a></div>`;
     elSidebarNav.querySelector('[data-sb-nuevo-proy]')?.addEventListener('click', () => abrirLauncher());
     return;
   }
 
   // Fijados y activos juntos (los fijados primero, como los da el server);
   // archivados al final, plegados detrás de «Archivados (N)».
-  const vivos = filtrados.filter(p => p.seccion !== 'archived');
-  const archivados = filtrados.filter(p => p.seccion === 'archived');
-  const verArch = _sbArchAbiertos || !!_sbQuery;
+  const vivos = _sbProyectos.filter(p => p.seccion !== 'archived');
+  const archivados = _sbProyectos.filter(p => p.seccion === 'archived');
+  const verArch = _sbArchAbiertos;
   let idx = 0;
   const html = vivos.map(p => _sbRowHTML(p, ++idx));
   if (archivados.length) {
@@ -3370,7 +3356,6 @@ function _aplicarNivelesVivos(agentes) {
 window.addEventListener('jw-agentes-vivos', (e) => _aplicarNivelesVivos(e.detail?.agentes || []));
 // A WS agent event → the ONE poll right away (debounced), not three fetches.
 function _pingTitulos() { _pingSidebar(); }
-function _pingAnillos() { _pingSidebar(); }
 let _sidebarDeb = 0;
 function _pingSidebar() { clearTimeout(_sidebarDeb); _sidebarDeb = setTimeout(() => window.JarvisSidebar?.refrescar?.(), 300); }
 
