@@ -22,6 +22,7 @@
 .terminal-card::after { content: ""; position: absolute; inset: 0; z-index: 7; pointer-events: none; }
 .terminals-grid:not(.en-una):has(> .terminal-card ~ .terminal-card) > .terminal-card.activa::after { box-shadow: inset 0 0 0 1px var(--accent-line); }
 .terminal-card.dragging { z-index: 20; opacity: .94; cursor: grabbing; box-shadow: var(--shadow-pop); }
+.t-lugar { background: var(--content); }
 /* Drag to swap: the tile it would trade places with lights up. */
 .terminal-card.swap-target::after { box-shadow: inset 0 0 0 2px var(--accent-line); background: var(--accent-bg); }
 /* Una: one tile, edge to edge. Its header is the tab strip above. */
@@ -155,7 +156,7 @@
 .term-aviso > svg { color: var(--muted); margin-bottom: var(--sp-1); }
 .term-aviso > b { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
 .term-aviso > .btn { margin-top: var(--sp-3); }
-.term-aviso--todas { z-index: 30; background: color-mix(in srgb, var(--content) 92%, transparent); }
+.term-aviso--todas { z-index: 30; background: var(--content); }
 
 /* Find (terminal-buscar.js) */
 .term-buscar { position: absolute; top: 6px; right: 8px; z-index: 4; display: flex; align-items: center; gap: 2px; max-width: calc(100% - 16px);

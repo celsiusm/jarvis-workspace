@@ -115,11 +115,12 @@
     if (card?.offsetParent && document.hasFocus() && document.visibilityState === 'visible' && !ES_OBSERVADOR) E()?.visto(_activa);
   }
   let _apuntando = false;       // the focus is on its way because the mouse rests there: not a choice
-  /** The keyboard to the view a tile shows. `hover`: without making it the current one. */
+  /** The keyboard to the view a tile shows. `hover`: without making it the current one (and with
+   *  a box under the terminal, to the terminal: the mouse rests on that). */
   function enfocarVista(id, { hover = false } = {}) {
     const card = cardDe(id);
     if (hover) { _apuntando = true; setTimeout(() => { _apuntando = false; }, 0); }
-    if (card?.dataset.vista === 'chat' && card._chat && !card._chat.pie) card._chat.api?.foco?.();
+    if (card?.dataset.vista === 'chat' && card._chat && !(hover && card._chat.pie)) card._chat.api?.foco?.();
     else terminales.get(Number(id))?.term?.focus();
   }
   /** The terminal you go to: the current one, with the keyboard in the view it shows. */
@@ -160,11 +161,17 @@
     seleccionar(id);
     enfocarVista(id);
   }
+  /** In the light mode, the lines between dark tiles are dark too. */
+  function _tono() {
+    const g = document.getElementById('terminals-grid');
+    g?.classList.toggle('tone-dark', !g.querySelector('.terminal-card:not(.tone-dark)'));
+  }
   function _mostrarVista(card, id, cual) {
     const chat = cual === 'chat', pie = soporte(id) === 'pie';
     card.dataset.vista = cual;
     // A dark terminal keeps its dark header in the light mode; a chat follows the app.
     card.classList.toggle('tone-dark', !chat || pie);
+    _tono();
     card.querySelectorAll('.t-vista [data-v]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === cual)));
     if (chat && !card._chat) _montarChat(card, id, pie);
     if (card._chat) card._chat.host.hidden = !chat;
@@ -407,6 +414,7 @@
 
   function actualizarVista() {
     const n = terminales.size;
+    _tono();
     document.getElementById('terminals-empty')?.classList.toggle('oculto', n > 0);
     document.getElementById('terminals-grid')?.classList.toggle('oculto', n === 0);
     if (!n) root.JarvisArranque?.pintar?.();

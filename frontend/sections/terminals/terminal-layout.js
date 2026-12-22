@@ -488,12 +488,17 @@
       _drag.started = true;
       _interaccion(true);
       _drag.card.classList.add('dragging');
+      _drag.hueco = document.createElement('div');       // the place it leaves
+      _drag.hueco.className = 't-lugar';
+      _poner(_drag.hueco, _drag.rects[_drag.id]);
+      _gridEl.appendChild(_drag.hueco);
     }
     _drag.card.style.transform = `translate(${dx}px, ${dy}px)`;
     _apuntar(_bajoElCursor(e.clientX, e.clientY));
   }
   function _soltarCard() {
-    const { card, target, started } = _drag;
+    const { card, target, started, hueco } = _drag;
+    hueco?.remove();
     card.style.transform = '';
     card.classList.remove('dragging');
     if (target) _cardEl(target)?.classList.remove('swap-target');
