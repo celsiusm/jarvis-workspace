@@ -19,6 +19,9 @@ test('ocho colores (los del backend), una sola forma y siempre quieta', () => {
   const py = require('fs').readFileSync(require('path').join(__dirname, '../../../../plotspace/core/agentes.py'), 'utf8');
   const lista = [.../^COLORES = \(([^)]*)\)/m.exec(py)[1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]);
   assert.deepStrictEqual(AV.COLORES, lista);
+  const dic = require('fs').readFileSync(require('path').join(__dirname, '../../../shared/i18n-dict.js'), 'utf8');
+  for (const c of AV.COLORES) assert.ok(dic.includes(`"${AV.nombre(c)}": "`), `${c} is read out in both languages`);
+  assert.strictEqual(AV.nombre('marron'), 'marrón');
   const s = AV.svg({ id: 3, color: 'verde', forma: 'nube' }, { size: 24, animo: 'trabajando' });
   assert.ok(s.includes('c-verde') && s.includes('width="24"') && !s.includes('<animate') && !s.includes('trabajando'));
   assert.deepStrictEqual([AV.colorDe({ color: 'rosa' }), AV.colorDe({ color: 'violeta' }), AV.colorDe({ color: 'grafito' })], ['rojo', 'azul', 'gris']);

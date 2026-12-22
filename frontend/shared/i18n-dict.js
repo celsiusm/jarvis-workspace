@@ -1979,7 +1979,7 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "En esta página no pregunta.": "It doesn't ask on this page.",
   "En su carpeta": "In its folder",
   "Reparte trabajo entre": "Shares out work among",
-  "azul": "blue", "turquesa": "teal", "ambar": "amber", "naranja": "orange", "marron": "brown", "gris": "grey",
+  "azul": "blue", "turquesa": "teal", "verde": "green", "ámbar": "amber", "naranja": "orange", "rojo": "red", "marrón": "brown", "gris": "grey",
   // automations
   "No pude leer sus automatizaciones.": "I couldn't read its automations.",
   "Lo que hace solo: a una hora, cada tanto, o cuando cambia una página o llega un correo.": "What it does on its own: at a time, every so often, or when a page changes or mail arrives.",

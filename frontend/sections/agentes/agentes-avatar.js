@@ -5,6 +5,7 @@
   'use strict';
 
   const COLORES = ['azul', 'turquesa', 'verde', 'ambar', 'naranja', 'rojo', 'marron', 'gris'];
+  const nombre = (c) => ({ ambar: 'ámbar', marron: 'marrón' }[c] || c);      // as a screen reader says it
   // Still drawn for whoever has them (their tokens stay in tokens.css); no longer offered.
   const VIEJOS = { violeta: 'azul', rosa: 'rojo', amarillo: 'ambar', grafito: 'gris' };
 
@@ -22,7 +23,7 @@
       + '<rect class="ag-ojo" x="6" y="7" width="2.4" height="5" rx="1.2"/><rect class="ag-ojo" x="11.6" y="7" width="2.4" height="5" rx="1.2"/></svg>';
   }
 
-  const api = { COLORES, colorDe, svg };
+  const api = { COLORES, nombre, colorDe, svg };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else global.JarvisAgentesAvatar = api;
 })(typeof window !== 'undefined' ? window : globalThis);
