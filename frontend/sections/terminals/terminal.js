@@ -1119,7 +1119,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     // [[tmux-size-clamping]]): sin TerminalFlow cargado NO se declara, así el
     // backend no espera acks que nunca van a llegar.
     const _fc = window.TerminalFlow ? '&fc=1' : '';
-    ws = new WebSocket(`ws://${location.host}/ws/terminal/${terminalId}?cols=${_c}&rows=${_r}${_obs}${_fc}`);
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/terminal/${terminalId}?cols=${_c}&rows=${_r}${_obs}${_fc}`);
     instancia.ws = ws;
     instancia._lastCols = _c;
     instancia._lastRows = _r;

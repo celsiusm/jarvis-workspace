@@ -208,7 +208,7 @@ function conectarEventosWs() {
     eventsWs = null;
   }
 
-  const url = `ws://${location.host}/ws/events/${projectId}`;
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/events/${projectId}`;
   eventsWs  = new WebSocket(url);
 
   eventsWs.onopen = () => {
