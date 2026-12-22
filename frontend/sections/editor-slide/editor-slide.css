@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   Editor de código (window.JarvisSlideEditor) — rediseño 2026-12.
+   Editor de código (window.JarvisSlideEditor).
    Superficie PLANA a la derecha de las terminales, pegada a la pestaña
    «Archivos» del panel: una fila de pestañas + acciones, margen de números con
    barras de cambios de git, pie mínimo. Divisor arrastrable contra las
@@ -20,7 +20,8 @@
 /* ── el panel dentro de .jw-content (flex row): terminales · divisor · editor · divisor · Archivos ── */
 .jw-ed{
   flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  background: var(--ob-bg-1); border-left: 1px solid var(--ob-line-1);
+  margin: var(--terminal-gap) var(--terminal-gap) var(--terminal-gap) 0;
+  background: var(--ob-bg-1); border: 1px solid var(--ob-line-1); border-radius: var(--radius);
   overflow: hidden; position: relative; z-index: 2;
   order: 3;
   /* NEVER animate width (xterm rule): open/close is instant, one refit after it. */
@@ -31,7 +32,7 @@
 .jw-dock-splitter{ order: 4; }
 .jw-dock{ order: 5; }
 /* cerrado → ancho 0 (las terminales ocupan todo) */
-.jw-content:not([data-editor-open]) #jw-editor{ width: 0 !important; opacity: 0; border: none; }
+.jw-content:not([data-editor-open]) #jw-editor{ width: 0 !important; margin: 0; opacity: 0; border: none; }
 /* maximizado: el editor ocupa todo, las terminales se ocultan */
 .jw-content.jw-ed-max #jw-editor{ flex: 1; width: auto !important; }
 .jw-content.jw-ed-max .panel-terminales{ display: none; }
@@ -39,12 +40,12 @@
 
 /* ── fila de arriba: pestañas planas + acciones ── */
 .jw-ed button{ font: inherit; color: inherit; }
-.jw-ed .ed-tabs{ display: flex; align-items: stretch; height: var(--jw-bar-h, 40px); flex: none;
+.jw-ed .ed-tabs{ display: flex; align-items: stretch; height: 40px; flex: none;
   background: var(--ob-bg-0); border-bottom: 1px solid var(--ob-line-1); }
 .jw-ed .ed-tablist{ flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .jw-ed .ed-tablist::-webkit-scrollbar{ display: none; }
 .jw-ed .ed-tab{ position: relative; display: inline-flex; align-items: center; gap: var(--sp-1_5); flex: none; max-width: 230px; padding: 0 var(--sp-1_5) 0 10px;
-  font: 400 12.5px/16px var(--ed-ui); color: var(--ob-fg-3); white-space: nowrap; background: transparent; border: 0; cursor: default;
+  font: 400 var(--text-sm)/var(--leading-sm) var(--ed-ui); color: var(--ob-fg-3); white-space: nowrap; background: transparent; border: 0; cursor: default;
   border-right: 1px solid var(--ob-line-1); touch-action: none;
   transition: color var(--dur-1), background var(--dur-1), transform var(--dur-3) var(--ez); }
 .jw-ed .ed-tab > svg{ width: 14px; height: 14px; flex: none; color: var(--ob-fg-3); }
@@ -87,7 +88,7 @@
 .jw-ed .ce-input, .jw-ed .ce-hl{
   position: absolute; inset: 0; margin: 0; border: 0;
   padding: var(--ce-pt) var(--ce-pr) 40px var(--ce-gut);
-  font: 400 12.5px/1.7 var(--ed-mono); tab-size: 2; letter-spacing: 0;
+  font: 400 13px/1.7 var(--ed-mono); tab-size: 2; letter-spacing: 0;
   white-space: pre; overflow-wrap: normal; box-sizing: border-box; }
 .jw-ed .ce-hl{ overflow: hidden; pointer-events: none; z-index: 1; color: var(--c-txt); }
 /* CLAVE anti-desalineación: el <code> trae font-family:monospace del navegador (NO
@@ -105,7 +106,7 @@
 .jw-ed .ce-input::selection{ background: var(--ob-accent-24); -webkit-text-fill-color: transparent; }
 .jw-ed .ce-gutter{ position: absolute; left: 0; top: 0; bottom: 0; width: var(--ce-gut); z-index: 3;
   overflow: hidden; pointer-events: none; padding: var(--ce-pt) 0 40px;
-  font: 400 12.5px/1.7 var(--ed-mono); color: var(--ob-fg-4); text-align: right;
+  font: 400 13px/1.7 var(--ed-mono); color: var(--ob-fg-4); text-align: right;
   background: var(--ob-bg-1); }
 .jw-ed .ce-gutter i{ position: relative; display: block; padding-right: 14px; font-style: normal; }
 .jw-ed .ce-gutter i.on{ color: var(--ob-fg-1); }
@@ -143,9 +144,9 @@
    the branch goes, then the language, then the +N — never spills (150% scale +
    dock open left ~320 px and the row overflowed 20–30 px). */
 .jw-ed{ container-type: inline-size; container-name: jw-ed; }
-.jw-ed .ed-status{ height: 24px; flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-2) 0 var(--sp-3); white-space: nowrap; overflow: hidden;
+.jw-ed .ed-status{ height: 30px; flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-2) 0 var(--sp-3); white-space: nowrap; overflow: hidden;
   border-top: 1px solid var(--ob-line-1); background: var(--ob-bg-1);
-  font: 400 11.5px/16px var(--ed-mono); color: var(--ob-fg-3); }
+  font: 400 var(--text-xs)/var(--leading-xs) var(--ed-mono); color: var(--ob-fg-3); }
 .jw-ed .ed-crumb{ display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .jw-ed .ed-crumb i{ font-style: normal; color: var(--ob-fg-4); }
 .jw-ed .ed-crumb .ult{ color: var(--ob-fg-2); }
@@ -161,10 +162,10 @@
 @container jw-ed (max-width: 440px){ .jw-ed .ed-rama{ display: none; } }
 @container jw-ed (max-width: 380px){ .jw-ed .ed-lang{ display: none; } .jw-ed .ed-status{ gap: var(--sp-2); } }
 @container jw-ed (max-width: 330px){ .jw-ed .ed-chg, .jw-ed .ed-status .dirty{ display: none; } }
-/* Save = the view's one primary action: ink */
-.jw-ed .ed-save{ display: inline-flex; align-items: center; height: 18px; padding: 0 var(--sp-2); border-radius: var(--radius-xs); border: 0; cursor: default;
-  font: 500 var(--text-xs)/1 var(--ed-ui); color: var(--ob-bg-0); background: var(--ob-fg-0); }
-.jw-ed .ed-save:hover{ background: color-mix(in oklch, var(--ob-fg-0) 88%, var(--ob-bg-0)); }
+/* Save = the view's one primary action */
+.jw-ed .ed-save{ display: inline-flex; align-items: center; height: 22px; padding: 0 var(--sp-2); border-radius: var(--radius-xs); border: 0; cursor: default;
+  font: 500 var(--text-xs)/1 var(--ed-ui); color: var(--ob-on-accent); background: var(--ob-accent); }
+.jw-ed .ed-save:hover{ background: var(--ob-accent-hover); }
 
 /* ── divisor terminales ⇄ editor ── */
 #jw-editor-split{ flex: none; width: 7px; margin: 0 -4px 0 -3px; cursor: col-resize; position: relative; z-index: 5; }

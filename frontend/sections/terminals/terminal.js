@@ -197,19 +197,19 @@ function _temaXterm() {
   const css = getComputedStyle(document.documentElement);
   const tok = (n, fb) => (css.getPropertyValue(n) || '').trim() || fb;
   _xtermTheme = {
-    background:          tok('--ob-bg-terminal', '#141416'),
-    foreground:          tok('--ob-term-fg',     '#d6d6db'),
-    cursor:              tok('--ob-term-cursor', '#ededf0'),
-    cursorAccent:        tok('--ob-bg-terminal', '#141416'),
+    background:          tok('--ob-bg-terminal', '#0d0f12'),
+    foreground:          tok('--ob-term-fg',     '#d8dbdf'),
+    cursor:              tok('--ob-term-cursor', '#f4f5f7'),
+    cursorAccent:        tok('--ob-bg-terminal', '#0d0f12'),
     selectionBackground: tok('--ob-term-sel',    'rgba(51, 111, 230, 0.32)'),
-    black:   tok('--ob-term-black',   '#26262b'), brightBlack:   tok('--ob-term-black-b',   '#7c7c87'),
+    black:   tok('--ob-term-black',   '#24282d'), brightBlack:   tok('--ob-term-black-b',   '#7f868e'),
     red:     tok('--ob-term-red',     '#f0645a'), brightRed:     tok('--ob-term-red-b',     '#ff7b72'),
     green:   tok('--ob-term-green',   '#3ecf8e'), brightGreen:   tok('--ob-term-green-b',   '#56d9a0'),
     yellow:  tok('--ob-term-yellow',  '#e5b454'), brightYellow:  tok('--ob-term-yellow-b',  '#f2c66d'),
     blue:    tok('--ob-term-blue',    '#5c9cff'), brightBlue:    tok('--ob-term-blue-b',    '#79b0ff'),
     magenta: tok('--ob-term-magenta', '#c38bf5'), brightMagenta: tok('--ob-term-magenta-b', '#d4a5ff'),
     cyan:    tok('--ob-term-cyan',    '#4fc4d9'), brightCyan:    tok('--ob-term-cyan-b',    '#6fd6e8'),
-    white:   tok('--ob-term-white',   '#c8c8ce'), brightWhite:   tok('--ob-term-white-b',   '#ededf0'),
+    white:   tok('--ob-term-white',   '#c8ccd1'), brightWhite:   tok('--ob-term-white-b',   '#f4f5f7'),
   };
   return _xtermTheme;
 }

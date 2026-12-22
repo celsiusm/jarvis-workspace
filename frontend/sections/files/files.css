@@ -1,18 +1,18 @@
 /* ═══════════════════════════════════════════════════════════════
    Pestaña «Archivos» del panel derecho (sections/files/files.js).
-   Lista plana tipo árbol: filas de 26 px, marcas M/A/D a la derecha, punto
+   Lista plana tipo árbol: filas de 28 px, marcas M/A/D a la derecha, punto
    en la carpeta que tiene cambios. Sin backdrop-filter (vive al lado de xterm).
    Debajo de 240 px de ancho → .compacto. Solo tokens --ob-*.
 ═══════════════════════════════════════════════════════════════ */
 #jw-pane-files { min-height: 0; }
-.fx { display: flex; flex-direction: column; height: 100%; min-height: 0; font: 13px/1.35 var(--font-ui); color: var(--ob-fg-1); }
+.fx { display: flex; flex-direction: column; height: 100%; min-height: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-1); }
 .fx *, .fx-menu * { box-sizing: border-box; }
 .fx :where(button), .fx-menu :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
 
 .fx-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 8px 12px; flex: none; }
 .fx-t { min-width: 0; display: grid; gap: 1px; }
-.fx-proy { font-size: 13px; font-weight: 600; color: var(--ob-fg-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fx-sub { font: 500 10.5px var(--font-mono); color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-proy { font-size: var(--text-base); font-weight: 600; color: var(--ob-fg-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fx-sub { font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono); color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fx-sub em { font-style: normal; color: var(--ob-work); }
 .fx-acts { margin-left: auto; display: flex; gap: 2px; flex: none; }
 .fx-acts button { width: var(--h-sm); height: var(--h-sm); display: grid; place-items: center; border-radius: var(--radius-sm); color: var(--ob-fg-2); }
@@ -26,7 +26,7 @@
 .fx-filtro:hover { border-color: var(--ob-line-3); }
 .fx-filtro:focus-within { border-color: var(--ob-accent); }
 .fx-filtro svg { flex: none; }
-.fx-filtro input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font: 12.5px var(--font-ui); color: var(--ob-fg-0); }
+.fx-filtro input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font: 400 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-0); }
 .fx-filtro input::placeholder { color: var(--ob-fg-4); }
 .fx-chip { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1_5); height: var(--h-md); padding: 0 10px; border-radius: var(--radius-sm);
   font: 500 var(--text-sm)/1 var(--font-ui); color: var(--ob-fg-2); border: 1px solid var(--ob-line-2); }
@@ -37,8 +37,8 @@
 
 .fx-tree { flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 8px; scrollbar-width: thin; scrollbar-color: var(--ob-line-2) transparent; }
 .fx-tree.sb-drop-over { box-shadow: inset 0 0 0 1px var(--ob-accent); border-radius: var(--radius); }
-.fx-r { position: relative; display: flex; align-items: center; gap: var(--sp-1_5); height: 24px; padding-right: var(--sp-2); border-radius: var(--radius-sm);
-  font: 400 12.5px/16px var(--font-ui); color: var(--ob-fg-1); white-space: nowrap; cursor: default; outline: none; }
+.fx-r { position: relative; display: flex; align-items: center; gap: var(--sp-1_5); height: 28px; padding-right: var(--sp-2); border-radius: var(--radius-sm);
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-1); white-space: nowrap; cursor: default; outline: none; }
 .fx-r:hover { background: var(--ob-hover); }
 :root[data-kbd] .fx-r:focus-visible { box-shadow: var(--focus-ring); }
 .fx-r.sel { background: var(--ob-active); color: var(--ob-fg-0); }
@@ -50,7 +50,7 @@
 .fx-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fx-g { margin-left: auto; flex: none; font: 500 var(--text-xs)/1 var(--font-mono); }
 .fx-g.m { color: var(--ob-work); } .fx-g.a { color: var(--ob-run); } .fx-g.d { color: var(--ob-err); }
-.fx-pt { margin-left: auto; width: 5px; height: 5px; border-radius: 50%; background: var(--ob-work); flex: none; }
+.fx-pt { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--ob-work); flex: none; }
 .fx-r.del .fx-n { color: var(--ob-fg-3); text-decoration: line-through; }
 .fx-r.sucio .fx-n::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle;
   border-radius: 50%; background: var(--ob-accent-fg); }
@@ -78,12 +78,12 @@
 .fx.compacto .fx-acts button:not(.fx-mas) { display: none; }
 .fx.compacto .fx-acts .fx-mas { display: grid; }
 .fx.compacto .fx-bar { margin: 0 8px 6px; }
-.fx.compacto .fx-chip { width: 28px; padding: 0; justify-content: center; }
+.fx.compacto .fx-chip { width: var(--h-md); padding: 0; justify-content: center; }
 .fx.compacto .fx-chip span { display: none; }
 .fx.compacto .fx-chip svg { display: block; }
 .fx.compacto .fx-tree { padding: 2px 4px 8px; }
-.fx.compacto .fx-r { height: 25px; font-size: 12px; gap: 5px; }
-.fx.compacto .fx-foot { padding: 9px 10px; font-size: 11.5px; }
+.fx.compacto .fx-r { height: 27px; font-size: var(--text-xs); gap: 5px; }
+.fx.compacto .fx-foot { padding: 9px 10px; font-size: var(--text-xs); }
 .fx.compacto .fx-fl { display: none; }
 .fx.compacto .fx-fc { display: inline; }
 

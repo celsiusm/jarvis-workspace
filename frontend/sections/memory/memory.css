@@ -113,7 +113,7 @@
 .mem-prosa code {
   padding: 1px 4px; border-radius: var(--radius-xs);
   background: var(--ob-hover);
-  font: 400 12.5px/1 var(--font-mono); color: var(--ob-fg-0);
+  font: 400 .92em/1 var(--font-mono); color: var(--ob-fg-0);
 }
 .mem-prosa pre {
   padding: 10px 12px; overflow-x: auto;
@@ -121,7 +121,7 @@
   background: var(--ob-bg-2);
 }
 :root[data-mode="light"] .mem-prosa pre { background: var(--ob-bg-0); }
-.mem-prosa pre code { padding: 0; background: none; font: 400 12.5px/20px var(--font-mono); color: var(--ob-fg-1); }
+.mem-prosa pre code { padding: 0; background: none; font: 400 var(--text-sm)/20px var(--font-mono); color: var(--ob-fg-1); }
 .mem-prosa blockquote { padding-left: 12px; box-shadow: inset 2px 0 0 var(--ob-line-2); color: var(--ob-fg-2); }
 .mem-prosa hr { border: 0; height: 1px; margin: 16px 0; background: var(--ob-line-1); }
 .mem-wikilink {

@@ -25,7 +25,7 @@
   };
 
   // <meta name="theme-color"> per effective mode (= --ob-bg-0).
-  const META_COLOR = { dark: '#0f0f11', light: '#f4f4f5' };
+  const META_COLOR = { dark: '#1a1e22', light: '#e9ecef' };
 
   // Migration of the old 24 themes (localStorage 'jarvis.theme'):
   // papel/alba were the light ones; every other theme was dark. The accent

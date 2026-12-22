@@ -47,7 +47,7 @@ body {
   border: 1px solid var(--ob-line-2);
   border-radius: var(--radius);
   color: var(--ob-fg-1);
-  font: 500 12.5px var(--font-ui);
+  font: 500 var(--text-base)/var(--leading-base) var(--font-ui);
   cursor: pointer;
   min-width: 180px;
   justify-content: space-between;
@@ -65,8 +65,8 @@ body {
 .settings-kbd {
   display: inline-flex;
   align-items: center;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--ob-fg-0);
   background: var(--ob-bg-3);
@@ -78,12 +78,12 @@ body {
 }
 
 .settings-keybind-listening {
-  font: 500 12px var(--font-ui);
+  font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui);
   color: var(--ob-accent);
   letter-spacing: -0.005em;
 }
 .settings-keybind-hint {
-  font: 500 10px 'JetBrains Mono', monospace;
+  font: 500 var(--text-2xs)/var(--leading-2xs) var(--font-mono);
   color: var(--ob-fg-3);
   letter-spacing: 0.04em;
   margin-left: auto;

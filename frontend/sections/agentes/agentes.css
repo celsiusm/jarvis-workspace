@@ -41,11 +41,11 @@
 .ag-av .ag-z { font: 600 22px var(--font-ui); fill: var(--ob-fg-3); }
 .ag-av .ag-cuerpo, .ag-av .ag-ojos, .ag-av .ag-mira { transform-box: view-box; transform-origin: 50% 92%; }
 .ag-av .ag-mira { transform-origin: 50% 49%; }
-.c-violeta { --ag-c-av: var(--ag-violeta); } .c-azul { --ag-c-av: var(--ag-azul); }
+.c-violeta { --ag-c-av: var(--ag-azul); } .c-azul { --ag-c-av: var(--ag-azul); }
 .c-turquesa { --ag-c-av: var(--ag-turquesa); } .c-verde { --ag-c-av: var(--ag-verde); }
 .c-amarillo { --ag-c-av: var(--ag-amarillo); } .c-ambar { --ag-c-av: var(--ag-ambar); }
 .c-naranja { --ag-c-av: var(--ag-naranja); } .c-rojo { --ag-c-av: var(--ag-rojo); }
-.c-rosa { --ag-c-av: var(--ag-rosa); } .c-marron { --ag-c-av: var(--ag-marron); }
+.c-rosa { --ag-c-av: var(--ag-rojo); } .c-marron { --ag-c-av: var(--ag-marron); }
 .c-grafito { --ag-c-av: var(--ag-grafito); } .c-gris { --ag-c-av: var(--ag-gris); }
 .c-amarillo .ag-ojo, .c-ambar .ag-ojo, .c-amarillo .ag-punta { fill: var(--ag-ojo-oscuro); }
 .c-amarillo .ag-arco, .c-ambar .ag-arco { stroke: var(--ag-ojo-oscuro); }
@@ -481,7 +481,7 @@ button.agd-fila:hover { background: var(--ob-hover); }
   min-width: 46px; height: var(--h-md); padding: 0 var(--sp-2); border: 1px solid var(--ob-line-2); border-radius: var(--radius-pill);
   background: transparent; color: var(--ob-fg-2); font: 500 var(--text-sm)/1 var(--font-ui);
 }
-.agr-dia[aria-pressed="true"] { border-color: transparent; background: var(--ob-fg-0); color: var(--ob-bg-1); }
+.agr-dia[aria-pressed="true"] { border-color: transparent; background: var(--ob-accent); color: var(--ob-on-accent); }
 .agr-previa { margin: 0; font: 400 var(--text-sm)/18px var(--font-ui); color: var(--ob-fg-2); font-variant-numeric: tabular-nums; }
 .agr-previa.err { color: var(--ob-err); }
 .agr-checks { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -495,7 +495,7 @@ button.agd-fila:hover { background: var(--ob-hover); }
   height: 30px; padding: 0 var(--sp-3); border: 1px solid var(--ob-line-2); border-radius: var(--radius-pill);
   background: transparent; color: var(--ob-fg-1); font: 500 var(--text-base)/1 var(--font-ui);
 }
-.agr-provs button[aria-checked="true"] { border-color: transparent; background: var(--ob-fg-0); color: var(--ob-bg-1); }
+.agr-provs button[aria-checked="true"] { border-color: transparent; background: var(--ob-accent); color: var(--ob-on-accent); }
 .agr-provs button:disabled { opacity: .5; }
 .agr-prueba { margin: 0; padding: var(--sp-2) 10px; border-radius: var(--radius-sm); font: 400 var(--text-sm)/18px var(--font-ui); }
 .agr-prueba.ok { background: var(--ob-run-08); color: var(--ob-run); }

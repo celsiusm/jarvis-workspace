@@ -1,8 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    JARVIS — «Jarvis» dock chat (sections/orchestrator/orchestrator.js)
-   Redesign 2026-12 (ade-diseno §8.6): a plain thread. User turns are
-   neutral bubbles, Jarvis is plain text, a spinner row while it works,
-   one composer box with an ink circular send. No starfield, orb, halo,
+   A plain thread. User turns are neutral bubbles, Jarvis is plain text,
+   a spinner row while it works, one composer box with a circular send. No starfield, orb, halo,
    gradients, glow or serif. Tokens + shared primitives only.
 ═══════════════════════════════════════════════════════════════ */
 
@@ -54,7 +53,7 @@
 .orch-msg-body code {
   padding: 1px 4px; border-radius: var(--radius-xs);
   background: var(--ob-hover);
-  font: 400 12.5px/1 var(--font-mono); color: var(--ob-fg-0);
+  font: 400 .92em/1 var(--font-mono); color: var(--ob-fg-0);
 }
 .orch-msg-body em { font-style: italic; }
 .orch-quick-replies { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -109,12 +108,12 @@
 .orch-input-box:focus-within { border-color: var(--ob-line-3); }
 .orch-composer[data-recording] .orch-input-box { border-color: var(--ob-info); }
 .orch-textarea {
-  display: block; width: 100%; min-height: 22px; max-height: calc(22px * 8 + 4px);
+  display: block; width: 100%; min-height: 23px; max-height: calc(23px * 8 + 4px);
   margin: 0; padding: 0;
   border: 0; outline: none; resize: none;
   background: transparent;
   color: var(--ob-fg-0); caret-color: var(--ob-accent-fg);
-  font: 400 var(--text-md)/22px var(--font-ui);
+  font: 400 var(--text-md)/23px var(--font-ui);
   overflow-y: auto;
 }
 .orch-textarea::placeholder { color: var(--ob-fg-4); }
@@ -123,14 +122,14 @@
 .orch-input-sp { flex: 1 1 auto; }
 .orch-send-btn {
   display: inline-grid; place-items: center;
-  width: 28px; height: 28px; flex: none;
+  width: 32px; height: 32px; flex: none;
   padding: 0; border: 0; border-radius: 50%;
-  background: var(--ob-fg-0); color: var(--ob-bg-0);
+  background: var(--ob-accent); color: var(--ob-on-accent);
   cursor: default;
   transition: background-color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out);
 }
-.orch-send-btn:hover:not(:disabled) { background: color-mix(in oklch, var(--ob-fg-0) 88%, var(--ob-bg-0)); }
-.orch-send-btn:disabled { opacity: .3; }
+.orch-send-btn:hover:not(:disabled) { background: var(--ob-accent-hover); }
+.orch-send-btn:disabled { background: var(--ob-active); color: var(--ob-fg-3); }
 :root[data-kbd] .orch-send-btn:focus-visible { box-shadow: var(--focus-ring); outline: none; }
 
 /* Attached image */

@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   JARVIS — Configuración (redesign 2026-12 · shared/DESIGN.md §8.7)
-   A full-screen PAGE: nav (232 px, frame color) + content (surface color,
-   centered 680 px). Built from shared/controls.css primitives: .row, .group,
+   JARVIS — Configuración
+   A full-screen PAGE: nav (same width as the sidebar, desk color) + content
+   (panel color, centered 760 px). Built from shared/controls.css primitives: .row, .group,
    .group-row, .switch, .seg, .btn, .btn-icon, .kbd, .dot, .spinner.
    No gradients, glows, blur or decorative animation; tokens only.
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -16,7 +16,7 @@
 
 .sx {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: var(--jw-strip-w, 264px) minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
@@ -73,7 +73,7 @@
 
 /* ── Content column ─────────────────────────────────────────── */
 .sx-main { min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
-.sx-page { max-width: 760px; margin: 0 auto; padding: 32px 40px 64px; }
+.sx-page { max-width: 800px; margin: 0 auto; padding: 40px 40px 72px; }
 .sx-head { margin-bottom: 24px; }
 .sx-title {
   margin: 0;
@@ -82,7 +82,7 @@
   color: var(--ob-fg-0);
 }
 .sx-sub { margin: 4px 0 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
-.sx-sheet { display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.sx-sheet { display: flex; flex-direction: column; gap: 36px; min-width: 0; }
 .sx-in { animation: ob-fade-in var(--dur-2) var(--ease-out); }
 
 /* Memoria: a two-pane browser that fills the content area. */
@@ -203,7 +203,7 @@
 
 .ap-acentos { display: flex; align-items: center; gap: 10px; }
 .ap-sw {
-  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+  width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%;
   background: var(--sw);
   box-shadow: inset 0 0 0 1px var(--ob-line-2);
   cursor: default;
@@ -227,7 +227,7 @@
   display: grid; grid-template-columns: 24px minmax(120px, 1fr) auto;
   align-items: center; gap: 4px 12px;
   flex: 1 1 auto; min-width: 0; min-height: 52px;
-  padding: 8px 4px 8px 14px;
+  padding: 10px 4px 10px 16px;
   border: 0; background: transparent; color: inherit;
   font: inherit; text-align: left; cursor: default;
 }

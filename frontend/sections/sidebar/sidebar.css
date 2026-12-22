@@ -1,28 +1,28 @@
 /* ═══════════════════════════════════════════════════════════════
-   JARVIS — Sidebar (redesign 2026-12, spec §8.1 + §9)
+   JARVIS — Sidebar
    One permanent sidebar: brand · Bandeja / Revisar / Actividad ·
    Proyectos (the current one expanded with its live terminals) ·
    Agentes (persistent bots) · update row · account. Collapses to a
-   52 px rail with Ctrl+B. Rows are .row-like: 28 px, hover = --ob-hover,
+   56 px rail with Ctrl+B. Rows are .row-like: 32 px, hover = --ob-hover,
    selected = --ob-active; no accent bars, rings or gloss. The frame
    geometry (fixed position, width, border) lives in shell/shell.css.
 ═══════════════════════════════════════════════════════════════ */
 
 .jw-strip { padding: 0 var(--sp-2) var(--sp-2); }
 
-/* ── Header (40 px, aligned with the top bar) ───────────────────── */
-.sb-head { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: var(--jw-bar-h, 40px); }
+/* ── Header (44 px, aligned with the top bar) ───────────────────── */
+.sb-head { flex: none; display: flex; align-items: center; gap: var(--sp-1); height: var(--jw-bar-h, 44px); }
 .sb-brand {
   display: inline-flex; align-items: center; gap: var(--sp-2);
   height: var(--h-md); min-width: 0; padding: 0 var(--sp-1_5) 0 var(--sp-1);
   border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--ob-fg-0); font: 600 var(--text-base)/var(--leading-base) var(--font-ui);
+  color: var(--ob-fg-0); font: 600 var(--text-md)/var(--leading-md) var(--font-ui);
   cursor: default;
 }
 .sb-brand:hover, .sb-brand[aria-expanded="true"] { background: var(--ob-hover); }
 /* The ORIGINAL Jarvis mark, untouched (owner decision 2026-12). */
-.sb2-logo { flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
-.sb2-logo svg { width: 20px; height: 20px; display: block; overflow: visible; }
+.sb2-logo { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
+.sb2-logo svg { width: 24px; height: 24px; display: block; overflow: visible; }
 .sb-word { white-space: nowrap; }
 .sb-brand-chev { flex: none; color: var(--ob-fg-3); }
 .sb-head-acts { margin-left: auto; display: inline-flex; align-items: center; gap: 0; }
@@ -47,7 +47,7 @@
 /* ── Scrolling area with the two sections ─────────────────────── */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1);
   scrollbar-width: thin; }
-.sb-sec + .sb-sec { margin-top: var(--sp-3); }
+.sb-sec + .sb-sec { margin-top: var(--sp-4); }
 .sb-sh { display: flex; align-items: center; gap: var(--sp-1); height: var(--h-md); padding-left: var(--sp-2); }
 .sb-sh-t {
   display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; height: var(--h-sm);
@@ -84,7 +84,7 @@
 .sb-row-sub { flex: 1 1 auto; min-width: 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-row-sub.err { color: var(--ob-err); }
-.sb-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+.sb-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: transparent; }
 .sb-dot.wait { background: var(--ob-work); }
 .sb-dot.err  { background: var(--ob-err); }
 /* working = a spinner, not a color */
@@ -104,7 +104,7 @@
 /* Project tile: initial in the project's identity hue (content color). */
 .sb-tile {
   --tono: var(--ag-azul);
-  flex: none; width: 16px; height: 16px; border-radius: var(--radius-xs);
+  flex: none; width: 18px; height: 18px; border-radius: var(--radius-xs);
   display: grid; place-items: center;
   font: 600 var(--text-2xs)/1 var(--font-ui);
   background: color-mix(in oklch, var(--tono) 22%, transparent);
@@ -125,12 +125,12 @@
 .sb-terms[hidden] { display: none; }
 .sb-term {
   display: flex; align-items: center; gap: var(--sp-2);
-  width: 100%; height: 26px; padding: 0 var(--sp-2) 0 30px;
+  width: 100%; height: 28px; padding: 0 var(--sp-2) 0 32px;
   border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--ob-fg-2); font: 400 12.5px/16px var(--font-ui); text-align: left; cursor: default;
+  color: var(--ob-fg-2); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); text-align: left; cursor: default;
 }
 .sb-term:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
-.sb-term.activa { color: var(--ob-fg-0); }
+.sb-term.activa { color: var(--ob-fg-0); font-weight: 500; }
 .sb-term-logo { flex: none; width: 14px; height: 14px; display: grid; place-items: center; }
 .sb-term-logo img, .sb-term-logo svg, .sb-term-logo .cli-logo { width: 14px; height: 14px; }
 .sb-term-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -149,21 +149,21 @@
 /* ── Agent row: avatar · name + one-line preview · state ──────── */
 .sb-ag {
   display: flex; align-items: center; gap: var(--sp-2);
-  width: 100%; min-height: 40px; padding: var(--sp-1) var(--sp-2);
+  width: 100%; min-height: 46px; padding: var(--sp-1) var(--sp-2);
   border: 0; border-radius: var(--radius-sm); background: transparent;
   color: var(--ob-fg-1); text-align: left; cursor: default;
 }
 .sb-ag:hover { background: var(--ob-hover); }
 .sb-ag.activo { background: var(--ob-active); }
-.sb-ag-av { flex: none; width: 22px; height: 22px; display: grid; place-items: center; }
-.sb-ag-av svg { width: 22px; height: 22px; display: block; }
-.sb-ag-ini { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+.sb-ag-av { flex: none; width: 26px; height: 26px; display: grid; place-items: center; }
+.sb-ag-av svg { width: 26px; height: 26px; display: block; }
+.sb-ag-ini { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
   background: var(--ob-active); color: var(--ob-fg-1); font: 600 var(--text-2xs)/1 var(--font-ui); }
 .sb-ag-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sb-ag-n { font: 400 var(--text-base)/18px var(--font-ui); color: var(--ob-fg-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-ag.activo .sb-ag-n { color: var(--ob-fg-0); font-weight: 500; }
 .sb-ag.nuevo .sb-ag-n { color: var(--ob-fg-0); font-weight: 500; }
-.sb-ag-p { font: 400 var(--text-sm)/16px var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-ag-p { font: 400 var(--text-sm)/17px var(--font-ui); color: var(--ob-fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-ag.espera .sb-ag-p { color: var(--ob-work); }
 .sb-ag-der { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .sb-ag-der .spinner { width: 12px; height: 12px; }
@@ -178,17 +178,17 @@
   margin-top: var(--sp-1); border-top: 1px solid var(--ob-line-1); }
 .sb-cuenta {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2);
-  height: 36px; padding: 0 var(--sp-2) 0 var(--sp-1);
+  height: 40px; padding: 0 var(--sp-2) 0 var(--sp-1);
   border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ob-fg-1); text-align: left; cursor: default;
 }
 .sb-cuenta[hidden] { display: none; }
 .sb-cuenta:hover, .sb-cuenta[aria-expanded="true"] { background: var(--ob-hover); }
-.sb2-av { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+.sb2-av { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
   background: var(--ob-active); color: var(--ob-fg-1); font: 600 var(--text-2xs)/1 var(--font-ui); }
-.sb2-fn { flex: 1; min-width: 0; font: 400 12.5px/16px var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb2-fn { flex: 1; min-width: 0; font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb2-plan { color: var(--ob-fg-3); }
 /* 5 h ring: a 14 px SVG ring (track + value), ink → work ≥ 80 % → err 100 % */
-.sb2-ring5 { flex: none; width: 14px; height: 14px; display: block; }
+.sb2-ring5 { flex: none; width: 16px; height: 16px; display: block; }
 .sb2-ring5 circle { fill: none; stroke-width: 2.4; }
 .sb2-ring5 .trk { stroke: color-mix(in oklch, var(--ob-fg-3) 32%, transparent); }
 .sb2-ring5 .val { stroke: var(--ob-fg-2); stroke-linecap: round; }
@@ -203,13 +203,13 @@
 .sb-config .sb-lbl { text-align: left; }
 .sb-foot:not(:has(.sb-cuenta[hidden])) .sb-config .sb-lbl { display: none; }
 
-/* ── Rail (Ctrl+B): 52 px of icon cells with right-side tooltips ─ */
+/* ── Rail (Ctrl+B): 56 px of icon cells with right-side tooltips ─ */
 body.jw-rail .jw-strip { padding: 0 var(--sp-1_5) var(--sp-2); }
 body.jw-rail :is(.sb-word, .sb-brand-chev, .sb-head-acts, .sb-lbl, .sb-sh, .sb-row-name, .sb-row-sub, .sb-row .sb-chev,
   .sb-terms, .sb-arch, .sb-ag-tx, .sb-ag-der, .sb2-fn, .sb2-ring5, .jw-strip-bottom .jw-up-lbl, .sb-vacio) { display: none !important; }
 body.jw-rail .sb-head { justify-content: center; }
 body.jw-rail .sb-brand { padding: 0 var(--sp-1_5); }
-body.jw-rail :is(.sb-it, .sb-row, .sb-ag, .sb-cuenta) { justify-content: center; padding: 0; height: 32px; min-height: 32px; }
+body.jw-rail :is(.sb-it, .sb-row, .sb-ag, .sb-cuenta) { justify-content: center; padding: 0; height: 36px; min-height: 36px; }
 body.jw-rail .sb-it .badge { position: absolute; top: 2px; right: 4px; min-width: 6px; width: 6px; height: 6px; padding: 0; font-size: 0; }
 body.jw-rail .sb-row .sb-dot { position: absolute; top: 4px; right: 6px; }
 body.jw-rail .sb-row .sb-dot.work { display: none; }
@@ -217,9 +217,9 @@ body.jw-rail .sb-sec + .sb-sec { margin-top: var(--sp-2); padding-top: var(--sp-
 body.jw-rail .sb-foot { flex-direction: column; }
 body.jw-rail .sb-foot .sb-config { width: auto; padding: 0; justify-content: center; }
 
-/* ── Bandeja / Actividad (popover 360 wide, ui.popover) ─────────── */
-.sbf { width: 360px; max-height: min(560px, calc(var(--jw-vh, 100vh) - 96px)); display: flex; flex-direction: column; }
-.sbf-h { display: flex; align-items: center; gap: var(--sp-2); height: 40px; padding: 0 var(--sp-2) 0 var(--sp-3); flex: none;
+/* ── Bandeja / Actividad (popover 400 wide, ui.popover) ─────────── */
+.sbf { width: 400px; max-height: min(560px, calc(var(--jw-vh, 100vh) - 96px)); display: flex; flex-direction: column; }
+.sbf-h { display: flex; align-items: center; gap: var(--sp-2); height: 46px; padding: 0 var(--sp-2) 0 var(--sp-4); flex: none;
   border-bottom: 1px solid var(--ob-line-1); }
 .sbf-h > b { font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); }
 .sbf-hx { margin-left: auto; display: flex; align-items: center; gap: var(--sp-1); }

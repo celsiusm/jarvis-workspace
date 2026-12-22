@@ -10,39 +10,39 @@
   <!-- PWA: instalá Jarvis como app (Chrome ⋮ → Instalar). En modo standalone no
        hay chrome del navegador ni el botón ✕ nativo de salir de pantalla completa. -->
   <link rel="manifest" href="/manifest.webmanifest">
-  <meta name="theme-color" content="#0f0f11">
+  <meta name="theme-color" content="#1a1e22">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="JARVIS">
   <!-- Fonts vendored (frontend/vendor/fonts, SIL OFL): no CDN. Preload the two
        files every screen needs so text and the terminal cells measure right. -->
-  <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/inter/inter-latin-opsz-normal.woff2" crossorigin>
+  <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/hanken-grotesk/hanken-grotesk-latin-wght-normal.woff2" crossorigin>
   <link rel="preload" as="font" type="font/woff2" href="/static/vendor/fonts/jetbrains-mono/jetbrains-mono-wght.woff2" crossorigin>
-  <link rel="stylesheet" href="/static/shared/tokens.css?v=35">
-  <link rel="stylesheet" href="/static/shared/base.css?v=167">
+  <link rel="stylesheet" href="/static/shared/tokens.css?v=36">
+  <link rel="stylesheet" href="/static/shared/base.css?v=168">
   <!-- Primitives (.btn, .btn-icon, .input, .seg, .switch, tabs, .row, badge, menu,
        popover, tooltip, toast, dialog): after base.css, before every section. -->
-  <link rel="stylesheet" href="/static/shared/controls.css?v=6">
+  <link rel="stylesheet" href="/static/shared/controls.css?v=7">
   <!-- Shell frame (bar, empty states, voice HUD, palette) + terminal cards. -->
-  <link rel="stylesheet" href="/static/shell/shell.css?v=3">
-  <link rel="stylesheet" href="/static/sections/terminals/terminals.css?v=5">
-  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=38">
-  <link rel="stylesheet" href="/static/shared/abrir-rapido.css?v=1">
-  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=22">
-  <link rel="stylesheet" href="/static/sections/files/files.css?v=4">
-  <link rel="stylesheet" href="/static/sections/memory/memory.css?v=24">
+  <link rel="stylesheet" href="/static/shell/shell.css?v=4">
+  <link rel="stylesheet" href="/static/sections/terminals/terminals.css?v=6">
+  <link rel="stylesheet" href="/static/sections/orchestrator/orchestrator.css?v=39">
+  <link rel="stylesheet" href="/static/shared/abrir-rapido.css?v=2">
+  <link rel="stylesheet" href="/static/sections/editor-slide/editor-slide.css?v=23">
+  <link rel="stylesheet" href="/static/sections/files/files.css?v=5">
+  <link rel="stylesheet" href="/static/sections/memory/memory.css?v=25">
   <link rel="stylesheet" href="/static/sections/review/review.css?v=16">
   <link rel="stylesheet" href="/static/sections/browser/browser.css?v=10">
-  <link rel="stylesheet" href="/static/sections/panel/panel.css?v=69">
-  <link rel="stylesheet" href="/static/sections/settings/settings.css?v=51">
+  <link rel="stylesheet" href="/static/sections/panel/panel.css?v=70">
+  <link rel="stylesheet" href="/static/sections/settings/settings.css?v=52">
   <link rel="stylesheet" href="/static/sections/settings/extensions.css?v=4">
   <link rel="stylesheet" href="/static/sections/settings/groq-setup.css?v=3">
   <link rel="stylesheet" href="/static/sections/settings/modelos.css?v=2">
   <link rel="stylesheet" href="/static/sections/settings/computadora.css?v=2">
   <link rel="stylesheet" href="/static/sections/terminals/quick-picker.css?v=22">
-  <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css?v=4">
-  <link rel="stylesheet" href="/static/sections/agentes/agentes.css?v=7">
+  <link rel="stylesheet" href="/static/sections/sidebar/sidebar.css?v=5">
+  <link rel="stylesheet" href="/static/sections/agentes/agentes.css?v=8">
   <link rel="stylesheet" href="/static/sections/proyecto-nuevo/proyecto-nuevo.css?v=2">
   <link rel="stylesheet" href="/static/sections/preview/dev-servers.css?v=12">
   <!-- xterm VENDOREADO local (frontend/vendor/xterm, mismas versiones que se usaban
@@ -57,7 +57,7 @@
     if (localStorage.getItem('jarvis.strip.hidden') === '1') document.body.classList.add('jw-rail');
     if (localStorage.getItem('jarvis.terminal.clara') === '1') document.documentElement.setAttribute('data-terminal', 'clara');
   } catch (e) {}</script>
-  <script src="/static/shared/themes.js?v=10"></script>
+  <script src="/static/shared/themes.js?v=11"></script>
   <!-- Escala de la app (⚙→Apariencia): zoom global de la interfaz. Va acá
        arriba, junto al tema, para que la app nazca ya escalada (sin salto). -->
   <script src="/static/shared/escala.js?v=5"></script>
@@ -153,7 +153,8 @@
   <!-- ── Main column: top bar + content row ──────────────────────── -->
   <div class="jw-main">
 
-    <!-- Top bar (40 px): rail toggle · breadcrumb · layout · dock -->
+    <!-- Top bar (44 px): rail toggle · project / branch · services · changes + publish · layout · dock.
+         #jw-servicios and #jw-publicar are mount points: their sections paint them. -->
     <div class="jw-bar" id="jw-bar">
       <button class="btn-icon btn-icon--sm" id="jw-strip-hide" type="button" aria-label="Barra lateral" data-tip="Barra lateral" data-tip-kbd="Ctrl B">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
@@ -172,6 +173,9 @@
       </nav>
       <span class="jw-ws-dot" id="jw-ws-dot" hidden></span>
       <div class="jw-bar-right" id="jw-bar-right">
+        <div class="jw-bar-host" id="jw-servicios"></div>
+        <div class="jw-bar-host" id="jw-publicar"></div>
+        <div class="jw-bar-tools">
         <button class="btn-icon btn-icon--sm" id="jw-layout-btn" type="button" aria-label="Disposición" data-tip="Disposición de terminales" aria-haspopup="menu">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
         </button>
@@ -179,6 +183,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
           <span class="dot dot--accent" id="jw-dock-badge" hidden></span>
         </button>
+        </div>
       </div>
     </div>
 
@@ -356,7 +361,7 @@
   <script src="/static/sections/terminals/terminal-drop.js?v=1"></script>
   <script src="/static/sections/terminals/terminal-links.js?v=1"></script>
   <script src="/static/sections/terminals/terminal-consultas.js?v=1"></script>
-  <script src="/static/sections/terminals/terminal.js?v=178"></script>
+  <script src="/static/sections/terminals/terminal.js?v=179"></script>
   <script src="/static/sections/terminals/terminal-layout.js?v=64"></script>
   <script src="/static/sections/terminals/terminal-aura.js?v=2"></script>
   <script src="/static/sections/terminals/agent-semaphore.js?v=2"></script>

@@ -1,7 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════
    JARVIS — JarvisDock (right panel) + «Actualizar Jarvis»
-   (redesign 2026-12, spec §8.4). The frame (strip, bar, content row)
-   lives in shell/shell.css. Width is set inline by panel.js and is
+   The dock is a PANEL lying on the desk, like the terminal cards: same
+   gap, same radius, one step lighter. The frame (strip, bar, content
+   row) lives in shell/shell.css. Width is set inline by panel.js and is
    NEVER transitioned (xterm rule). No blur, no glow, no gradients.
 ═══════════════════════════════════════════════════════════════ */
 
@@ -12,17 +13,19 @@
   min-width: 180px;         /* «Archivos» goes down to 180 (compact mode) */
   max-width: 100%;          /* phone width: never wider than the content row (no clipped ✕) */
   display: flex; flex-direction: column;
+  margin: var(--terminal-gap) var(--terminal-gap) var(--terminal-gap) 0;
   background: var(--ob-bg-1);
-  border-left: 1px solid var(--ob-line-1);
+  border: 1px solid var(--ob-line-1);
+  border-radius: var(--radius);
   overflow: hidden;
 }
 .jw-dock[hidden] { display: none; }
-.jw-dock--max { position: fixed; inset: 0; z-index: 900; width: 100% !important; border-left: 0; }
+.jw-dock--max { position: fixed; inset: 0; z-index: 900; width: 100% !important; margin: 0; border: 0; border-radius: 0; }
 
-/* ── Header: pane tabs (§7.8) + actions, 40 px on the bar baseline ── */
+/* ── Header: pane tabs (§7.8) + actions ── */
 .jw-dock-tabs {
   flex: none; display: flex; align-items: center; gap: var(--sp-0_5);
-  height: var(--jw-bar-h, 40px); padding: 0 var(--sp-1) 0 var(--sp-2);
+  height: 42px; padding: 0 var(--sp-1_5);
   background: var(--ob-bg-1);
   border-bottom: 1px solid var(--ob-line-1);
   overflow: hidden;
@@ -31,9 +34,9 @@
 .jw-tab {
   position: relative; flex: none;
   display: inline-flex; align-items: center; gap: var(--sp-1_5);
-  height: var(--h-md); padding: 0 var(--sp-2);
+  height: 30px; padding: 0 10px;
   border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--ob-fg-3); font: 500 var(--text-base)/1 var(--font-ui);
+  color: var(--ob-fg-2); font: 500 var(--text-base)/1 var(--font-ui);
   cursor: default; white-space: nowrap;
   transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
 }
@@ -41,8 +44,8 @@
 .jw-tab > svg { display: none; width: 16px; height: 16px; flex: none; }
 .jw-tab:hover { background: var(--ob-hover); color: var(--ob-fg-1); }
 .jw-tab.activa { background: var(--ob-active); color: var(--ob-fg-0); }
-/* Unread: a 6 px dot after the label (never a number on a tab). */
-.jw-tab .jw-badge { width: 6px; height: 6px; border-radius: 50%; background: var(--ob-accent); font-size: 0; flex: none; }
+/* Unread: a 7 px dot after the label (never a number on a tab). */
+.jw-tab .jw-badge { width: 7px; height: 7px; border-radius: 50%; background: var(--ob-accent); font-size: 0; flex: none; }
 .jw-tab .jw-badge[hidden] { display: none; }
 .jw-dock-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 0; flex: none; }
 .jw-dock-actions [hidden] { display: none; }
@@ -82,7 +85,7 @@
 body.jw-resizing { cursor: col-resize; user-select: none; }
 
 /* ═══════════════════════════════════════════════════════════════
-   «Actualizar Jarvis» — a calm 28 px row above the account footer
+   «Actualizar Jarvis» — a calm row above the account footer
    (updater.js). Not a filled block, not a pill, no glow.
 ═══════════════════════════════════════════════════════════════ */
 #jw-update-banner, #jw-loop-banner {
@@ -112,10 +115,9 @@ body.jw-rail :is(.jw-up-lbl, .jw-up-cta) { display: none; }
   background: var(--ob-overlay); animation: ob-fade-in var(--dur-2) var(--ease-out); }
 .jw-up-card { position: relative; width: min(460px, calc(var(--jw-vw, 100vw) - 32px));
   max-height: calc(var(--jw-vh, 100vh) - 80px); overflow: auto;
-  background: var(--ob-bg-1); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog);
-  padding: var(--sp-5); color: var(--ob-fg-1); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left;
+  background: var(--ob-bg-2); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog);
+  padding: var(--sp-6); color: var(--ob-fg-1); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left;
   animation: ob-modal-in var(--dur-3) var(--ease-out); }
-:root[data-mode="light"] .jw-up-card { background: var(--ob-bg-2); }
 .jw-up-card.actualizando { text-align: center; }
 .jw-up-head-row { display: flex; align-items: flex-start; gap: var(--sp-3); margin-bottom: var(--sp-1); }
 .jw-up-medal { display: none; }   /* (emoji medals retired: type does the hierarchy) */
@@ -145,8 +147,8 @@ body.jw-rail :is(.jw-up-lbl, .jw-up-cta) { display: none; }
   border: 1px solid transparent; transition: background var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
 .jw-up-btn-ghost { background: transparent; color: var(--ob-fg-1); border-color: var(--ob-line-2); }
 .jw-up-btn-ghost:hover { background: var(--ob-hover); border-color: var(--ob-line-3); color: var(--ob-fg-0); }
-.jw-up-btn-go { color: var(--ob-bg-0); background: var(--ob-fg-0); }
-.jw-up-btn-go:hover { background: color-mix(in oklch, var(--ob-fg-0) 88%, var(--ob-bg-0)); }
+.jw-up-btn-go { color: var(--ob-on-accent); background: var(--ob-accent); }
+.jw-up-btn-go:hover { background: var(--ob-accent-hover); }
 /* server went down on its own: a non-blocking float under the bar */
 .jw-up-overlay.jw-up-caida { pointer-events: none; background: transparent; align-items: flex-start; padding-top: 56px; }
 .jw-up-caida .jw-up-card { pointer-events: auto; width: min(340px, calc(var(--jw-vw, 100vw) - 32px)); padding: var(--sp-3) var(--sp-4);
