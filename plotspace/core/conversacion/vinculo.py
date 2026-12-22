@@ -185,6 +185,8 @@ def sesion_viva_claude(terminal_id: int):
             continue
         if not isinstance(d, dict) or not str(d.get('tmux') or '').startswith(marca) or not es_uuid(d.get('sessionId')):
             continue
+        if str(d.get('entrypoint') or '').startswith('sdk'):       # a `claude -p` that the agent runs in its own pane
+            continue
         if mejor is None or (d.get('startedAt') or 0) > (mejor[0].get('startedAt') or 0):
             mejor = (d, r)
     if not mejor:

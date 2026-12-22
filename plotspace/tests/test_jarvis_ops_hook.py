@@ -16,6 +16,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'scripts'))
 
 import jarvis_ops_hook as hook   # noqa: E402
@@ -272,6 +274,36 @@ def test_stop_avisa_el_fin_y_no_imprime_nada(monkeypatch, capsys):
     assert capsys.readouterr().out == ''
 
 
+@pytest.mark.parametrize('evento', ['Stop', 'UserPromptSubmit'])
+def test_un_claude_p_del_agente_no_es_el_turno_de_la_terminal(monkeypatch, evento):
+    """`claude -p` in the agent's Bash fires the same hooks with the pane's marks: its end is
+    not the end of the terminal's turn, and it gets no briefing."""
+    llamadas = []
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '12')
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'sdk-cli')
+    monkeypatch.setattr(hook, '_post', lambda *a: llamadas.append(a))
+    monkeypatch.setattr(hook, '_get', lambda *a: llamadas.append(a))
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps({'hook_event_name': evento, 'session_id': 'x'})))
+    hook.main()
+    assert llamadas == []
+
+
+@pytest.mark.parametrize('entrada, esperado', [('cli', [('/api/terminals/12/session-uuid', 's1')]), ('sdk-cli', [])])
+def test_la_conversacion_de_la_terminal_no_es_la_de_un_claude_p(monkeypatch, entrada, esperado):
+    """Saving it would make the terminal come back with the script's conversation."""
+    import urllib.request
+    from urllib.parse import urlsplit
+    import jarvis_claude_hook as sesion
+    llamadas = []
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '12')
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', entrada)
+    monkeypatch.setattr(urllib.request, 'urlopen', lambda r, timeout: llamadas.append(
+        (urlsplit(r.full_url).path, json.loads(r.data)['session_uuid'])) or io.BytesIO())
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps({'session_id': 's1'})))
+    sesion.main()
+    assert llamadas == esperado
+
+
 def test_stop_con_server_caido_no_rompe(monkeypatch, capsys):
     monkeypatch.setenv('JARVIS_TERMINAL_ID', '12')
     def _boom(*a, **k): raise OSError('caído')
@@ -286,8 +318,6 @@ def test_stop_con_server_caido_no_rompe(monkeypatch, capsys):
 # `clean -f`, `checkout -- .`, `add -A` o `commit -a` se llevan (o barren) el
 # trabajo SIN commitear de TODOS. El hook los frena antes de que corran, con un
 # motivo que le dice al agente qué hacer en su lugar. Es local: no llama al server.
-
-import pytest  # noqa: E402
 
 PELIGROSOS = [
     'git stash',

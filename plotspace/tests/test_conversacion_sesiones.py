@@ -158,3 +158,14 @@ def test_los_archivos_van_con_la_tarea(casa, cliente):
                          {'nombre': 'Z', 'tipo_ia': 'claude'}).status_code == 201
     assert cliente.entregas == [('mirá esto', ['/a.png']), ('', ['/b.png'])]
     assert [c[1] is None for c in cliente.creadas] == [False, False, True]
+
+
+def test_un_claude_p_del_agente_no_es_la_conversacion_de_la_terminal(tmp_path, monkeypatch):
+    """It runs in the same pane, starts later and writes the same kind of file."""
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setattr(vinculo, 'descendientes', lambda pid: [])
+    d = tmp_path / '.claude' / 'sessions'
+    d.mkdir(parents=True)
+    for pid, sesion, entrada, desde in ((10, A, 'cli', 1), (20, B, 'sdk-cli', 2)):
+        (d / f'{pid}.json').write_text(json.dumps({'pid': pid, 'sessionId': sesion, 'entrypoint': entrada, 'startedAt': desde, 'tmux': 'jarvis_4:@0.%0'}))
+    assert vinculo.sesion_viva_claude(4) == (A, str(d / '10.json'))

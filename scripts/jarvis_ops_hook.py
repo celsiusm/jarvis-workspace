@@ -504,6 +504,13 @@ def tid_de_jarvis():
     return m.group(1) if m else None
 
 
+def sesion_de_script():
+    """Is this a `claude -p` that the agent of the terminal ran? It inherits the pane's
+    marks and fires the same hooks, but it is neither the conversation of the terminal
+    nor its turn."""
+    return (os.environ.get("CLAUDE_CODE_ENTRYPOINT") or "").startswith("sdk")
+
+
 def main():
     tid = tid_de_jarvis()
     try:
@@ -532,6 +539,8 @@ def main():
         "prompt_hook": not es_agy,
     }
     evento = payload.get("hook_event_name") or ""
+    if evento in ("Stop", "AfterAgent", "UserPromptSubmit") and sesion_de_script():
+        return
 
     if es_agy:
         # Antigravity: its PostToolUse brings neither tool nor path, so the ONLY

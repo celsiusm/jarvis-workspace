@@ -19,8 +19,8 @@ import sys
 
 def main() -> None:
     try:
-        from jarvis_ops_hook import tid_de_jarvis    # same folder
-        tid = tid_de_jarvis()
+        from jarvis_ops_hook import sesion_de_script, tid_de_jarvis    # same folder
+        tid = None if sesion_de_script() else tid_de_jarvis()
     except Exception:
         tid = os.environ.get("JARVIS_TERMINAL_ID")
     if not tid:
