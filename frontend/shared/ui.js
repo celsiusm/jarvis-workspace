@@ -228,7 +228,7 @@
   }
 
   /** «Ctrl Shift F» as this computer's keyboard says it (⌘⇧F on a Mac; Ctrl works there too). */
-  const _MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  const _MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
   const kbd = (s) => (_MAC ? String(s).replace(/Ctrl /g, '⌘').replace(/Shift /g, '⇧').replace(/Alt /g, '⌥') : String(s));
 
   /** A modal dialog is on screen and owns the keyboard: global shortcuts stand down.
