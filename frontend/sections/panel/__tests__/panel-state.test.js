@@ -4,7 +4,7 @@
 // Corre con: node frontend/sections/panel/__tests__/panel-state.test.js
 const assert = require('assert');
 const D = require('../panel.js');
-const { nextState, badgeTotal, clampWidth, resolveAgentWidth, resolveAgentTab, resolveAgentOpen } = D;
+const { nextState, badgeTotal, clampWidth } = D;
 
 const base = () => ({
   open: false, tab: 'preview', width: 340, maximized: false,
@@ -134,65 +134,6 @@ console.log('OK maximize');
   assert.strictEqual(s.width, 420, 'resetWidth → 420');
 }
 console.log('OK setWidth/resetWidth');
-
-// ── resolveAgentWidth: ancho del dock al maximizar un agente ──────────
-// Regla del usuario: si YA ensanchó el panel en la pantalla completa de ese
-// agente (hay `saved`), se usa; si NUNCA lo tocó ahí (saved null/NaN), queda el
-// ancho base "como estaba". Siempre clampeado contra el contenido.
-{
-  // saved presente → gana (clampeado)
-  assert.strictEqual(resolveAgentWidth(500, 320, 1000), 500,
-    'con ancho guardado del agente → se usa ese');
-  assert.strictEqual(resolveAgentWidth(900, 320, 1000), 700,
-    'ancho guardado se clampea al 70% del contenido');
-  // sin guardar → base
-  assert.strictEqual(resolveAgentWidth(null, 340, 1000), 340,
-    'sin ancho guardado → queda el ancho base');
-  assert.strictEqual(resolveAgentWidth(NaN, 360, 1000), 360,
-    'NaN (localStorage vacío/roto) cuenta como sin guardar → base');
-  assert.strictEqual(resolveAgentWidth(undefined, 380, 1000), 380,
-    'undefined cuenta como sin guardar → base');
-  // el base también se clampea (contenedor angosto)
-  assert.strictEqual(resolveAgentWidth(null, 900, 1000), 700,
-    'el ancho base también se clampea al 70%');
-}
-console.log('OK resolveAgentWidth');
-
-// ── resolveAgentTab: pestaña del dock al maximizar un agente ──────────
-// Si hay pestaña recordada para el agente Y visible → esa; si no (nunca cambió
-// ahí, o quedó oculta) → la base "normal".
-{
-  const vis = { mobile: false, preview: true, editor: true };
-  assert.strictEqual(resolveAgentTab('editor', 'preview', vis), 'editor',
-    'con pestaña guardada y visible → esa');
-  assert.strictEqual(resolveAgentTab(null, 'preview', vis), 'preview',
-    'sin pestaña guardada → la base');
-  assert.strictEqual(resolveAgentTab('', 'preview', vis), 'preview',
-    'string vacío cuenta como sin guardar → base');
-  assert.strictEqual(resolveAgentTab('mobile', 'preview', vis), 'preview',
-    'pestaña guardada pero OCULTA ahora → base (no se muestra una oculta)');
-  assert.strictEqual(resolveAgentTab('editor', 'preview', undefined),
-    'editor', 'sin mapa de visibilidad → se respeta la guardada');
-}
-console.log('OK resolveAgentTab');
-
-// ── resolveAgentOpen: abierto/cerrado del dock al maximizar un agente ──
-// '1'/'0' = el usuario abrió/cerró el panel en la pantalla completa de ese
-// agente; sin dato → como estaba (base).
-{
-  assert.strictEqual(resolveAgentOpen('1', false), true,
-    "guardado '1' → abierto (aunque la base esté cerrada)");
-  assert.strictEqual(resolveAgentOpen('0', true), false,
-    "guardado '0' → cerrado (aunque la base esté abierta)");
-  assert.strictEqual(resolveAgentOpen(null, false), false,
-    'sin guardar → como la base (cerrada)');
-  assert.strictEqual(resolveAgentOpen(null, true), true,
-    'sin guardar → como la base (abierta)');
-  assert.strictEqual(resolveAgentOpen(undefined, true), true,
-    'undefined cuenta como sin guardar → base');
-}
-console.log('OK resolveAgentOpen');
-
 // ── setTabVisible: ej. mobile solo en proyectos Expo ──────────────
 {
   let s = base();

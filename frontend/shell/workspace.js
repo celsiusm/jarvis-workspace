@@ -2144,7 +2144,7 @@ function esc(str) {
 // ═══════════════════════════════════════════════════════════════════
 
 // onTabShown: lo invoca JarvisDock cuando una pestaña se vuelve visible.
-// Hace el init/refit lazy de cada sección.
+// Las secciones se cargan la primera vez que se muestran (#jw-carga).
 function _onDockTabShown(tab) {
   switch (tab) {
     case 'jarvis': {
@@ -2158,7 +2158,7 @@ function _onDockTabShown(tab) {
       break;
     }
     case 'review':
-      window.JarvisReview?.mostrarEnPane?.();   // Task 26 lo define
+      window.JarvisReview?.mostrarEnPane?.();
       break;
     case 'files':
       window.JarvisArchivos?.mostrarEnPane?.();
@@ -2172,7 +2172,6 @@ function _onDockTabShown(tab) {
     }
   }
 }
-window._onDockTabShown = _onDockTabShown;
 
 // ═══════════════════════════════════════════════════════════════════
 //  ORQUESTADOR — Nueva conversación
@@ -2183,12 +2182,6 @@ window._orchOnNueva = () => {
   _guardarChat(projectId);
   _panelTA()?.focus();
 };
-
-// El viejo "preview badge/pill" de la barra (● preview · :PUERTO) se eliminó:
-// los localhost vivos se ven y se cierran desde el menú #jw-localhosts-btn
-// (sections/preview/dev-servers.js). El endpoint GET /preview/{id} sigue vivo
-// porque lo usa el Web Preview para autodetectar (WebPreview.detectar).
-
 
 // Bridge para xterm.js (terminal.js lo enchufa en attachCustomKeyEventHandler):
 // true = la tecla es de Jarvis, no va al PTY.
