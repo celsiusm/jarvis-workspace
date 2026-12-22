@@ -3,6 +3,7 @@
    la extracción por secciones (i18n-extraer-traducciones) + set curado. */
 (function () {
   if (!window.JarvisI18n) return;
+  window.JarvisI18n.dictListo = true;   // loaded only in English (shared/i18n.js)
   window.JarvisI18n.agregar({
     // ── Orquestador · rediseño Constelación (2026-07-04) ──
     "señor": "sir",
