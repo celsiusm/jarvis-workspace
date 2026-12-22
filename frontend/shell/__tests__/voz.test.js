@@ -37,7 +37,8 @@ function pagina(r = {}) {
     document: { addEventListener: oir, createElement: nodo, body: nodo(), activeElement: null, visibilityState: 'visible',
       querySelector: () => null, getElementById: () => null },
     icon: () => '', toast: (m) => hizo.push('toast ' + m),
-    JarvisGroqSetup: { abrir: () => hizo.push('guía') },
+    JarvisGroqSetup: { abrir: () => hizo.push('groq') },
+    ui: { dialogo: async () => { hizo.push('guía'); return r.elige || null; } },
     fetch: async (url, o) => {
       const cual = url.split('/').pop();
       hizo.push(cual);
@@ -68,7 +69,7 @@ function pagina(r = {}) {
   } } };
   w.JarvisVozHost = {
     proyecto: () => 1, terminales: () => [1, 2], activa: () => 1, nombre: (i) => 'T' + i,
-    escribir: (id, t) => { hizo.push(`T${id}: ${t}`); return ''; },
+    escribir: (id, t) => { assert.ok(t.endsWith(' '), 'the next dictation must not stick to this one'); hizo.push(`T${id}: ${t.trim()}`); return ''; },
     jarvis: { caja: () => caja, visible: () => !!r.jarvis, estado: (s) => hizo.push('chat ' + s), abrir() {}, enviar: (t) => hizo.push('jarvis: ' + t), mandar: () => hizo.push('mandar') },
     agente: { caja: () => null, nombre: () => '' },
   };
@@ -104,6 +105,12 @@ const pruebas = {
     await p.dictar();
     assert.deepStrictEqual(p.hizo, ['setup', 'guía']);
     assert.ok(!p.voz.grabando());
+    const b = pagina({ setup: { lista: false, local: 'sin_modelo' }, elige: 'bajar' });
+    await b.dictar();
+    assert.deepStrictEqual(b.hizo, ['setup', 'guía', 'local', 'toast Bajando el motor de voz. Te aviso cuando esté.']);
+    const q = pagina({ setup: { lista: false, local: 'sin_motor' }, elige: 'groq' });
+    await q.dictar();
+    assert.deepStrictEqual(q.hizo, ['setup', 'guía', 'groq']);
     const d = pagina({ setup: { lista: false, local: 'descargando' } });
     await d.dictar();
     assert.deepStrictEqual(d.hizo, ['setup'], 'downloading: it says so, no guide');

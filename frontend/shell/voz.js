@@ -150,22 +150,39 @@
   };
 
   // ═══ ¿Se puede transcribir? ═══
-  // Se pregunta al primer apretón (y otra vez mientras no se pueda). Sin motor —ni Groq
-  // ni el local listo— no se abre el micrófono: se abre la guía.
+  // Se pregunta al primer apretón (y otra vez mientras no se pueda). Sin motor —ni el de
+  // esta computadora ni Groq— no se abre el micrófono: se ofrece cómo tener uno.
   let _listo = false;
-  async function motor() {        // 'listo' | 'descargando' | 'falta'
+  async function motor() {        // 'listo', o por qué no: 'descargando' | 'sin_modelo' | 'sin_motor'
     if (_listo) return 'listo';
     try {
       const r = await fetch('/api/voice/setup');
       const d = r.ok ? await r.json() : { lista: true };    // si esto falla, que lo diga la transcripción
       _listo = d.lista === true;
-      return _listo ? 'listo' : d.local === 'descargando' ? 'descargando' : 'falta';
+      return _listo ? 'listo' : d.local;
     } catch { return 'listo'; }
   }
-  const _guia = () => global.JarvisGroqSetup?.abrir?.();
+  async function guia(falta) {
+    const bajar = falta === 'sin_modelo';
+    const v = await global.ui.dialogo({
+      titulo: T('Falta un paso para dictar'), ancho: 'sm',
+      descripcion: T(bajar
+        ? 'Tu voz se transcribe en esta computadora. La primera vez hay que bajar el motor (640 MB); después anda sin internet. Si preferís, Groq lo hace en sus servidores: es gratis y más rápido.'
+        : 'El motor de voz de esta computadora no está instalado. Groq transcribe en sus servidores: es gratis y alcanza con crear una clave.'),
+      acciones: [{ texto: T('Usar Groq'), valor: 'groq', primaria: !bajar },
+        ...(bajar ? [{ texto: T('Bajar el motor'), valor: 'bajar', primaria: true }] : [])],
+    });
+    if (v === 'groq') global.JarvisGroqSetup?.abrir?.();
+    if (v !== 'bajar') return;
+    const r = await fetch('/api/voice/local', { method: 'POST' }).catch(() => null);
+    if (r?.ok) { global.toast?.(T('Bajando el motor de voz. Te aviso cuando esté.'), 'info', 6000); return; }   // evento `voz_motor`
+    const d = await r?.json().catch(() => null);
+    global.toast?.(d?.detail || T('No se pudo empezar la descarga. Probá de nuevo.'), 'error', 9000);
+  }
   function sinMotor(motivo) {
     _listo = false;
-    global.toast?.(motivo, 'error', 12000, { accion: { texto: T('Configurar'), alHacer: _guia } });
+    global.toast?.(motivo, 'error', 12000,
+      { accion: { texto: T('Usar Groq'), alHacer: () => global.JarvisGroqSetup?.abrir?.() } });
   }
   // Mientras hablás, el server carga el modelo local (con Groq no hay nada que
   // cargar). Si no va a poder, se corta acá y se dice por qué.
@@ -234,8 +251,8 @@
       if (m !== 'listo') {
         tecla.abortar();
         descartar(yo);
-        if (m === 'falta') _guia();
-        else pildora.decir(T('El motor de voz se está descargando. Te aviso cuando esté.'), 'avisa', yo.destino);
+        if (m === 'descargando') pildora.decir(T('El motor de voz se está descargando. Te aviso cuando esté.'), 'avisa', yo.destino);
+        else guia(m);
         return;
       }
     }
@@ -406,7 +423,7 @@
     }
     if (quiere.traducir()) texto = await traducir(texto);
     if (d.type === 'terminal') {
-      const motivo = H().escribir(d.id, texto);
+      const motivo = H().escribir(d.id, texto + ' ');      // para que el próximo no quede pegado
       if (motivo) return T(motivo);
     } else if (d.type === 'agente') {
       const caja = H().agente.caja();
