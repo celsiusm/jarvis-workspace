@@ -60,11 +60,6 @@
 
   // ── What each message does ─────────────────────────────────────────
   const _chequearVersion = () => global.JarvisUpdater?.chequear?.();
-  // Something happened in a terminal the person may not be looking at.
-  function _aviso(tid, tipo, evento) {
-    global.TerminalAura?.notificar?.(evento, tid);
-    global.JarvisTarjetas?.evento?.(tid, tipo);
-  }
 
   // The server restarted (an update): reload once it has its tmux sessions back; before
   // that the terminals would come back black.
@@ -84,28 +79,11 @@
     'agente_no_siguio', 'dev_server_detectado', 'dev_server_caido', 'live_update', 'agentes_update'], pedirNiveles);
 
   on('task_event', (d) => {
-    const bien = d.event === 'TASK_DONE';
-    if (d.terminal_id == null) return;
-    if (bien) global.JarvisDock?.notify?.('review', 1);
-    _aviso(d.terminal_id, bien ? 'fin' : 'error', d.event);
+    if (d.event === 'TASK_DONE' && d.terminal_id != null) global.JarvisDock?.notify?.('review', 1);
   });
-  on('agente_termino', (d) => {
-    _aviso(d.terminal_id, 'fin', d.type);
-    _chequearVersion();                 // the last one at work may have been holding the update back
-  });
-  on('agente_espera', (d) => {
-    _aviso(d.terminal_id, 'espera', d.type);
-  });
-  on('agente_trabajando', (d) => {
-    global.TerminalAura?.apagar?.(d.terminal_id);
-    global.JarvisTarjetas?.evento?.(d.terminal_id, '');
-    _chequearVersion();
-  });
-  on('mailbox_aviso', (d) => _aviso(d.terminal_id, 'mensaje', d.type));
-
-  // Out of quota, or stopped after switching accounts. (What is said about it, the sounds and
-  // the notices: shared/notify.js.)
-  onVarios(['limite_sin_cuenta', 'agente_no_siguio'], (d) => _aviso(d.terminal_id, 'espera', 'agente_espera'));
+  // The last one at work may have been holding the update back. (What is said about a terminal,
+  // the sounds and the notices: shared/notify.js.)
+  onVarios(['agente_termino', 'agente_trabajando'], _chequearVersion);
 
   // Terminals that come and go without this tab asking: an agent handed over a task, the
   // API, another window, `exit`, «Deshacer».

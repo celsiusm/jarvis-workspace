@@ -127,8 +127,7 @@ const ES_ECO = new URLSearchParams(location.search).get('echo') !== '0';  // ON 
 // {'type':'refresh'} ciego al volver visible. Con el CONTRATO NUEVO de refresh
 // — el backend re-captura el pane y manda un SEED completo — un refresh sin
 // term.reset() previo DUPLICARÍA el contenido en el scrollback. La sanación
-// on-demand quedó en los caminos que sí resetean: cota dura, context-loss y el
-// botón de reset de terminales → sanearTerminales().)
+// on-demand quedó en los caminos que sí resetean: cota dura y context-loss.)
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     const visible = document.visibilityState === 'visible';
@@ -513,7 +512,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
         if (b64 && b64 !== '?') {
           const bin = atob(b64);
           const txt = new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
-          if (txt) navigator.clipboard?.writeText(txt).catch(() => {});
+          window.TerminalPapel?.copioElPrograma(terminalId, txt);
         }
       } catch (_) {}
       return true;
@@ -714,28 +713,26 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       if (e.code === 'KeyC' || e.key === 'C' || e.key === 'c') {
         // Mismo criterio que Ctrl+C: si la selección la armó Ctrl+A, copiar
         // el texto limpio del input (sin glifo ❯ ni sangrías).
-        if (inputSel?.texto) _copiarTextoAlClipboard(inputSel.texto);
-        else _copiarSeleccion(term);
+        window.TerminalPapel.copiar(inputSel?.texto || term.getSelection());
         e.preventDefault();
         return false;
       }
       if (e.code === 'KeyV' || e.key === 'V' || e.key === 'v') {
-        _pasteDesdeClipboard(terminalId, term);
+        window.TerminalPapel.pegarDelPortapapeles(terminalId);
         e.preventDefault();
         return false;
       }
     }
 
-    // Ctrl+C: si hay selección, copiar; si no, dejar pasar (SIGINT).
-    // No limpiamos la selección — sirve como feedback visual extra, y si el
-    // copy falla el usuario puede reintentar sin tener que reseleccionar.
+    // Ctrl+C copies what is selected and clears it, so the next one interrupts: keeping the
+    // selection made Ctrl+C copy for ever while a command ran.
     if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey
         && (e.code === 'KeyC' || e.key === 'c')) {
       if (term.hasSelection()) {
         // Selección armada por Ctrl+A: copiar el texto LIMPIO del input
         // (sin glifo ❯ ni sangrías), no la selección cruda de pantalla.
-        if (inputSel?.texto) _copiarTextoAlClipboard(inputSel.texto);
-        else _copiarSeleccion(term);
+        if (inputSel?.texto) window.TerminalPapel.copiar(inputSel.texto);   // (stays: copy, then delete)
+        else { window.TerminalPapel.copiar(term.getSelection()); term.clearSelection(); }
         e.preventDefault();
         return false;
       }
@@ -804,16 +801,8 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     opts === true ? { capture: true, signal: _ac.signal }
       : { ...(opts || {}), signal: _ac.signal });
 
-  // Click = foco + marca la terminal como "activa" (aura violeta). El aura es
-  // EXCLUSIVA del click: el hover también muda el foco del teclado tras un dwell
-  // corto (workspace.js → _enfocarPorHover / shell/foco-hover.js) pero NO
-  // enciende la card — pasar el mouse no es seleccionar. Ver
-  // [[foco-teclado-por-hover]].
-  _on(container, 'click', () => {
-    term.focus();
-    document.querySelectorAll('.terminal-card.activa').forEach(c => c.classList.remove('activa'));
-    container.closest('.terminal-card')?.classList.add('activa');
-  });
+  // The keyboard (the current terminal is marked on press: terminal-tarjeta.js).
+  _on(container, 'click', () => term.focus());
 
   // ─── Rueda → scroll ──────────────────────────────────────────────────────
   // Si la APP pidió mouse-tracking (Grok, Claude fullscreen, htop…): la rueda
@@ -987,7 +976,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     if (media) {
       const esVid = /^video\//i.test(media.type || '');
       try {
-        const path = await _subirImagenTerminal(media, terminalId, media.name);
+        const path = await window.TerminalPapel.subir(media, terminalId, media.name);
         enviar(path);
       } catch (err) {
         term.write(`\r\n\x1b[31m${_termT(esVid ? 'Error subiendo el video: {e}' : 'Error subiendo la imagen: {e}').replace('{e}', () => _termT(err.message))}\x1b[0m\r\n`);
@@ -1040,8 +1029,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
     //    interpretes como comandos". Sin markers, Claude Code queda en
     //    "Pasting..." esperando un final que nunca llega.
     if (plan.accion === 'texto') {
-      _enviarTextoConBracketedPaste(texto, terminalId, term);
-      term.scrollToBottom();
+      window.TerminalPapel.pegar(terminalId, texto);
       return;
     }
     if (plan.accion !== 'imagen') return;
@@ -1053,9 +1041,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
       const file = items[plan.indice].getAsFile();
       if (!file) throw new Error('clipboard sin archivo');
       const filename = TP.nombreImagenPegada({ nombre: file.name, mime: file.type, ts: Date.now() });
-      const path = await _subirImagenTerminal(file, terminalId, filename);
-      _enviarTextoConBracketedPaste(path, terminalId, term);
-      term.scrollToBottom();
+      window.TerminalPapel.pegar(terminalId, await window.TerminalPapel.subir(file, terminalId, filename));
     } catch (err) {
       // Red de seguridad: en agentes la imagen sigue en el clipboard del OS
       // → \x16 dispara el paste nativo de la CLI (lento pero funciona).
@@ -1074,12 +1060,8 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   _on(container, 'contextmenu', e => {
     if (e.ctrlKey) return;
     e.preventDefault();
-    _menuContextual({ x: e.clientX, y: e.clientY }, term, terminalId);
+    window.TerminalPapel.menu({ x: e.clientX, y: e.clientY }, terminalId);
   });
-
-  // (NO hay copy-on-select — pedido del usuario 2026-06-11: seleccionar con
-  // el mouse NO debe pisar el clipboard solo; la copia la decide él con
-  // Ctrl+C / Ctrl+Shift+C / menú contextual, que ya manejan la selección.)
 
   // ─── Skeleton de conexión: shimmer hasta el primer dato del WS ───────────
   const _skel = document.createElement('div');
@@ -1410,8 +1392,8 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
         recargando: !!window.JarvisUpdater?.recargando, autoIntento: _autoIntento,
       }) ?? (instancia._cerrando ? 'nada' : 'overlay');   // sin TerminalFlow (cache vieja): overlay manual
       if (dec === 'nada') return;
-      if (dec === 'desplazado') { _mostrarOverlayDesplazado(container, terminalId, tipoIa); return; }
-      if (dec === 'terminada') { _mostrarOverlayTerminada(container, terminalId); return; }
+      if (dec === 'desplazado') { window.JarvisTerminalAvisos.enOtraVentana(terminalId); return; }
+      if (dec === 'terminada') { window.JarvisTarjetas.soltar(terminalId); return; }
       if (dec === 'programar') {
         // Auto-reintento ACOTADO: tmux persiste, así que reconectar es SIEMPRE seguro y
         // deseable. Caso típico: el server se reinicia (botón Actualizar / un agente) con
@@ -1427,13 +1409,12 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
           if (window.JarvisUpdater?.recargando) return;
           // En pestaña oculta NO reconectamos en silencio (N attaches a ciegas): dejamos
           // el overlay manual; al volver a la pestaña el usuario reconecta cuando quiera.
-          if (document.visibilityState !== 'visible') { _mostrarOverlayReconexion(container, terminalId, tipoIa); return; }
-          desconectarTerminal(terminalId);                    // limpia la instancia muerta
-          crearTerminal(container.id, terminalId, tipoIa, _autoIntento + 1); // re-attach a tmux
+          if (document.visibilityState !== 'visible') { window.JarvisTerminalAvisos.cortada(terminalId); return; }
+          reconectarTerminal(terminalId, _autoIntento + 1);
         }, delay);
         return;
       }
-      _mostrarOverlayReconexion(container, terminalId, tipoIa);
+      window.JarvisTerminalAvisos.cortada(terminalId);
     };
   }
 
@@ -1555,7 +1536,7 @@ function crearTerminal(containerId, terminalId, tipoIa = 'manual', intentoAuto =
   });
   observer.observe(container);
 
-  const instancia = { term, ws, fitAddon, observer, container, ioRepintar: _ioRepintar, moWipe: _moWipe, ac: _ac };
+  const instancia = { term, ws, tipoIa, fitAddon, observer, container, ioRepintar: _ioRepintar, moWipe: _moWipe, ac: _ac };
   terminales.set(terminalId, instancia);
   return instancia;
 }
@@ -1576,6 +1557,7 @@ function desconectarTerminal(terminalId) {
   clearTimeout(inst._healTimer);     // matar el debounce del auto-heal de render (sin refresh post-dispose)
   clearTimeout(inst._holdTimer);     // matar la válvula del frame 2026 retenido (sin flush post-dispose)
   clearTimeout(inst._sparseSanearTimer); // sanear Grok post-resize (sin reset+seed post-dispose)
+  window.JarvisBuscarTerminal?.olvidar?.(terminalId);
   try { inst.ac?.abort(); } catch (_) {}   // listeners del container/window de ESTA instancia
   inst.observer.disconnect();
   try { inst.ioRepintar?.disconnect(); } catch (_) {}  // observer del repintado-al-mostrar
@@ -1586,107 +1568,17 @@ function desconectarTerminal(terminalId) {
   terminales.delete(terminalId);
 }
 
-// Overlay de reconexión (cartel con botón) — reemplaza el viejo
-// mensaje ANSI "⚠ Sesión desconectada". tmux sigue vivo: reconectar es
-// destruir la instancia xterm local y volver a crear el attach.
-function _mostrarOverlayReconexion(container, terminalId, tipoIa) {
-  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
-  if (!container.isConnected) return; // la card ya no está en el DOM
-  container.querySelector('.term-reconnect')?.remove();
-  const ov = document.createElement('div');
-  ov.className = 'term-reconnect';
-  ov.innerHTML = `
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L2.5 20h19L12 3.5zM12 10v4.5M12 17.5v.01"/></svg>
-    <div class="term-reconnect-txt">
-      <b>Conexión interrumpida</b>
-      <span>Tu agente sigue trabajando — esto solo reconecta la vista</span>
-    </div>
-    <button class="term-reconnect-btn" type="button">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
-      Reconectar
-    </button>`;
-  ov.querySelector('.term-reconnect-btn').addEventListener('click', () => {
-    ov.remove();
-    desconectarTerminal(terminalId);          // limpia la instancia muerta
-    crearTerminal(container.id, terminalId, tipoIa); // re-attach a tmux
-  });
-  container.appendChild(ov);
+/** A new connection to the same session, on the same tile. The keyboard stays with it. */
+function reconectarTerminal(terminalId, intento = 0) {
+  const inst = terminales.get(Number(terminalId));
+  if (!inst || !inst.container.isConnected) return;
+  const { container, tipoIa } = inst, a = document.activeElement;
+  const suyo = container.contains(a) || !a || a === document.body;
+  window.JarvisTerminalAvisos?.quitar(terminalId);
+  desconectarTerminal(terminalId);
+  crearTerminal(container.id, terminalId, tipoIa, intento);
+  if (suyo) window.JarvisTarjetas?.enfocar?.();
 }
-
-// Overlay "otra ventana tomó el control" (close 4010, contrato con el backend:
-// al conectar un dueño nuevo sobre la misma terminal, el anterior es desplazado
-// — un solo dueño de tamaño por sesión). Sin auto-retry: reintentar solo sería
-// un ping-pong de desplazamientos entre las dos vistas. "Retomar acá" reconecta
-// (y desplaza a la otra). Reusa el patrón/estilos del overlay de reconexión.
-function _mostrarOverlayDesplazado(container, terminalId, tipoIa) {
-  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
-  if (!container.isConnected) return;
-  container.querySelector('.term-reconnect')?.remove();
-  const ov = document.createElement('div');
-  ov.className = 'term-reconnect';
-  ov.innerHTML = `
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="13" height="10" rx="1.5"/><rect x="8.5" y="10" width="13" height="10" rx="1.5"/></svg>
-    <div class="term-reconnect-txt">
-      <b>Esta terminal se está viendo en otra ventana</b>
-      <span>El agente sigue trabajando — la otra vista tiene el control del tamaño</span>
-    </div>
-    <button class="term-reconnect-btn" type="button">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
-      Retomar acá
-    </button>`;
-  ov.querySelector('.term-reconnect-btn').addEventListener('click', () => {
-    ov.remove();
-    desconectarTerminal(terminalId);
-    crearTerminal(container.id, terminalId, tipoIa);
-  });
-  container.appendChild(ov);
-}
-
-// Overlay "esta sesión terminó" (close 4404: el motor está sano y dice que la
-// sesión ya no existe). NO ofrece reconectar a propósito — no hay a qué. El
-// overlay de reconexión promete "tu agente sigue trabajando", y acá sería
-// mentira: mandaba al usuario a apretar un botón que no podía funcionar nunca.
-function _mostrarOverlayTerminada(container, terminalId) {
-  window.TerminalAttach?.entrada?.cortar(terminalId);   // lo que se escriba acá no es para después
-  if (!container.isConnected) return;
-  container.querySelector('.term-reconnect')?.remove();
-  const ov = document.createElement('div');
-  ov.className = 'term-reconnect';
-  ov.innerHTML = `
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 12h6"/></svg>
-    <div class="term-reconnect-txt">
-      <b>Esta sesión terminó</b>
-      <span>El proceso de la terminal se cerró — podés eliminar la card o abrir una nueva</span>
-    </div>
-    <button class="term-reconnect-btn" type="button">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
-      Eliminar
-    </button>`;
-  ov.querySelector('.term-reconnect-btn').addEventListener('click', () => {
-    ov.remove();
-    // El mismo camino que la ✕ de la card: un solo punto de eliminación.
-    document.getElementById(`terminal-card-${terminalId}`)
-      ?.querySelector('.t-btn-close')?.click();
-  });
-  container.appendChild(ov);
-}
-
-/**
- * Sana las terminales vivas (o solo `id`) con el contrato de refresh:
- * term.reset() (pantalla + parser + scrollback local limpios) + {'type':'refresh'}
- * → el backend re-captura el pane y manda un SEED completo (pantalla + scrollback
- * de tmux + cursor + modos). Es el "F5 sin F5" real: «Reconectar» del menú ⋯.
- */
-function sanearTerminales(id) {
-  for (const [tid, inst] of terminales) {
-    if (id !== undefined && String(tid) !== String(id)) continue;
-    const s = inst.ws;
-    if (!s || s.readyState !== WebSocket.OPEN) continue;
-    try { inst.term.reset(); } catch (_) {}
-    try { s.send(JSON.stringify({ type: 'refresh' })); } catch (_) {}
-  }
-}
-window.sanearTerminales = sanearTerminales;
 
 /* ─────────────────────────────────────────────────────────────────────────────
  * La Escala de la app cuenta como devicePixelRatio (arreglo del "chat que no se
@@ -2055,89 +1947,6 @@ function _esModificadorPuro(e) {
   return _MOD_KEY_NAMES.has(e.key);
 }
 
-// Copia robusta: intenta Clipboard API y cae a execCommand si falla
-// (pasa cuando el browser perdió foco, hay otra pestaña activa, o el
-// gesture context se diluyó). Muestra un toast como feedback visible.
-function _copiarSeleccion(term) {
-  const sel = term.getSelection();
-  if (!sel) return false;
-  _copiarTextoAlClipboard(sel);
-  return true;
-}
-
-function _copiarTextoAlClipboard(texto) {
-  if (!texto) return;
-  // Intento moderno
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(texto).then(
-      () => window.toast?.('Copiado', 'success', 1400),
-      () => _copiarLegacy(texto),
-    );
-    return;
-  }
-  _copiarLegacy(texto);
-}
-
-function _copiarLegacy(texto) {
-  const ta = document.createElement('textarea');
-  ta.value = texto;
-  ta.setAttribute('readonly', '');
-  ta.style.position = 'fixed';
-  ta.style.top      = '0';
-  ta.style.left     = '-9999px';
-  ta.style.opacity  = '0';
-  document.body.appendChild(ta);
-  const prevSelection = document.getSelection().rangeCount
-    ? document.getSelection().getRangeAt(0) : null;
-  ta.select();
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch (_) {}
-  document.body.removeChild(ta);
-  if (prevSelection) {
-    document.getSelection().removeAllRanges();
-    document.getSelection().addRange(prevSelection);
-  }
-  window.toast?.(ok ? 'Copiado' : 'No se pudo copiar', ok ? 'success' : 'error', 1400);
-}
-
-// Sube una imagen o video (File del clipboard o del drag&drop) al backend y
-// devuelve su ruta absoluta en disco (data/subidas/...). El browser no
-// expone file.path, así que el backend la materializa para que la CLI del pane
-// pueda leerla. Dos transportes: imagen → base64-en-JSON a /upload-image (el
-// camino del paste, chico y en milisegundos); video → multipart a /upload-media
-// (streaming a disco: un video real revienta el tope de 15 MB del camino base64).
-async function _subirImagenTerminal(file, terminalId, filename) {
-  let resp;
-  if (/^video\//i.test(file.type || '')) {
-    const fd = new FormData();
-    fd.append('archivo', file, filename || file.name || 'video.mp4');
-    resp = await fetch(`/api/terminals/${terminalId}/upload-media`, { method: 'POST', body: fd });
-  } else {
-    const dataUrl = await new Promise((res, rej) => {
-      const r = new FileReader();
-      r.onload  = () => res(r.result);
-      r.onerror = rej;
-      r.readAsDataURL(file);
-    });
-    resp = await fetch(`/api/terminals/${terminalId}/upload-image`, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ image_base64: dataUrl.split(',')[1], filename }),
-    });
-  }
-  if (!resp.ok) {
-    // Mostrar el detail del backend ("Video demasiado grande (máx 200 MB)")
-    // en vez de un "HTTP 413" pelado — es lo que el usuario ve en el pane.
-    let msg = `HTTP ${resp.status}`;
-    try {
-      const detail = (await resp.json()).detail;
-      if (detail && typeof detail === 'string') msg = detail;
-    } catch (_) { /* body no-JSON (proxy caído, etc.): queda el status */ }
-    throw new Error(msg);
-  }
-  return (await resp.json()).path;
-}
-
 // Lo que el usuario escribe o pega, hacia el pane. Con el socket todavía cerrado
 // (la card ya se ve, el attach no terminó, o una reconexión en curso) espera en
 // attach-queue.js y sale en orden al abrir: antes se perdía.
@@ -2145,52 +1954,4 @@ function _mandarEntrada(terminalId, ws, data) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'input', data }));
   else if (!ES_OBSERVADOR) window.TerminalAttach?.entrada?.guardar(terminalId, data);
 }
-
-function _enviarTextoConBracketedPaste(texto, terminalId, term) {
-  if (!texto) return;
-  // Los marcadores solo si la app del pane los pidió (term._jvEnvolverPaste,
-  // ver crearTerminal): sin eso, una contraseña pegada en sudo/ssh llegaba
-  // como "^[[200~clave^[[201~". Saneo de marcadores embebidos y normalización
-  // de saltos: prepararPaste (terminal-paste.js).
-  const envolver = term && term._jvEnvolverPaste ? term._jvEnvolverPaste() : true;
-  const data = window.TerminalPaste?.prepararPaste
-    ? window.TerminalPaste.prepararPaste(texto, envolver)
-    : '\x1b[200~' + texto.replace(/\r?\n/g, '\r').replace(/\x1b\[20[01]~/g, '') + '\x1b[201~';
-  _mandarEntrada(terminalId, terminales.get(terminalId)?.ws, data);
-}
-
-async function _pasteDesdeClipboard(terminalId, term) {
-  try {
-    const texto = await navigator.clipboard.readText();
-    _enviarTextoConBracketedPaste(texto, terminalId, term);
-  } catch (_) {
-    // El browser puede negar readText() si la pestaña no tiene foco;
-    // silencioso, el usuario puede usar Ctrl+V tradicional como fallback.
-  }
-}
-
-// Click derecho: el menú de siempre (shared/ui.js). Al cerrarse devuelve el foco a
-// la terminal, y recién ahí corre la acción.
-function _menuContextual(punto, term, terminalId) {
-  window.ui?.menu?.(punto, [
-    { label: _termT('Copiar'), icon: 'copy', kbd: 'Ctrl C', disabled: !term.hasSelection(), onSelect: () => _copiarSeleccion(term) },
-    { label: _termT('Pegar'), icon: 'download', kbd: 'Ctrl V', onSelect: () => _pasteDesdeClipboard(terminalId, term) },
-    { label: _termT('Seleccionar todo'), icon: 'list-checks', onSelect: () => term.selectAll() },
-    '-',
-    { label: _termT('Limpiar pantalla'), icon: 'trash', onSelect: () => term.clear() },
-  ]);
-}
-
-/**
- * Pega un texto en el prompt de una terminal SIN enviarlo (lo usa «Mandar al
- * agente» del navegador). Mismo camino que Ctrl+V. false = no está conectada.
- */
-function pegarEnTerminal(terminalId, texto) {
-  const inst = terminales.get(Number(terminalId));
-  if (!inst || !inst.ws || inst.ws.readyState !== WebSocket.OPEN) return false;
-  _enviarTextoConBracketedPaste(texto, Number(terminalId), inst.term);
-  inst.term.scrollToBottom();
-  return true;
-}
-window.pegarEnTerminal = pegarEnTerminal;
-window.subirImagenTerminal = _subirImagenTerminal;
+window.mandarEntrada = _mandarEntrada;

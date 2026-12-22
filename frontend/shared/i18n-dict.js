@@ -443,7 +443,6 @@
     "Mantené": "Hold",
     "Memoria compartida": "Shared memory",
     "Agentes": "Agents",
-    "Disposición": "Layout",
     "Falta instalar": "Not installed",
 
     // Memoria — salud del linter + badges de estado
@@ -520,7 +519,6 @@
       "A link dissolves on its own after 30 minutes with nobody touching the shared area.",
     "borró": "deleted", "lo usa": "used by",
     "atrás": "ago", "ahora": "now",
- 
     // ── EN completo por defecto (2026-09-05): barrer home, shell, grid, radio/memory/backend ──
     "listo": "ready",
     "Instalando…": "Installing…",
@@ -1294,7 +1292,6 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Qué cambia (es el título del PR)": "What changes (it's the PR's title)",
   "Ej.: agrega el carrito con su contador": "E.g. add the cart with its counter",
   "A dónde va": "Where it goes",
-  "Solo guardar acá": "Just save here",
   "Ya está en el PR {n}": "Already in PR {n}",
   "Ya está en la rama {r}": "Already on the branch {r}",
   "Otros cambios": "Other changes",
@@ -1596,28 +1593,19 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Quién lo hace": "Who does it",
   "Empezar": "Start",
   // The card of a terminal
-  "Te necesita": "Needs you", "Sin cuota": "Out of quota", "Se trabó": "Got stuck", "Con error": "Has an error",
-  "Se cerró": "Closed", "El programa del agente se cerró": "The agent's program closed",
-  "Tiene un mensaje": "Has a message", "en reposo": "idle",
+  "Se trabó": "Got stuck",
   "Nombre de la terminal": "Terminal name", "Renombrar terminal": "Rename terminal",
-  "Ver en foco": "Focus on it", "Volver al mosaico": "Back to the mosaic",
   // Mosaic | Focus and the arrangements
-  "Cómo ver las terminales": "How to see the terminals", "Foco": "Focus",
-  "Mosaico: todas a la vista": "Mosaic: all of them in view", "Foco: una a la vez, en grande": "Focus: one at a time, full size",
-  "Disposición de las terminales": "Terminal arrangement", "Automática": "Automatic",
-  "Terminal anterior": "Previous terminal", "Terminal siguiente": "Next terminal",
-  "Ver todas las terminales (Mosaico)": "See every terminal (Mosaic)", "Ver una terminal en grande (Foco)": "See one terminal at full size (Focus)",
+  "Cómo ver las terminales": "How to see the terminals",
   // Services
   "Servicios": "Services", "Ejecutar": "Run", "Ejecutar el proyecto": "Run the project",
   "También podés ejecutar": "You can also run", "Otro comando…": "Another command…", "Comando, por ejemplo: npm run dev": "Command, for example: npm run dev",
   "Registro": "Log", "Ver registro": "View log", "Reiniciar": "Restart", "Todavía no escribió nada.": "It hasn't written anything yet.",
   "Ir a su terminal": "Go to its terminal", "Quitar de la lista": "Remove from the list", "Olvidar este comando": "Forget this command",
-  "Mostrar en el mosaico": "Show in the mosaic", "Copiar dirección": "Copy address",
+  "Copiar dirección": "Copy address",
   "Arrancando…": "Starting…", "Corriendo en :{p}": "Running on :{p}", "Se cayó": "Crashed", "Se cayó (código {n})": "Crashed (code {n})",
   "{n} corriendo en :{p}": "{n} running on :{p}", "{n} se cayó": "{n} crashed",
-  "1 en segundo plano": "1 in the background", "{n} en segundo plano": "{n} in the background",
   "¿Detener este servidor?": "Stop this server?", "Se termina el proceso que atiende en :{p} ({n}).": "The process serving on :{p} ({n}) will be ended.",
-  "¿Cerrar esta terminal?": "Close this terminal?", "Se cierra {n} y lo que esté corriendo adentro.": "{n} will close, with whatever is running in it.",
   // Browser
   "Pestañas": "Tabs", "Dirección o búsqueda": "Address or search", "Abrir en tu navegador": "Open in your browser",
   "Ajustar al panel": "Fit the panel", "Tablet": "Tablet", "Celular": "Phone",
@@ -2283,4 +2271,37 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   "Mientras esté abierta no lee mensajes.": "While it is open it doesn't read messages.",
   "La IA se cerró en esta terminal.": "The AI closed in this terminal.",
   "Abriendo": "Opening",
+});
+window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
+  // Terminals: the tile, its menu, its two views, closing and hiding
+  "Ver como": "View as",
+  "Ver la conversación": "See the conversation",
+  "Ver la terminal": "See the terminal",
+  "No se pudo abrir el chat de esta terminal": "This terminal's chat couldn't be opened",
+  "Ver solo esta": "See only this one",
+  "Ver todas": "See all of them",
+  "Acomodar": "Arrange",
+  "Una al lado de la otra": "Side by side",
+  "Una debajo de la otra": "One under the other",
+  "Una grande y las demás al lado": "One big, the others beside it",
+  "En dos filas": "In two rows",
+  "En tres filas": "In three rows",
+  "Sigue corriendo. Queda en la lista, atenuada.": "It keeps running. It stays in the list, dimmed.",
+  "{n} sigue corriendo. Está en la lista, atenuada.": "{n} keeps running. It's in the list, dimmed.",
+  "Cerraste {n}": "You closed {n}",
+  "Cerraste {n} terminales": "You closed {n} terminals",
+  "No se pudo cerrar: {m}": "Couldn't close it: {m}",
+  "El programa": "The program",
+  "{x} se cerró": "{x} closed",
+  "Volver a abrir": "Open again",
+  "Volver a abrir {x}": "Open {x} again",
+  "Se cortó la conexión": "The connection was lost",
+  "Lo que corre en esta terminal sigue": "What runs in this terminal goes on",
+  "Este proyecto está abierto en otra ventana": "This project is open in another window",
+  "Lo que corre en sus terminales sigue": "What runs in its terminals goes on",
+  // Terminals: find, copy and paste
+  "Más arriba": "Further up",
+  "Más abajo": "Further down",
+  "Este programa ocupa toda la pantalla: acá no queda historial donde buscar.": "This program takes the whole screen: there is no history here to search.",
+  "El navegador no dejó leer el portapapeles: pegá con Ctrl+V": "The browser didn't allow reading the clipboard: paste with Ctrl+V",
 });

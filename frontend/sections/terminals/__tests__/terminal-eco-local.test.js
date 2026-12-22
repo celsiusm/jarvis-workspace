@@ -184,6 +184,10 @@ for (const prompt of [
   'Enter PIN:',
   'Token:',
   'Código de verificación:',
+  'Clave:',
+  'Ingresá tu clave secreta:',
+  'API key:',
+  'Frase de contraseña:',
 ]) {
   assert.strictEqual(E.esPromptSecreto(prompt), true, 'debe ser secreto: ' + prompt);
   assert.strictEqual(E.esPromptSecreto(prompt + ' '), true, 'con espacio final: ' + prompt);
@@ -197,6 +201,7 @@ for (const prompt of [
   'In [3]:',
   '(venv) ana@pc:~/spin$',
   'Enter your name:',
+  'user@host:~/clave$',
 ]) {
   assert.strictEqual(E.esPromptSecreto(prompt), false, 'NO es secreto: ' + prompt);
 }

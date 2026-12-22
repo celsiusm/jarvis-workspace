@@ -61,8 +61,8 @@
   // round-trip real, inofensivo); falso negativo = la contraseña se ve un instante
   // → se prefiere el primero. Ancla al final (el cursor está justo tras el prompt).
   const RE_SECRETO = new RegExp(
-    '\\b(?:password|passwd|passphrase|passcode|contrase[ñn]a|secret|token|pin|otp|' +
-    'verification code|c[oó]digo)\\b[^\\n]{0,80}[:：?]\\s*$', 'i');
+    '\\b(?:password|passwd|passphrase|passcode|contrase[ñn]a|clave|frase|secret|token|key|credencial(?:es)?|credentials?|' +
+    'pin|otp|cvv|verification code|c[oó]digo)\\b[^\\n]{0,80}[:：?]\\s*$', 'i');
   function esPromptSecreto(textoAntesDelCursor) {
     return typeof textoAntesDelCursor === 'string' && RE_SECRETO.test(textoAntesDelCursor);
   }
