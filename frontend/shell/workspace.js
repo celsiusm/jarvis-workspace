@@ -74,49 +74,10 @@ function _primerArchivoDelArbol(nodes) {
   return null;
 }
 
-// Helpers para acceder al nuevo OrchestratorPanel (disponible tras DOMContentLoaded)
-const _panel  = () => window.jarvisPanel;
-const _panelTA = () => _panel()?.$textarea;
-
-// True si el usuario tiene el foco en otro campo editable o dentro de un
-// iframe: no hay que robárselo.
-function _focoOcupadoEnOtroLado() {
-  const a = document.activeElement;
-  if (!a || a === document.body) return false;
-  if (a === _panelTA()) return false;        // ya está en el composer de Jarvis
-  if (a.tagName === 'IFRAME') return true;   // interactuando con un preview
-  return window.FocoHover.esEditable(a);     // tipeando en otro campo
-}
-
-let sphereState   = 'idle';
 let eventsWs      = null;
 
 // (El estado de los paneles vive en window.JarvisDock. El editor de código es el
 // deslizante — window.JarvisSlideEditor.)
-
-const chatSesiones = {};
-// The Jarvis chat survives a reload: each project's thread lives in localStorage
-// (last 60 messages, text capped) and comes back on load — the history the
-// orchestrator gets as context comes back with it.
-const _CHAT_LS = (pid) => `jarvis.chat.${pid}`;
-function _sesionChat(pid) {
-  if (!chatSesiones[pid]) {
-    let s = [];
-    try {
-      const v = JSON.parse(localStorage.getItem(_CHAT_LS(pid)) || '[]');
-      // (older versions saved their greeting as the first message)
-      if (Array.isArray(v)) s = v.filter((m) => m && typeof m.rol === 'string' && typeof m.texto === 'string' && m.texto !== '¿Qué hacemos, señor?');
-    } catch (_) {}
-    chatSesiones[pid] = s;
-  }
-  return chatSesiones[pid];
-}
-function _guardarChat(pid) {
-  try {
-    const s = (chatSesiones[pid] || []).slice(-60).map((m) => ({ rol: m.rol, texto: String(m.texto || '').slice(0, 8000) }));
-    localStorage.setItem(_CHAT_LS(pid), JSON.stringify(s));
-  } catch (_) {}
-}
 
 // id de la terminal marcada `.activa` (la última clickeada), o null.
 function _idCardActiva() { return window.FocoHover.idDeCard(document.querySelector('.terminal-card.activa')); }
@@ -143,45 +104,19 @@ window.JarvisVozHost = {
     return '';
   },
   jarvis: {
-    caja:    () => _panelTA(),
+    caja:    () => window.JarvisChat.caja(),
     visible: () => window.JarvisDock?.activeTab?.() === 'jarvis',
     // Una consulta en curso manda sobre el estado del chat: la voz no la pisa.
-    estado:  (s) => { if (!_orchAbort) setEstado(s); },
+    estado:  (s) => { if (!window.JarvisChat.ocupado()) window.JarvisChat.estado(s); },
     abrir:   () => window.JarvisDock?.open?.('jarvis'),
-    enviar:  (texto) => enviarMensaje(texto),
-    mandar:  () => { if (!_orchAbort) _panel()?._send?.(); },
+    enviar:  (texto) => window.JarvisChat.enviar(texto),
+    mandar:  () => { if (!window.JarvisChat.ocupado()) window.JarvisChat.mandar(); },
   },
   agente: {
     caja:   () => (window.JarvisShell?.modo?.() === 'agente' ? document.getElementById('agv-ta') : null),
     nombre: () => document.getElementById('jw-crumb-ag-t')?.textContent.trim() || _sbT('El agente'),
   },
 };
-
-function setEstado(estado) {
-  sphereState = estado;
-  _panel()?.setSphereState(estado === 'recording' ? 'listening' : estado);
-}
-
-// ─── Chat — delega al OrchestratorPanel ──────────────────────────
-
-function agregarMensajeChat(rol, texto, extras) {
-  _sesionChat(projectId).push({ rol, texto });
-  _guardarChat(projectId);
-  _renderMensaje(rol, texto, extras);
-}
-
-const _chatT = (s) => (typeof s === 'string' && s && window.JarvisI18n?.t) ? window.JarvisI18n.t(s) : s;
-
-function _renderMensaje(rol, texto, extras) {
-  _panel()?.addMessage({
-    id:        crypto.randomUUID?.() ?? String(Date.now() + Math.random()),
-    role:      rol === 'jarvis' ? 'jarvis' : 'user',
-    // .orch-msg-body es zona i18n-skip: los textos de Jarvis (avisos propios y
-    // del backend) se traducen acá con t() (exacto/plantilla; lo demás queda igual).
-    content:   rol === 'jarvis' ? _chatT(texto) : texto,
-    ...(extras || {}),
-  });
-}
 
 // ─── WebSocket de eventos ─────────────────────────────────────────────────────
 
@@ -271,7 +206,7 @@ function conectarEventosWs() {
         const m = String(data.motivo || '').trim() || '—';
         const plantilla = data.event === 'TASK_DONE' ? '{n} terminó su tarea.'
           : data.event === 'TASK_BLOCKED' ? '{n} se trabó: {m}' : '{n} tuvo un error: {m}';
-        agregarMensajeChat('jarvis', _sbT(plantilla).replace('{n}', () => n).replace('{m}', () => m));
+        window.JarvisChat.agregar('jarvis', _sbT(plantilla).replace('{n}', () => n).replace('{m}', () => m));
         window.JarvisDock?.notify?.('jarvis', 1);
       }
       // Sonido de notificación: el agente avisa que terminó (o que necesita atención).
@@ -296,7 +231,7 @@ function conectarEventosWs() {
       cargarSidebar();
     } else if (data.type === 'orquestador_mensaje') {
       // Mensajes intermedios del orquestador — solo chat, sin TTS
-      agregarMensajeChat('jarvis', data.message);
+      window.JarvisChat.agregar('jarvis', data.message);
       window.JarvisDock?.notify?.('jarvis', 1);
     } else if (data.type === 'dev_server_detectado' || data.type === 'dev_server_caido' || data.type === 'servicios_cambio') {
       // Un server apareció, cayó o cambió de estado. Nunca abre nada solo: lo
@@ -459,18 +394,6 @@ if (typeof document !== 'undefined') {
   });
 }
 
-// Limpia el chat del panel y restaura el historial del proyecto activo.
-function _restaurarChat() {
-  const p = _panel();
-  if (!p) return;
-  const sesion = _sesionChat(projectId);
-  p.setMessages((sesion || []).map((m, i) => ({
-    id: `restore-${projectId}-${i}`,
-    role: m.rol === 'jarvis' ? 'jarvis' : 'user',
-    content: m.rol === 'jarvis' ? _chatT(m.texto) : m.texto,
-  })));
-}
-
 // ─── Inicialización ───────────────────────────────────────────────
 
 // First run: no project yet. The welcome explains and has one button («Nuevo
@@ -570,9 +493,6 @@ async function inicializar() {
     // Conectar canal de eventos en tiempo real
     conectarEventosWs();
 
-    // Registrar bridges para el OrchestratorPanel
-    window._orchOnSend       = (texto, imagenBase64, mediaType) => enviarMensaje(texto, imagenBase64, mediaType);
-
     // «Nueva terminal» (Ctrl+\ — configurable)
     window.QuickPicker?.init({ onPick: _quickCrearTerminal });
 
@@ -580,22 +500,9 @@ async function inicializar() {
     window.JarvisServicios?.init?.();
     window.JarvisServicios?.cargar?.(projectId);
 
-    // Bridge: OrchestratorPanel llama esto para buscar archivos del proyecto por @query
-    window._orchGetFiles = async (query) => {
-      try {
-        const res = await fetch(`/api/projects/${projectId}/files/tree`);
-        if (!res.ok) return [];
-        const F = window.JarvisAbrirRapido;
-        return F.filtrar(query, F.aplanar((await res.json()).children), 12);
-      } catch { return []; }
-    };
-
     if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
-    setEstado('idle');
-    _restaurarChat();
-    // No robar el foco si el usuario ya se puso a escribir en otro campo
-    // o está interactuando con un iframe.
-    if (!_focoOcupadoEnOtroLado()) _panelTA()?.focus();
+    window.JarvisChat.restaurar();
+    window.JarvisChat.enfocar();
 
     // Lo que no hace falta para empezar, con las terminales ya en pantalla y la
     // página quieta: la voz, el aviso de versión nueva, qué CLIs hay instalados (para que «Nueva terminal»
@@ -1416,10 +1323,6 @@ window.addEventListener('jarvis:lang', () => renderSidebar());
 //  terminal, el modal era redundante.)
 
 
-// A modal dialog (shared/ui.js dialogo/confirmar/pedirTexto, the account and
-// voice setup dialogs) is open: the workspace shortcuts stand down.
-function _hayDialogo() { return !!document.querySelector('.dialog-scrim'); }
-
 // Shortcuts globales: ⌘P panel · ⌘K palette · ⌘. code ⇄ agents · ⌘, settings ·
 // ⌘1-9 = jump al N-ésimo. CAPTURE so ⌘P wins over the native print dialog.
 document.addEventListener('keydown', (e) => {
@@ -1430,7 +1333,7 @@ document.addEventListener('keydown', (e) => {
   // A modal dialog is modal for the keyboard too: Ctrl+. used to stack a second
   // «Nueva terminal» dialog and Ctrl+, opened Settings under it (Esc then did nothing).
   if (window.JarvisControls.capturando()) return;
-  if (_hayDialogo()) { if (e.key === 'p' || e.key === 'P') e.preventDefault(); return; }   // no print dialog either
+  if (window.ui.hayDialogo()) { if (e.key === 'p' || e.key === 'P') e.preventDefault(); return; }   // no print dialog either
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
     // From anywhere: a text field has no use for ⌘. / ⌘, and the agent
     // chat focuses its composer on open — guarding fields left you stuck in agent mode.
@@ -1561,7 +1464,7 @@ async function cambiarProyecto(nuevoId) {
   window.TerminalAura?.reset?.();  // las auras son del proyecto que dejamos
 
   // 3. Restaurar historial de chat del nuevo proyecto
-  _restaurarChat();
+  window.JarvisChat.restaurar();
 
   // Reconectar canal de eventos al nuevo proyecto
   conectarEventosWs();
@@ -1571,7 +1474,7 @@ async function cambiarProyecto(nuevoId) {
     await cargarProyecto();
   } catch (err) {
     console.error('Error cargando proyecto:', err);
-    agregarMensajeChat('jarvis', _sbT('No pude cargar el proyecto ({m})').replace('{m}', _sbT(err.message)));
+    window.JarvisChat.agregar('jarvis', _sbT('No pude cargar el proyecto ({m})').replace('{m}', _sbT(err.message)));
   }
 
   // 5. Resaltar el nuevo activo en el sidebar
@@ -1622,6 +1525,8 @@ window.JarvisIrATerminal = async (pid, tid) => {
 };
 // Los proyectos en el orden de la franja (el panel Agentes agrupa con este orden).
 window.JarvisProyectos = () => _sbProyectos.slice();
+// The open project: {id, nombre, ruta, branch, …} | null.
+window.JarvisProyecto = () => _sbProyectos.find((p) => String(p.id) === String(projectId)) || null;
 
 // Manejo del botón "Atrás" del browser
 window.addEventListener('popstate', async e => {
@@ -1659,7 +1564,7 @@ window.addEventListener('popstate', async e => {
     window.WebPreview?.onProjectChanged?.(projectId);
     window.JarvisDock?.onProjectChanged(projectId);
     window.TerminalAura?.reset?.();                   // las auras eran del proyecto viejo
-    _restaurarChat();
+    window.JarvisChat.restaurar();
     // El canal /ws/events es POR proyecto: sin re-suscribir, tras Atrás/Adelante
     // seguían llegando los eventos del proyecto anterior (chat, sonidos, links).
     conectarEventosWs();
@@ -1667,238 +1572,12 @@ window.addEventListener('popstate', async e => {
       await cargarProyecto();
     } catch (err) {
       console.error('Error cargando proyecto:', err);
-      agregarMensajeChat('jarvis', _sbT('No pude cargar el proyecto ({m})').replace('{m}', _sbT(err.message)));
+      window.JarvisChat.agregar('jarvis', _sbT('No pude cargar el proyecto ({m})').replace('{m}', _sbT(err.message)));
     }
     actualizarSidebarActivo();
     actualizarSidebarBadge(terminales.size);
   }
 });
-
-// ─── Enviar mensaje al orquestador ───────────────────────────────
-// texto + opcional imagenBase64/mediaType vienen del OrchestratorPanel
-
-async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
-  if (!texto && !imagenBase64) return;
-  if (sphereState === 'recording' || sphereState === 'processing') return;
-
-  // Capturar el proyecto AL ENVIAR: la respuesta tarda y el usuario puede navegar a otro
-  // proyecto mientras tanto. Todo (request, historial, render) va a ESTE pid, no al actual.
-  const pid = projectId;
-
-  // Turnos PREVIOS del thread (capturados ANTES de pushear el mensaje actual):
-  // le dan memoria conversacional al orquestador. El server sanea y capea igual.
-  const historial = _sesionChat(pid).slice(-12).map(m => ({
-    role: m.rol === 'jarvis' ? 'assistant' : 'user',
-    content: String(m.texto || '').slice(0, 4000),
-  }));
-
-  const textoMostrar = texto + (imagenBase64 ? (texto ? ' ' : '') + _chatT('[imagen adjunta]') : '');
-  agregarMensajeChat('user', textoMostrar);
-  setEstado('processing');
-  const abort = new AbortController();
-  _orchAbort = abort;
-  _panel()?.setBusy?.(true);
-
-  try {
-    // The message goes as written: paths the person mentions are already in it
-    // and the orchestrator reads them itself (Read/Glob/Grep in the project).
-    // (The browser used to paste the first 3,000 chars of up to 5 mentioned
-    // files — up to 15 KB more per message, rarely the relevant part.)
-    const body = { project_id: parseInt(pid), message: texto || '' };
-    if (historial.length) body.historial = historial;
-    // Idioma de la interfaz: Jarvis responde (y avisa) en el mismo idioma.
-    body.lang = window.JarvisI18n?.lang?.() === 'es' ? 'es' : 'en';
-    if (imagenBase64) {
-      body.image_base64 = imagenBase64;
-      body.media_type   = mediaType || 'image/jpeg';
-    }
-
-    // Intentar STREAMING (la respuesta aparece en vivo, token a token). Si falla
-    // ANTES de empezar, fallback automático al /chat clásico → red de seguridad.
-    let data;
-    try {
-      data = await _chatStream(body, pid, abort.signal);   // crea/actualiza la burbuja en vivo; devuelve el 'done'
-    } catch (errStream) {
-      // Cancelado por el usuario, o el server ya contestó un error concreto
-      // (sin CLI, proyecto inexistente): reintentar por /chat repetiría la
-      // consulta — y, si ya había arrancado, las acciones.
-      if (errStream?.name === 'AbortError') {
-        if (pid === projectId) agregarMensajeChat('jarvis', _sbT('Cancelado.'));
-        return;
-      }
-      if (errStream?.sinFallback) throw errStream;
-      console.warn('[orch] streaming no disponible → fallback /chat:', errStream?.message || errStream);
-      data = await _chatNoStream(body);
-      if (pid === projectId) agregarMensajeChat('jarvis', data.response);
-      else { _sesionChat(pid).push({ rol: 'jarvis', texto: data.response }); _guardarChat(pid); }
-    }
-
-    // Acciones/terminales — SOLO si seguimos en el MISMO proyecto (si el usuario
-    // navegó, el trabajo ya quedó hecho server-side para `pid` y se verá al volver allí).
-    if (pid === projectId) {
-      if (data.closed_all) cerrarTodasLasTerminales();
-      if (data.created_terminals?.length) {
-        for (const t of data.created_terminals) agregarTarjetaTerminal(t);
-        actualizarVista();
-      }
-    }
-
-  } catch (err) {
-    if (pid === projectId) {
-      // no answer at all (server restarting, connection cut) or a bare HTTP code: say it plainly
-      const mudo = err instanceof TypeError || /^HTTP \d/.test(err.message);
-      agregarMensajeChat('jarvis', _sbT(mudo ? 'No se pudo hablar con Jarvis. Probá de nuevo en un momento.' : err.message), _remedioChat(err.codigo));
-    }
-  } finally {
-    if (_orchAbort === abort) _orchAbort = null;
-    _panel()?.setBusy?.(false);
-    setEstado('idle');
-    // Solo recuperar el foco si el usuario no está escribiendo en otro campo
-    // ni metido en un iframe (la respuesta tarda segundos; robarle el foco
-    // le corta el tipeo o le deselecciona el input de la app del preview).
-    if (!_focoOcupadoEnOtroLado()) _panelTA()?.focus();
-  }
-}
-
-// Consulta en curso (una por vez): el botón Detener del panel la aborta.
-let _orchAbort = null;
-window._orchOnStop = () => _orchAbort?.abort();
-
-// Texto de progreso para cada tool de lectura que usa el orquestador.
-const _ORCH_VERBO_TOOL = { Read: 'Leyendo', Grep: 'Buscando', Glob: 'Explorando' };
-function _textoProgreso(ev) {
-  const verbo = _sbT(_ORCH_VERBO_TOOL[ev.herramienta] || 'Consultando');
-  const det = String(ev.detalle || '').split('/').slice(-2).join('/');
-  return det ? `${verbo} ${det}…` : `${verbo}…`;
-}
-
-// POST /chat-stream + revela el 'message' token a token. Devuelve el evento 'done'
-// (response + actions + created_terminals + closed_all), igual que /chat. Solo
-// LANZA (→ fallback) si falla ANTES de recibir cualquier evento; si el server ya
-// empezó a contestar, finaliza con lo que haya (reintentar por /chat repetiría
-// las acciones). Mientras espera muestra qué contexto recibió Jarvis y qué lee.
-async function _chatStream(body, pid, signal) {
-  const res = await fetch('/api/orchestrator/chat-stream', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    signal,
-  });
-  if (!res.ok || !res.body) {
-    const err = new Error(`HTTP ${res.status}`);
-    if (res.status >= 400 && res.status < 500) {
-      // Error concreto del server (409 sin CLI, 404…): /chat daría lo mismo.
-      err.sinFallback = true;
-      try {
-        const j = await res.json();
-        const d = j?.detail;
-        err.message = (typeof d === 'string' ? d : d?.message) || err.message;
-        if (d && typeof d === 'object' && d.error) err.codigo = d.error;   // p.ej. no_cli → «Instalar»
-      } catch {}
-    }
-    throw err;
-  }
-
-  const msgId = crypto.randomUUID?.() ?? String(Date.now() + Math.random());
-  let burbuja = false, acumulado = '', done = null, recibido = false;
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
-
-  // Render solo si seguimos en el proyecto que envió (si navegó, el panel es de otro
-  // proyecto → no pintar ahí; el texto se preserva en chatSesiones[pid] al cerrar).
-  const mostrar = (t) => {
-    if (pid !== projectId) return;
-    if (!burbuja) { _renderMensaje('jarvis', t, { id: msgId }); burbuja = true; }
-    else _panel()?.updateMessage(msgId, t);
-  };
-  const estado = (t) => { if (pid === projectId && !burbuja) _panel()?.setTypingStatus?.(t); };
-
-  for (;;) {
-    let chunk;
-    try { chunk = await reader.read(); }
-    catch (e) {
-      if (e?.name === 'AbortError') throw e;
-      if (!recibido) throw e;    // error antes de cualquier evento → fallback
-      break;
-    }
-    if (chunk.done) break;
-    buf += dec.decode(chunk.value, { stream: true });
-    let i;
-    while ((i = buf.indexOf('\n\n')) >= 0) {
-      const linea = buf.slice(0, i).trim();
-      buf = buf.slice(i + 2);
-      if (!linea.startsWith('data:')) continue;
-      let ev;
-      try { ev = JSON.parse(linea.slice(5).trim()); } catch { continue; }
-      recibido = true;
-      if (ev.type === 'token') {
-        acumulado += ev.chunk;
-        mostrar(acumulado);
-      } else if (ev.type === 'reinicio') {
-        acumulado = '';          // mensaje nuevo del asistente: no duplicar el texto
-      } else if (ev.type === 'contexto') {
-        if (ev.bloques?.length) estado(`${_sbT('Mirando')}: ${ev.bloques.map(_sbT).join(' · ')}`);
-      } else if (ev.type === 'progreso') {
-        estado(_textoProgreso(ev));
-      } else if (ev.type === 'done') {
-        done = ev;
-      } else if (ev.type === 'error') {
-        // what had arrived stays; below it, what went wrong and how to fix it
-        done = { response: [acumulado, _chatT(ev.detail || 'Jarvis no pudo contestar.')].filter(Boolean).join('\n\n'), actions: [],
-                 created_terminals: [], closed_all: false, extras: _remedioChat(ev.codigo) };
-      }
-    }
-  }
-
-  if (!done) {
-    if (!recibido) throw new Error('stream vacío');   // → fallback
-    done = { response: [acumulado, _sbT('La respuesta se cortó.')].filter(Boolean).join('\n\n'), actions: [],
-             created_terminals: [], closed_all: false, extras: _remedioChat() };
-  }
-  mostrar(done.response || acumulado);   // texto final autoritativo
-  if (done.extras && pid === projectId) _panel()?.updateMessage(msgId, done.response, done.extras);
-  _sesionChat(pid).push({ rol: 'jarvis', texto: done.response || acumulado });
-  _guardarChat(pid);
-  return done;
-}
-
-async function _chatNoStream(body) {
-  const res = await fetch('/api/orchestrator/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    // El server dice POR QUÉ ({error: codigo, message}): sin sesión, sin cuota…
-    const err = new Error(`HTTP ${res.status}`);
-    try {
-      const d = (await res.json())?.detail;
-      if (typeof d === 'string') err.message = d;
-      else if (d?.message) { err.message = d.message; err.codigo = d.error || null; }
-    } catch {}
-    throw err;
-  }
-  return await res.json();
-}
-
-// A failed answer carries the button that fixes it (orchestrator-pure.js remedio).
-function _remedioChat(codigo) {
-  const r = window.JarvisChatPure?.remedio?.(codigo);
-  if (!r) return { error: true };
-  return { error: true, accion: { texto: r.texto, alHacer: async () => {
-    if (r.hacer === 'cuentas') window.JarvisSettings?.open?.('cuentas');
-    else if (r.hacer === 'instalar') {
-      const CI = window.JarvisCliInstalar;
-      if (!CI?.cliPorId?.('claude')) await CI?.refrescar?.();   // /api/clis not loaded yet
-      CI?.instalar?.('claude');
-    } else {
-      // ask again in place: the failed question and its error give way to the retry
-      const s = _sesionChat(projectId);
-      const i = s.findLastIndex((m) => m.rol === 'user');
-      if (i < 0) return;
-      const [ultimo] = s.splice(i);
-      _restaurarChat();
-      enviarMensaje(ultimo.texto);
-    }
-  } } };
-}
 
 // (Las terminales: su card en sections/terminals/terminal-tarjeta.js, Mosaico y
 //  Foco en terminal-vista.js, la grilla en terminal-layout.js.)
@@ -2029,7 +1708,7 @@ window.JarvisNuevoAgente = _abrirQuickPicker;
 // Ctrl+\ (configurable, shell/controles.js), en capture phase.
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-  if (window.JarvisControls.capturando() || _hayDialogo()) return;   // capturing the chord / a modal dialog owns the keys
+  if (window.JarvisControls.capturando() || window.ui.hayDialogo()) return;   // capturing the chord / a modal dialog owns the keys
   if (!window.JarvisControls.esAtajo('quick-terminal', e)) return;
   // Not while writing in a field; xterm's hidden textarea doesn't count.
   const foco = document.activeElement;
@@ -2121,7 +1800,7 @@ window.addEventListener('DOMContentLoaded', () => {
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
   if (!(e.key === 'b' || e.key === 'B' || e.code === 'KeyB')) return;
-  if (_hayDialogo()) return;
+  if (window.ui.hayDialogo()) return;
   // TEXTAREA incluye el xterm-helper-textarea: con foco en una terminal el
   // atajo NO togglea (el usuario puede estar en nano/htop usando Ctrl+B).
   const tag = document.activeElement?.tagName;
@@ -2172,16 +1851,6 @@ function _onDockTabShown(tab) {
     }
   }
 }
-
-// ═══════════════════════════════════════════════════════════════════
-//  ORQUESTADOR — Nueva conversación
-// ═══════════════════════════════════════════════════════════════════
-window._orchOnNueva = () => {
-  window.jarvisPanel?.clearMessages?.();
-  chatSesiones[projectId] = [];
-  _guardarChat(projectId);
-  _panelTA()?.focus();
-};
 
 // Bridge para xterm.js (terminal.js lo enchufa en attachCustomKeyEventHandler):
 // true = la tecla es de Jarvis, no va al PTY.

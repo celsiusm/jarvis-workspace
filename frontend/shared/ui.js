@@ -210,6 +210,10 @@
     return el;
   }
 
+  /** A modal dialog is on screen and owns the keyboard: global shortcuts stand down.
+   *  A dialog that stays in the page while closed (`hidden`) doesn't count. */
+  function hayDialogo() { return !!document.querySelector('.dialog-scrim:not([hidden])'); }
+
   /* ── Dialog (Promise) ─────────────────────────────────────────── */
   /**
    * const v = await dialogo({
@@ -318,7 +322,7 @@
       function onKey(e) {
         if (!scrim.isConnected) return;
         // Stacked dialogs: only the topmost one handles keys (Esc closes just that one).
-        const scrims = document.querySelectorAll('.dialog-scrim');
+        const scrims = document.querySelectorAll('.dialog-scrim:not([hidden])');
         if (scrims[scrims.length - 1] !== scrim) return;
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (cerrable) terminar(null); return; }
         if (e.key === 'Enter' && primaria && !e.shiftKey && !e.isComposing
@@ -699,5 +703,5 @@
   window.apiFetch = apiFetch;
   window.cliLogo = cliLogo;
   // The primitives namespace (shared/DESIGN.md): ui.menu / ui.popover / ui.dialogo…
-  window.ui = Object.assign(window.ui || {}, { icon, toast, confirmar, pedirTexto, dialogo, menu, popover, cliLogo });
+  window.ui = Object.assign(window.ui || {}, { icon, toast, confirmar, pedirTexto, dialogo, hayDialogo, menu, popover, cliLogo });
 })();
