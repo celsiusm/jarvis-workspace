@@ -13,5 +13,5 @@ labels: bug
 **Environment**
 - OS:
 - Install: (native / WSL / Docker)
-- Jarvis version:
-- Agent CLI in the terminal (if relevant):
+- Jarvis version (at the foot of Settings):
+- What runs in the terminal, if it matters (Claude Code, Codex, a shell…):

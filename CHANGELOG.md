@@ -1,7 +1,7 @@
 # Changelog
 
-The update notice's news are **auto-detected from git** (new commits, grouped by area). This file
-is only a fallback for the case git goes away. Format: `## X.Y.Z` + bullets `- …`, newest first.
+What the app shows as news comes **from git**: the subjects of the `feat:`, `perf:` and `fix:` commits.
+This file is only the fallback for a copy without git. Format: `## X.Y.Z` + bullets `- …`, newest first.
 
 ## 1.7.2
 - Install: one command per OS (`install.sh` on Linux/macOS, `install.ps1` on Windows). Full app; Windows leaves Jarvis.bat on the Desktop.

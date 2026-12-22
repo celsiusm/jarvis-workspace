@@ -30,17 +30,15 @@
 - One tmux session per terminal, `jarvis_{id}`, that survives server restarts. In a new one the CLI is typed in a login shell; what the Jarvis chat launches or a restart resumes (and Qwen) is the pane's program: `set -m; <cli>; exec bash -l` (without job control an idle CLI looks crashed).
 - A new pane inherits the tmux SERVER's environment, not ours: what it must have goes as `-e` (`entorno_sesion`), what it must not have (API keys, `CI`, `NO_COLOR`, Claude Code's session marks) is stripped with `env -u`.
 - `control_mode.py` is the typing hot path: every command written gives exactly one `%begin/%end` block, so each has its entry in `_esperas`; all writes go through `_escribir` (a paste interleaved with keys loses chunks); targets are exact (`=jarvis_N:`), because a bare name matches `jarvis_N0`.
-- Seeding an attach: turn the capture block into text with `captura_de_bloque` and drop from the queue only what came before its `%end`. A plain join shifts the screen one line.
-- xterm.js never answers terminal queries: tmux already did, and the second answer arrives as typed text.
-- A resize repaints the pane and is not work: `registrar_resize` opens a grace window.
-- Pollers read panes through `pane_capture` (cached, one tmux process for many). Never fork per terminal.
+- Seeding an attach: `captura_de_bloque` turns the capture into text, and only what came before its `%end` leaves the queue. A plain join shifts the screen one line.
+- A resize repaints the pane and is not work (`registrar_resize`). Pollers read panes through `pane_capture`, one tmux process for many: never fork per terminal.
 - Closing goes through `cierre.cerrar()`: the session lives 15 s more, so «Deshacer» loses nothing. 12 terminals per project; hidden ones and services (`segundo_plano`) have their own 12.
 - «Finished» comes late on purpose (~8 s of quiet, unless the CLI's `Stop` hook or `jv done` says it): a false one is worse.
 
 ## Typing into someone's terminal
 - **`conversacion/envio.py` is the only door**: `enviar` (Chat, comments), `send_to_agent` (tasks; `registrar=False` when it isn't the terminal's task), `responder` (a question on screen), `interrumpir`. It looks at the screen, pastes, looks again, sends ONE Enter and waits for the receipt: a second Enter «just in case» answers whatever question opened meanwhile.
 - With the CLI off its prompt box it refuses, with a reason the person can read. An answer carries the `firma` of the question it is for; if another one is there now, 409. Folder trust is accepted by choosing «Yes, I trust» by its text.
-- A task launched by Jarvis waits up to 10 minutes for the person to clear a blocking screen, and says so if it couldn't be delivered.
+- A task launched by Jarvis waits up to 10 minutes for a blocking screen to clear, and says so if it couldn't be delivered.
 
 ## Reading a conversation
 - `lectores.py` turns a transcript into neutral items (shapes: [`sections/composer/AGENTS.md`](../frontend/sections/composer/AGENTS.md)); Claude Code and Codex only. The formats are undocumented: a row nobody knows is skipped, never an error.
@@ -56,11 +54,9 @@
 
 ## Accounts
 - Several logins per CLI, 0600 in `data/cli-accounts/<id>/`; never in the DB, git or a response. Codex accounts use separate homes, or OpenAI revokes them.
-- When an account hits its limit Jarvis switches to the next healthy one (10 min cooldown per terminal). A running CLI reads the new credential on its next message; nothing restarts.
-- Usage reads never refresh a token.
+- At the limit Jarvis switches to the next healthy account: a running CLI reads the new credential on its next message; nothing restarts. Usage reads never refresh a token.
 
-## Persistent Agents
-On screen: [`sections/agentes/AGENTS.md`](../frontend/sections/agentes/AGENTS.md). The engine:
+## Persistent Agents (on screen: [`sections/agentes/AGENTS.md`](../frontend/sections/agentes/AGENTS.md))
 - One turn at a time per agent from a FIFO queue. Automations are ENQUEUED (`rol='rutina'`); the person's messages go first; missed runs are skipped, not replayed. Caps: every 5 min at most, 12 automatic runs per hour and 100 per day.
 - Only the person's turns resume the chat session. Everything else runs in a fresh one, and the person's next message carries a short summary of it (`prefacio_puente`).
 - Text from mail, web pages and webhooks is wrapped as DATA, and in those turns acting tools ask for approval.
@@ -68,8 +64,7 @@ On screen: [`sections/agentes/AGENTS.md`](../frontend/sections/agentes/AGENTS.md
 - **What an agent can touch** (`toca`: `computadora` · `proyectos` · `maquina`) is enforced by the system (bubblewrap through Claude Code's sandbox, plus a proxy that never lets it reach this machine's loopback), not by the prompt. When it can't be enforced (`agentes_aislado.disponible()` is False, or OpenCode) every command asks, and «Siempre» is never offered.
 - Whatever starts one of its processes must die with it: `limpiar_restos()` at boot, `turno.json` for the turn's CLI.
 - While the person holds the computer, acting tools WAIT (`Control.esperar`); they never fail. New acting tools go through `con_recibo` and belong to a switch that `catalogo()` filters AND `llamar()` checks again.
-- Mail is read-only: `readonly=True`, `BODY.PEEK`, never `STORE`. Page watches reach public IPs only.
-- OpenCode needs `--dir` (it ignores the cwd). A provider key is an environment variable of that turn only.
+- Mail is read-only (`BODY.PEEK`, never `STORE`); page watches reach public IPs only. OpenCode needs `--dir` (it ignores the cwd). A provider key is an environment variable of that turn only.
 
 ## Updating
 - Restarting imports `plotspace.main` in a subprocess first: if it fails the old server stays. Only the person applies updates. `VERSION` is written by the owner's server (`AUTO_PUSH=on`), never by hand.
