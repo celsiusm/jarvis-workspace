@@ -72,6 +72,7 @@ assert.strictEqual(P.resumen([{ tipo: 'pensamiento' }]), 'Pensó');
 assert.strictEqual(P.resumen([paso('1', 'mcp', null, { herramienta: 'mcp__github__list_prs' })]), 'Usó github · list_prs');
 assert.strictEqual(P.ahora([paso('1', 'leer', '/a/x.js'), paso('2', 'comando', null, { detalle: 'npm test', estado: 'corriendo' })]), 'Corriendo npm test');
 assert.strictEqual(P.ahora([paso('1', 'leer', '/a/x.js')]), 'Pensando');
+assert.strictEqual(P.resumen([paso('1', 'otro', null, { herramienta: 'Skill', detalle: 'revisar' })]), 'Usó revisar');
 assert.deepStrictEqual(P.paso(paso('1', 'comando', null, { detalle: 'npm test', estado: 'error' })), { verbo: 'Corrió', que: 'npm test', fin: 'falló' });
 assert.deepStrictEqual(P.paso(paso('1', 'editar', '/a/x.js', { estado: 'denegado' })), { verbo: 'Quiso editar', que: 'x.js', fin: 'no lo dejaste' });
 assert.strictEqual(P.resumen([paso('1', 'editar', '/a/x.js', { estado: 'error' }), paso('2', 'editar', '/a/y.js'), paso('3', 'comando', null, { estado: 'denegado' })]),

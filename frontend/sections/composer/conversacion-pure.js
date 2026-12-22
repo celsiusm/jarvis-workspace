@@ -28,7 +28,7 @@
     };
     const sumar = (t, it) => { t.items.push(it); m.de.set(it.id, t); m.sucios.add(t.id); };
     m.poner = (it) => {
-      if (!it || !it.id) return;
+      if (!it || !it.id || it.herramienta === 'EnterPlanMode') return;      // the chip already says it only plans
       if (it.tipo === 'persona' && it.entrega === 'en_cola') {
         const i = m.cola.findIndex((x) => x.id === it.id);
         if (i >= 0) m.cola[i] = it; else m.cola.push(it);
@@ -138,7 +138,7 @@
     return c === 'editar' && ['denegado', 'error', 'interrumpido'].includes(x.estado) ? 'noEditar' : c;
   };
   const llano = (s) => String(s || '').replace(/^mcp__/, '').replace(/__/g, ' · ');
-  const _de = (x) => (x.archivo ? nombre(x.archivo) : (clase(x) === 'otro' ? llano(x.herramienta) : (x.que || x.detalle || x.herramienta || '')));
+  const _de = (x) => (x.archivo ? nombre(x.archivo) : (clase(x) === 'otro' ? (x.herramienta === 'Skill' && x.detalle) || llano(x.herramienta) : (x.que || x.detalle || x.herramienta || '')));
 
   /** «Leyó 4 archivos, editó app.js, corrió 2 comandos». `t` translates each piece. */
   function resumen(items, t = (s) => s) {
