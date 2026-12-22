@@ -75,7 +75,15 @@
       alAceptar: r.paste ? codigo : () => { abrir(); return undefined; },
     });
     // «Abrir la página» is not an answer: it must not close the dialog.
-    nodo.closest('.dialog').querySelector('[data-act="abrir"]')?.addEventListener('click', (e) => { e.stopImmediatePropagation(); abrir(); inp.focus(); }, true);
+    const bAbrir = nodo.closest('.dialog').querySelector('[data-act="abrir"]');
+    bAbrir?.addEventListener('click', (e) => { e.stopImmediatePropagation(); abrir(); inp.focus(); }, true);
+    // The filled button is the next step: the page first, «Conectar» once there is a code.
+    if (bAbrir) {
+      const bConectar = bAbrir.parentElement.querySelector('.btn--primary');
+      const paso = () => { const hay = !!inp.value.trim(); bAbrir.classList.toggle('btn--primary', !hay); bConectar.classList.toggle('btn--primary', hay); };
+      inp.addEventListener('input', paso);
+      paso();
+    }
     const hecho = await p;
     clearTimeout(seguro);
     const vino = _alta?.hecho || hecho;
