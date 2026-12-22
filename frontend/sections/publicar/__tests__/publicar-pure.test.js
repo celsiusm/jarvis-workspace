@@ -13,7 +13,7 @@ assert.strictEqual(P.ramaLibre('x', ['x', 'x-2']), 'x-3');
 const estado = (o) => ({ git: true, n: 0, subir: 0, traer: 0, rama: 'main', base: 'main', en_base: true, prs: [],
   remoto: { repo: 'acme/tienda' }, mezclado: null, ...o });
 
-// The bar: one filled button at most, and only when there is something to do.
+// The bar: one button to go on at most, and only when there is something to do.
 const ir = (o) => P.barra(estado(o)).ir;
 assert.deepStrictEqual(P.barra(null), { traer: 0, mezclado: false, prs: [], resumen: '', ir: null, ocupado: false });
 assert.strictEqual(ir({}), null, 'nothing to save: no button');
@@ -71,6 +71,12 @@ assert.strictEqual(P.destinoInicial({ estado: estado(), elegidos: 1 }, null), 's
 assert.strictEqual(P.destinoInicial({ estado: estado(), elegidos: 1 }, 'subir', true), 'pr');
 assert.strictEqual(P.destinoInicial({ estado: estado({ remoto: null }), elegidos: 1 }, 'pr'), 'commit');
 assert.strictEqual(P.destinoInicial({ estado: estado({ subir: 1 }), elegidos: 0 }, 'commit'), 'subir');
+
+// The branch beside the project's name: only when it says something.
+assert.strictEqual(P.ramaQueDice(null), '');
+assert.strictEqual(P.ramaQueDice(estado({ remoto: null, rama: 'main', en_base: true })), '', 'without GitHub, «main» means nothing');
+assert.strictEqual(P.ramaQueDice(estado({ remoto: null, rama: 'carrito', en_base: false })), 'carrito');
+assert.strictEqual(P.ramaQueDice(estado({ rama: 'main', en_base: true })), 'main');
 
 // The sentence says what will happen, with the names in it.
 const di = (c) => P.frases({ estado: estado(c.e), elegidos: 1, ...c }).map((f) => f.t.replace(/\{(\w+)\}/g, (_, k) => f.v[k])).join(' ');

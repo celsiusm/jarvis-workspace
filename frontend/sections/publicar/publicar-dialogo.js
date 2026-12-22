@@ -112,7 +112,7 @@
       }
       J.poner(r.estado, d.pid);
       d.cerrar();
-      global.toast(r.archivos === 1 ? T('Quedó guardado 1 archivo') : T('Quedaron guardados {n} archivos', { n: r.archivos }), 'success', 9000,
+      global.toast(T('Guardado'), 'success', 9000,
         { accion: { texto: T('Subir a GitHub'), alHacer: () => _en(d.pid, () => abrir({ destino: 'subir' })) } });
     } }]);
   }

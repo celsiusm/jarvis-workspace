@@ -33,7 +33,7 @@
   }
 
   /** What the title bar shows right now, and nothing else: {traer, prs, resumen, ir}.
-   *  `ir` is the one filled button: 'guardar' (this project isn't on GitHub), 'publicar'
+   *  `ir` is the one button to go on: 'guardar' (this project isn't on GitHub), 'publicar'
    *  (it is), 'subir' (all saved, some of it not on GitHub yet), or null. */
   function barra(e) {
     const nada = { traer: 0, mezclado: false, prs: [], resumen: '', ir: null, ocupado: false };
@@ -92,6 +92,9 @@
     const p = (prs || []).find((x) => x.propia && (x.archivos || []).some((a) => sel.has(a)));
     return p ? p.rama : '';
   }
+
+  /** The branch, for the title bar: '' on the main one of a project that isn't on GitHub. */
+  const ramaQueDice = (e) => (e && (e.remoto || !e.en_base) && e.rama) || '';
 
   /** Which destinations can be chosen: {commit, subir, pr} → '' or why not. */
   function destinos(c) {
@@ -184,7 +187,7 @@
     return pendiente ? 20000 : 0;
   }
 
-  const pure = { slugRama, ramaLibre, barra, mensajeDeArchivos, sigueElMensaje, seleccionInicial, deUnClic, excluidos, prQueCorresponde, destinos, destinoInicial,
+  const pure = { ramaQueDice, slugRama, ramaLibre, barra, mensajeDeArchivos, sigueElMensaje, seleccionInicial, deUnClic, excluidos, prQueCorresponde, destinos, destinoInicial,
     frases, verbo, duracion, esperaChecks };
   global.JarvisPublicarPure = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;

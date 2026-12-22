@@ -3,13 +3,13 @@
 // This file owns the state of the project towards GitHub (the ONE poll the title bar
 // and the «Cambios» tab share: GET /publicar/estado, 10 s while visible, local and
 // cheap), paints #jw-publicar and runs the actions that need no dialog. The bar has one
-// filled button, and only when there is something to save or push. The dialogs live in
+// button to go on, and only when there is something to save or push. The dialogs live in
 // publicar-dialogo.js, the pull request panel in publicar-pr.js.
 //
 // GitHub itself is asked only when a project opens, every 10 min while visible,
 // every 20 s while the checks of a visible PR are running, and on demand.
 //
-//   window.JarvisPublicar = { estado(), refrescar({github}), abrir(opts), traer(btn),
+//   window.JarvisPublicar = { estado(), rama() (for the title bar), refrescar({github}), abrir(opts), traer(btn),
 //     opciones() (menu items about GitHub), conectar(), alCambiar(cb) }.
 (function (global) {
   'use strict';
@@ -110,7 +110,7 @@
     };
     _btn.traer = mk('pb-traer', 'btn btn--sm', `${ico('download', 14)}<span class="pb-lbl"></span>`, () => traer(_btn.traer));
     _btn.pr = mk('pb-pr', 'btn btn--sm btn--ghost', '<span class="pb-luz"></span><span></span>', () => { global.JarvisPublicarPr?.popover?.(_btn.pr); });
-    _btn.ir = mk('pb-ir', 'btn btn--sm btn--primary', '', () => abrir());
+    _btn.ir = mk('pb-ir', 'btn btn--sm', '', () => abrir());
   }
   // Only when it changes: tip.js re-shows a tooltip whose text is written again.
   const _tip = (b, tip) => { if (b.dataset.tip !== tip && b.getAttribute('aria-expanded') !== 'true') { b.setAttribute('data-tip', tip); b.setAttribute('aria-label', tip); } };
@@ -256,6 +256,7 @@
   global.JarvisPublicar = {
     init, estado: () => _estado, pid: () => _pid, refrescar, abrir, traer, conectar, verPr, opciones,
     onProjectChanged: _proyecto,
+    rama: () => P.ramaQueDice(_estado),
     alCambiar(cb) { _oyentes.add(cb); return () => _oyentes.delete(cb); },
     poner: (e, pid = _pid) => _poner(e, pid), pintar: () => _pintar(),
     _u: { api, esc, T, Th, ico, luz, textoResumen, decir, esQa },

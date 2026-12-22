@@ -1,6 +1,6 @@
 // JARVIS — window.JarvisBarra: the left end of the title bar, where you are. One button with
 // the open project (or the open agent) whose menu switches to another one and has what can
-// be done with it; next to it, the branch.
+// be done with it; next to it, the branch when it says something.
 (function (global) {
   'use strict';
   const t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
@@ -22,7 +22,8 @@
     $('jw-donde-n').textContent = nombre;
     b.dataset.tip = ag ? '' : p?.ruta || '';
     const sub = $('jw-rama');
-    sub.textContent = ag ? _detalle : p?.branch || '';
+    const G = global.JarvisPublicar;
+    sub.textContent = ag ? _detalle : p && String(G?.pid?.()) === String(p.id) ? G.rama() : '';
     sub.classList.toggle('jw-rama--texto', !!ag);
     if (nombre) document.title = `${nombre} — Jarvis`;
   }
@@ -52,6 +53,7 @@
     });
     $('jw-buscar')?.addEventListener('click', () => global.JarvisPaleta?.abrir?.());
     for (const k of document.querySelectorAll('.jw-bar .kbd, .jw-strip .kbd')) k.textContent = global.ui.kbd(k.textContent);      // ⌘ on a Mac
+    global.JarvisPublicar?.alCambiar?.(pintar);
     pintar();
   });
   for (const ev of ['jw-proyectos', 'jw-modo', 'jarvis:lang']) global.addEventListener(ev, pintar);

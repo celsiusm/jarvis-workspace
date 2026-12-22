@@ -1,5 +1,6 @@
 /* «Guardar» / «Publicar» in the title bar (#jw-publicar): at most «Traer», the open pull
-   request and one filled button. The dialog and the pull request panel: publicar-dialogo.css. */
+   request and one button, with no fill: that one belongs to the send button of the Chat.
+   The dialog and the pull request panel: publicar-dialogo.css. */
 
 .pb-luz { display: inline-flex; width: 12px; height: 12px; align-items: center; justify-content: center; flex: none; }
 #pb-ir { margin-left: var(--sp-1); }
