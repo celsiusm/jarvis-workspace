@@ -118,3 +118,37 @@ assert.ok(esCss('/x.css?v=1') && esCss('/x.css') && !esCss('/x.js?v=.css'));
   }
   console.log('cargar.test.js OK');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// ── 6) One file that doesn't arrive: nothing of its group runs, and trying again works ─
+// A script that ran without the ones before it would take the place of its stand-in, broken
+// until the page is reloaded.
+(async () => {
+  const puestos = [];
+  const listo = () => new Promise((r) => setTimeout(r, 0));
+  global.document = {
+    readyState: 'complete', querySelector: () => null,
+    getElementById: () => ({ textContent: JSON.stringify({ base: ['/a.js'], caja: ['@base', '/c.css', '/b.js'] }) }),
+    createElement: (tag) => ({ tag, remove() {} }),
+    head: { appendChild: (el) => puestos.push(el) },
+  };
+  delete require.cache[require.resolve('../cargar.js')];
+  require('../cargar.js');
+  const corren = () => puestos.map((el) => el.src || el.href);
+  let falla = '/a.js';                         // the one that is cut
+  global.fetch = async (u) => { if (u === falla) throw new TypeError('Failed to fetch'); return { ok: true, arrayBuffer: async () => {} }; };
+  const responder = async () => { for (let k = 0; k < 4; k++) { await listo(); for (const el of puestos) if (!el.dicho) { el.dicho = true; el.onload(); } } };
+
+  const uno = global.JarvisCargar('caja').then(() => 'ok', () => 'mal');
+  await responder();
+  assert.strictEqual(await uno, 'mal');
+  assert.deepStrictEqual(corren(), [], 'the ones that did arrive wait: none runs alone');
+
+  falla = null;
+  const dos = global.JarvisCargar('caja').then(() => 'ok', () => 'mal');
+  await responder();
+  assert.strictEqual(await dos, 'ok');
+  assert.deepStrictEqual(corren(), ['/a.js', '/c.css', '/b.js'], 'all of them, once, in order');
+  assert.ok(global.JarvisCargar.listo('caja'));
+  delete global.document;
+  console.log('cargar.test.js: a cut file OK');
+})().catch((e) => { console.error(e); process.exit(1); });

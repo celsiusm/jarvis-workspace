@@ -100,13 +100,22 @@
   const _pagina = document.readyState !== 'loading' ? Promise.resolve()
     : new Promise((ok) => document.addEventListener('DOMContentLoaded', ok, { once: true }));
 
+  /** Downloads it without running it: it stays in the browser's cache for its tag. (Not a
+   *  <link rel=preload>: Chrome keeps one that failed and never asks for it again.) */
+  async function _bajar(url) {
+    if (_urls.has(url)) return;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${url}`);
+    await r.arrayBuffer();
+  }
+
   function _traer(url) {
     if (_urls.has(url)) return _urls.get(url);
     const p = new Promise((ok, mal) => {
       const css = esCss(url);
       const el = document.createElement(css ? 'link' : 'script');
       if (css) { el.rel = 'stylesheet'; el.href = url; }
-      else { el.src = url; el.async = false; }   // downloads in parallel, runs in order
+      else { el.src = url; el.async = false; }   // runs in order
       el.onload = () => ok();
       el.onerror = () => { el.remove(); _urls.delete(url); mal(new Error(`No se pudo cargar ${url}`)); };
       document.head.appendChild(el);
@@ -121,7 +130,9 @@
     const visto = new Set();   // ends with «@group» for this group and what it depends on
     try { urls = planear(registro(), nombre, visto); }
     catch (e) { return Promise.reject(e); }
-    const p = _pagina.then(() => Promise.all(urls.map(_traer))).then(() => {
+    // Nothing runs until all of it is here: a script without the ones before it would take the
+    // place of its stand-in, broken until the page is reloaded.
+    const p = _pagina.then(() => Promise.all(urls.map(_bajar))).then(() => Promise.all(urls.map(_traer))).then(() => {
       for (const { grupo, puente } of _puentes) if (visto.has('@' + grupo)) puente.__reponer();
       _listos.add(nombre);
     }, (e) => {

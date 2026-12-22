@@ -306,3 +306,8 @@ function _alMostrarPestana(tab) {
   else if (tab === 'preview') window.WebPreview?.init?.(document.getElementById('jw-pane-preview'));
   else if (tab === 'jarvis') window.JarvisChatVista?.mostrar?.();
 }
+// Its section didn't arrive (the server was restarting) and the tab is pressed again: it is asked for again.
+window.addEventListener('jw-panel-otra-vez', ({ detail: { tab } }) => {
+  const suya = { review: 'JarvisReview', files: 'JarvisArchivos', preview: 'WebPreview', jarvis: 'JarvisChatVista' }[tab];
+  if (window[suya]?.__puente) _alMostrarPestana(tab);
+});
