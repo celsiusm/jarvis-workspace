@@ -157,9 +157,9 @@ def refs(cwd: str) -> dict:
 
 def en_prs(cwd: str, filas: List[dict], prs: List[dict], huella: str) -> Dict[str, str]:
     """{path: branch} of the changed files whose content (or absence) on disk is
-    exactly what an open PR of ours already has."""
+    exactly what a PR of ours already has (open, or merged and not brought yet)."""
     abiertos = [(p['rama'], G.sha(cwd, f"refs/heads/{p['rama']}") or p.get('sha') or '')
-                for p in prs if p.get('propia') and p.get('estado') in ('OPEN', 'SUBIDA')]
+                for p in prs if p.get('propia') and p.get('estado') in ('OPEN', 'SUBIDA', 'MERGED')]
     abiertos = [a for a in abiertos if a[1]]
     if not abiertos or not filas:
         return {}
@@ -176,6 +176,19 @@ def en_prs(cwd: str, filas: List[dict], prs: List[dict], huella: str) -> Dict[st
             if p not in out and disco.get(p) == arbol.get(p):
                 out[p] = rama
     _en_pr_cache[cwd] = (clave, out)
+    return out
+
+
+def abiertas(pid, cwd: str) -> List[dict]:
+    """The side branches already on GitHub, with the files each one changes: a new
+    change to one of those files belongs there."""
+    out = []
+    for p in registro(pid):
+        s = G.sha(cwd, f"refs/heads/{p['rama']}") if p.get('propia') and p.get('estado') in ('OPEN', 'SUBIDA') else ''
+        if s:
+            base = G.salida(cwd, 'merge-base', s, 'HEAD')
+            out.append({'rama': p['rama'], 'numero': p.get('numero'), 'propia': True, 'titulo': _vista(p)['titulo'],
+                        'archivos': list(G.cambiados_entre(cwd, base, s))[:2000] if base else []})
     return out
 
 

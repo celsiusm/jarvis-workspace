@@ -353,9 +353,10 @@ def test_mensaje_de_archivos_y_rama():
     assert P.mensaje_de_archivos([f('src/app.js'), f('a.css')], True) == 'chore: actualiza app.js y a.css'
     assert P.mensaje_de_archivos([f('README.md')], False) == 'docs: update README.md'
     assert P.mensaje_de_archivos([f('tests/a.test.js', 'A')], True) == 'test: agrega a.test.js'
-    assert P.slug_rama('feat(tienda): Agregá el botón «Pagar»!\n\ncuerpo') == 'agrega-el-boton-pagar'
+    assert P.slug_rama('feat(tienda): Agregá el botón «Pagar»!\n\ncuerpo') == 'agrega-boton-pagar'
     assert P.slug_rama('🎉') == 'cambios'
-    assert len(P.slug_rama('fix: ' + 'palabra ' * 20)) <= 40
+    assert P.slug_rama('the of') == 'the-of' and P.slug_rama('x' * 90) == 'x' * 36
+    assert len(P.slug_rama('fix: ' + 'palabra ' * 20)) <= 36
 
 
 def test_limpiar_mensaje_del_modelo():

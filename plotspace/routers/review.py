@@ -419,6 +419,28 @@ def _untracked(cwd: str) -> set:
     return filas
 
 
+@router.post("/projects/{project_id}/review/ignorar")
+def ignorar(project_id: int, body: dict = Body(default=None)):
+    """«No publicarlo nunca»: a NEW file (a .env, a key) goes to .gitignore."""
+    cwd = _ruta_proyecto(project_id)
+    rel = git_repo.ruta_segura(cwd, str((body or {}).get('path') or ''))
+    if rel is None or rel.rstrip('/') not in _untracked(cwd):
+        raise HTTPException(status_code=400, detail=L("Solo se puede con un archivo nuevo", "Only a new file can be ignored"))
+    ruta = os.path.join(cwd, '.gitignore')
+    if os.path.islink(ruta):
+        raise HTTPException(status_code=400, detail=".gitignore")
+    try:
+        with open(ruta, encoding='utf-8', newline='') as f:
+            texto = f.read()
+    except FileNotFoundError:
+        texto = ''
+    patron = '/' + re.sub(r'([\\*?\[\]#! ])', r'\\\1', rel)
+    with open(ruta, 'w', encoding='utf-8', newline='') as f:
+        f.write(texto + ('' if not texto or texto.endswith('\n') else '\n') + patron + '\n')
+    git_estado.invalidar(cwd)
+    return {"ok": True}
+
+
 @router.post("/projects/{project_id}/review/revert")
 def revertir_archivos(project_id: int, body: dict = Body(default=None)):
     """Descarta los cambios de SOLO los archivos indicados y los deja como en

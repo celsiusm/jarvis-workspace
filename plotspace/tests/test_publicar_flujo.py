@@ -297,7 +297,7 @@ def test_mezclado_por_otro_en_la_web(a):
     a.m.commit_en_origin(None, merge='agrega-carrito')
     a.m.guion(pr_view={'out': pr_json(estado='MERGED')})
     e = a.post('/publicar/refrescar', forzar=True)
-    assert e['mezclado']['numero'] == 12 and e['traer'] == 2
+    assert e['mezclado']['numero'] == 12 and e['traer'] == 2 and e['n'] == 0
     assert a.post('/publicar/traer')['ok'] and a.estado()['n'] == 0
 
 

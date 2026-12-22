@@ -913,7 +913,7 @@ def version_info(cwd: str) -> dict:
         except (OSError, ValueError, AttributeError):
             pass
     return {'ultimo': ultimo, 'propuesta': propuesta, 'salto': nivel(commits) if ultimo else '',
-            'commits': len(commits), 'notas': notas(commits, idioma_ui.actual() == 'es'),
+            'commits': len(commits), 'notas': notas(commits, en_espanol([c['asunto'] for c in commits[:20]], idioma_ui.actual() == 'es')),
             'etiquetas': [t for t in G.salida(cwd, 'tag', '--list').split('\n') if t][:2000]}
 
 
@@ -1027,17 +1027,24 @@ def limpiar_mensaje(texto: str) -> str:
     return lineas[0] + ('\n\n' + cuerpo[:800] if cuerpo else '')
 
 
+_VACIAS = frozenset('a al and an con de del el en for from in la las lo los of on para por que se the to un una with y'.split())
+
+
 def slug_rama(mensaje: str) -> str:
-    """«feat(tienda): agrega el carrito» → agrega-el-carrito. PURE; the same rule
-    as `slugRama` in sections/publicar/publicar-pure.js."""
+    """«feat(tienda): agrega el carrito» → agrega-carrito. PURE; the same rule as
+    `slugRama` in sections/publicar/publicar-pure.js."""
     import unicodedata
     asunto = (mensaje or '').strip().split('\n')[0]
     m = _CONV.match(asunto)
     t = unicodedata.normalize('NFKD', m.group(4) if m else asunto)
-    t = re.sub(r'[^a-z0-9]+', '-', ''.join(c for c in t if not unicodedata.combining(c)).lower()).strip('-')
-    if len(t) > 40:
-        t = t[:41].rsplit('-', 1)[0] if '-' in t[:41] else t[:40]
-    return t.strip('-') or 'cambios'
+    palabras = re.sub(r'[^a-z0-9]+', ' ', ''.join(c for c in t if not unicodedata.combining(c)).lower()).split()
+    palabras = [p for p in palabras if p not in _VACIAS] or palabras
+    r = ''
+    for p in palabras:
+        if len(r) + len(p) + 1 > 36:
+            break
+        r += ('-' if r else '') + p
+    return r or (palabras[0][:36] if palabras else 'cambios')
 
 
 def rama_libre(cwd: str, deseada: str, rem: str) -> str:

@@ -177,3 +177,16 @@ def test_revert_sin_copia_no_descarta(monkeypatch):
     data = r.json()
     assert data['ok'] is False and 'copia' in data['error'].lower(), data
     assert _leer(d, 'a.txt') == 'uno cambiado\n'
+
+
+def test_no_publicar_nunca_un_archivo_nuevo():
+    client, pid, d, _ = _client_repo()
+    _escribir(d, '.env', 'CLAVE=1\n')
+    _escribir(d, 'app/[id].key', 'x\n')
+    _escribir(d, '.gitignore', 'node_modules/')
+    for p in ('.env', 'app/[id].key'):
+        assert client.post(f"/api/projects/{pid}/review/ignorar", json={'path': p}).json()['ok'], p
+    assert _leer(d, '.gitignore') == 'node_modules/\n/.env\n/app/\\[id\\].key\n'
+    assert _porcelain(d) == '?? .gitignore\n'
+    for p in ('a.txt', '../x', ''):
+        assert client.post(f"/api/projects/{pid}/review/ignorar", json={'path': p}).status_code == 400, p

@@ -7,6 +7,7 @@ FastAPI runs them in the threadpool.
 """
 import asyncio
 import os
+import re
 from functools import wraps
 
 from fastapi import APIRouter, Body, HTTPException, Query
@@ -60,8 +61,8 @@ def preparar(project_id: int):
     cwd = review._ruta_proyecto(project_id)
     est = F.estado(project_id, cwd)
     carpeta = os.path.basename(cwd.rstrip('/')) or 'proyecto'
-    base = {'estado': est, 'gh': F.gh_estado(fresco=True), 'repo_sugerido': P.slug_rama(carpeta) if est['git'] is False
-            else ''.join(c if c.isalnum() or c in '._-' else '-' for c in carpeta).strip('-') or 'proyecto'}
+    base = {'estado': est, 'gh': F.gh_estado(fresco=True), 'identidad': P.tiene_identidad(cwd),
+            'repo_sugerido': re.sub(r'[^A-Za-z0-9._-]+', '-', carpeta).strip('-') or 'proyecto'}
     if not est['git'] or est.get('nuevo') or P.sin_versiones(cwd):
         return {**base, 'sin_versiones': True, 'tiene_ignore': os.path.exists(os.path.join(cwd, '.gitignore'))}
     r = F.refs(cwd)
@@ -71,10 +72,12 @@ def preparar(project_id: int):
         commits = [dict(zip(('sha', 'asunto'), G.limpio(l).split('\x1f', 1))) for l in txt.split('\n') if '\x1f' in l]
     ramas = G.salida(cwd, 'for-each-ref', '--format=%(refname)', 'refs/heads', f"refs/remotes/{r['remoto'] or 'origin'}").split('\n')
     quitar = ('refs/heads/', f"refs/remotes/{r['remoto'] or 'origin'}/")
-    nombres = {n[len(q):] for n in ramas for q in quitar if n.startswith(q)}
+    nombres = {n[len(q):] for n in ramas for q in quitar if n.startswith(q)} - {'HEAD'}
     info = github._infos.get(r['host']['gh_repo'])[1] if r['host'] and r['host']['gh_repo'] in github._infos else {}
-    return {**base, 'grupos': review.listar(project_id, cwd)['grupos'], 'commits': commits,
-            'ramas': sorted(nombres)[:2000], 'identidad': P.tiene_identidad(cwd), 'en_curso': G.operacion_en_curso(cwd),
+    locales = G.cambiados_entre(cwd, G.salida(cwd, 'merge-base', 'HEAD', f"refs/remotes/{r['remoto']}/{r['base']}") or 'HEAD', 'HEAD') \
+        if commits else {}
+    return {**base, 'grupos': review.listar(project_id, cwd)['grupos'], 'commits': commits, 'archivos_locales': list(locales)[:2000],
+            'prs': F.abiertas(project_id, cwd), 'ramas': sorted(nombres)[:2000], 'en_curso': G.operacion_en_curso(cwd),
             'publico': info.get('publico')}
 
 
