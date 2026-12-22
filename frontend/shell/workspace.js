@@ -1907,7 +1907,7 @@ function _sbAbrirContextMenu(ancla, projId) {
     { label: _sbT('Renombrar…'), icon: 'edit', onSelect: run('rename') },
     { label: _sbT('Copiar ruta'), icon: 'copy', onSelect: run('copy-path') },
     '-',
-    { label: _sbT('Quitar del workspace'), icon: 'x', danger: true, onSelect: run('remove') },
+    { label: _sbT('Quitar de la lista'), icon: 'x', danger: true, onSelect: run('remove') },
   ]);
 }
 
@@ -1946,33 +1946,22 @@ async function _sbEjecutarAccion(accion, projId) {
     } else if (accion === 'copy-path') {
       try {
         await navigator.clipboard.writeText(p.ruta);
-        toast('Ruta copiada al portapapeles', 'success');
-      } catch { toast('Ruta: ' + p.ruta, 'info'); }
+        toast('Ruta copiada', 'success');
+      } catch { toast(p.ruta, 'info'); }
     } else if (accion === 'remove') {
-      // Quitar del workspace SIN tocar la carpeta del disco
-      const mensaje = _sbT('Quitar «{nombre}» del workspace.').replace('{nombre}', p.nombre) + '\n\n' +
-                      _sbT('La carpeta {ruta} y todo su contenido quedan intactos en el disco.').replace('{ruta}', p.ruta) + '\n' +
-                      _sbT('Podés volver a agregar el proyecto después si querés.');
-      if (!(await confirmar(mensaje, { titulo: 'Quitar del workspace', confirmText: 'Quitar' }))) return;
-      await _sbBorrarProyecto(projId, { keepFolder: true });
+      if (!(await confirmar(_sbT('Se cierran sus terminales. La carpeta no se toca: podés volver a abrirla cuando quieras.'),
+        { titulo: _sbT('¿Quitar «{n}» de la lista?').replace('{n}', p.nombre), confirmText: 'Quitar' }))) return;
+      await _sbQuitarProyecto(projId);
     }
   } catch (err) {
-    toast(`Error: ${err.message}`, 'error');
+    toast(_sbT('No se pudo: {m}').replace('{m}', _sbT(err.message)), 'error');
   }
 }
 
-async function _sbBorrarProyecto(projId, opts = {}) {
-  const keepFolder = opts.keepFolder === true;
-  const url = `/api/projects/${projId}` + (keepFolder ? '?keep_folder=true' : '');
-  const res = await fetch(url, { method: 'DELETE' });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.detail || `HTTP ${res.status}`);
-  }
-  // Solo avisar de errores de carpeta cuando SÍ querías borrarla.
-  if (!keepFolder && !data.folder_deleted && data.folder_error) {
-    toast(_sbT('Proyecto quitado del workspace, pero hubo un problema con la carpeta: {err}. Podés borrarla manualmente desde WSL si querés.').replace('{err}', data.folder_error), 'warning', 7000);
-  }
+// Out of Jarvis, not out of the disk (?keep_folder=true).
+async function _sbQuitarProyecto(projId) {
+  const res = await fetch(`/api/projects/${projId}?keep_folder=true`, { method: 'DELETE' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
   // Si era el proyecto activo, mandar al primero disponible (o a home)
   if (String(projId) === String(projectId)) {
     const otros = _sbProyectos.filter(p => String(p.id) !== String(projId));
