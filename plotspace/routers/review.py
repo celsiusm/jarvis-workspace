@@ -361,14 +361,6 @@ def ver_diff(project_id: int, path: str = Query(...)):
     return {'path': rel, 'diff': '' if binario else git_repo.limpio(diff), 'binario': binario, 'truncado': truncado}
 
 
-@router.get("/projects/{project_id}/review/conteo")
-def conteo_review(project_id: int):
-    """{git, n}: the same number the top bar and the tab show."""
-    from plotspace.core import publicar_flujo
-    d = publicar_flujo.estado(project_id, _ruta_proyecto(project_id))
-    return {'git': d['git'], 'n': d['n']}
-
-
 @router.post("/projects/{project_id}/review/comentar")
 async def comentar(project_id: int, body: dict = Body(default=None)):
     """Line comments → ONE message to an agent. body: {terminal_id, comentarios:

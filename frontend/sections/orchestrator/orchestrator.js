@@ -116,8 +116,7 @@ class OrchestratorPanel {
       }
     });
 
-    // Push-to-talk: the global listener lives in workspace.js (window._orchOnMicHold /
-    // _orchOnMicRelease); the panel only reacts through setSphereState.
+    // Push-to-talk lives in shell/voz.js; the panel only reacts through setSphereState.
 
     this.$sendBtn.addEventListener('click', () => {
       if (this._busy) this.onStop();
@@ -184,8 +183,8 @@ class OrchestratorPanel {
       const fix = e.target.closest('[data-accion]');
       if (fix) this.messages.find(m => String(m.id) === fix.dataset.accion)?.accion?.alHacer?.();
     });
-    // The empty chat follows what happens in the project (the sidebar's one poll).
-    window.addEventListener('jw-agentes-vivos', () => this._pintarSugerencias());
+    // The empty chat follows what happens in the project (the sidebar's and the bar's polls).
+    for (const ev of ['jw-agentes-vivos', 'jw-cambios']) window.addEventListener(ev, () => this._pintarSugerencias());
 
     document.addEventListener('click', e => {
       if (!this.el.contains(e.target)) this._closeMenus();
@@ -445,26 +444,21 @@ class OrchestratorPanel {
         <p class="orch-empty-d">Pedile trabajo en tus palabras: abre las terminales que hagan falta, les reparte las tareas y te cuenta cómo van.</p>
         <div class="orch-sugs" role="group" aria-label="Sugerencias" data-i18n-skip></div>`;
       this.$messages.appendChild(empty);
-      this._pintarSugerencias(true);
+      this._pintarSugerencias();
       return;
     }
     this.messages.forEach(m => this._appendMessage(m));
     requestAnimationFrame(() => { this.$messages.scrollTop = this.$messages.scrollHeight; });
   }
 
-  // Three suggestions from the project's state. The count of changed files is asked for
-  // once per empty chat; the terminals come from the sidebar's poll.
-  _pintarSugerencias(pedirCambios) {
+  // Three suggestions from the project's state: its terminals (the sidebar's poll) and
+  // how many files changed (the top bar's).
+  _pintarSugerencias() {
     const box = this.$messages?.querySelector('.orch-sugs');
     if (!box) return;
     const pid = window.JarvisShell?.proyecto?.();
-    if (pedirCambios) {
-      this._cambios = 0;
-      if (pid) fetch(`/api/projects/${encodeURIComponent(pid)}/review/conteo`).then(r => (r.ok ? r.json() : null))
-        .then(d => { this._cambios = d?.n || 0; this._pintarSugerencias(); }).catch(() => {});
-    }
     const terminales = (window.JarvisSidebar?.agentes?.() || []).filter(a => String(a.project_id) === String(pid));
-    const html = window.JarvisChatPure.sugerencias({ terminales, cambios: this._cambios }).map(s => {
+    const html = window.JarvisChatPure.sugerencias({ terminales, cambios: window.JarvisPublicar?.estado()?.n || 0 }).map(s => {
       const t = orchEsc(_orchT(s.plantilla).replace('{x}', () => s.x));
       return `<button class="row orch-sug" type="button" data-q="${t}">${_orchIc(s.icono)}<span class="row__title">${t}</span></button>`;
     }).join('');

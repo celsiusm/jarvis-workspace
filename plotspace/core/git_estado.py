@@ -1,8 +1,8 @@
 """ONE short-TTL cache of `git status` per repo.
 
 Several pollers ask git the same question: the «Archivos» tree
-(`/files/git-status`, every 4 s while visible), the count of changes
-(`/review/conteo`) and the top bar + «Cambios» (`/publicar/estado`, every 10 s).
+(`/files/git-status`, every 4 s while visible) and the top bar + «Cambios»
+(`/publicar/estado`, every 10 s).
 On a big repo each run costs hundreds of ms. ONE `git status --porcelain -z`
 per repo serves them all for `TTL_S` seconds.
 

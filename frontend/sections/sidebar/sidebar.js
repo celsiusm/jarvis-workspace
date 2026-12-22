@@ -10,7 +10,8 @@
 //   · the footer: active account + 5 h usage (popover) and settings.
 // Data: GET /api/agentes (4 s + debounced on WS agent events) — the ONE level
 // poll of the workspace: it also feeds the shell's card titles, working state,
-// project rings and counts (event `jw-agentes-vivos`) · /api/bots (WS + 30 s) ·
+// project rings and counts (event `jw-agentes-vivos`) · /api/bots (only while
+// sections/agentes, which owns that list, is not loaded) ·
 // /api/cuentas(+/uso) (5 min, on WS account events and when the account popover
 // opens) · /api/actividad (when the Bandeja opens, then 10 s while it is open).
 // Pure logic: sidebar-pure.js (Node tests).
@@ -72,7 +73,8 @@
   }
   // Persistent agents: the agents module owns the list (decorated with
   // `necesita`, `aviso`, `proxima_rutina`) and fires `jw-agentes` on every
-  // change; /api/bots is only the fallback before it has loaded.
+  // change; the sidebar only asks /api/bots itself while that module isn't here.
+  const _modulo = () => (global.JarvisAgentes && !global.JarvisAgentes.__puente ? global.JarvisAgentes : null);
   function _listaBots() {
     const m = global.JarvisAgentes?.agentes?.();
     return (Array.isArray(m) && m.length) ? m : _bots;
@@ -84,6 +86,7 @@
   }
   let _botP = null;
   function refrescarBots() {
+    if (_modulo()) return _modulo().refrescarLista();   // its event repaints
     if (_botP) return _botP;
     _botP = _json('/api/bots')
       .then((d) => { _bots = (d && Array.isArray(d.agentes)) ? d.agentes : []; _repintarBots(); })
@@ -520,9 +523,10 @@
     global.addEventListener('jw-modo', (e) => { marcarAgente(e.detail?.modo === 'agente' ? e.detail.id : null); });
     global.addEventListener('jw-agentes', _alCambiarBots);   // the agents module changed its list
 
-    refrescar(); refrescarBots(); refrescarCuentas(false);
+    refrescar(); refrescarCuentas(false);
+    if (!_modulo()) refrescarBots();      // (it asks when it mounts)
     setInterval(() => { if (!document.hidden) refrescar(); }, 4000);
-    setInterval(() => { if (!document.hidden && !global.JarvisAgentes?.agentes?.()?.length) refrescarBots(); }, 30000);
+    setInterval(() => { if (!document.hidden && !_modulo()) refrescarBots(); }, 30000);
     // Subscription usage scrapes vendor endpoints: every 5 min (the server
     // caches 5 min too), plus WS account events and opening the popover.
     setInterval(() => { if (!document.hidden) refrescarCuentas(false); }, 300000);
@@ -530,7 +534,7 @@
   }
 
   global.JarvisSidebar = {
-    init, abrir, cerrar, refrescar, refrescarBots, refrescarCuentas,
+    init, abrir, cerrar, refrescar, refrescarCuentas,
     vivos: () => _agentes.slice(),
     pintarTerminales, alternarExpandido, expandido, marcarAgente, enfocarAgentes,
     cuentas: _cuentas,
