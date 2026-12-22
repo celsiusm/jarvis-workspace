@@ -103,15 +103,13 @@ RUN mkdir -p /app/data \
 
 # ─── 6. Non-root user + git defaults ──────────────────────────────────────────
 # The entrypoint re-maps this user to PUID/PGID at startup.
-# Git: agents commit in your repos (/proyectos). Without an identity `git commit`
-# fails ("Author identity unknown"); safe.directory='*' avoids "dubious
-# ownership" when the bind mount's owner differs. System-level, so it applies to
-# whatever UID the container ends up running as. Override inside a terminal.
+# Git: safe.directory='*' avoids "dubious ownership" when the bind mount's owner
+# differs. System-level, so it applies to whatever UID the container ends up running
+# as. No name or email on purpose: commits are the person's, and Jarvis asks for them
+# the first time something is saved (kept in the HOME volume).
 RUN groupadd -g 1000 jarvis \
     && useradd -u 1000 -g jarvis -m -d /home/jarvis -s /bin/bash jarvis \
     && chown -R jarvis:jarvis /app/data /home/jarvis \
-    && git config --system user.name "Jarvis Agent" \
-    && git config --system user.email "agent@jarvis.local" \
     && git config --system --add safe.directory '*'
 
 EXPOSE 3000

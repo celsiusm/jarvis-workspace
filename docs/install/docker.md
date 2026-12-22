@@ -16,7 +16,7 @@ docker compose logs         # look for the line with ?token=
 ```
 
 Open the link from the log (`http://<server-ip>:3000/?token=…`) once: the browser
-remembers it. In the UI, create projects with paths under `/proyectos` (that is
+remembers it. In Jarvis, your projects are the folders under `/proyectos` (that is
 your `PROYECTOS_DIR`).
 
 ## Unraid
@@ -54,6 +54,17 @@ so the files the agents create in your projects belong to you. It is also needed
 for Claude Code's autonomous mode, which refuses to run as root. `PUID=0` keeps
 the container as root (not recommended).
 
+## Your name on the commits
+
+The image comes without a Git name and email. The first time you press **Save** or
+**Publish**, Jarvis asks for yours and keeps them in the home volume. If an AI has to
+commit before that, set them in any terminal:
+
+```bash
+git config --global user.name "Your name"
+git config --global user.email "you@example.com"
+```
+
 ## Updating
 
 `docker compose pull && docker compose up -d` (Unraid: **Check for updates**).
@@ -61,8 +72,8 @@ Your data, the CLI logins and the token live in the volumes, not in the image.
 
 ## Notes
 
-- The image includes Claude Code. Other CLIs install from the UI (the **Install**
-  button in the New terminal list).
-- Voice dictation runs inside the container. A free Groq key (Settings → Voice, or
+- The image includes Claude Code. The others install from Jarvis: **New terminal** → the name of
+  the CLI → **Install another…**.
+- Voice dictation runs inside the container. A free Groq key (Settings → Alerts and voice, or
   `GROQ_API_KEY`) sends it to Groq instead; the key is stored in the data volume.
 - Build the image yourself: `docker compose up -d --build`.
