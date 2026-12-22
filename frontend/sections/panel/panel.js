@@ -1,5 +1,5 @@
 // JARVIS — JarvisDock: el Panel Único dockeado a la derecha del mosaico.
-// Header de pestañas (solo iconos) + splitter contra las terminales + maximizar.
+// Header de pestañas (texto; íconos cuando no entra) + splitter contra las terminales + maximizar.
 // Espeja el patrón window.TerminalLayout: lógica pura
 // (sin DOM, testeable en Node) + motor DOM (solo navegador). Los contenidos de
 // cada pestaña NO se reescriben: sus contenedores ya viven en workspace.html y
@@ -8,7 +8,7 @@
   'use strict';
 
   // ── Constantes ────────────────────────────────────────────────────
-  const DEFAULT_W = 360, MIN_W = 300, MAX_FRAC = 0.70;   // spec §8.4: 360 por defecto (la persistencia del usuario manda)
+  const DEFAULT_W = 420, MIN_W = 300, MAX_FRAC = 0.70;   // what the person dragged always wins
   // La pestaña «Archivos» tiene SU ancho (es angosta: un árbol): baja hasta 180 px
   // y por debajo de 240 px pasa a modo compacto (acciones en «⋯», chips de ícono).
   const DEFAULT_FILES_W = 260, MIN_FILES_W = 180, COMPACT_W = 240;
