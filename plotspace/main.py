@@ -33,7 +33,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from plotspace.core import estaticos, idioma_ui
 from plotspace.core.database import init_db
 from plotspace.core.events import broadcaster
-from plotspace.routers import agentes, browser, cuentas, fs, live, memory, publicar, review, orchestrator, projects, projects_files, rutinas, servicios, system, tasks, terminals, voice, workspace
+from plotspace.routers import agentes, archivos, browser, conversacion, cuentas, fs, live, memory, publicar, review, orchestrator, projects, projects_files, rutinas, servicios, system, tasks, terminals, voice, workspace
 
 # Referencias a los background tasks del startup: asyncio solo guarda weakrefs
 # a las tasks, así que sin esto el GC podía recogerlas a mitad de ejecución.
@@ -55,6 +55,8 @@ app = FastAPI(
     description="Dashboard local para orquestar agentes de IA",
     version=system.leer_version_disco(),   # fuente única: archivo VERSION
     lifespan=lifespan,
+    # No API pages: nobody here uses them and they load their scripts from a CDN.
+    docs_url=None, redoc_url=None, openapi_url=None,
 )
 
 # Sin CORSMiddleware A PROPÓSITO: la UI es same-origin (este mismo server la
@@ -81,6 +83,9 @@ async def _startup():
 
     jarvis_auth.imprimir_banner()
 
+    from plotspace.core.clis import completar_path
+    completar_path()        # before a routine or a terminal looks for its CLI
+
     # 0.7 Salud del event loop. Si el server arrancó SIN `--loop asyncio` quedó en
     #     uvloop, que en este entorno (WSL2 + Py3.14) traba el loop ~0.4-1s de
     #     forma periódica bajo el workload subprocess/PTY → corta el eco de TODAS
@@ -91,7 +96,7 @@ async def _startup():
     if _loop == 'uvloop':
         print('[startup] ⚠️  EVENT LOOP = uvloop — el tipeo de las terminales se '
               'cortará ~0.4-1s cada tanto. Reiniciá con `python -m plotspace` (o '
-              '`--loop asyncio`, o el botón "Actualizar ahora" de la UI).')
+              '`--loop asyncio`, o «Reiniciar Jarvis» en la lista de la app).')
     else:
         print(f'[startup] event loop = {_loop} ✓ (sin stall)')
 
@@ -178,6 +183,13 @@ async def _startup():
     except Exception as e:
         print(f'[startup] no pude instalar los hooks de provenance: {e}')
 
+    # 2c-bis. The Chat view of the terminals: its live-text files of the last run, and its
+    #     hooks, only the ones the installed Claude Code knows (core/conversacion).
+    from plotspace.core.conversacion import sala, vivo
+    vivo.limpiar()
+    _bg_tasks.append(asyncio.create_task(asyncio.to_thread(
+        sala.preparar, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')), _raiz_efimera)))
+
     # 2d. Adaptador de provenance de opencode (plugin JS): opencode NO dispara el
     #     hook de Claude, así que sin esto sus ediciones son invisibles para el
     #     enjambre (fantasma: sin propiedad, sin colisiones, sin jv estado).
@@ -226,12 +238,6 @@ async def _startup():
     # escucha los eventos por proyecto y los anuncia global (core/atencion.py).
     from plotspace.core import atencion
     atencion.registrar_listener()
-    # Línea de tiempo de la barra lateral (core/actividad.py → GET /api/actividad).
-    # Fuera de pytest: el broadcaster es un singleton y los tests que emiten
-    # eventos escribirían en el data/actividad.jsonl real.
-    if not os.environ.get('PYTEST_CURRENT_TEST'):
-        from plotspace.core import actividad
-        actividad.registrar_listener()
 
     # 8. Agents Live: tracking de archivos por agente + propiedad/permisos
     from plotspace.core.agent_live import poller_live
@@ -355,12 +361,14 @@ app.mount("/static", _estaticos, name="static")
 app.include_router(live.router)
 app.include_router(projects.router)
 app.include_router(projects_files.router)
+app.include_router(archivos.router)  # …/files: raw, buscar, mover, borrar con deshacer
 app.include_router(fs.router)        # /api/fs: explorador de carpetas (picker de proyecto)
 app.include_router(terminals.router)
 app.include_router(workspace.router)
 app.include_router(orchestrator.router)
 app.include_router(voice.router)
 app.include_router(tasks.router)
+app.include_router(conversacion.router)  # /ws/conversacion + /api/terminals/{id}/conversacion: the Chat of a terminal
 app.include_router(memory.router)
 app.include_router(review.router)
 app.include_router(publicar.router)  # /api/projects/{id}/publicar: commit, push, PR, checks, merge, release
@@ -373,12 +381,12 @@ app.include_router(rutinas.router)  # /api/bots/{id}/rutinas, /api/rutinas, /api
 from plotspace.routers import agentes_computadora  # noqa: E402
 app.include_router(agentes_computadora.router)  # /api/computadora + escritorio virtual, recibos, delegaciones
 
-# ─── Host / Origin (anti DNS-rebinding y CSRF). No hay token de acceso. ──────
+# ─── Who gets in: token, Host and Origin (core/auth.py) ──────────────────────
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.datastructures import MutableHeaders
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, quote, urlencode
 from plotspace.core import auth as jarvis_auth
 
 
@@ -390,8 +398,8 @@ from plotspace.core import auth as jarvis_auth
 #   Jarvis embebiendo OTROS sitios (eso lo gobiernan los headers del hijo).
 # - Referrer-Policy no-referrer: ninguna URL de Jarvis viaja en el header
 #   Referer hacia afuera cuando el preview carga un sitio externo.
-# CSP completa se deja fuera a propósito: el front usa estilos/scripts inline +
-# CDN (xterm) + Google Fonts; una CSP estricta a ciegas rompería la app.
+# No `script-src` yet: the page still has a few inline scripts and one inline
+# handler. Nothing comes from outside, so a hash or nonce policy is possible.
 SECURITY_HEADERS = {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'SAMEORIGIN',
@@ -457,12 +465,13 @@ async def _handler_body_grande(request: Request, exc: _BodyDemasiadoGrande):
     return JSONResponse(status_code=413, content={'detail': 'Cuerpo demasiado grande'})
 
 
-# Rutas que no piden token: el healthcheck de Docker, el ícono/manifest y /static
-# (el código del front es público y la página de login usa sus tokens de color).
+# Open without the token: Docker's healthcheck, the icon and manifest, /static (the
+# frontend's code is public and the page that asks for the token uses its colors),
+# that page's form, and the automations' webhook, whose URL is the credential.
 def _exenta_de_token(path: str) -> bool:
-    return (path in ('/api/health', '/favicon.ico', '/manifest.webmanifest')
+    return (path in ('/api/health', '/favicon.ico', '/manifest.webmanifest', jarvis_auth.RUTA_ACCESO)
             or path.startswith('/static/')
-            or jarvis_auth.es_ruta_webhook(path))   # el token de la URL es la credencial (core/auth)
+            or jarvis_auth.es_ruta_webhook(path))
 
 
 class GuardiaMiddleware:
@@ -494,22 +503,19 @@ class GuardiaMiddleware:
 
 def _revisar(request: Request):
     """(response that cuts the request short | None, cookie to set | None)."""
-    path, metodo = request.url.path, request.method
-    # Acceso desde OTRA máquina cuando el server escucha en la red → token
-    # (core/auth). Con token válido el Host puede ser un nombre (http://tower:3000).
+    # The served path, not `request.url`: that one is built with the Host, which the
+    # other side writes.
+    path, metodo = request.scope['path'], request.method
+    # The Host is part of the question: a domain that resolves to 127.0.0.1 (DNS
+    # rebinding) is not this machine, so it needs the token like any stranger.
     client = request.client.host if request.client else ''
     permitido, con_token = jarvis_auth.acceso_por_token(
-        client, request.headers, request.cookies, request.query_params)
+        client, request.headers, request.cookies, request.query_params,
+        request.scope.get('http_version'))
     if not permitido and not _exenta_de_token(path):
         if path.startswith('/api/') or metodo not in ('GET', 'HEAD'):
             return JSONResponse(status_code=401, content={'detail': 'Falta el token de acceso'}), None
-        return HTMLResponse(jarvis_auth.pagina_login_html(), status_code=401), None
-    # Anti DNS-rebinding: rechazar Host que no sea localhost/IP (un dominio del
-    # atacante resolviendo a 127.0.0.1 quedaría afuera). El acceso legítimo
-    # —localhost o la IP de LAN— pasa.
-    if (not con_token and not jarvis_auth.es_ruta_webhook(path)
-            and not jarvis_auth.host_permitido(request.headers.get('host'), jarvis_auth.hosts_extra())):
-        return JSONResponse(status_code=400, content={'detail': 'Host no permitido'}), None
+        return _pagina_acceso(_sin_token(request), error=bool(request.query_params.get('token'))), None
     # Tope de body ANTES de leerlo: un POST multipart de varios GB (upload /
     # upload-zip) llenaba /tmp o reventaba la RAM de uvicorn (Starlette spool-ea
     # las partes-archivo sin cuota). Rechazar por Content-Length cubre TODOS los
@@ -527,24 +533,55 @@ def _revisar(request: Request):
         return JSONResponse(status_code=403, content={'detail': 'Origin no permitido'}), None
     if not (con_token and request.query_params.get('token')):
         return None, None
-    # Entró con el link ?token=…: cookie (el navegador lo recuerda) y, si es
-    # una página, redirect a la misma URL SIN el token (no queda en la barra).
-    seguro = request.url.scheme == 'https' or request.headers.get('x-forwarded-proto') == 'https'
-    galleta = Response()
-    galleta.set_cookie(jarvis_auth.TOKEN_COOKIE, jarvis_auth.token_actual(),
-                       max_age=60 * 60 * 24 * 365, httponly=True, samesite='lax',
-                       secure=seguro, path='/')
+    # Came in with the ?token= link: the browser remembers it and the page loads again
+    # without the token in the address bar.
     resp = None
     if metodo == 'GET' and not path.startswith('/api/'):
-        resto = [(k, v) for k, v in request.query_params.multi_items() if k != 'token']
-        resp = RedirectResponse(path + (('?' + urlencode(resto)) if resto else ''), status_code=303)
-    return resp, galleta.headers['set-cookie']
+        resp = RedirectResponse(_sin_token(request), status_code=303)
+    return resp, _galleta_acceso(request)
+
+
+def _sin_token(request: Request) -> str:
+    resto = [(k, v) for k, v in request.query_params.multi_items() if k != 'token']
+    return jarvis_auth.destino_seguro(quote(request.scope['path']) + (('?' + urlencode(resto)) if resto else ''))
+
+
+def _galleta_acceso(request: Request) -> str:
+    """The Set-Cookie that makes this browser remember the token for a year."""
+    por_https = (request.headers.get('x-forwarded-proto') or request.url.scheme).split(',')[0].strip() == 'https'
+    r = Response()
+    r.set_cookie(jarvis_auth.TOKEN_COOKIE, jarvis_auth.token_actual(),
+                 max_age=60 * 60 * 24 * 365, httponly=True, samesite='lax', secure=por_https, path='/')
+    return r.headers['set-cookie']
+
+
+def _pagina_acceso(ir: str, error: bool = False) -> HTMLResponse:
+    return HTMLResponse(jarvis_auth.pagina_login_html(ir, error), status_code=401,
+                        headers={'Cache-Control': 'no-store'})
 
 
 app.add_middleware(GuardiaMiddleware)
 
 
 # ─── Páginas HTML ─────────────────────────────────────────────────────────────
+
+_MAX_FORM_ACCESO = 8 * 1024
+
+
+@app.post(jarvis_auth.RUTA_ACCESO)
+async def entrar_con_token(request: Request):
+    """The form where a person types the token. A POST keeps it out of the address
+    bar, the history and the proxies' logs. Anyone can call it: read little."""
+    cuerpo = b''
+    async for trozo in request.stream():
+        cuerpo += trozo
+        if len(cuerpo) > _MAX_FORM_ACCESO:
+            return JSONResponse(status_code=413, content={'detail': 'Cuerpo demasiado grande'})
+    campos = parse_qs(cuerpo.decode('utf-8', 'replace'))
+    ir = jarvis_auth.destino_seguro(campos.get('ir', ['/'])[0])
+    if not jarvis_auth.token_valido(campos.get('token', [''])[0].strip()):
+        return _pagina_acceso(ir, error=True)
+    return RedirectResponse(ir, status_code=303, headers={'set-cookie': _galleta_acceso(request)})
 
 
 def destino_inicio(proyectos, evitar=None) -> str:
@@ -610,14 +647,6 @@ def cabeza_workspace(lang: str, project_id: str) -> str:
     return '\n  '.join(['', *partes]) + '\n'
 
 
-@app.get("/editor")
-async def pagina_editor(project: str = ''):
-    # El editor standalone (Monaco) se retiró: el editor es el deslizante del
-    # workspace. Un link/marcador viejo a /editor?project=N cae en ese proyecto.
-    destino = f'/workspace?id={project}' if project.isdigit() else '/workspace'
-    return RedirectResponse(destino, status_code=307)
-
-
 @app.get("/api/health")
 async def health():
     """Health check liviano. Solo confirma que el proceso responde."""
@@ -654,7 +683,7 @@ async def ws_events(websocket: WebSocket, project_id: int):
     """Canal de eventos en tiempo real para el workspace.
     Broadcasts: task_event, agentes_update, orquestador_mensaje, …"""
     # El middleware http NO corre para websockets: Origin anti CSWSH.
-    ok, codigo = jarvis_auth.ws_permitido(websocket)   # token (si escucha en la red) + Origin
+    ok, codigo = jarvis_auth.ws_permitido(websocket)   # token (from outside this machine) + Origin
     if not ok:
         await websocket.close(code=codigo)
         return

@@ -1,5 +1,5 @@
 // node frontend/sections/agentes/__tests__/agentes-rutinas.test.js
-// Lógica pura de las automatizaciones (agentes-rutinas-pure.js).
+// Pure logic of the automations (agentes-rutinas-pure.js).
 'use strict';
 const assert = require('assert');
 const R = require('../agentes-rutinas-pure.js');
@@ -60,7 +60,10 @@ test('cuerpo: horario, una vez, webhook, correo y página (y sus errores)', () =
   assert.deepStrictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'habiles', hora: '08:00' } }).cuerpo,
     { nombre: 'Diario', prompt: 'Resumí', disparador: 'horario', cron: '0 8 * * 1-5', zona: 'UTC' });
   assert.ok(!('disparador' in R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'dia', hora: '08:00' } }, { editar: true }).cuerpo));
-  assert.strictEqual(R.cuerpo({ ...base, nombre: ' ', disparador: 'horario' }).error, 'La automatización necesita un nombre.');
+  // Without a name it gets one, and the form isn't touched: a failed try doesn't fix a wrong name.
+  const sin = { ...base, nombre: ' ', prompt: '', disparador: 'pagina', accion: 'avisar', url: '' };
+  assert.ok(R.cuerpo(sin).error && sin.nombre === ' ');
+  assert.strictEqual(R.cuerpo({ ...sin, disparador: 'webhook', prompt: 'Contestá el pedido.' }).cuerpo.nombre, 'Contestá el pedido');
   assert.strictEqual(R.cuerpo({ ...base, prompt: '', disparador: 'horario', preset: { modo: 'dia', hora: '8:00' } }).error,
     'Escribí qué tiene que hacer.');
   assert.strictEqual(R.cuerpo({ ...base, disparador: 'horario', preset: { modo: 'semana', hora: '8:00', dias: [] } }).error, 'Completá cuándo corre.');
@@ -81,18 +84,24 @@ test('cuerpo: horario, una vez, webhook, correo y página (y sus errores)', () =
   // página
   const p = R.cuerpo({ nombre: 'Stock', disparador: 'pagina', accion: 'avisar', url: 'https://tienda.example.com/p', que_mirar: 'existe', buscar: 'hay stock', selector: '#s', intervalo_min: 2 });
   assert.deepStrictEqual(p.cuerpo.config, { url: 'https://tienda.example.com/p', que_mirar: 'existe', intervalo_min: 5, confiar: false, via: 'http', selector: '#s', buscar: 'hay stock' });
-  assert.strictEqual(R.cuerpo({ nombre: 'S', disparador: 'pagina', url: 'tienda' }).error, 'La página tiene que ser una dirección http(s) completa.');
+  assert.strictEqual(R.cuerpo({ nombre: 'S', disparador: 'pagina', url: ' tienda.com/x ' }).cuerpo.config.url, 'https://tienda.com/x');
+  assert.strictEqual(R.cuerpo({ nombre: 'S', disparador: 'pagina', url: '' }).error, 'Escribí la dirección de la página.');
   assert.strictEqual(R.cuerpo({ nombre: 'S', disparador: 'pagina', url: 'https://a.com/x', que_mirar: 'existe' }).error, 'Decime qué texto buscar en la página.');
 });
 test('sin nombre, se llama como lo que hace; y cómo le fue la última vez', () => {
   assert.strictEqual(R.nombreSugerido({ disparador: 'horario', prompt: 'Revisá mis pendientes. Después avisame.' }), 'Revisá mis pendientes');
   assert.strictEqual(R.nombreSugerido({ disparador: 'pagina', accion: 'avisar', url: 'https://www.tienda.example.com/p' }), 'Cambios en tienda.example.com');
   assert.strictEqual(R.nombreSugerido({ disparador: 'correo', accion: 'avisar' }), 'Correos nuevos');
+  assert.strictEqual(R.sinRepetir('Cambios en x.com', 'Cambios en x.com'), '');
+  assert.strictEqual(R.sinRepetir('Correos nuevos', 'Correos nuevos en ana@x.com'), 'en ana@x.com');
+  assert.strictEqual(R.sinRepetir('Resumen', 'Días hábiles a las 8:30'), 'Días hábiles a las 8:30');
   const largo = R.nombreSugerido({ disparador: 'horario', prompt: 'Armá un resumen larguísimo de todo lo que pasó ayer en la tienda' });
   assert.ok(largo.length <= 48 && largo.endsWith('…') && !largo.includes('pasó…a'));
   const ya = Date.parse('2026-12-03T12:00:00Z');
   const u = R.ultima({ ultima_ejecucion: { estado: 'ok', fin: '2026-12-03T09:00:00Z', mensaje_id: 41 } }, ya);
-  assert.deepStrictEqual(u, { texto: 'Salió bien hace 3 h', nivel: '', mensaje: 41 });
+  assert.strictEqual(u, null, 'si salió bien no hay nada que decir');
+  assert.strictEqual(R.ultima({ ultima_ejecucion: { estado: 'saltada', fin: '2026-12-03T09:00:00Z' } }, ya).texto, 'Se saltó hace 3 h: Jarvis estaba apagado');
+  assert.strictEqual(R.ultima({ ultima_ejecucion: { estado: 'omitida', fin: '2026-12-03T09:00:00Z', detalle: 'Todavía corría la anterior.' } }, ya).texto, 'No corrió hace 3 h: Todavía corría la anterior.');
   assert.strictEqual(R.ultima({ ultima_ejecucion: { estado: 'error', fin: '2026-12-03T09:00:00Z' } }, ya).nivel, 'err');
   assert.strictEqual(R.ultima({}, ya), null);
 });
@@ -105,13 +114,17 @@ test('hallazgos en una línea, duración de una corrida', () => {
   assert.strictEqual(R.duracion({ inicio: '2026-12-03T10:00:00+00:00', fin: '2026-12-03T10:05:00+00:00' }), '5 min');
   assert.strictEqual(R.duracion({ inicio: '2026-12-03T10:00:00+00:00', fin: null }), '');
 });
-test('silencio de 1 h: guardar, leer y vencidos; proveedores no soportados al final', () => {
-  const mem = {};
-  const st = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } };
-  R.guardarSilencios(st, { rut_a: 1000, rut_b: 5000 });
-  assert.deepStrictEqual(R.leerSilencios(st), { rut_a: 1000, rut_b: 5000 });
-  assert.deepStrictEqual(R.vencidos(R.leerSilencios(st), 2000), ['rut_a']);
-  assert.deepStrictEqual(R.leerSilencios({ getItem: () => { throw new Error('bloqueado'); } }), {});
+test('las formas de empezar: cuatro a la vista, cron y URL aparte', () => {
+  const de = (x) => R.familia(R.formDe(x));
+  assert.deepStrictEqual([de({ disparador: 'horario', cron: '0 8 * * *' }), de({ disparador: 'una_vez', en: '2026-12-24T09:30' }), de({ disparador: 'horario', cron: '*/30 * * * *' }),
+    de({ disparador: 'horario', cron: '0 8 1-7 * 1' }), de({ disparador: 'pagina' }), de({ disparador: 'webhook' })], ['hora', 'hora', 'cada', 'cron', 'pagina', 'webhook']);
+  const f = R.formDe(null);
+  assert.strictEqual(R.familia(f), 'hora');
+  for (const k of ['cada', 'cron', 'pagina', 'correo', 'webhook', 'hora']) assert.strictEqual(R.familia(R.elegirFamilia(f, k)), k);
+  assert.strictEqual(R.elegirFamilia(f, 'correo').accion, 'avisar');
+  assert.strictEqual(R.elegirFamilia(f, 'hora').accion, 'agente');
+});
+test('los proveedores de correo no soportados van al final', () => {
   assert.deepStrictEqual(R.ordenarProveedores([{ id: 'outlook', soportado: false }, { id: 'gmail' }, { id: 'imap' }]).map((p) => p.id), ['gmail', 'imap', 'outlook']);
 });
 

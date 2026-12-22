@@ -1,25 +1,19 @@
-"""JARVIS — cron PURO para las Rutinas de los Agentes (sin dependencias).
+"""JARVIS — PURE cron for the Agents' automations (stdlib only, `zoneinfo`).
 
-Lo mismo que OpenBot hace con `croner`, en stdlib (`zoneinfo`):
+  · `parsear(expr)`: 5 fields (minute hour day month weekday) or a nickname (@hourly, @daily, @midnight,
+    @weekly, @monthly, @yearly, @annually). No seconds. Takes `*`, lists, ranges, steps (`*/15`, `1-5/2`,
+    `10/5`), names of months and days (jan…dec, sun…sat) and Sunday as 0 or 7.
+  · `siguiente(expr, zona, despues)`: the next run STRICTLY after `despues`, in the person's IANA zone (UTC).
+  · `describir(expr, idioma)`: «Días hábiles a las 8:00» / "Weekdays at 8:00"; what it doesn't recognize comes
+    back as the raw cron.
+  · `instante_una_vez(en, zona)`: a one-time automation, local time → UTC.
 
-  · `parsear(expr)`            5 campos (minuto hora día mes día-de-semana) o un apodo
-                               (@hourly, @daily, @midnight, @weekly, @monthly,
-                               @yearly, @annually). Sin segundos. Acepta `*`, listas,
-                               rangos, pasos (`*/15`, `1-5/2`, `10/5`), nombres de
-                               meses y días (jan…dec, sun…sat) y domingo como 0 o 7.
-  · `siguiente(expr, zona, despues)`  el próximo disparo ESTRICTAMENTE después de
-                               `despues`, en la zona IANA de la persona (devuelve UTC).
-  · `describir(expr, idioma)`  «Días hábiles a las 8:00» / "Weekdays at 8:00"; lo que
-                               no reconoce vuelve como el cron crudo (como OpenBot).
-  · `instante_una_vez(en, zona)`  una rutina de una sola vez: hora local → UTC.
+Clock changes (DST):
+  · a local time that does NOT exist (spring's jump) is SKIPPED;
+  · an ambiguous one (autumn's repeated hour) runs ONCE, in the first pass (fold=0).
 
-Cambios de hora (DST), decididos en la spec:
-  · una hora local que NO existe (el salto de primavera) se SALTEA;
-  · una hora local ambigua (la hora repetida de otoño) corre UNA sola vez, en la
-    primera pasada (fold=0).
-
-Día del mes y día de semana: como Vixie cron — si los dos están restringidos,
-alcanza con que coincida cualquiera; un campo que empieza con `*` no restringe.
+Day of month and weekday, as Vixie cron: if both are restricted, either one is enough; a field that starts with
+`*` doesn't restrict.
 """
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -33,13 +27,13 @@ APODOS = {
 _MESES = {n: i + 1 for i, n in enumerate(
     ('jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'))}
 _DIAS = {n: i for i, n in enumerate(('sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'))}
-# Hasta dónde se busca el próximo disparo: un 29 de febrero que cae en lunes
-# puede tardar 28 años; más allá de 8 años lo damos por «nunca corre».
+# How far the next run is looked for: a February 29 that falls on a Monday can take 28 years; past 8 years it
+# counts as «never runs».
 _DIAS_BUSQUEDA = 366 * 8 + 2
 
 
 class CronInvalido(ValueError):
-    """Un cron que no se entiende. `es` / `en` = el motivo para la persona."""
+    """A cron that can't be understood. `es` / `en` = the reason for the person."""
 
     def __init__(self, es: str, en: str):
         super().__init__(es)
@@ -49,19 +43,19 @@ class CronInvalido(ValueError):
 
 @dataclass(frozen=True)
 class Cron:
-    expr: str                    # normalizada (los apodos ya expandidos)
+    expr: str  # normalized (nicknames already expanded)
     original: str
     minutos: tuple
     horas: tuple
     dias: frozenset
     meses: frozenset
-    dsem: frozenset              # 0 = domingo … 6 = sábado
-    dia_libre: bool              # el campo día-del-mes empieza con '*'
+    dsem: frozenset  # 0 = Sunday … 6 = Saturday
+    dia_libre: bool  # the day-of-month field starts with '*'
     dsem_libre: bool
 
 
 _CAMPOS = (
-    # (mínimo, máximo, nombres, etiqueta es, etiqueta en)
+    # (minimum, maximum, names, label es, label en)
     (0, 59, None, 'minuto', 'minute'),
     (0, 23, None, 'hora', 'hour'),
     (1, 31, None, 'día del mes', 'day of month'),
@@ -100,7 +94,7 @@ def _campo(texto: str, lo: int, hi: int, nombres, et_es: str, et_en: str) -> set
         elif '-' in base:
             x, y = base.split('-', 1)
             a, b = _numero(x, nombres, et_es, et_en), _numero(y, nombres, et_es, et_en)
-            if hi == 7 and b == 0 and a > 0:     # «fri-sun»: el domingo como 7
+            if hi == 7 and b == 0 and a > 0:  # «fri-sun»: Sunday as 7
                 b = 7
             if a > b:
                 raise CronInvalido(f'El rango «{base}» del {et_es} está al revés.',
@@ -134,18 +128,10 @@ def parsear(expr: str) -> Cron:
                 dia_libre=partes[2].startswith('*'), dsem_libre=partes[4].startswith('*'))
 
 
-def valido(expr: str) -> bool:
-    try:
-        parsear(expr)
-        return True
-    except CronInvalido:
-        return False
-
-
 # ─── Zonas ────────────────────────────────────────────────────────────────────
 
 def zona_info(zona: str) -> ZoneInfo:
-    """La ZoneInfo de un nombre IANA; ValueError si no existe."""
+    """The ZoneInfo of an IANA name; ValueError if it doesn't exist."""
     try:
         if not zona or not isinstance(zona, str) or len(zona) > 64:
             raise ValueError
@@ -163,7 +149,7 @@ def zona_valida(zona: str) -> bool:
 
 
 def ciudad(zona: str) -> str:
-    """'America/Argentina/Buenos_Aires' → 'Buenos Aires' (como el hint de OpenBot)."""
+    """'America/Argentina/Buenos_Aires' → 'Buenos Aires'."""
     z = str(zona or '')
     return z.rsplit('/', 1)[-1].replace('_', ' ') if z else ''
 
@@ -198,14 +184,14 @@ def _dia_ok(c: Cron, d: date) -> bool:
 
 
 def siguiente(cron, zona: str, despues: datetime):
-    """El próximo disparo (datetime UTC aware) estrictamente después de `despues`,
-    o None si nunca corre (p. ej. «0 0 31 2 *»)."""
+    """The next run (aware UTC datetime) strictly after `despues`, or None if it never runs (e.g. «0 0 31 2
+    *»)."""
     c = cron if isinstance(cron, Cron) else parsear(cron)
     z = zona_info(zona)
     desde = _utc(despues)
     local = desde.astimezone(z).replace(tzinfo=None)
-    # Holgura de unas horas para atrás: alrededor de un cambio de hora la hora
-    # local de pared puede ir «para atrás»; lo que no supera a `desde` se descarta.
+    # A few hours of slack backwards: around a clock change the wall time can go «back»; what isn't later
+    # than `desde` is dropped.
     piso = local - timedelta(hours=3)
     dia = piso.date()
     for _ in range(_DIAS_BUSQUEDA):
@@ -222,16 +208,15 @@ def siguiente(cron, zona: str, despues: datetime):
 
 
 def intervalo_minimo(cron) -> int:
-    """Los minutos más cortos entre dos disparos seguidos, en hora de pared (1440 =
-    como mucho una vez por día). Lo usa el tope de frecuencia de las rutinas. El
-    salto de un día al siguiente (23:58 → 0:00) cuenta sólo si hay dos días
-    seguidos en los que corre."""
+    """The fewest minutes between two runs in a row, in wall time (1440 = once a day at most). The
+    automations' frequency limit uses it. The jump from one day to the next (23:58 → 0:00) counts only if it
+    runs on two days in a row."""
     c = cron if isinstance(cron, Cron) else parsear(cron)
     tiempos = sorted({h * 60 + m for h in c.horas for m in c.minutos})
     if len(tiempos) < 2:
         return 24 * 60
     huecos = [b - a for a, b in zip(tiempos, tiempos[1:])]
-    dia = date(2024, 1, 1)                  # dos años (uno bisiesto): cualquier combinación de días
+    dia = date(2024, 1, 1)  # two years (one leap): any combination of days
     for _ in range(731):
         if _dia_ok(c, dia) and _dia_ok(c, dia + timedelta(days=1)):
             huecos.append(tiempos[0] + 24 * 60 - tiempos[-1])
@@ -252,8 +237,8 @@ def proximas(cron, zona: str, despues: datetime, n: int = 3) -> list:
 
 
 def instante_una_vez(en: str, zona: str) -> datetime:
-    """'2026-12-24T09:00' (hora local de la persona) → datetime UTC. Si trae su
-    propio offset ('…Z', '…-03:00') se respeta. ValueError si no se entiende."""
+    """'2026-12-24T09:00' (the person's local time) → UTC datetime. An offset of its own ('…Z', '…-03:00')
+    is respected. ValueError if it can't be understood."""
     s = str(en or '').strip()
     if not s:
         raise ValueError('falta la fecha')
@@ -267,10 +252,6 @@ def instante_una_vez(en: str, zona: str) -> datetime:
 
 # ─── En palabras ──────────────────────────────────────────────────────────────
 
-_NOMBRES_DIA = {
-    'es': ('domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'),
-    'en': ('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'),
-}
 _PLURAL_DIA = {
     'es': ('domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados'),
     'en': ('Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'),
@@ -310,8 +291,7 @@ def _numeros(campo: str):
 
 
 def describir(expr: str, idioma: str = 'es') -> str:
-    """El cron en palabras, como `describeCron` de OpenBot. Lo que no reconoce
-    vuelve tal cual (el cron crudo)."""
+    """The cron in words. What it doesn't recognize comes back as is (the raw cron)."""
     idioma = 'en' if str(idioma).lower().startswith('en') else 'es'
     es = idioma == 'es'
     try:
@@ -355,7 +335,7 @@ def describir(expr: str, idioma: str = 'es') -> str:
             return f'Días hábiles a las {a_las}' if es else f'Weekdays at {a_las}'
         if dias == [0, 6]:
             return f'Fines de semana a las {a_las}' if es else f'Weekends at {a_las}'
-        # Lunes primero (como se lee una semana), el domingo al final.
+        # Monday first (as a week is read), Sunday last.
         orden = sorted(dias, key=lambda d: (d == 0, d))
         nombres = [_PLURAL_DIA[idioma][d] for d in orden]
         if es:
@@ -375,7 +355,7 @@ def describir(expr: str, idioma: str = 'es') -> str:
 
 
 def fecha_corta(t: datetime, zona: str, idioma: str = 'es') -> str:
-    """'mar 24 dic, 9:00' / 'Tue Dec 24, 9:00' en la zona de la persona."""
+    """'mar 24 dic, 9:00' / 'Tue Dec 24, 9:00' in the person's zone."""
     idioma = 'en' if str(idioma).lower().startswith('en') else 'es'
     loc = _utc(t).astimezone(zona_info(zona))
     dia = _CORTO_DIA[idioma][loc.isoweekday() % 7]

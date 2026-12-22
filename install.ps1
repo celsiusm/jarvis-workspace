@@ -138,7 +138,7 @@ $launcher = Install-DesktopLauncher
 Write-Host ''
 Write-Host "Installed. Shortcut: $launcher"
 Write-Host 'Next time: double-click Jarvis.bat on the Desktop.'
-Write-Host 'Then ⚙ → Accounts to link Claude / Codex / Grok / … (you bring those CLIs).'
+Write-Host 'Then open a project and choose who does the work: Claude Code, Codex, Grok... (you bring the accounts).'
 
 if (-not $noStart) {
     Write-Step 'Starting Jarvis…'

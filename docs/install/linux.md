@@ -23,8 +23,9 @@ sudo apt install -y python3 python3-venv python3-pip tmux git curl ffmpeg
 # Fedora: sudo dnf install python3 python3-pip tmux git curl ffmpeg
 # Arch:   sudo pacman -S python python-pip tmux git curl ffmpeg
 
-# Optional, for the system's own folder dialog in "New project" (GNOME/GTK: zenity,
+# Optional, for the system's own folder dialog in "Open project" (GNOME/GTK: zenity,
 # KDE: kdialog). Without either, Jarvis uses its built-in folder browser.
+# For the Agents' computer: sudo apt install -y xvfb openbox xterm bubblewrap socat
 sudo apt install -y zenity
 
 python3 -m venv venv
@@ -52,13 +53,13 @@ Use `--host 0.0.0.0` only if you intentionally want LAN access.
 ## What you need besides the app
 
 **Your own agent CLIs** (Claude Code, Codex, opencode, …), installed and logged
-in. Jarvis detects the logins; Settings → **Accounts & usage** adds more accounts per
+in. Jarvis detects the logins; Settings → **Accounts and models** adds more accounts per
 CLI. Jarvis runs them; it does not ship those products.
 
 **tmux** and **git** are required — every terminal is a tmux session.
 
 Voice dictation runs locally by default (the model downloads on first use). Optional: a
-free Groq key (Settings → Voice, or `GROQ_API_KEY` in `plotspace/.env`) sends it to Groq
+free Groq key (Settings → Alerts and voice, or `GROQ_API_KEY` in `plotspace/.env`) sends it to Groq
 instead.
 
 ## Where data lives
@@ -77,8 +78,8 @@ jarvis
 # or: jarvis --datos ~/.local/share/jarvis
 ```
 
-That directory holds the database, CLI account snapshots, API keys, the Agents' folders
-and logs. Never commit it.
+That directory holds the database, CLI account snapshots, API keys, the Agents' browser
+profiles and logs. Never commit it. The Agents' files are in `~/Jarvis/agentes`.
 
 ## Docker (optional)
 

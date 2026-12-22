@@ -1,53 +1,32 @@
-// JARVIS — «Nueva terminal» (Ctrl+\ · the sidebar's compose icon · «+» of Foco).
-// One field, «¿Qué tiene que hacer?» (optional), over the list of CLIs: ↑/↓ choose
-// even while you type, Enter opens the chosen one and it gets the task as soon as
-// it is ready. With the field empty, 1–9 open one right away. The last AI you used
-// is already chosen. CLIs that aren't installed follow under «Sin instalar», with
-// «Instalar» (shared/cli-instalar.js).
-// onPick(tipo, tarea) → workspace.js creates the terminal.
+// JARVIS — «Nueva terminal» (Ctrl+\): the entry box (sections/composer) with who does it
+// and how you want to work with it. The empty project shows the same box (arranque.js).
+//   QuickPicker.abrir({ tarea })     the dialog; `tarea` = text it comes with
+//   QuickPicker.caja(host, { … })    the box itself, for whoever shows it on a page
+//   QuickPicker.avisoTarea(d)        WS `terminal_tarea`: what happened with the task
+// What you wrote stays (draft per project) until a terminal takes it.
 (function (global) {
   'use strict';
 
   const OPCIONES = [
-    { tipo: 'claude',      label: 'Claude Code', desc: 'El agente de Anthropic' },
-    { tipo: 'codex',       label: 'Codex',       desc: 'El CLI de OpenAI' },
-    { tipo: 'opencode',    label: 'OpenCode',    desc: 'Agente open-source' },
-    { tipo: 'qwen',        label: 'Qwen Code',   desc: 'El coder de Alibaba' },
-    { tipo: 'antigravity', label: 'Antigravity', desc: 'El agente de Google' },
-    { tipo: 'grok',        label: 'Grok Build',  desc: 'El agente de xAI' },
-    { tipo: 'cursor',      label: 'Cursor',      desc: 'El agente de Cursor' },
-    { tipo: 'pi',          label: 'Pi',          desc: 'El agente de Earendil' },
-    { tipo: 'manual',      label: 'Shell',       desc: 'Terminal sin agente' },
+    { tipo: 'claude',      label: 'Claude Code' },
+    { tipo: 'codex',       label: 'Codex' },
+    { tipo: 'opencode',    label: 'OpenCode' },
+    { tipo: 'qwen',        label: 'Qwen Code' },
+    { tipo: 'antigravity', label: 'Antigravity' },
+    { tipo: 'grok',        label: 'Grok Build' },
+    { tipo: 'cursor',      label: 'Cursor' },
+    { tipo: 'pi',          label: 'Pi' },
+    { tipo: 'manual',      label: 'Terminal' },
   ];
-  const LS_ULTIMA = 'jarvis.nueva.ia';
-
-  /** ↑/↓ on a list of `total` rows (wraps). null = the key doesn't move. */
-  function moverEnLista(idx, key, total) {
-    if (!total) return null;
-    const i = Math.min(Math.max(0, idx | 0), total - 1);
-    if (key === 'ArrowDown') return (i + 1) % total;
-    if (key === 'ArrowUp') return (i - 1 + total) % total;
-    return null;
-  }
-
-  /** Quick-select digit 1–9 → row index (only while nothing is written). */
-  function teclaRapida(key, escrito) {
-    if (String(escrito || '').trim()) return null;
-    return /^[1-9]$/.test(String(key)) ? Number(key) - 1 : null;
-  }
-
-  /** The row's secondary line: the CLI's active account (if any), else what it is. */
-  function lineaTarjeta(opcion, cuentas) {
-    const c = (Array.isArray(cuentas) ? cuentas : []).find((x) => x && x.activa && x.tipo === opcion.tipo);
-    return c ? (c.label || c.email || opcion.desc) : opcion.desc;
-  }
+  const LS_ULTIMA = 'jarvis.nueva.ia', LS_VISTA = 'jarvis.vista.nueva';
+  const de = (tipo) => OPCIONES.find((o) => o.tipo === tipo);
 
   const _SUELTAS = new Set(('a al ante con de del desde e el en entre hacia hasta la las lo los para por que se sin sobre su un una y o u mi '
     + 'the an and or of to in on for with from into my our that it its at by').split(' '));
   /** The name a terminal is born with: what it is going to do, in a few words («Agregá
    *  un carrito»), or its AI. The server makes it unique («Claude Code #2»). */
   function nombreInicial(tipo, tarea) {
-    const label = (OPCIONES.find((o) => o.tipo === tipo) || { label: 'Terminal' }).label;
+    const label = (de(tipo) || { label: 'Terminal' }).label;
     const frase = String(tarea || '').trim().split(/[\n.:;,!?()«»"`]/).map((x) => x.replace(/^[^\p{L}\p{N}/]+/u, '').trim()).find(Boolean);
     if (!frase || tipo === 'manual') return label;
     const out = [];
@@ -60,187 +39,189 @@
     return n.length < 3 ? label : n[0].toUpperCase() + n.slice(1);
   }
 
-  /** The CLI chosen at first: the last one used, if it is still there. */
-  function preferido(ultima, instalados) {
-    return instalados.includes(ultima) ? ultima : (instalados[0] || 'claude');
+  /** The AIs of this machine: the ones that open and the ones to install. `clis` is
+   *  GET /api/clis; not known yet = all of them may be there. */
+  function separar(clis) {
+    const falta = (o) => { const c = (clis || []).find((x) => x && x.id === o.tipo); return !!c && !c.instalado; };
+    const ias = OPCIONES.filter((o) => o.tipo !== 'manual');
+    return { listas: ias.filter((o) => !falta(o)), faltan: ias.filter(falta) };
   }
 
-  const pure = { OPCIONES, moverEnLista, teclaRapida, lineaTarjeta, nombreInicial, preferido };
+  /** Who does it, unless you say otherwise: the last one you used if it is still here,
+   *  else the first one that is, else Claude Code (to install). */
+  function preferido(ultima, clis) {
+    const { listas } = separar(clis);
+    return listas.some((o) => o.tipo === ultima) ? ultima : (listas[0] || OPCIONES[0]).tipo;
+  }
+
+  /** What it is born with → [task, paths]. An AI receives the files as files; a plain
+   *  terminal only has its line, so there the paths go in the text. */
+  function tareaCon(tipo, texto, adjuntos) {
+    const rutas = (adjuntos || []).map((a) => a.ruta).filter(Boolean), s = String(texto || '').trim();
+    return tipo === 'manual' ? [[s, ...rutas].filter(Boolean).join(' '), []] : [s, rutas];
+  }
+
+  /** «hace 5 min» as [template, n]: the caller translates it. */
+  function hace(ts, ahora) {
+    const min = Math.max(0, Math.round((ahora - Date.parse(ts)) / 60000));
+    if (Number.isNaN(min)) return ['', 0];
+    if (min < 60) return ['hace {n} min', Math.max(1, min)];
+    return min < 48 * 60 ? ['hace {n} h', Math.round(min / 60)] : ['hace {n} d', Math.round(min / 1440)];
+  }
+
+  /** The past conversations worth offering: not the ones a terminal has open, nor of an AI that isn't here. */
+  const seguibles = (sesiones, clis) => {
+    const listas = new Set(separar(clis).listas.map((o) => o.tipo));
+    return (Array.isArray(sesiones) ? sesiones : []).filter((s) => s && s.id && !s.abierta && listas.has(s.cli));
+  };
+
+  const pure = { OPCIONES, nombreInicial, separar, preferido, tareaCon, hace, seguibles };
   global.QuickPicker = { _pure: pure, ...pure };
+  if (typeof module !== 'undefined' && module.exports) module.exports = pure;
+  if (typeof document === 'undefined') return;
 
-  if (typeof document !== 'undefined') {
-    let _el = null, _onPick = null, _prevFocus = null, _sel = null, _vis = [];
-    let _clis = null;                          // GET /api/clis (null = unknown yet)
-    const _I = () => global.JarvisCliInstalar;
-    const _t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
-    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const $ = (sel) => _el && _el.querySelector(sel);
-    const _ta = () => $('.qp-tarea textarea');
-    const faltaDe = (tipo) => { const st = (_clis || []).find((c) => c.id === tipo); return !!st && !st.instalado; };
+  const CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+  const t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
+  const _I = () => global.JarvisCliInstalar;
+  const _leer = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const _escribir = (k, v) => { try { localStorage.setItem(k, v); } catch { /* no storage: not remembered */ } };
 
-    function _leerClis() {
-      _clis = Array.isArray(global.JarvisClisEstado?.clis) ? global.JarvisClisEstado.clis : null;
-      if (_clis) return;
-      try {
-        const prev = JSON.parse(localStorage.getItem('jarvis_clis_estado') || 'null');
-        if (prev && Array.isArray(prev.clis)) _clis = prev.clis;
-      } catch { /* broken storage: go without it */ }
-    }
-    const ultima = () => { try { return localStorage.getItem(LS_ULTIMA); } catch { return null; } };
-    const recordar = (tipo) => { if (tipo !== 'manual') try { localStorage.setItem(LS_ULTIMA, tipo); } catch { /* no storage */ } };
-    /** AIs ready to use + the shell, in order; then the ones to install. */
-    function opciones() {
-      _leerClis();
-      const orden = _I() ? _I().ordenarClis(OPCIONES.map((o) => o.tipo), _clis) : OPCIONES.map((o) => o.tipo);
-      const ops = orden.map((tp) => OPCIONES.find((o) => o.tipo === tp));
-      return { listos: ops.filter((o) => !faltaDe(o.tipo)), faltan: ops.filter((o) => faltaDe(o.tipo)) };
-    }
-    const elegida = () => preferido(ultima(), opciones().listos.filter((o) => o.tipo !== 'manual').map((o) => o.tipo));
+  /** What is known about this machine's CLIs now (null = nothing yet). */
+  function _clis() {
+    const d = global.JarvisClisEstado?.clis;
+    if (Array.isArray(d)) return d;
+    try { const x = JSON.parse(_leer('jarvis_clis_estado') || 'null'); return Array.isArray(x?.clis) ? x.clis : null; } catch { return null; }
+  }
+  const _falta = (tipo) => separar(_clis()).faltan.some((o) => o.tipo === tipo);
+  const _chat = (tipo) => !!global.JarvisConversacion?.soporte?.(tipo);
+  const _cuenta = (tipo) => { const c = (global.JarvisCuenta?.cuentas?.() || []).find((x) => x?.activa && x.tipo === tipo); return c ? (c.label || c.email || '') : ''; };
 
-    /** A task field grows with its text, up to `max` lines. */
-    function crecer(ta, max = 6) {
-      ta.style.height = 'auto';
-      const linea = parseFloat(getComputedStyle(ta).lineHeight) || 20;
-      ta.style.height = Math.min(ta.scrollHeight, linea * max + 4) + 'px';
-      ta.style.overflowY = ta.scrollHeight > linea * max + 4 ? 'auto' : 'hidden';
-    }
+  /** The box. `alAbrir` = a terminal was opened. */
+  function caja(host, { placeholder, tarea, zona, alAbrir } = {}) {
+    const proyecto = _I()?.proyecto?.();
+    let tipo = preferido(_leer(LS_ULTIMA), _clis()), elegido = false;
+    const c = global.JarvisComposer.crear(host, {
+      lugar: tarea ? null : `nueva.${proyecto}`,
+      placeholder, etiqueta: '¿Qué tiene que hacer?', max: 20000, conservar: true, mic: true, zona,
+      adjuntar: global.JarvisComposer.subir(() => 0),
+      menciones: global.JarvisComposer.archivos(() => proyecto),
+      boton: { texto: 'Empezar', vacio: 'Abrir' },
+      async enviar({ texto, adjuntos }) {
+        if (!_clis()) await _I()?.refrescar?.();           // first visit: is it installed?
+        if (_falta(tipo)) { _pintar(); await _I()?.instalar?.(tipo); return false; }
+        const [que, rutas] = tareaCon(tipo, texto, adjuntos);
+        const ok = await global.JarvisCrearTerminal(tipo, que, { vista: _vista(), adjuntos: rutas, propia: true });
+        if (ok) { _escribir(LS_ULTIMA, tipo === 'manual' ? (_leer(LS_ULTIMA) || '') : tipo); alAbrir?.(); }
+        return ok;
+      },
+    });
+    const _vista = () => (_chat(tipo) && _leer(LS_VISTA) === 'chat' ? 'chat' : 'terminal');
 
-    function _build() {
-      _el = document.createElement('div');
-      _el.className = 'pal-scrim qp-scrim';
-      _el.hidden = true;
-      _el.innerHTML = `
-        <div class="pal qp" role="dialog" aria-modal="true">
-          <div class="qp-tarea"><textarea rows="1" spellcheck="false" autocomplete="off" maxlength="20000"></textarea><span class="qp-donde" data-i18n-skip></span></div>
-          <div class="pal-list qp-list" role="listbox"></div>
-          <div class="pal-foot" data-i18n-skip></div>
-        </div>`;
-      document.body.appendChild(_el);
-      const ta = _ta();
-      ta.addEventListener('input', () => { crecer(ta); _pintar(); });
-      ta.addEventListener('keydown', (e) => {
-        if (e.isComposing) return;
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); return; }
-        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); _elegir(_sel); return; }
-        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-        const r = teclaRapida(e.key, ta.value);
-        if (r != null) { e.preventDefault(); if (_vis[r]) _elegir(_vis[r]); return; }
-        if (ta.value.includes('\n')) return;                  // several lines: arrows move the caret
-        const n = moverEnLista(_vis.indexOf(_sel), e.key, _vis.length);
-        if (n != null) { e.preventDefault(); _seleccionar(_vis[n]); }
-      });
-      _el.addEventListener('pointerdown', (e) => { if (e.target === _el) cerrar(); });
-      const lista = $('.qp-list');
-      lista.addEventListener('click', (e) => {
-        const row = e.target.closest('.qp-row');
-        if (!row) return;
-        if (e.target.closest('[data-qp-instalar]')) { e.stopPropagation(); _instalar(row.dataset.tipo); return; }
-        _elegir(row.dataset.tipo);
-      });
-      lista.addEventListener('mousemove', (e) => { const row = e.target.closest('.qp-row'); if (row && row.dataset.tipo !== _sel) _seleccionar(row.dataset.tipo); });
-      // Installation state changed (one finished, another started): repaint.
-      global.addEventListener('clis-estado', () => { if (!_el.hidden) _pintar(); });
+    function _elegir(boton, conTeclado) {
+      const { listas, faltan } = separar(_clis());
+      const it = (o, extra) => ({ label: t(o.label), icon: global.cliLogo(o.tipo, 16), ...extra });
+      global.ui.menu(boton, [
+        ...listas.map((o) => it(o, { checked: o.tipo === tipo, hint: _cuenta(o.tipo), onSelect: () => _poner(o.tipo) })),
+        listas.length ? '-' : null,
+        { label: t('Terminal sola'), icon: global.cliLogo('manual', 16), hint: t('sin IA'), checked: tipo === 'manual', onSelect: () => _poner('manual') },
+        faltan.length ? { label: t(listas.length ? 'Instalar otra…' : 'Instalar…'), icon: 'download',
+          items: faltan.map((o) => { const va = !!_I()?.enCurso?.(o.tipo); return it(o, { hint: va ? t('Instalando…') : '', disabled: va, onSelect: () => _I()?.instalar?.(o.tipo) }); }) } : null,
+      ].filter(Boolean), { lado: 'bottom', alinear: 'start', teclado: conTeclado });
     }
-
-    function _seleccionar(tipo) {
-      _sel = tipo;
-      _el.querySelectorAll('.qp-row').forEach((r) => r.setAttribute('aria-selected', String(r.dataset.tipo === tipo)));
-      _el.querySelector('.qp-row[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-    }
-
-    function _fila(op, i, falta, conTarea) {
-      const I = _I();
-      const cli = (_clis || []).find((c) => c.id === op.tipo) || null;
-      const e = I ? I.estadoFila(cli, { hayProyecto: I.hayProyecto(), enCurso: I.enCurso(op.tipo) })
-                  : { falta, instalando: false, accionable: false };
-      const cuenta = lineaTarjeta(op, global.JarvisSidebar?.cuentas?.() || []);
-      const der = falta
-        ? ((e.accionable || e.instalando)
-          ? `<button class="btn btn--sm qp-inst" type="button" data-qp-instalar ${e.instalando ? 'aria-busy="true" disabled' : ''}
-              data-tip="${esc(e.plan && e.plan.accion === 'sitio' ? _t('Se instala desde su sitio oficial') : (e.comando ? _t('Abre una terminal y corre:') + ' ' + e.comando : ''))}">${esc(e.instalando ? _t('Instalando…') : (e.plan && e.plan.accion === 'sitio' ? _t('Cómo instalar') : _t('Instalar')))}</button>`
-          : '')
-        : `<span class="qp-cuenta" data-i18n-skip>${esc(cuenta === op.desc ? '' : cuenta)}</span>${i < 9 && !conTarea ? `<span class="kbd qp-n">${i + 1}</span>` : ''}`;
-      const desc = op.tipo === 'manual' && conTarea ? 'El texto queda escrito en la línea, sin ejecutarse' : op.desc;
-      return `<div class="qp-row${falta ? ' off' : ''}" role="option" data-tipo="${op.tipo}" aria-selected="false" aria-disabled="${falta}">
-          <span class="qp-logo">${global.cliLogo ? global.cliLogo(op.tipo, 20) : ''}</span>
-          <span class="qp-tx"><b class="qp-name" data-i18n-skip>${esc(op.label)}</b><small class="qp-line">${esc(_t(desc))}</small></span>
-          <span class="qp-der">${der}</span>
-        </div>`;
-    }
+    function _poner(nuevo) { tipo = nuevo; elegido = true; _pintar(); c.foco(); }
 
     function _pintar() {
-      const { listos, faltan } = opciones();
-      const conTarea = !!_ta().value.trim();
-      _vis = [...listos, ...faltan].map((o) => o.tipo);
-      $('.qp-list').innerHTML = listos.map((o, i) => _fila(o, i, false, conTarea)).join('')
-        + (faltan.length ? `<div class="pal-group">${esc(_t('Sin instalar'))}</div>` + faltan.map((o) => _fila(o, 99, true, conTarea)).join('') : '');
-      const k = (tecla, que) => `<span><span class="kbd">${tecla}</span>${esc(_t(que))}</span>`;
-      $('.pal-foot').innerHTML = k('↑↓', 'elegir') + k('↵', conTarea ? 'abrir y pasarle la tarea' : 'abrir')
-        + (conTarea ? k('Shift ↵', 'otra línea') : k('1–9', 'abrir directo'));
-      _seleccionar(_vis.includes(_sel) ? _sel : _vis[0]);
+      const clis = _clis();
+      if (!elegido || _falta(tipo)) tipo = preferido(elegido ? null : _leer(LS_ULTIMA), clis);
+      const falta = _falta(tipo), sola = tipo === 'manual', nombre = t(sola ? 'Terminal sola' : de(tipo).label);
+      const instalar = falta && t(_I()?.enCurso?.(tipo) ? 'Instalando {x}…' : 'Instalar {x}').replace('{x}', nombre);
+      c.opciones({
+        placeholder: sola ? 'Un comando, si querés. Queda escrito, sin ejecutarse' : placeholder,
+        boton: falta ? { texto: instalar, vacio: instalar } : { texto: 'Empezar', vacio: 'Abrir' },
+      });
+      c.controles([
+        { id: 'quien', etiqueta: 'Quién lo hace', valor: nombre, icono: global.cliLogo(tipo, 16), kbd: global.JarvisControls?.label?.('quick-terminal'), abrir: _elegir },
+        { id: 'vista', etiqueta: 'Cómo trabajar', valor: _chat(tipo) && !falta ? _vista() : null,
+          opciones: [{ valor: 'terminal', texto: 'Terminal' }, { valor: 'chat', texto: 'Chat' }],
+          elegir(v) { _escribir(LS_VISTA, v); global.dispatchEvent(new CustomEvent('jw-vista-nueva', { detail: { vista: v } })); } },
+      ]);
+      c.nota(falta ? t('{x} no está instalado en esta computadora. Lo que escribas queda acá.').replace('{x}', nombre) : '');
     }
+    const _alCambiar = () => _pintar();
+    for (const ev of ['clis-estado', 'jw-vista-nueva', 'jarvis:lang']) global.addEventListener(ev, _alCambiar);
+    _pintar();
+    if (tarea) { c.poner(tarea); if (/^\n/.test(tarea)) c.caja.setSelectionRange(0, 0); }   // it comes with context: what you want goes first
+    _I()?.refrescar?.();                                                // one may have been installed by hand
 
-    function _elegir(tipo) {
-      if (!tipo) return;
-      if (faltaDe(tipo)) { _instalar(tipo); return; }
-      const cb = _onPick, tarea = _ta().value.trim();
-      recordar(tipo);
-      cerrar();
-      cb?.(tipo, tarea);
-    }
-
-    // «Instalar»: opens a terminal with the command (the picker closes so it is
-    // seen) or the official site (it stays open).
-    function _instalar(tipo) {
-      const I = _I();
-      if (!I) return;
-      const cli = (_clis || []).find((c) => c.id === tipo);
-      const e = I.estadoFila(cli, { hayProyecto: I.hayProyecto(), enCurso: I.enCurso(tipo) });
-      if (!e.accionable) return;
-      if (!(e.plan && e.plan.accion === 'sitio')) cerrar();
-      I.instalar(tipo);
-    }
-
-    function abrir({ proyecto, onPick, tarea } = {}) {
-      if (!_el) _build();
-      _prevFocus = document.activeElement;
-      _onPick = onPick || _onPick;
-      const ta = _ta();
-      $('.qp').setAttribute('aria-label', _t('Nueva terminal'));
-      ta.placeholder = _t('¿Qué tiene que hacer? (opcional)');
-      ta.setAttribute('aria-label', _t('¿Qué tiene que hacer? (opcional)'));
-      $('.qp-donde').textContent = proyecto ? _t('en {p}').replace('{p}', () => proyecto) : '';
-      ta.value = tarea || '';
-      _el.hidden = false;
-      _sel = elegida();
-      crecer(ta);
-      _pintar();
-      ta.focus();
-      if (tarea) ta.setSelectionRange(0, 0);      // it comes with context: what you want goes first
-      _I()?.refrescar?.();        // someone may have installed one by hand: «clis-estado» repaints
-    }
-    function cerrar() {
-      if (_el) _el.hidden = true;
-      const pf = _prevFocus;
-      _prevFocus = null;
-      pf?.focus?.();
-    }
-
-    /** WS `terminal_tarea`: what happened with the task a terminal was born with. */
-    function avisoTarea(d) {
-      if (d.estado === 'esperando') {
-        global.toast?.(`${d.motivo}. ${_t('Le paso la tarea apenas esté listo.')}`, 'warning', 10000,
-          { accion: { texto: _t('Ir'), alHacer: () => global.JarvisIrATerminal?.(null, d.terminal_id) } });
-      } else if (d.estado === 'no_entregada') {
-        global.toast?.(_t('No le pude pasar la tarea: {m}').replace('{m}', () => d.motivo || '?'), 'error', 20000,
-          { accion: { texto: _t('Copiar la tarea'), alHacer: () => { navigator.clipboard?.writeText(d.tarea || '').catch(() => {}); } } });
-      }
-    }
-
-    function init(opts) { _onPick = opts?.onPick || null; }
-    Object.assign(global.QuickPicker, { abrir, cerrar, init, avisoTarea, opciones, elegida, recordar, faltaDe, crecer,
-      estaAbierto() { return !!_el && !_el.hidden; } });
+    return { ...c, elegirQuien: () => _elegir(c.el.querySelector('[data-ctl="quien"]'), true),
+      destruir() { for (const ev of ['clis-estado', 'jw-vista-nueva', 'jarvis:lang']) global.removeEventListener(ev, _alCambiar); c.destruir(); } };
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = pure;
+  /** «Seguir una conversación»: the last ones of this project. In a page, a few rows; in the
+   *  dialog, one link that opens the list. Nothing to offer = nothing is shown. */
+  async function anteriores(host, { filas = 0, alAbrir } = {}) {
+    const proyecto = _I()?.proyecto?.();
+    let lista = [];
+    try { const r = await fetch(`/api/projects/${proyecto}/sesiones`); if (r.ok) lista = seguibles(await r.json(), _clis()); } catch { /* nothing to offer */ }
+    if (!lista.length || !host.isConnected) return;
+    const titulo = (s) => s.titulo || de(s.cli).label;
+    const cuando = (s) => { const [f, n] = hace(s.ts, Date.now()); return f && t(f).replace('{n}', n); };
+    const seguir = async (s) => {
+      const vista = _chat(s.cli) && _leer(LS_VISTA) === 'chat' ? 'chat' : 'terminal';
+      if (await global.JarvisCrearTerminal(s.cli, '', { reanudar: s.id, nombre: nombreInicial(s.cli, s.titulo), vista })) alAbrir?.();
+    };
+    const caja = document.createElement('div');
+    caja.className = 'nt-ant';
+    const boton = (clase, html, alClick) => { const b = document.createElement('button'); b.type = 'button'; b.className = clase; b.innerHTML = html; b.addEventListener('click', alClick); caja.append(b); };
+    const menu = (e) => global.ui.menu(e.currentTarget, lista.slice(0, 30).map((s) => ({ label: titulo(s), icon: global.cliLogo(s.cli, 16), hint: cuando(s), onSelect: () => seguir(s) })),
+      { lado: 'bottom', alinear: 'start', teclado: e.detail === 0 });
+    if (filas) {
+      const h = document.createElement('h3'); h.className = 'section-title'; h.textContent = 'Seguir una conversación'; caja.append(h);
+      for (const s of lista.slice(0, filas)) {
+        boton('row', `${global.cliLogo(s.cli, 16)}<span class="row__title"></span><span class="row__meta"></span>`, () => seguir(s));
+        const b = caja.lastChild;
+        b.setAttribute('data-i18n-skip', ''); b.querySelector('.row__title').textContent = titulo(s); b.querySelector('.row__meta').textContent = cuando(s);
+      }
+      if (lista.length > filas) boton('btn btn--ghost btn--sm', 'Ver más', menu);
+    } else boton('btn btn--ghost btn--sm', `Seguir una conversación anterior${CHEV}`, menu);
+    host.append(caja);
+  }
+
+  let _abierto = null;
+  function abrir({ tarea } = {}) {
+    if (_abierto || global.JarvisArranque?.recibir?.(tarea)) return;      // the empty project already shows this box
+    const cuerpo = document.createElement('div');
+    cuerpo.className = 'nt';
+    let c = null;
+    // With an agent on screen nothing else says which project it goes to.
+    const donde = global.JarvisShell?.modo?.() === 'agente' && global.JarvisProyecto?.()?.nombre;
+    const titulo = donde ? t('Nueva terminal en {p}').replace('{p}', () => donde) : t('Nueva terminal');
+    global.ui.dialogo({
+      titulo, cuerpo, ancho: 'md', clase: 'nt-dlg',
+      alMontar(terminar) {
+        _abierto = terminar;
+        c = caja(cuerpo, { tarea, placeholder: 'Qué tiene que hacer. Podés dejarlo vacío', zona: cuerpo.closest('.dialog'), alAbrir: () => terminar(true) });
+        anteriores(cuerpo, { alAbrir: () => terminar(true) });
+        // The same key again: another AI, without the mouse.
+        cuerpo.addEventListener('keydown', (e) => {
+          if (!global.JarvisControls?.esAtajo?.('quick-terminal', e)) return;
+          e.preventDefault(); e.stopPropagation(); c.elegirQuien();
+        });
+      },
+    }).then(() => { _abierto = null; c?.destruir(); });
+  }
+  const cerrar = () => _abierto?.(null);
+
+  function avisoTarea(d) {
+    global.dispatchEvent(new CustomEvent('jw-terminal-tarea', { detail: d }));      // its Chat, if it is open
+    if (d.estado === 'esperando') {
+      global.toast?.(`${d.motivo}. ${t('Le paso la tarea apenas esté listo.')}`, 'warning', 10000,
+        { accion: { texto: t('Ir'), alHacer: () => global.JarvisIrATerminal?.(null, d.terminal_id) } });
+    } else if (d.estado === 'no_entregada') {
+      global.toast?.(t('No le pude pasar la tarea: {m}').replace('{m}', () => d.motivo || '?'), 'error', 20000,
+        { accion: { texto: t('Copiar la tarea'), alHacer: () => { navigator.clipboard?.writeText(d.tarea || '').catch(() => {}); } } });
+    }
+  }
+
+  Object.assign(global.QuickPicker, { abrir, cerrar, caja, anteriores, avisoTarea, estaAbierto: () => !!_abierto });
 })(typeof window !== 'undefined' ? window : globalThis);

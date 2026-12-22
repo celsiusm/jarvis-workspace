@@ -1,107 +1,35 @@
 'use strict';
-// Tests de la lógica pura del paste de imágenes (Ctrl+V) en terminales.
-// Contexto: pegar una imagen mandando \x16 a la CLI la obligaba a leer el
-// clipboard de Windows vía interop WSL (powershell.exe, 3.5s+ medidos solo el
-// arranque) → "Pasting..." eterno en Claude Code. El browser YA tiene los
-// bytes en el evento paste: se suben a /upload-image (ms) y se pega la ruta.
-// El \x16 queda solo como FALLBACK si la subida falla (en agentes; bash no
-// tiene quién lea el clipboard del OS).
+// What a paste in a terminal becomes (terminal-paste.js).
 const assert = require('node:assert');
 const P = require('../terminal-paste.js');
+const img = { kind: 'file', type: 'image/png' };
 
-// ─── planDePaste: qué hacer con el contenido del clipboard ───────────────────
-// Texto SIEMPRE gana sobre imagen: Windows pega image/*+text/plain a la vez al
-// copiar desde Slack/Excel/web (lo común al programar); antes se subía la
-// imagen y se perdía el texto.
-assert.deepStrictEqual(
-  P.planDePaste({ texto: 'hola', items: [{ kind: 'file', type: 'image/png' }] }),
-  { accion: 'texto' },
-);
-assert.deepStrictEqual(P.planDePaste({ texto: 'x', items: [] }), { accion: 'texto' });
+assert.strictEqual(P.planDePaste({ texto: 'hola', items: [img] }), 'texto', 'text wins over the picture of a copied table');
+assert.strictEqual(P.planDePaste({ texto: '', items: [img] }), 'archivos');
+assert.strictEqual(P.planDePaste({ texto: null, items: [{ kind: 'string', type: 'text/html' }, { kind: 'file', type: 'application/pdf' }] }), 'archivos');
+assert.strictEqual(P.planDePaste({ texto: '', items: [{ kind: 'string', type: 'image/png' }] }), 'nada', 'not a file');
+assert.strictEqual(P.planDePaste(), 'nada');
 
-// Imagen pura (screenshot): subir. Devuelve el índice del item imagen.
-assert.deepStrictEqual(
-  P.planDePaste({ texto: '', items: [{ kind: 'file', type: 'image/png' }] }),
-  { accion: 'imagen', indice: 0 },
-);
-assert.deepStrictEqual(
-  P.planDePaste({
-    texto: null,
-    items: [{ kind: 'string', type: 'text/html' }, { kind: 'file', type: 'image/jpeg' }],
-  }),
-  { accion: 'imagen', indice: 1 },
-);
+assert.strictEqual(P.nombrePegado({ nombre: 'captura.png', mime: 'image/png', ts: 1 }), 'captura.png');
+assert.strictEqual(P.nombrePegado({ nombre: '', mime: 'image/JPEG', ts: 7 }), 'clipboard-7.jpeg');
+assert.strictEqual(P.nombrePegado({ mime: '', ts: 9 }), 'clipboard-9.png');
 
-// Archivos no-imagen o clipboard vacío: nada.
-assert.deepStrictEqual(
-  P.planDePaste({ texto: '', items: [{ kind: 'file', type: 'application/pdf' }] }),
-  { accion: 'nada' },
-);
-assert.deepStrictEqual(P.planDePaste({ texto: '', items: [] }), { accion: 'nada' });
-assert.deepStrictEqual(P.planDePaste({}), { accion: 'nada' });
+assert.strictEqual(P.siFalla('claude'), '\x16', 'an agent reads the clipboard by itself');
+assert.strictEqual(P.siFalla('manual'), null);
 
-// kind 'string' con type image/* (algunas apps ponen la URL así) NO es archivo.
-assert.deepStrictEqual(
-  P.planDePaste({ texto: '', items: [{ kind: 'string', type: 'image/png' }] }),
-  { accion: 'nada' },
-);
-
-// ─── nombreImagenPegada: nombre para screenshots sin file.name ───────────────
-// Con nombre propio se respeta.
-assert.strictEqual(
-  P.nombreImagenPegada({ nombre: 'captura.png', mime: 'image/png', ts: 123 }),
-  'captura.png',
-);
-// Sin nombre (screenshot del clipboard): clipboard-<ts>.<ext del mime>.
-assert.strictEqual(
-  P.nombreImagenPegada({ nombre: '', mime: 'image/png', ts: 456 }),
-  'clipboard-456.png',
-);
-assert.strictEqual(
-  P.nombreImagenPegada({ nombre: null, mime: 'image/JPEG', ts: 7 }),
-  'clipboard-7.jpeg',
-);
-// Mime raro o vacío: cae a png (el default histórico).
-assert.strictEqual(
-  P.nombreImagenPegada({ nombre: '', mime: '', ts: 9 }),
-  'clipboard-9.png',
-);
-
-// ─── fallbackImagenPaste: qué mandar si la subida falla ──────────────────────
-// Agentes (claude/codex/...): \x16 → la CLI hace su paste nativo leyendo el
-// clipboard del OS (lento por el interop, pero funciona como red de seguridad).
-assert.strictEqual(P.fallbackImagenPaste('claude'), '\x16');
-assert.strictEqual(P.fallbackImagenPaste('codex'), '\x16');
-assert.strictEqual(P.fallbackImagenPaste(undefined), '\x16');
-// bash (manual): no hay quién lea el clipboard del OS → null (mostrar error).
-assert.strictEqual(P.fallbackImagenPaste('manual'), null);
-
-// ─── debeEnvolverPaste: marcadores de bracketed paste SOLO si la app los pidió ──
-// Un prompt de contraseña (sudo/ssh), `cat`, `read` o un REPL sin readline NO los
-// entiende: recibía "^[[200~clave^[[201~" y la contraseña pegada fallaba.
-// Estado conocido (xterm vio ESC[?2004h/l): se respeta.
-assert.strictEqual(P.debeEnvolverPaste({ visto: true, activo: true }), true);    // bash/readline, claude
-assert.strictEqual(P.debeEnvolverPaste({ visto: true, activo: false }), false);  // sudo, cat, read…
-// Estado DESCONOCIDO (tras un re-attach el seed no re-enuncia el modo): se conserva
-// el default histórico — envolver (readline y los agentes lo piden; sin marcadores
-// un paste multilínea se ejecutaría línea por línea).
-assert.strictEqual(P.debeEnvolverPaste({ visto: false, activo: false }), true);
-assert.strictEqual(P.debeEnvolverPaste({}), true);
+// Paste marks only where the program asked for them: in `sudo` they would be part of the password.
+assert.strictEqual(P.debeEnvolverPaste({ visto: true, activo: true }), true);
+assert.strictEqual(P.debeEnvolverPaste({ visto: true, activo: false }), false);
+assert.strictEqual(P.debeEnvolverPaste({ visto: false, activo: false }), true, 'unknown: several lines must not run one by one');
 assert.strictEqual(P.debeEnvolverPaste(), true);
 
-// ─── prepararPaste: saneo + marcadores ───────────────────────────────────────
-assert.strictEqual(P.prepararPaste('ls -la', true), '\x1b[200~ls -la\x1b[201~');
-assert.strictEqual(P.prepararPaste('ls -la'), '\x1b[200~ls -la\x1b[201~');       // default: envolver
-assert.strictEqual(P.prepararPaste('clave123', false), 'clave123');                // sin marcadores
-// saltos de línea → \r (con o sin marcadores)
+assert.strictEqual(P.prepararPaste('ls -la'), '\x1b[200~ls -la\x1b[201~');
+assert.strictEqual(P.prepararPaste('secreto', false), 'secreto');
 assert.strictEqual(P.prepararPaste('a\nb\r\nc', true), '\x1b[200~a\rb\rc\x1b[201~');
-assert.strictEqual(P.prepararPaste('a\nb', false), 'a\rb');
-// marcadores EMBEBIDOS fuera: un ESC[201~ adentro cerraría el paste antes de
-// tiempo y el resto se leería como teclado (inyección de comandos).
-assert.strictEqual(
-  P.prepararPaste('x\x1b[201~rm -rf ~\x1b[200~y', true),
-  '\x1b[200~xrm -rf ~y\x1b[201~',
-);
+assert.strictEqual(P.prepararPaste('x\x1b[201~rm -rf ~\x1b[200~y', true), '\x1b[200~xrm -rf ~y\x1b[201~', 'a mark inside would end the paste and run the rest');
 assert.strictEqual(P.prepararPaste('x\x1b[201~y', false), 'xy');
 
+assert.strictEqual(P.rutasParaPegar(['/a/b.png', '/a/c d.pdf'], 'manual'), "/a/b.png '/a/c d.pdf'");
+assert.strictEqual(P.rutasParaPegar(["/a/it's $(x)"], 'manual'), "'/a/it'\\''s $(x)'");
+assert.strictEqual(P.rutasParaPegar(['/a/c d.pdf'], 'claude'), '/a/c d.pdf');
 console.log('terminal-paste.test.js OK');

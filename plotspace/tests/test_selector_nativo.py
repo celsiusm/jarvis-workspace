@@ -18,6 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from plotspace.main import app
+from plotspace.core import auth
 import plotspace.core.selector_nativo as sn
 
 
@@ -251,12 +252,16 @@ def test_sin_motor_lanza_no_disponible(banco, monkeypatch):
 # ── endpoints ──────────────────────────────────────────────────────────────
 
 @pytest.fixture
-def cli():
+def cli(monkeypatch):
+    monkeypatch.setattr(auth, "_token_cache", TOKEN)
     with TestClient(app) as c:
         yield c
 
 
-REMOTO = {"host": "192.168.1.50:3000"}
+TOKEN = "t" * 32
+# Somebody who got in with the token from another device, straight or through a proxy.
+REMOTOS = [{"host": "192.168.1.50:3000", "x-jarvis-token": TOKEN},
+           {"host": "localhost:3000", "x-forwarded-for": "203.0.113.9", "x-jarvis-token": TOKEN}]
 
 
 def test_endpoint_nativo(cli, monkeypatch):
@@ -268,9 +273,10 @@ def test_endpoint_nativo(cli, monkeypatch):
     assert d["disponible"] is False and d["razon"] == "falta_herramienta"
 
 
-def test_endpoint_nativo_desde_otra_maquina_no_ofrece_el_dialogo(cli, monkeypatch):
+@pytest.mark.parametrize("remoto", REMOTOS)
+def test_endpoint_nativo_desde_otra_maquina_no_ofrece_el_dialogo(cli, monkeypatch, remoto):
     monkeypatch.setattr(sn, "motor", lambda: ("zenity", None))
-    d = cli.get("/api/fs/nativo", headers=REMOTO).json()
+    d = cli.get("/api/fs/nativo", headers=remoto).json()
     assert d["disponible"] is False and d["razon"] == "remoto"
 
 
@@ -302,8 +308,9 @@ def test_endpoint_elegir_errores(cli, monkeypatch):
     assert r.status_code == 500 and r.json()["detail"] == "boom"
 
 
-def test_endpoint_elegir_desde_otra_maquina_se_rechaza(cli, monkeypatch):
+@pytest.mark.parametrize("remoto", REMOTOS)
+def test_endpoint_elegir_desde_otra_maquina_se_rechaza(cli, monkeypatch, remoto):
     llamado = []
     monkeypatch.setattr(sn, "elegir_carpeta", lambda *a: llamado.append(1))
-    r = cli.post("/api/fs/elegir", json={}, headers=REMOTO)
+    r = cli.post("/api/fs/elegir", json={}, headers=remoto)
     assert r.status_code == 403 and not llamado

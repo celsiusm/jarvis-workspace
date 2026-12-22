@@ -69,8 +69,6 @@ def test_la_ruta_redirige():
     assert r.headers['location'] == f'/workspace?id={pid}&qa=1'
     r = client.get(f'/?evitar={pid}&qa=1', follow_redirects=False)
     assert r.headers['location'] == '/workspace?launcher=nuevo&qa=1'
-    # la home vieja no existe más
-    assert not os.path.exists(os.path.join(m.FRONTEND, 'index.html'))
 
 
 if __name__ == '__main__':

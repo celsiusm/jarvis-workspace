@@ -209,3 +209,35 @@ def test_ediciones_ADYACENTES_no_se_parten(tmp_path):
 if __name__ == '__main__':
     import pytest
     sys.exit(pytest.main([__file__, '-q']))
+
+
+def test_mis_lineas_nuevas_caen_donde_las_puse(tmp_path):
+    """Leaving out the hunks of the other agent moves the line numbers of mine: an
+    inserted line landed several lines below, in the middle of other code."""
+    import random
+
+    def g(*args, entrada=None):
+        return subprocess.run(['git', '-C', str(tmp_path), *args], input=entrada, check=True,
+                              capture_output=True, text=True).stdout
+    g('init', '-q')
+    azar = random.Random(7)
+    for vuelta in range(40):
+        base = [f'linea base numero {vuelta}-{i:02d}.' for i in range(30)]
+        (tmp_path / 'a.txt').write_text('\n'.join(base) + '\n')
+        g('add', '.')
+        juntos, solo_mio, mios, ajenos = [], [], [], []
+        for i, l in enumerate(base):
+            que = azar.choice(('nada',) * 6 + ('inserta', 'cambia', 'borra')) if i % 3 == 0 else 'nada'
+            mia = azar.random() < 0.5
+            nuevas = {'nada': [l], 'inserta': [f'nueva de {"uno" if mia else "dos"} {i:02d}.', l],
+                      'cambia': [f'cambio de {"uno" if mia else "dos"} {i:02d}.'], 'borra': []}[que]
+            juntos += nuevas
+            solo_mio += nuevas if mia else [l]
+            if que != 'nada':
+                (mios if mia else ajenos).append(l if que == 'borra' else nuevas[0])
+        (tmp_path / 'a.txt').write_text('\n'.join(juntos) + '\n')
+        parche = filtrar_parche(g('diff', '-U0'), mios, ajenos)
+        if parche:
+            g('apply', '--cached', '--unidiff-zero', '-', entrada=parche)
+        assert g('show', ':a.txt').split('\n')[:-1] == solo_mio, vuelta
+        g('add', '.')

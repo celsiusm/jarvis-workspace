@@ -1,7 +1,7 @@
 # plotspace/tests/test_memoria_crear_contrato.py
-"""POST /memory (crear desde la UI) escribe un frontmatter que pasa el guard
-de admisión (scripts/guard_memoria.py): categoria, resumen, actualizado,
-estado. Y un título/tag con saltos de línea NO inyecta claves al frontmatter."""
+"""POST /memory (crear desde la UI) escribe un frontmatter completo: categoria,
+resumen, actualizado, estado. Y un título/tag con saltos de línea NO inyecta
+claves al frontmatter."""
 import os
 import re
 import sys
@@ -10,12 +10,10 @@ import tempfile
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
-sys.path.insert(0, os.path.join(_ROOT, 'scripts'))
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import guard_memoria as gm
 from plotspace.tests._harness import fresh_db, make_client_and_project
 from plotspace.routers import memory
 
@@ -36,7 +34,7 @@ def _leer(d, slug):
         return f.read()
 
 
-def test_memoria_creada_pasa_el_guard():
+def test_memoria_creada_tiene_todos_los_campos():
     client, pid, d = _cliente()
     r = client.post(f"/api/projects/{pid}/memory", json={
         'titulo': 'Xterm pierde el foco al maximizar',
@@ -46,7 +44,6 @@ def test_memoria_creada_pasa_el_guard():
     assert r.status_code == 201, r.text
     slug = r.json()['slug']
     src = _leer(d, slug)
-    assert gm.validar(slug, src, True) == [], src
     front = _FRONT_RE.match(src).group(1)
     campos = dict(l.split(':', 1) for l in front.splitlines())
     assert campos['resumen'].strip() == 'El canvas se re-crea y hay que refitear.'
@@ -72,16 +69,13 @@ def test_titulo_y_tags_con_salto_no_inyectan_frontmatter():
         assert not l.startswith('estado: lapida') and not l.startswith('categoria: desktop'), front
 
 
-def test_memoria_sin_tags_pasa_el_guard():
-    # La UI puede crear una memoria sin tags: `tags: []` también lo bloquea el
-    # guard, así que la categoría inferida queda como tag mínimo.
+def test_memoria_sin_tags_lleva_su_categoria_como_tag():
     client, pid, d = _cliente()
     r = client.post(f"/api/projects/{pid}/memory", json={
         'titulo': 'Nota sin etiquetas', 'contenido': 'algo que saber', 'tags': [],
     })
     assert r.status_code == 201, r.text
-    slug = r.json()['slug']
-    assert gm.validar(slug, _leer(d, slug), True) == []
+    assert re.search(r'^tags: \[\S+\]$', _leer(d, r.json()['slug']), re.M)
 
 
 def test_categoria_elegida_en_la_ui_gana_a_la_inferida():
@@ -101,3 +95,16 @@ def test_categoria_elegida_en_la_ui_gana_a_la_inferida():
     assert r.status_code == 201, r.text
     front = _FRONT_RE.match(_leer(d, r.json()['slug'])).group(1)
     assert 'categoria: frontend' in front and 'inventada' not in front
+
+
+def test_saving_over_somebody_elses_change_is_refused():
+    client, pid, d = _cliente()
+    slug = client.post(f"/api/projects/{pid}/memory", json={'titulo': 'Precios', 'contenido': 'mine'}).json()['slug']
+    url = f"/api/projects/{pid}/memory/{slug}"
+    leida = client.get(url).json()['contenido']
+    with open(os.path.join(d, '.jarvis', 'memory', slug + '.md'), 'a', encoding='utf-8') as f:
+        f.write('added by an AI\n')
+    assert client.put(url, json={'contenido': 'later', 'sobre': leida}).status_code == 409
+    assert 'added by an AI' in _leer(d, slug)
+    assert client.put(url, json={'contenido': 'later', 'sobre': _leer(d, slug)}).status_code == 200
+    assert client.put(url, json={'contenido': 'anyway'}).status_code == 200

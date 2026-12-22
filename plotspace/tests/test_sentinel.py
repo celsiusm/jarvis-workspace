@@ -1,6 +1,7 @@
 """Tests del sentinel-file (cierre estructurado, multi-CLI)."""
 import json
 import os
+import subprocess
 import tempfile
 import time
 
@@ -45,21 +46,38 @@ def test_ruta_sentinel():
     assert r == os.path.join('/home/user/proj', '.jarvis', 'signals', 'terminal_7.json')
 
 
-def test_cierre_de_la_tarea_menciona_el_archivo():
-    from plotspace.routers.orchestrator import _cierre_prompt_directo
-    txt = _cierre_prompt_directo(7)
-    assert '.jarvis/signals/terminal_7.json' in txt
+def _proyecto_con_jv(tmp_path):
+    from plotspace.core import swarm_cli
+    raiz = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    swarm_cli.asegurar_jv(str(tmp_path), raiz)
+    return str(tmp_path / '.jarvis' / 'jv')
 
 
-def test_cierre_de_la_tarea_pide_postmortem():
-    """Capa Loop: el cierre pide motivo OBLIGATORIO en bloqueo/error, los
-    slugs de memorias usadas (medición de lectura) y una lección si el
-    tropiezo era prevenible."""
-    from plotspace.routers.orchestrator import _cierre_prompt_directo
-    txt = _cierre_prompt_directo(7)
-    assert 'motivo' in txt and 'REQUIRED' in txt
-    assert 'memorias_usadas' in txt
-    assert 'leccion' in txt
+def _jv(jv, *args, cwd, tid='7'):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('JARVIS_') and k != 'TMUX'}
+    return subprocess.run([jv, *args], cwd=cwd, env=dict(env, JARVIS_TERMINAL_ID=tid, JARVIS_PORT='1'),
+                          capture_output=True, text=True, timeout=20)
+
+
+def test_la_tarea_se_cierra_con_jv_done_desde_cualquier_carpeta(tmp_path):
+    """The command the task asks for leaves the signal in the PROJECT, also when the
+    agent runs it from a subfolder and with the server down."""
+    jv = _proyecto_con_jv(tmp_path)
+    (tmp_path / 'src' / 'app').mkdir(parents=True)
+    r = _jv(os.path.relpath(jv, tmp_path / 'src' / 'app'), 'done', cwd=tmp_path / 'src' / 'app')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not (tmp_path / 'src' / 'app' / '.jarvis').exists()
+    assert sen.leer_y_consumir(str(tmp_path), 7)['keyword'] == 'TASK_DONE'
+
+
+def test_jv_blocked_pide_el_motivo(tmp_path):
+    jv = _proyecto_con_jv(tmp_path)
+    r = _jv(jv, 'blocked', cwd=tmp_path)
+    assert r.returncode == 1 and '.jarvis/jv blocked "<what is missing>"' in r.stdout
+    assert sen.leer_y_consumir(str(tmp_path), 7) is None
+    assert _jv(jv, 'blocked', 'falta la', 'API key', cwd=tmp_path).returncode == 0
+    d = sen.leer_y_consumir(str(tmp_path), 7)
+    assert (d['keyword'], d['motivo']) == ('TASK_BLOCKED', 'falta la API key')
 
 
 def test_parsea_memorias_usadas():

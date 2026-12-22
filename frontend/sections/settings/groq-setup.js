@@ -1,8 +1,7 @@
 'use strict';
-/* JARVIS — «Transcripción más rápida con Groq» (Settings → Voz): the dialog that saves a
-   free Groq key. Optional: without it dictation is transcribed on this computer
-   (core/stt_proc.py), so nothing asks for the key on its own. The key goes to the server
-   once (POST /api/voice/groq-key) and never comes back. */
+/* JARVIS — window.JarvisGroqSetup.abrir(): the dialog that saves a free Groq key, for
+   whoever prefers its servers to transcribe the voice instead of this computer. The key
+   goes to the server once (POST /api/voice/groq-key) and never comes back. */
 (function (global) {
   const CLAVE_URL = 'https://console.groq.com/keys';
 
@@ -16,17 +15,17 @@
   /** → Promise<true | null> (true = the key was saved). */
   function abrir() {
     const nodo = document.createElement('div');
-    nodo.className = 'gq-body';
+    nodo.className = 'cta';
     nodo.innerHTML = `
-      <a class="link" href="${CLAVE_URL}" target="_blank" rel="noopener noreferrer">${_esc(_t('1. Crear una clave en Groq (no pide tarjeta)'))} →</a>
-      <label class="field"><span class="field__label">${_esc(_t('2. Pegala acá'))}</span>
+      <a class="link" href="${CLAVE_URL}" target="_blank" rel="noopener noreferrer">${_esc(_t('Crear una clave en Groq'))}</a>
+      <label class="field"><span class="field__label">${_esc(_t('Pegala acá'))}</span>
         <input class="input input--mono" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…">
         <span class="field__error" hidden></span></label>`;
     const inp = nodo.querySelector('input'), err = nodo.querySelector('.field__error');
     const mal = (m) => { err.hidden = false; err.textContent = _t(m); inp.setAttribute('aria-invalid', 'true'); inp.focus(); };
     return global.ui.dialogo({
-      titulo: _t('Transcripción más rápida con Groq'), ancho: 'sm', cuerpo: nodo,
-      descripcion: _t('Tu voz pasa a transcribirse en los servidores de Groq en vez de en esta computadora.'),
+      titulo: _t('Transcribir con Groq'), ancho: 'sm', cuerpo: nodo,
+      descripcion: _t('Tu voz va a sus servidores en vez de quedar en esta computadora. Es gratis y no pide tarjeta.'),
       acciones: [{ texto: _t('Cancelar'), valor: null }, { texto: _t('Guardar'), valor: true, primaria: true }],
       alAceptar: async () => {
         const key = inp.value.trim();

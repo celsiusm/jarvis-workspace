@@ -1,146 +1,68 @@
-/* ═══════════════════════════════════════════════════════════════
-   JARVIS — JarvisDock (right panel) + «Actualizar Jarvis»
-   The dock is a PANEL lying on the desk, like the terminal cards: same
-   gap, same radius, one step lighter. The frame (strip, bar, content
-   row) lives in shell/shell.css. Width is set inline by panel.js and is
-   NEVER transitioned (xterm rule). No blur, no glow, no gradients.
-═══════════════════════════════════════════════════════════════ */
+/* The panel on the right (JarvisDock) and the «Actualizar Jarvis» row. The frame lives in
+   shell/shell.css. The width is never transitioned: the terminals would reflow at each step. */
 
-/* ── Dock root ─────────────────────────────────────────────────── */
+/* ── Width ─────────────────────────────────────────────────────────
+   panel.js writes what the person dragged: --dock-w, and --dock-wa while a file or a page
+   is open. Percentages are of #jw-content; the terminals never get less than 340 px. */
+.jw-content { --dock-n: var(--dock-w, clamp(360px, 36%, 420px)); --dock-real: clamp(300px, var(--dock-n), max(300px, 100% - 340px)); }
+.jw-content.jw-panel-amplio { --dock-real: clamp(300px, max(var(--dock-n), var(--dock-wa, 50%)), max(300px, 100% - 340px)); }
 .jw-dock {
   flex: 0 0 auto;
-  width: 420px;             /* default; panel.js writes the real width */
-  max-width: 100%;          /* phone width: never wider than the content row (no clipped ✕) */
+  width: var(--dock-real);
   display: flex; flex-direction: column;
-  margin: var(--terminal-gap) var(--terminal-gap) var(--terminal-gap) 0;
-  background: var(--ob-bg-1);
-  border: 1px solid var(--ob-line-1);
-  border-radius: var(--radius);
+  background: var(--content);
   overflow: hidden;
 }
 .jw-dock[hidden] { display: none; }
-.jw-dock--max { position: fixed; inset: 0; z-index: 900; width: 100% !important; margin: 0; border: 0; border-radius: 0; }
+/* Maximized: over the terminals, which keep their size (nothing to refit when it goes back). */
+.jw-panel-max > .jw-dock { position: absolute; inset: 0; z-index: 30; width: auto; }
+.jw-panel-max > .panel-terminales { margin-right: calc(var(--dock-real) + 1px); }
+/* No room for both: the panel covers, and closing it shows the terminals. */
+@media (max-width: 640px) {
+  .jw-dock { position: absolute; inset: 0; z-index: 30; width: auto; }
+  .jw-panel-max > .panel-terminales { margin-right: 0; }
+  .jw-dock-splitter { display: none; }
+}
 
-/* ── Header: pane tabs (§7.8) + actions ── */
+/* ── Tabs: the strip continues the terminals' headers ── */
 .jw-dock-tabs {
-  flex: none; display: flex; align-items: center; gap: var(--sp-0_5);
-  height: 42px; padding: 0 var(--sp-1_5);
-  background: var(--ob-bg-1);
-  border-bottom: 1px solid var(--ob-line-1);
+  flex: none; display: flex; align-items: stretch;
+  height: var(--h-head); padding-right: var(--sp-1_5);
+  background: var(--chrome);
+  box-shadow: inset 0 -1px 0 var(--line);
   overflow: hidden;
   container-type: inline-size;   /* the tabs turn to icons when labels don't fit */
 }
-.jw-tab {
-  position: relative; flex: none;
-  display: inline-flex; align-items: center; gap: var(--sp-1_5);
-  height: 30px; padding: 0 10px;
-  border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--ob-fg-2); font: 500 var(--text-base)/1 var(--font-ui);
-  cursor: default; white-space: nowrap;
-  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
-}
-.jw-tab[hidden] { display: none; }
-.jw-tab > svg { display: none; width: 16px; height: 16px; flex: none; }
-.jw-tab:hover { background: var(--ob-hover); color: var(--ob-fg-1); }
-.jw-tab.activa { background: var(--ob-active); color: var(--ob-fg-0); }
-/* Unread: a 7 px dot after the label (never a number on a tab). */
-.jw-tab .jw-badge { width: 7px; height: 7px; border-radius: 50%; background: var(--ob-accent); font-size: 0; flex: none; }
-.jw-tab .jw-badge[hidden] { display: none; }
-.jw-dock-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 0; flex: none; }
-.jw-dock-actions [hidden] { display: none; }
-#jw-dock-max[aria-pressed="true"] { background: var(--ob-active); color: var(--ob-fg-0); }
+.jw-tab { position: relative; outline: none; }
+:root[data-kbd] .jw-tab:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-line); }
+.jw-tab > svg { display: none; }
+/* Something new in a tab you aren't looking at. */
+.jw-tab > .dot[hidden] { display: none; }
+.jw-dock-actions { margin-left: auto; display: inline-flex; align-items: center; flex: none; }
 
-/* The labels tighten and, when they still don't fit, become icons with tooltips. */
-@container (max-width: 380px) { .jw-tab { padding: 0 7px; } }
-@container (max-width: 345px) {
-  .jw-tab { padding: 0; width: var(--h-md); justify-content: center; }
-  .jw-tab > svg { display: block; }
+@container (max-width: 400px) { .jw-tab { padding: 0 var(--sp-2); } }
+@container (max-width: 330px) {
+  .jw-tab { width: 36px; padding: 0; justify-content: center; }
+  .jw-tab > svg { display: block; width: 15px; height: 15px; }
   .jw-tab-lbl { display: none; }
-  .jw-tab .jw-badge { position: absolute; top: 4px; right: 4px; }
+  .jw-tab > .dot { position: absolute; top: 6px; right: 6px; }
 }
 
 /* ── Body + panes ─────────────────────────────────────────────── */
 .jw-dock-body { flex: 1 1 0; min-height: 0; position: relative; overflow: hidden; }
 .jw-pane { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
 .jw-pane[hidden] { display: none; }
-.jw-pane:not([hidden]) { animation: ob-fade-in var(--dur-2) var(--ease-out); }
 
 /* Agent mode: no project tabs, the agents module renders its context here. */
 .jw-agente-dock { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .jw-agente-dock[hidden] { display: none; }
-.jw-dock.jw-dock--agente .jw-dock-tabs,
-.jw-dock.jw-dock--agente .jw-dock-body { display: none; }
+.jw-dock--agente > :is(.jw-dock-tabs, .jw-dock-body) { display: none; }
 
-/* ── Splitter: 1 px hairline with a 6 px hit area; shows on hover ── */
-.jw-dock-splitter { flex: 0 0 1px; width: 1px; position: relative; z-index: 5; cursor: col-resize; background: transparent; }
-.jw-dock-splitter[hidden] { display: none; }
+/* ── The line between the terminals and the panel: drag it ── */
+.jw-dock-splitter { flex: 0 0 1px; width: 1px; position: relative; z-index: 5; cursor: col-resize; background: var(--line); touch-action: none; }
+.jw-dock-splitter[hidden], .jw-panel-max > .jw-dock-splitter { display: none; }
 .jw-dock-splitter::before { content: ''; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px; }
 .jw-dock-splitter::after { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px;
-  background: var(--ob-line-3); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
-.jw-dock-splitter:hover::after, .jw-dock-splitter.drag::after { opacity: 1; }
-/* While the dock splitter is dragged its width shows as a quiet chip. */
-.jw-dock-splitter.drag::after { content: attr(data-px); left: auto; right: var(--sp-2); top: calc(50% - 46px); bottom: auto; width: auto; height: auto;
-  padding: var(--sp-0_5) var(--sp-1_5); border-radius: var(--radius-xs); white-space: nowrap; opacity: 1;
-  font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); font-variant-numeric: tabular-nums;
-  color: var(--ob-fg-1); background: var(--ob-bg-2); box-shadow: var(--shadow-pop); pointer-events: none; }
+  background: var(--accent-line); opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
+.jw-dock-splitter:is(:hover, .drag)::after { opacity: 1; }
 body.jw-resizing { cursor: col-resize; user-select: none; }
-
-/* ═══════════════════════════════════════════════════════════════
-   «Actualizar Jarvis» — a calm row above the account footer
-   (updater.js). Not a filled block, not a pill, no glow.
-═══════════════════════════════════════════════════════════════ */
-#jw-update-banner, #jw-loop-banner {
-  display: flex; align-items: center; gap: var(--sp-2);
-  width: 100%; height: var(--h-md); padding: 0 var(--sp-1) 0 var(--sp-2);
-  border: 0; border-radius: var(--radius-sm); background: transparent;
-  color: var(--ob-fg-1); font: 500 var(--text-base)/var(--leading-base) var(--font-ui);
-  text-align: left; cursor: default;
-}
-#jw-update-banner[hidden], #jw-loop-banner[hidden] { display: none; }
-#jw-update-banner:hover, #jw-loop-banner:hover { background: var(--ob-hover); color: var(--ob-fg-0); }
-.jw-up-ic { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--ob-fg-2); position: relative; }
-.jw-up-ic svg { width: 16px; height: 16px; display: block; }
-#jw-update-banner .jw-up-ic::after { content: ''; position: absolute; top: -1px; right: -2px; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--ob-accent); box-shadow: 0 0 0 2px var(--ob-bg-0); }
-.jw-up-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.jw-up-cta { flex: none; display: inline-flex; align-items: center; height: var(--h-sm); padding: 0 var(--sp-2);
-  border-radius: var(--radius-sm); border: 1px solid var(--ob-line-2); color: var(--ob-fg-1);
-  font: 500 var(--text-sm)/1 var(--font-ui); }
-#jw-update-banner:hover .jw-up-cta { border-color: var(--ob-line-3); color: var(--ob-fg-0); }
-body.jw-rail :is(#jw-update-banner, #jw-loop-banner) { justify-content: center; padding: 0; height: 32px; }
-body.jw-rail :is(.jw-up-lbl, .jw-up-cta) { display: none; }
-
-/* ── Updater: the shared dialog (controls.css) + the news list ── */
-.jw-up .dialog__title { display: flex; align-items: center; gap: var(--sp-2); }
-.jw-up-area { margin: var(--sp-4) 0 var(--sp-1); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-2); }
-.jw-up-area:first-child { margin-top: 0; }
-.jw-up-lista { margin: 0; padding-left: 1.2em; color: var(--ob-fg-1); }
-.jw-up-lista li + li { margin-top: var(--sp-0_5); }
-.jw-up-nada { margin: 0; color: var(--ob-fg-1); }
-.jw-up-err { margin: 0; padding: var(--sp-2) var(--sp-3); max-height: 180px; overflow: auto; border-radius: var(--radius-sm);
-  background: var(--ob-hover); color: var(--ob-fg-1); font: 400 var(--text-xs)/var(--leading-xs) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-/* updating: spinner, what is happening, the terminals coming back */
-.jw-up-esperando { width: min(360px, 100%); align-items: center; padding: var(--sp-6); text-align: center; }
-.jw-up-esperando .spinner { margin-bottom: var(--sp-3); }
-/* the server went down on its own: a float that blocks nothing */
-.jw-up-caida { position: fixed; top: 56px; left: 0; right: 0; z-index: var(--z-modal); display: flex; justify-content: center; pointer-events: none; }
-.jw-up-aviso { pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; max-width: calc(100% - 32px); padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--radius-lg); background: var(--ob-bg-2); box-shadow: var(--shadow-pop); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-2); }
-.jw-up-aviso .spinner { margin-top: 3px; }
-.jw-up-aviso b { font-weight: 500; color: var(--ob-fg-0); }
-.jw-up-aviso p { margin: 0; }
-/* mini terminals that light up as each one re-attaches (attach-queue) */
-.jw-up-terms { display: flex; justify-content: center; flex-wrap: wrap; gap: var(--sp-1_5); margin: var(--sp-3) auto var(--sp-0_5); min-height: 18px; }
-.jw-up-terms .jw-t { position: relative; width: 24px; height: 16px; border-radius: var(--radius-xs);
-  border: 1px solid var(--ob-line-2); background: var(--ob-bg-2); transition: background var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out); }
-.jw-up-terms .jw-t::before { content: ""; position: absolute; top: 3px; left: 4px; right: 4px; height: 2px; border-radius: 1px; background: var(--ob-line-2); }
-.jw-up-terms .jw-t.run { border-color: var(--ob-line-3); }
-.jw-up-terms .jw-t.run::before { background: var(--ob-fg-3); }
-.jw-up-terms .jw-t.on { background: var(--ob-active); border-color: var(--ob-line-3); }
-.jw-up-terms .jw-t.on::before { background: var(--ob-run); }
-.jw-up-terms-n { font-variant-numeric: tabular-nums; color: var(--ob-fg-3); }
-
-@media (prefers-reduced-motion: reduce) {
-  .jw-pane:not([hidden]) { animation: none; }
-  .jw-up-terms .jw-t { transition: none; }
-}

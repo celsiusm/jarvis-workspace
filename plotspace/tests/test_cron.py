@@ -53,7 +53,6 @@ def test_crones_invalidos(malo):
     with pytest.raises(C.CronInvalido) as e:
         C.parsear(malo)
     assert e.value.es and e.value.en
-    assert not C.valido(malo)
 
 
 # ─── Próximo disparo ──────────────────────────────────────────────────────────

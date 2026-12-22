@@ -285,13 +285,15 @@ def _git(ruta: str, *args) -> str:
 
 
 def info_git(ruta: str) -> dict:
-    if not ruta or not os.path.isdir(os.path.join(ruta, '.git')):
+    from plotspace.core import git_estado, gitutil
+    lugar = gitutil.ubicar(ruta) if ruta else None
+    if not lugar:
         return {}
     rama = _git(ruta, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
-    cambios = [l[3:].strip() for l in _git(ruta, 'status', '--porcelain').splitlines()
-               if len(l) > 3]
-    commits = [l.strip() for l in _git(
-        ruta, 'log', '-8', '--format=%h %ar · %s').splitlines() if l.strip()]
+    cambios = [f['path'] for f in git_estado.cambios(ruta)[1]]
+    # A folder of a bigger repository: only the commits that touched it.
+    commits = [l.strip() for l in _git(ruta, 'log', '-8', '--format=%h %ar · %s',
+                                       *(['--', '.'] if lugar[1] else [])).splitlines() if l.strip()]
     return {'rama': rama, 'cambios': cambios, 'commits': commits}
 
 

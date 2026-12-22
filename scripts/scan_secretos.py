@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Secret scanner — the repo's anti-leak lock (requested 2026-06-12).
+Secret scanner — the repo's anti-leak lock, and the key check of «Publicar».
 
 An API key (Anthropic, MCP, whatever), the Jarvis token, or credentials of any
 provider must NEVER leave for the remote: they belong to the person and cost
@@ -9,8 +9,8 @@ on what is staged, pre-push on the ENTIRE range of outgoing commits) and BLOCK
 the operation if they find anything.
 
 It detects two things:
-1. Provider credential FORMATS + generic assignments of a long literal to a
-   secret-like variable.
+1. Provider credential FORMATS, URLs with a password, and long literals assigned
+   to a secret-like name (quoted, or alone on the line as in a .env).
 2. The REAL VALUES of the local secrets (data/jarvis_token.txt,
    plotspace/.env, data/telegram.json) — read at runtime, never stored here.
 
@@ -37,10 +37,55 @@ PATRONES = [
     ('telegram-bot',   re.compile(r'\b\d{8,10}:AA[A-Za-z0-9_-]{32,}')),
     ('private-key',    re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY')),
     ('jwt',            re.compile(r'eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}')),
-    ('asignacion-secreto', re.compile(
-        r'(?i)(?:api[_-]?key|secret|token|passwd|password)["\']?\s*[:=]\s*'
-        r'["\'][A-Za-z0-9+/=_-]{20,}["\']')),
 ]
+
+# The same, for shapes that documentation also uses with a made-up value: group 1 is
+# the value, and `_de_ejemplo` drops the ones nobody could log in with.
+_NOMBRE_CLAVE = r'(?:api[_-]?key|secret|token|passwd|password|clave|contrase(?:ñ|n)a)'
+PATRONES_CON_EJEMPLOS = [
+    ('stripe-key',   re.compile(r'\b((?:[sr]k_live|whsec)_[A-Za-z0-9]{16,})')),
+    ('npm-token',    re.compile(r'\b(npm_[A-Za-z0-9]{30,})')),
+    ('sendgrid-key', re.compile(r'\b(SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})')),
+    ('url-con-clave', re.compile(r'\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@"\'`]*:([^\s/@"\'`]{4,})@[\w.-]+')),
+    ('asignacion-secreto', re.compile(
+        r'(?i)' + _NOMBRE_CLAVE + r'["\']?\s*[:=]\s*["\']([A-Za-z0-9+/=_-]{20,})["\']')),
+    # .env, shell, YAML, INI: no quotes, and the value is all there is on the line.
+    ('asignacion-sin-comillas', re.compile(
+        r'(?i)^\+?\s*(?:export\s+|-\s+|set\s+)?[\w.-]*' + _NOMBRE_CLAVE + r'[\w-]*\s*[:=]\s*'
+        r'([A-Za-z0-9+/=_-]{20,})\s*(?:#.*)?$')),
+]
+
+_PALABRAS_EJEMPLO = re.compile(
+    r'(?i)(your|example|ejemplo|placeholder|change[-_]?me|cambi[ae][-_]?(?:me|esto)|replace|insert|dummy|'
+    r'(?:^|[-_])(?:tu|my|mi|fake|falsa?|test|demo|sample|here|aca|aqui)(?:[-_]|$))|[<>{}]|\$|%[sd(]|\*\*|\.\.\.|…')
+_CLAVES_DE_MANUAL = frozenset(
+    'admin changeme clave contraseña hunter2 mongo mysql pass passwd password postgres redis root secret secreto token user usuario'.split())
+_MAQUINA_LOCAL = re.compile(r'@(?:localhost|127\.|0\.0\.0\.0|host\.docker|(?:[\w-]+\.)?example\.)|@[\w-]+$', re.I)
+
+
+def _al_azar(valor):
+    """Does it look generated? Without quotes there is no other sign that a value is a
+    literal and not the name of something in the code."""
+    digitos = sum(c.isdigit() for c in valor)
+    if any(c.isupper() for c in valor) and any(c.islower() for c in valor):
+        return digitos >= 2
+    return digitos >= 4 and '_' not in valor and '-' not in valor
+
+
+def _de_ejemplo(patron, valor, coincidencia):
+    if _PALABRAS_EJEMPLO.search(valor):
+        return True
+    if patron == 'asignacion-secreto':
+        return False
+    if patron == 'asignacion-sin-comillas':
+        return not _al_azar(valor)
+    if patron == 'url-con-clave':
+        usuario = coincidencia.split('://', 1)[1].split(':', 1)[0]
+        # A database inside the compose file or on this machine: the password that
+        # everybody knows, not one that opens anything.
+        return (valor.lower() in _CLAVES_DE_MANUAL or valor == usuario or len(set(valor)) < 4
+                or bool(_MAQUINA_LOCAL.search(coincidencia)))
+    return len(set(valor.split('_')[-1])) < 6
 
 # .env keys whose value is NOT a secret (model names, flags).
 _ENV_NO_SECRETAS = re.compile(r'(?i)(_MODEL|_MOTOR|_ENABLED|_DEBUG|_LEVEL)$')
@@ -116,7 +161,7 @@ def valores_locales(raiz):
                 vals.append(('conexion-correo', v))
     except OSError:
         pass
-    # API keys of the AI companies connected in ⚙ → Modelos (data/proveedores.json,
+    # API keys of the AI companies connected in Ajustes → Cuentas y modelos (data/proveedores.json,
     # plotspace/core/proveedores.py): {"<company>": {"clave": "...", ...}}.
     try:
         prov = json.load(open(os.path.join(raiz, 'data', 'proveedores.json'), encoding='utf-8'))
@@ -231,6 +276,11 @@ def encontrar_secretos(texto, valores=()):
             if m:
                 hallazgos.append(
                     {'patron': nombre, 'linea': num, 'valor': m.group(0)})
+        for nombre, pat in PATRONES_CON_EJEMPLOS:
+            m = next((m for m in pat.finditer(linea) if not _de_ejemplo(nombre, m.group(1), m.group(0))), None)
+            if m:
+                hallazgos.append(
+                    {'patron': nombre, 'linea': num, 'valor': m.group(1)})
         for nombre, valor in valores:
             if valor and valor in linea:
                 hallazgos.append(

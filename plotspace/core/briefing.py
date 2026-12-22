@@ -1,58 +1,26 @@
 # plotspace/core/briefing.py
-"""Briefing del enjambre — que saber del otro no dependa de que el agente pregunte.
+"""What an agent has to know about the others before it starts, without asking.
 
-EL AGUJERO QUE TAPA
--------------------
-`jv estado` tiene el dato fresco y completo, pero es PULL: el agente tiene que
-acordarse de correrlo. No se acuerda. Y la única entrega GARANTIZADA de contexto
-que existía (`mailbox.bloque_pendientes_para_tarea`) solo corre cuando Jarvis
-entrega una tarea — pero el trabajo real de este repo pasa en terminales directas, donde el usuario
-pega la tarea a mano. En ese camino no había ningún momento en el que el sistema
-garantizara que el agente sabe con quién está compartiendo el árbol.
+`jv status` has it all, but an agent has to remember to run it. This travels alone:
 
-Resultado medido: los agentes se enteraban del otro CHOCÁNDOSE, y después
-gastaban una saga de mensajes en repararlo (73% del tráfico del mailbox habla de
-commits/índice; 24% es "tu trabajo sigue sin commitear, agarralo vos").
+  1. `UserPromptSubmit`: the CLI hands it over before the agent thinks (Claude Code,
+     Qwen). Only when it CHANGED for that session of the CLI.
+  2. Attached to the result of an edit (`/swarm/op`), for the CLIs without a prompt
+     hook (Antigravity, OpenCode).
 
-EL DISEÑO
----------
-El briefing se ARMA acá (server, con el estado vivo) y se ENTREGA sin iniciativa
-del agente. Dos canales, por orden de calidad:
+Two rules:
+  · Nothing to say, nothing said: an agent alone in the project gets '' (zero tokens).
+  · Short: everything has a cap, and a test fails above 2000 characters.
 
-  1. `UserPromptSubmit` — el CLI le pasa el briefing ANTES de que el agente
-     piense. Cero turnos, cero latencia. Es el bueno (Claude Code, qwen). Solo
-     viaja si CAMBIÓ para esa sesión del CLI: repetir lo idéntico en cada
-     prompt (hasta en un «sí» o un digest del mailbox) era contexto pagado
-     muchas veces por nada.
-  2. Piggyback en el resultado de una edición (`/swarm/op`) — SOLO para los
-     CLIs sin hook de prompt (Antigravity, opencode): a los que tienen el canal
-     bueno se les re-inyectaba a mitad de tarea en cada cambio del enjambre.
-
-DOS REGLAS QUE NO SE NEGOCIAN
------------------------------
-  · **Si no hay nada que decir, no se dice nada.** Un agente solo en el proyecto
-    y sin mensajes recibe '' — string vacío, cero tokens. Un briefing vacío
-    repetido en cada prompt entrena al agente a saltear el bloque entero, y ahí
-    perdimos el canal para cuando SÍ importa.
-  · **Corto.** Viaja en cada prompt: todo tiene tope (pares, archivos por par,
-    territorio) y hay un test que falla si se pasa de 2000 chars.
-
-Capa pura: no toca DB, red ni tmux. `briefing_para()` es la única impura.
+Pure layer: no DB, network or tmux. `briefing_para()` is the only impure one.
 """
 
-MAX_PARES = 8               # más que esto es un muro de texto, no un briefing
-MAX_ARCHIVOS_POR_PAR = 3    # con tres ya sabés si te cruzás con él
+MAX_PARES = 8               # more is a wall of text
+MAX_ARCHIVOS_POR_PAR = 3    # enough to know whether you will meet
 MAX_TERRITORIO = 6
-MAX_HERENCIA = 3            # muertos distintos
-MAX_ARCHIVOS_HERENCIA = 4
 
-MARCA = '[Enjambre]'
-
-_ESTADO_MARCA = {
-    'trabajando': '🟢 trabajando',
-    'caido':      '💀 caído (su CLI se cerró)',
-}
-_ESTADO_DEFAULT = '⚪ libre'
+MARCA = '[Jarvis]'
+_MUERTOS = ('caido', 'sin_sesion')
 
 
 def _texto(v) -> str:
@@ -77,112 +45,61 @@ def _recorte(items, tope) -> tuple:
     return items[:tope], max(0, len(items) - tope)
 
 
-def armar_briefing(estado) -> str:
-    """Texto del briefing a partir del estado de `swarm_cli.estado()`.
+def _vivos(e) -> list:
+    return [p for p in _lista(e.get('pares'))
+            if isinstance(p, dict) and _texto(p.get('estado')) not in _MUERTOS]
 
-    '' cuando no hay nada que decir — que es el caso más común (un agente solo)
-    y tiene que costar cero. Puro y defensivo: cualquier basura devuelve str."""
-    e = _dic(estado)
-    pares = [p for p in _lista(e.get('pares')) if isinstance(p, dict)]
-    otros = _dic(e.get('otros'))
-    herencia = [h for h in _lista(e.get('herencia')) if isinstance(h, dict)]
+
+def _sin_leer(e) -> int:
     try:
-        sin_leer = int(e.get('mensajes_sin_leer') or 0)
+        return int(e.get('mensajes_sin_leer') or 0)
     except (TypeError, ValueError):
-        sin_leer = 0
+        return 0
 
-    # Nada que decir: ni pares, ni mensajes, ni herencia de un muerto.
-    if not pares and not sin_leer and not herencia:
+
+def _reservado(e) -> list:
+    """[(who, what)] the others keep for themselves."""
+    return [(_texto(t[0]), _texto(t[1])) for t in _lista(e.get('territorio_ajeno'))
+            if isinstance(t, (list, tuple)) and len(t) >= 2]
+
+
+def armar_briefing(estado) -> str:
+    """The text, from `swarm_cli.estado()`. '' when nobody else is here and nothing
+    arrived, the most common case. Pure and defensive: garbage still returns str."""
+    e = _dic(estado)
+    pares, sin_leer = _vivos(e), _sin_leer(e)
+    if not pares and not sin_leer:
         return ''
-
-    yo = _texto(e.get('yo')) or 'vos'
-    out = []
-
-    if pares:
-        visibles, resto = _recorte(pares, MAX_PARES)
-        cab = (f'{MARCA} Sos {yo} · {len(pares)} agente'
-               f"{'s' if len(pares) != 1 else ''} más en este proyecto:")
-        out.append(cab)
-        for p in visibles:
-            nombre = _texto(p.get('nombre')) or '?'
-            tipo = _texto(p.get('tipo_ia')) or 'manual'
-            marca = _ESTADO_MARCA.get(_texto(p.get('estado')), _ESTADO_DEFAULT)
-            linea = f'  · {nombre} ({tipo}) {marca}'
-            archivos, mas = _recorte(
-                [_texto(a) for a in _lista(otros.get(nombre))],
-                MAX_ARCHIVOS_POR_PAR)
-            if archivos:
-                linea += ' — toca ' + ', '.join(archivos)
-                if mas:
-                    linea += f' (+{mas})'
-            out.append(linea)
-        if resto:
-            out.append(f'  (+{resto} más)')
-    else:
-        out.append(f'{MARCA} Sos {yo}.')
-
-    # Territorio ajeno: lo ÚNICO que el guard te va a frenar de verdad.
-    terr = []
-    for t in _lista(e.get('territorio_ajeno')):
-        if isinstance(t, (list, tuple)) and len(t) >= 2:
-            terr.append((_texto(t[0]), _texto(t[1])))
-    if terr:
-        visibles, mas = _recorte(terr, MAX_TERRITORIO)
-        cuerpo = ', '.join(f'{pat} ({nom})' for nom, pat in visibles)
-        out.append(f'No borres ni renombres territorio ajeno: {cuerpo}'
-                   + (f' (+{mas})' if mas else ''))
-
-    # Herencia: trabajo sin commitear de un agente que ya no está. Es lo que
-    # antes quedaba huérfano en el árbol para siempre (o se lo llevaba el
-    # próximo commit ajeno sin que nadie se enterara).
-    for h in _recorte(herencia, MAX_HERENCIA)[0]:
-        nombre = _texto(h.get('nombre')) or 'un agente que ya no está'
-        archivos, mas = _recorte([_texto(a) for a in _lista(h.get('archivos'))],
-                                 MAX_ARCHIVOS_HERENCIA)
-        detalle = ', '.join(archivos) + (f' (+{mas})' if mas else '')
-        out.append(f'⚠ Herencia: {nombre} se fue dejando sin commitear '
-                   f'{detalle} — si tocás alguno, commitealo vos.')
-
+    out = [f"{MARCA} You are {_texto(e.get('yo')) or 'an agent of this project'}."
+           + (' Also working in this folder now:' if pares else '')]
+    otros = _dic(e.get('otros'))
+    visibles, resto = _recorte(pares, MAX_PARES)
+    for p in visibles:
+        nombre = _texto(p.get('nombre')) or '?'
+        archivos, mas = _recorte([_texto(a) for a in _lista(otros.get(nombre))], MAX_ARCHIVOS_POR_PAR)
+        out.append(f"  · {nombre} ({_texto(p.get('tipo_ia')) or 'manual'})"
+                   + (', edited ' + ', '.join(archivos) if archivos else '') + (f' (+{mas})' if mas else ''))
+    if resto:
+        out.append(f'  (+{resto} more)')
+    reservado, mas = _recorte(_reservado(e) if pares else [], MAX_TERRITORIO)
+    if reservado:
+        out.append('Kept by others, ask before touching: '
+                   + ', '.join(f'`{que}` ({quien})' for quien, que in reservado) + (f' (+{mas})' if mas else ''))
     if sin_leer:
-        out.append(f'📬 {sin_leer} mensaje{"s" if sin_leer != 1 else ""} sin leer '
-                   f'→ .jarvis/jv inbox')
-
-    if _dic(e.get('salud_provenance')).get('muda'):
-        out.append('⚠ El tracking de ediciones no registró NADA todavía: si ya '
-                   'hubo escrituras, nadie está protegido (avisale al usuario).')
-
+        out.append(f"{sin_leer} unread message{'s' if sin_leer != 1 else ''}: .jarvis/jv inbox")
     if pares:
-        out.append('Commit only your work: .jarvis/jv commit -m "..."')
-
+        out.append('They edit the same files as you: stay on this branch, edit instead of rewriting what they '
+                   'touch, and if you are asked to commit use .jarvis/jv commit -m "…" (only your changes).')
     return '\n'.join(out)
 
 
-_MUERTOS = ('caido', 'sin_sesion')
-
-
 def firma(estado) -> str:
-    """Firma estable del estado, para no repetir un briefing IDÉNTICO.
-
-    Incluye lo que cambia la DECISIÓN del agente: quién está (y si se cayó),
-    qué territorio ajeno hay, qué herencia quedó y cuántos mensajes esperan.
-    NO el trabajando/quieto de cada par: cambia cada vez que alguien empieza o
-    termina un turno (15-30 veces por hora en un enjambre de 4) y no le cambia
-    nada a nadie — re-inyectaba el briefing entero por eso."""
+    """Moves when something that changes the agent's DECISIONS does: who is here, what
+    they keep, how many messages wait. Not whether each one is working or resting: that
+    flips every turn and matters to nobody."""
     e = _dic(estado)
-    partes = []
-    for p in _lista(e.get('pares')):
-        if isinstance(p, dict):
-            caido = _texto(p.get('estado')) in _MUERTOS
-            partes.append(f"{_texto(p.get('nombre'))}:{'caido' if caido else 'vivo'}")
-    for t in _lista(e.get('territorio_ajeno')):
-        if isinstance(t, (list, tuple)) and len(t) >= 2:
-            partes.append(f'T{_texto(t[0])}/{_texto(t[1])}')
-    for h in _lista(e.get('herencia')):
-        if isinstance(h, dict):
-            partes.append(f"H{_texto(h.get('nombre'))}:"
-                          f"{len(_lista(h.get('archivos')))}")
-    partes.append(f"M{_texto(e.get('mensajes_sin_leer')) or '0'}")
-    return '|'.join(sorted(partes))
+    return '|'.join(sorted([_texto(p.get('nombre')) for p in _vivos(e)]
+                           + [f'T{quien}/{que}' for quien, que in _reservado(e)] + [f'M{_sin_leer(e)}']))
 
 
 # ─── Capa impura: el estado vivo + memoria de qué ya se dijo ──────────────────

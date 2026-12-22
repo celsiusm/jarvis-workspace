@@ -59,6 +59,26 @@ def test_the_line_that_explains_the_crash():
     assert sv.linea_de_error('') == ''
 
 
+def test_a_crash_says_what_to_do():
+    e = lambda log, cmd='npm run dev', quien=lambda p: '': sv.explicar(log, cmd, quien)
+    ocupado = "OSError: [Errno 98] Address already in use"
+    assert e(ocupado, 'python3 -m http.server 5500') == 'El puerto 5500 está ocupado'
+    assert e('Error: listen EADDRINUSE: address already in use :::3001', quien=lambda p: f'Backend{p}') == 'El puerto 3001 lo está usando Backend3001'
+    assert e('Port 5173 is already in use', quien=lambda p: 'node') == 'El puerto 5173 lo está usando node'
+    assert e('npm error code ENOENT\nnpm error syscall open\nnpm error path /x/package.json\nnpm error enoent Could not read package.json: Error') == 'No hay package.json en esta carpeta'
+    assert e('npm error Missing script: "dev"') == 'Este proyecto no tiene el script «dev»'
+    for log in ('sh: 1: vite: not found', 'bash: line 1: vite: command not found', "sh: vite: command not found"):
+        assert e(log) == 'Falta instalar vite', log
+    assert e("Error: Cannot find module 'express'") == 'Faltan dependencias del proyecto (express)'
+    assert e("ModuleNotFoundError: No module named 'fastapi'", 'python3 main.py') == 'Faltan dependencias del proyecto (fastapi)'
+    assert e("/usr/bin/python3: No module named uvicorn") == 'Faltan dependencias del proyecto (uvicorn)'
+    # what isn't known is told as the program said it
+    assert e('RuntimeError: no hay base de datos\n') == 'RuntimeError: no hay base de datos'
+    assert e('') == ''
+    # the shell left open after the crash doesn't count
+    assert e('RuntimeError: x\n— El proceso terminó (código 1)\nbash: foo: command not found') == 'RuntimeError: x'
+
+
 def test_command_and_folder_come_from_the_browser(tmp_path):
     (tmp_path / 'web').mkdir()
     assert sv.validar_carpeta(str(tmp_path), 'web/') == ('web', os.path.realpath(tmp_path / 'web'))
@@ -119,22 +139,49 @@ def test_tmux_not_answering_is_not_a_crash(tmp_path, monkeypatch):
     assert sv.listar(pid)[0]['estado'] != 'terminado'
 
 
+def _usar(pid, comando, sirvio=1, carpeta=''):
+    """A command that was run before and is closed now. `sirvio`: it got to run."""
+    tid = _fila(pid, comando, carpeta, activa=0)
+    conn = get_db()
+    conn.execute('UPDATE terminals SET sirvio=? WHERE id=?', (sirvio, tid))
+    conn.commit()
+    conn.close()
+
+
 def test_what_ejecutar_offers(tmp_path, monkeypatch):
     (tmp_path / 'package.json').write_text('{"scripts": {"dev": "vite", "start": "node ."}}')
     pid = _proyecto(tmp_path)
     monkeypatch.setattr(sv, 'backend', lambda: _Motor({}))
-    assert [c['comando'] for c in sv.comandos(pid)] == ['npm run dev', 'npm start']
-    # a hand-written one is remembered (its closed row is the memory) and the last used goes first
-    _fila(pid, 'npm start', activa=0)
-    _fila(pid, './correr.sh --rapido', activa=0)
-    got = sv.comandos(pid)
-    assert [(c['comando'], c['propio']) for c in got] == [
-        ('./correr.sh --rapido', True), ('npm start', False), ('npm run dev', False)]
+
+    def ofrece(*a):
+        return [(c['comando'], c['propio'], c['principal']) for c in sv.comandos(pid, *a)]
+    assert ofrece() == [('npm run dev', False, True), ('npm start', False, False)]
+    # one typed by hand is remembered only if it worked, and never goes before the project's own
+    _usar(pid, 'noexiste --x', sirvio=0)
+    _usar(pid, './correr.sh --rapido')
+    assert ofrece() == [('npm run dev', False, True), ('npm start', False, False), ('./correr.sh --rapido', True, False)]
+    # the project's command the person chose last is the one a click runs
+    _usar(pid, 'npm start')
+    assert ofrece()[:2] == [('npm start', False, True), ('npm run dev', False, False)]
+    _usar(pid, 'npm run dev', sirvio=0)                         # tried again and it failed: not chosen
+    assert ofrece()[0] == ('npm start', False, True)
     sv.olvidar_comando(pid, './correr.sh --rapido')
-    assert './correr.sh --rapido' not in [c['comando'] for c in sv.comandos(pid)]
+    assert len(ofrece()) == 2
     # what is running isn't offered again
     activo = [{'clase': 'servicio', 'estado': 'corriendo', 'comando': 'npm run dev', 'carpeta': ''}]
-    assert [c['comando'] for c in sv.comandos(pid, activo)] == ['npm start']
+    assert [c[0] for c in ofrece(activo)] == ['npm start']
+
+
+def test_one_click_only_when_there_is_no_doubt():
+    def c(comando, carpeta='', **k):
+        return dict(dict(comando=comando, carpeta=carpeta, propio=False, usado=False), **k)
+    web, api, suyo = c('npm run dev', 'web'), c('uvicorn', 'api'), c('./correr.sh', propio=True)
+    assert sv.elegir([web, api]) is None                                        # two apps: the person says which
+    assert sv.elegir([c('turbo dev'), web, api])['comando'] == 'turbo dev'      # the root runs them all
+    assert sv.elegir([web, c('npm run preview', 'web')]) is web
+    assert sv.elegir([web, dict(api, usado=True)])['comando'] == 'uvicorn'      # chosen before
+    assert sv.elegir([suyo]) is suyo and sv.elegir([web, api, suyo]) is None
+    assert sv.elegir([]) is None
 
 
 def test_stopping_someone_elses_port(tmp_path, monkeypatch):
@@ -152,21 +199,37 @@ def test_stopping_someone_elses_port(tmp_path, monkeypatch):
     assert matados == [5173] and pid not in dd._detectados
 
 
-def test_background_terminals_leave_the_grid_and_come_back(tmp_path, monkeypatch):
+def test_a_hidden_terminal_is_still_a_terminal(tmp_path, monkeypatch):
     from plotspace.routers import terminals as rt
     pid = _proyecto(tmp_path)
-    monkeypatch.setattr(sv, '_comando_en_marcha', lambda tid, raiz: ('npm run dev', 'web'))
+    monkeypatch.setattr(sv, 'backend', lambda: _Motor({}))
     tid = _fila(pid, comando=None, fondo=0, nombre='Servidor')
     r = asyncio.run(sv.pasar_a_segundo_plano(tid, True))
-    assert (r['segundo_plano'], r['comando'], r['carpeta']) == (1, 'npm run dev', 'web')   # now restartable
+    assert (r['segundo_plano'], r['comando']) == (1, None)
+    assert sv.listar(pid) == []                                 # the list on the left has it, not «Ejecutar»
+    dd._detectados[pid] = {'http://localhost:8000': {'terminal_id': tid, 'terminal_nombre': 'Servidor'}}
+    assert [(s['clase'], s['nombre']) for s in sv.listar(pid)] == [('puerto', 'Servidor')]     # its server, yes
     for i in range(rt.MAX_TERMINALES):
         _fila(pid, comando=None, fondo=0, nombre=f'T{i}')
     with pytest.raises(sv.ErrorServicio) as e:
         asyncio.run(sv.pasar_a_segundo_plano(tid, False))
     assert e.value.codigo == 409
-    conn = get_db()
-    assert conn.execute('SELECT segundo_plano FROM terminals WHERE id=?', (tid,)).fetchone()[0] == 1
-    conn.close()
+
+
+def test_only_a_command_that_got_to_run_is_remembered(tmp_path, monkeypatch):
+    pid = _proyecto(tmp_path)
+    tid = _fila(pid, './correr.sh')
+    monkeypatch.setattr(sv, 'backend', lambda: _Motor({f'jarvis_{tid}': 'node'}))
+
+    async def _avisar(p):
+        pass
+    monkeypatch.setattr(sv, 'avisar', _avisar)
+    monkeypatch.setattr(sv, '_desde_de', lambda t: time.time())       # still starting
+    asyncio.run(sv.revisar())
+    assert sv.usados(pid) == []
+    dd._detectados[pid] = {'http://localhost:8000': {'terminal_id': tid, 'terminal_nombre': 'x'}}
+    asyncio.run(sv.revisar())
+    assert [u['comando'] for u in sv.usados(pid)] == ['./correr.sh']
 
 
 def test_the_browser_is_told_only_when_a_state_changes(tmp_path, monkeypatch):
@@ -272,3 +335,21 @@ def test_a_page_already_being_served_is_not_offered_again_on_the_next_port(tmp_p
     assert sv.comandos(pid)[0]['comando'].startswith('python3 -m http.server ')
     activa = {'comando': 'python3 -m http.server 5599 --bind 127.0.0.1', 'carpeta': '', 'clase': 'servicio', 'estado': 'corriendo'}
     assert sv.comandos(pid, [activa]) == []
+
+
+def test_the_page_server_takes_another_port_when_its_own_is_busy(tmp_path, tmux):
+    pid = _proyecto(tmp_path)
+    puerto = servicios_detectar.puerto_libre(5730)
+    pedido = servicios_detectar.comando_estatico(puerto)
+    ocupa = socket.socket()
+    ocupa.bind(('127.0.0.1', puerto))
+    ocupa.listen()
+
+    async def ciclo():
+        tid = (await sv.ejecutar(pid, pedido))['terminal_id']
+        assert sv.listar(pid)[0]['comando'] == servicios_detectar.comando_estatico(servicios_detectar.puerto_libre(puerto)) != pedido
+        await sv.detener(tid)
+    try:
+        asyncio.run(ciclo())
+    finally:
+        ocupa.close()

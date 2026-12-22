@@ -31,7 +31,6 @@ DOCTRINA: FALLA ABIERTA. Sin dato NO se declara muerto a nadie. Enterrar a un
 agente vivo es mucho peor que tardar en enterrar a uno muerto: le liberaríamos
 el territorio y otro le pisaría el trabajo en curso.
 """
-import subprocess
 import time
 from plotspace.core.terminal_backend import backend
 
@@ -41,7 +40,7 @@ TTL_S = 6                  # no forkear tmux más seguido que esto
 # terminal de tipo shell/manual ES un bash legítimamente, y marcarla caída sería
 # un falso positivo permanente.
 _TIPOS_CLI_IA = {'claude', 'codex', 'gemini', 'qwen', 'opencode', 'antigravity',
-                 'grok'}
+                 'grok', 'cursor', 'pi'}
 _SHELLS = {'bash', 'sh', 'zsh', 'fish', 'dash', 'ash'}
 
 MUERTOS = ('caido', 'sin_sesion')

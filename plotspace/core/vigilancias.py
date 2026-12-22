@@ -1,35 +1,27 @@
-"""JARVIS — Vigilancias: el motor que mira por los agentes SIN gastar tokens.
+"""JARVIS — Watches: the engine that looks for the agents WITHOUT spending tokens.
 
-Grok Bot 1.4 lo resumió: «las rutinas por evento corren sólo cuando el evento
-pasa». Acá el chequeo es determinista (IMAP, HTTP + hash) y cuesta cero tokens
-de modelo; al agente se lo despierta — o a la persona se le avisa — sólo cuando
-llegó algo nuevo. Las vigilancias son rutinas (core/rutinas.py) con
-`disparador` 'correo' o 'pagina', así comparten lista, historial y marcadores.
+The check is deterministic (IMAP, HTTP + hash); the agent is woken, or the person told, only when something new
+arrived. Watches are automations (core/rutinas.py) with `disparador` 'correo' or 'pagina', so they share list,
+history and markers.
 
-  correo   cada conexión (core/correo.py) se revisa cada 60 s (30–900, por
-           conexión) con UNA sesión IMAP persistente; los correos nuevos pasan
-           el filtro de cada rutina (leídos, newsletters, «sólo de», «nunca de»,
-           Principal de Gmail) y se registran en `vigilancia_hallazgos` (dedupe
-           por Message-ID o uidvalidity:uid).
-  pagina   GET con el guard anti-SSRF (sólo destinos PÚBLICOS: ni loopback ni
-           LAN, la IP validada se fija en la conexión) cada 5–1440 min; el texto
-           normalizado (todo, un selector simple, un número o «aparece X») se
-           compara por hash; la primera vez es la base. Tras un cambio hay un
-           enfriamiento; bloqueada 3 veces seguidas (403/429/captcha) → se pausa
-           con un aviso «Acción necesaria».
+  correo   each connection (core/correo.py) is checked every 60 s (30–900, per connection) with ONE persistent
+           IMAP session; new mails go through each automation's filter (read, newsletters, «sólo de», «nunca de»,
+           Gmail's Primary) and are recorded in `vigilancia_hallazgos` (no repeats, by Message-ID or uidvalidity:uid).
+  pagina   GET with the anti-SSRF guard (PUBLIC destinations only: no loopback or LAN, and the checked IP is
+           the one connected to) every 5–1440 min; the normalized text (all, a simple selector, a number or «aparece
+           X») is compared by hash; the first time is the baseline. After a change there is a cooldown; blocked 3 times
+           in a row (403/429/captcha) → it pauses with a «needs you» card.
 
-Qué pasa con un hallazgo (`accion` de la rutina):
-  avisar      cero tokens: el server escribe una tarjeta en el chat del agente
-              (rol 'aviso', meta.tipo 'correo' | 'pagina'), emite WS
-              `agente_vigilancia` y deja una entrada en Actividad.
-  agente      se despierta al agente con una corrida de la rutina (los correos
-              se agrupan 90 s: una ráfaga = un turno; tope 12 por hora por rutina).
-  si_importa  primero un FILTRO barato (sin herramientas ni sesión; Claude con
-              haiku) decide: NADA → marcador callado `nada_importante`, ningún
-              turno; importa → la corrida del agente con los datos (core/rutinas.filtrar).
+What happens with a finding (the automation's `accion`):
+  avisar      no tokens: the server writes a card in the agent's chat (rol 'aviso', meta.tipo 'correo' |
+              'pagina') and emits WS `agente_vigilancia`.
+  agente      the agent is woken with a run (mails are grouped for 90 s: a burst = one turn; at most 12 per
+              hour per automation).
+  si_importa  first a cheap FILTER (no tools or session, a small model) decides: NADA → a quiet
+              `nada_importante` marker, no turn; it matters → the agent's run with the data (core/rutinas.filtrar).
 
-Los textos de terceros llegan al agente envueltos como DATOS (<correos-nuevos>,
-<cambio-de-pagina>) y en esos turnos lo que actúa siempre pregunta (core/agentes.py).
+Third parties' text reaches the agent wrapped as DATA (<correos-nuevos>, <cambio-de-pagina>), and in those turns
+what acts always asks (core/agentes.py).
 """
 import asyncio
 import collections
@@ -73,7 +65,7 @@ _sem = None
 _ultima_poda = 0.0
 
 
-# ─── Configuración de las rutinas vigilancia ──────────────────────────────────
+# ─── The watches' settings ────────────────────────────────────────────────────
 
 def _bool(v, defecto):
     return defecto if v is None else bool(v)
@@ -92,8 +84,14 @@ def _lista_remitentes(v) -> list:
     return out[:50]
 
 
+def direccion_web(texto) -> str:
+    """What people type («tienda.com/x») → a full address."""
+    url = str(texto or '').strip()
+    return url if not url or re.match(r'^[a-z][a-z0-9+.-]*://', url, re.I) else 'https://' + url
+
+
 def validar_config(disparador: str, cfg, previo=None) -> dict:
-    """La config de una vigilancia, limpia. ValueError legible."""
+    """A watch's settings, clean. ValueError people can read."""
     cfg = cfg if isinstance(cfg, dict) else {}
     previo = previo if isinstance(previo, dict) else {}
     base = {**previo, **cfg}
@@ -110,17 +108,20 @@ def validar_config(disparador: str, cfg, previo=None) -> dict:
                 'solo_importantes': _bool(base.get('solo_importantes'), False),
                 'confiar': _bool(base.get('confiar'), False)}
     if disparador == 'pagina':
-        url = str(base.get('url') or '').strip()
+        url = direccion_web(base.get('url'))
         try:
             p = urlsplit(url)
         except ValueError:
             p = None
-        if not p or p.scheme not in ('http', 'https') or not p.hostname or len(url) > 2000:
-            raise ValueError(L('La página tiene que ser una dirección http(s) completa.',
-                               'The page must be a full http(s) address.'))
+        if not p or p.scheme not in ('http', 'https') or not p.hostname or ' ' in url or len(url) > 2000:
+            raise ValueError(L('Escribí la dirección de una página, por ejemplo tienda.com/producto.',
+                               'Write the address of a page, for example shop.com/product.'))
         if _host_privado_literal(p.hostname):
-            raise ValueError(L('Sólo se vigilan páginas públicas (no localhost ni la red local).',
-                               'Only public pages can be watched (not localhost or the local network).'))
+            raise ValueError(L('Sólo se pueden vigilar páginas públicas de internet, no las de esta máquina ni las de tu red.',
+                               'Only public web pages can be watched, not the ones on this machine or your network.'))
+        if not re.search(r'[.:]', p.hostname):
+            raise ValueError(L('Escribí la dirección de una página, por ejemplo tienda.com/producto.',
+                               'Write the address of a page, for example shop.com/product.'))
         que = str(base.get('que_mirar') or 'texto').strip().lower()
         if que not in QUE_MIRAR:
             raise ValueError(L('Qué mirar: texto, numero o existe.', 'What to watch: texto, numero or existe.'))
@@ -146,7 +147,7 @@ def validar_config(disparador: str, cfg, previo=None) -> dict:
 
 
 def cursor_tras_editar(disparador, cursor, cfg_viejo, cfg_nuevo) -> dict:
-    """Si cambió QUÉ se mira de una página, la base vuelve a cero."""
+    """If WHAT is watched on a page changed, the baseline starts again."""
     cursor = dict(cursor or {})
     if disparador == 'pagina':
         viejo = cfg_viejo or {}
@@ -160,12 +161,15 @@ def config_publica(disparador, cfg: dict) -> dict:
 
 
 def cuando(r: dict, idioma: str = 'es') -> str:
-    """Grok 1.6: el hint dice QUÉ vigila, nunca cada cuánto."""
+    """The text says WHAT it watches, never how often."""
     es = not str(idioma).startswith('en')
     cfg = r.get('config') or {}
     if r['disparador'] == 'correo':
         con = CO.obtener_conexion(cfg.get('conexion_id')) or {}
         d = con.get('direccion') or '?'
+        de = ', '.join(cfg.get('solo_de') or [])[:60]
+        if de:
+            return f'Correos de {de} en {d}' if es else f'Mail from {de} in {d}'
         return f'Correos nuevos en {d}' if es else f'New mail in {d}'
     url = cfg.get('url') or ''
     p = urlsplit(url) if url else None
@@ -207,7 +211,7 @@ def estado_publico(r: dict) -> dict:
 # ─── Hallazgos ────────────────────────────────────────────────────────────────
 
 def registrar_hallazgo(rid: str, cid, clave: str, resumen: dict) -> int:
-    """El id del hallazgo nuevo, o 0 si ya estaba (dedupe)."""
+    """The new finding's id, or 0 if it was already there."""
     conn = get_db()
     try:
         cur = conn.execute('INSERT OR IGNORE INTO vigilancia_hallazgos (rutina_id, conexion_id, clave, resumen, ts) '
@@ -279,7 +283,7 @@ def podar_hallazgos() -> None:
         conn.close()
 
 
-# ─── Avisos al chat y eventos ─────────────────────────────────────────────────
+# ─── Notices in the chat and events ───────────────────────────────────────────
 
 async def _aviso(aid, texto: str, meta: dict) -> dict:
     m = A.guardar_mensaje(aid, 'aviso', texto, meta=meta)
@@ -300,7 +304,7 @@ def _item_correo(h: dict) -> dict:
 
 
 def _para_agente(cid: str, items: list) -> list:
-    """Lo que ve el agente de cada correo (≤10 + «y N más»)."""
+    """What the agent sees of each mail (≤10 + «y N más»)."""
     out = []
     for s in items[:MAX_ITEMS_AGENTE]:
         de = f'{s.get("de_nombre")} <{s.get("de")}>' if s.get('de_nombre') else s.get('de')
@@ -312,7 +316,7 @@ def _para_agente(cid: str, items: list) -> list:
 
 
 async def avisar_correos(r: dict, hs: list, prueba: bool = False) -> None:
-    """«Solo avisarme»: la tarjeta en el chat, sin modelo."""
+    """«Solo avisarme»: the card in the chat, without a model."""
     cid = (r.get('config') or {}).get('conexion_id')
     con = CO.obtener_conexion(cid) or {}
     items = [_item_correo(h) for h in hs]
@@ -327,10 +331,6 @@ async def avisar_correos(r: dict, hs: list, prueba: bool = False) -> None:
     e = R.nueva_ejecucion(r, 'manual' if prueba else 'correo', 'ok', L(f'{n} correos · aviso', f'{n} emails · notice'))
     await R._emitir_ejecucion(r, r['id'], e['id'], 'ok')
     await _emitir_hallazgo(r, 'correo', n, items)
-    primero = items[0] if items else {}
-    await R.actividad(r['agente_id'], 'correo', L(
-        f'{n} correo(s) nuevo(s): {primero.get("de_nombre") or primero.get("de") or ""} — {primero.get("asunto") or ""}',
-        f'{n} new email(s): {primero.get("de_nombre") or primero.get("de") or ""} — {primero.get("asunto") or ""}'))
 
 
 async def avisar_pagina(r: dict, cambio: dict, prueba: bool = False) -> None:
@@ -340,12 +340,10 @@ async def avisar_pagina(r: dict, cambio: dict, prueba: bool = False) -> None:
     e = R.nueva_ejecucion(r, 'manual' if prueba else 'pagina', 'ok', L('Cambio · aviso', 'Change · notice'))
     await R._emitir_ejecucion(r, r['id'], e['id'], 'ok')
     await _emitir_hallazgo(r, 'pagina', 1, [cambio])
-    await R.actividad(r['agente_id'], 'pagina', L(f'Cambió la página de «{r["nombre"]}»',
-                                                  f'The page of “{r["nombre"]}” changed'))
 
 
 async def _accion_necesaria(aid, motivo: str, texto: str, **extra) -> None:
-    await _aviso(aid, texto, {'tipo': 'accion_necesaria', 'motivo': motivo, **extra})
+    await _aviso(aid, texto, {'tipo': 'accion_necesaria', 'motivo': motivo, 'resuelta': False, **extra})
 
 
 # ─── Correo ───────────────────────────────────────────────────────────────────
@@ -362,8 +360,8 @@ async def _emitir_conexion(con_id, estado, detalle):
 
 
 async def revisar_conexion(con: dict, rs: list, momento: datetime = None) -> int:
-    """Revisa una bandeja y reparte lo nuevo entre sus rutinas. Devuelve
-    cuántos hallazgos nuevos registró."""
+    """Checks an inbox and shares what is new among its automations. Returns how many new findings it
+    recorded."""
     momento = momento or R.ahora()
     cid = con['id']
     quiere_principal = con['proveedor'] == 'gmail' and any((r.get('config') or {}).get('solo_principal') for r in rs)
@@ -418,17 +416,16 @@ def _cupo_despertar(rid) -> bool:
 
 
 async def _despertar(r: dict, disparo: str, payload, n: int) -> dict:
-    """«Solo si importa» pasa primero por el filtro barato (core/rutinas.filtrar);
-    «Despertar al agente» encola la corrida directo."""
+    """«Solo si importa» goes through the cheap filter first (core/rutinas.filtrar); «Despertar al agente»
+    queues the run directly."""
     if r.get('accion') == 'si_importa':
         return await R.filtrar(r, disparo, payload=payload, n=n)
     return await R.disparar(r, disparo, payload=payload, n=n)
 
 
 async def entregar_pendientes(momento: datetime = None) -> int:
-    """Despierta al agente con lo juntado (rutinas 'agente' / 'si_importa'): los
-    correos se agrupan DEBOUNCE_S desde el último (tope DEBOUNCE_MAX_S desde el
-    primero); un cambio de página va enseguida."""
+    """Wakes the agent with what was gathered ('agente' / 'si_importa'): mails are grouped DEBOUNCE_S after
+    the last one (at most DEBOUNCE_MAX_S after the first); a page's change goes at once."""
     momento = momento or R.ahora()
     entregadas = 0
     for r in R.listar(disparadores=R.VIGILANCIAS):
@@ -443,9 +440,9 @@ async def entregar_pendientes(momento: datetime = None) -> int:
                     (momento - min(ts)).total_seconds() < DEBOUNCE_MAX_S:
                 continue
             if not _cupo_despertar(r['id']):
-                continue                # se sigue juntando: sale en la próxima ventana
+                continue  # still gathering: it goes out in the next window
         if R._en_curso(r['id']) or r['id'] in R._triando:
-            continue                    # la corrida anterior sigue: se entrega después
+            continue  # the previous run is still going: it is delivered later
         if r['disparador'] == 'correo':
             cid = (r.get('config') or {}).get('conexion_id')
             payload = _para_agente(cid, [h['resumen'] for h in hs])
@@ -462,7 +459,7 @@ async def entregar_pendientes(momento: datetime = None) -> int:
     return entregadas
 
 
-# ─── Páginas ──────────────────────────────────────────────────────────────────
+# ─── Pages ────────────────────────────────────────────────────────────────────
 
 class PaginaBloqueada(Exception):
     pass
@@ -484,8 +481,8 @@ def _host_privado_literal(host: str) -> bool:
 
 
 def _ip_publica(host: str) -> str:
-    """Resuelve y exige que TODAS las IPs sean públicas (más estricto que
-    core/ssrf: una vigilancia desatendida, que un agente puede crear, no mira la LAN)."""
+    """Resolves and demands that ALL the IPs are public (stricter than core/ssrf: an unattended watch, which
+    an agent can create, doesn't look at the LAN)."""
     from plotspace.core import ssrf
     if _host_privado_literal(host):
         raise ErrorPagina(L('Sólo se vigilan páginas públicas.', 'Only public pages can be watched.'))
@@ -503,9 +500,9 @@ _MARCAS_BLOQUEO = ('captcha', 'are you a human', 'are you human', 'verify you ar
 
 
 def traer_pagina(url: str) -> str:
-    """GET con anti-SSRF en CADA salto, la IP validada fijada en la conexión
-    (cierra el DNS-rebinding entre el chequeo y el connect), tope de 2 MB.
-    SÍNCRONO (httpx): desde async, en to_thread. Lanza PaginaBloqueada / ErrorPagina."""
+    """GET with anti-SSRF on EVERY hop, the checked IP pinned in the connection (closes DNS rebinding
+    between the check and the connect), 2 MB at most. SYNCHRONOUS (httpx): from async, in to_thread. Raises
+    PaginaBloqueada / ErrorPagina."""
     import httpx
     actual = url
     for _ in range(6):
@@ -556,7 +553,7 @@ _RE_NUMERO = re.compile(r'\d[\d.,  ]*\d|\d')
 
 
 def extraer(html_txt: str, cfg: dict) -> tuple:
-    """(valor normalizado para el hash, texto guardado, extracto para mostrar)."""
+    """(normalized value for the hash, stored text, excerpt to show)."""
     texto = CO.html_a_texto(html_txt, cfg.get('selector') or '')
     plano = re.sub(r'[ \t]+', ' ', texto).strip()
     que = cfg.get('que_mirar') or 'texto'
@@ -573,7 +570,7 @@ def extraer(html_txt: str, cfg: dict) -> tuple:
 
 
 def diferencias(antes: str, ahora: str, n: int = 10) -> tuple:
-    """(agregado, quitado): las líneas que cambiaron (≤ n cada una, ≤ 200 caracteres)."""
+    """(added, removed): the lines that changed (≤ n each, ≤ 200 characters)."""
     a = [x for x in str(antes or '').split('\n') if x.strip()]
     b = [x for x in str(ahora or '').split('\n') if x.strip()]
     agregado, quitado = [], []
@@ -597,7 +594,7 @@ def _cambio(cfg: dict, cur: dict, guardado: str, extracto: str) -> dict:
 
 
 async def revisar_pagina(r: dict, momento: datetime = None, prueba: bool = False) -> dict:
-    """Una revisión de una página. Devuelve {estado: base|igual|cambio|bloqueada|error, cambio?}."""
+    """One check of a page. Returns {estado: base|igual|cambio|bloqueada|error, cambio?}."""
     momento = momento or R.ahora()
     cfg = r.get('config') or {}
     cur = dict(r.get('cursor') or {})
@@ -654,8 +651,8 @@ async def revisar_pagina(r: dict, momento: datetime = None, prueba: bool = False
 # ─── Probar / Ejecutar ahora ──────────────────────────────────────────────────
 
 async def probar_rutina(r: dict) -> dict:
-    """«Probar» (Grok Test) una vigilancia: revisa YA y, si no hubo nada nuevo,
-    hace el trabajo con lo último que hay (marcado como prueba)."""
+    """«Probar» a watch: checks NOW and, if there was nothing new, does the job with the latest there is
+    (marked as a test)."""
     if r['disparador'] == 'correo':
         cid = (r.get('config') or {}).get('conexion_id')
         con = CO.obtener_conexion(cid)
@@ -690,7 +687,7 @@ async def probar_rutina(r: dict) -> dict:
     return {'estado': e['estado'], 'ejecucion': e, 'resultado': res['estado']}
 
 
-# ─── El poller ────────────────────────────────────────────────────────────────
+# ─── The poller ───────────────────────────────────────────────────────────────
 
 async def tick(momento: datetime = None) -> None:
     global _ultima_poda
@@ -736,7 +733,7 @@ async def tick(momento: datetime = None) -> None:
 
 
 async def poller_vigilancias():
-    """Arranca con el server (main.py). Cada 15 s mira qué toca revisar."""
+    """Starts with the server (main.py). Every 15 s it looks at what is due."""
     R.asegurar_observador()
     while True:
         try:

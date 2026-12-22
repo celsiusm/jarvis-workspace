@@ -1,29 +1,21 @@
-"""JARVIS — Agentes persistentes (sección «Agentes», al estilo OpenBot / Grok Bot).
+"""JARVIS — persistent Agents (section «Agentes»).
 
-Un agente es un compañero con identidad propia — nombre, avatar vivo, color,
-instrucciones — que trabaja en SU carpeta (o en un proyecto de Jarvis) y con
-el que se habla por chat. Debajo corre el CLI de la suscripción en modo
-headless, una vez por turno, retomando su propia sesión:
+An agent has a name, a colour and instructions, works in ITS folder (or in a project) and is talked to by chat.
+Underneath runs the CLI of the person's subscription, headless, once per turn, resuming its own session:
 
     claude -p --resume <sesion> --output-format stream-json …
 
-así la conversación nunca se pierde y no se gasta API paga. Lo que NO escribió
-la persona (rutinas, vigilancias, webhooks, pedidos de otros agentes) corre en
-una sesión APARTE y su respuesta le llega a la persona — y al agente, con
-`prefacio_puente`, en el próximo mensaje de ella. Cada turno:
-  1. el mensaje de la persona entra a la COLA del agente (FIFO: si está
-     trabajando, espera su turno — «en cola»);
-  2. se lanza el CLI en la carpeta del agente, con el puente MCP de Jarvis
-     (`core/agentes_mcp.py`) que le da su computadora y el permiso, y encerrado
-     donde la persona dijo («Qué puede tocar», core/agentes_aislado.py);
-  3. cada línea del stream se traduce (`agentes_flujo`) y se transmite por WS
-     (`agente_turno`) para que el chat muestre la fila en vivo y los pasos;
-  4. al terminar se guarda el mensaje del agente con sus pasos plegables.
+What the person did NOT write (automations, watches, webhooks, requests of other agents) runs in a session
+APART; its answer reaches the person in the chat, and the agent with `prefacio_puente` in the person's next
+message. Each turn:
+  1. the message enters the agent's queue (FIFO);
+  2. the CLI starts in its folder with Jarvis' MCP bridge (`agentes_mcp.py`: its computer, the permission),
+    confined to what the person chose (`agentes_aislado.py`);
+  3. each line of the stream is translated (`agentes_flujo`) and sent by WS (`agente_turno`);
+  4. at the end the agent's message is stored with its steps.
 
-Permisos: por categoría — comandos, archivos, navegador, web — «preguntar» o
-«permitir». Lo que pregunta aparece como una
-tarjeta en el chat (Permitir · Permitir siempre · Denegar) y el CLI queda
-esperando la respuesta (`--permission-prompt-tool mcp__jarvis__permiso`).
+Permissions, by category (comandos, archivos, navegador, web): 'preguntar' or 'permitir'. What asks appears in
+the chat and the CLI waits (`--permission-prompt-tool mcp__jarvis__permiso`).
 """
 import asyncio
 import json
@@ -44,13 +36,9 @@ from plotspace.core.database import get_db
 from plotspace.core.idioma_ui import L
 
 # ─── Identidad ────────────────────────────────────────────────────────────────
-# Los colores y las formas que se ofrecen (los mismos que pinta
-# frontend/sections/agentes/agentes-avatar.js; se eligen solos al crear).
-COLORES = ('azul', 'turquesa', 'verde', 'amarillo', 'ambar', 'naranja', 'rojo', 'marron', 'grafito', 'gris')
-_COLOR_VIEJO = {'violeta': 'azul', 'rosa': 'rojo'}
-FORMAS = ('circulo', 'cuadro', 'nube', 'gota', 'flor', 'antena')
-# Las de antes se siguen dibujando para quien ya las tenía.
-_FORMAS_VIEJAS = ('canto', 'rombo', 'estrella', 'poroto', 'triangulo', 'sol', 'mancha')
+# The colours offered (the same ones agentes-avatar.js paints). An agent without one gets the next.
+COLORES = ('azul', 'turquesa', 'verde', 'ambar', 'naranja', 'rojo', 'marron', 'gris')
+_COLOR_VIEJO = {'violeta': 'azul', 'rosa': 'rojo', 'amarillo': 'ambar', 'grafito': 'gris'}
 CLIS = M.MOTORES                 # claude · opencode (core/agentes_motores.py)
 MAX_EQUIPO = 12
 MAX_PROYECTOS = 20
@@ -59,23 +47,19 @@ MAX_INSTRUCCIONES = 8000
 MAX_MENSAJE = 40000
 CARPETA_BASE = os.path.join(os.path.expanduser('~'), 'Jarvis', 'agentes')
 
-# Tope de pared de un turno: un agente que se cuelga no retiene la cola.
+# Wall-clock limit of a turn: an agent that hangs doesn't hold the queue.
 TIMEOUT_TURNO_S = float(os.environ.get('JARVIS_AGENTE_TIMEOUT', str(60 * 60)))
-# Cada cuánto se emite el estado del turno en vivo por WS (los deltas de
-# texto llegan de a muchos por segundo: se agrupan).
+# How often the live turn is sent by WS (text deltas come many per second: they are grouped).
 CADA_S_VIVO = 0.15
 
-# Entradas que NO escribió la persona (core/rutinas.py las encola con
-# `meta.fuente`): esperan detrás de los mensajes de la persona que todavía no
-# empezaron y sus tarjetas de aprobación vencen solas (nadie está mirando).
+# Entries the person did NOT write (rutinas.py queues them with `meta.fuente`): they wait behind the person's
+# messages, and what they ask expires on its own (nobody is looking).
 FUENTES_AUTOMATICAS = ('rutina', 'webhook', 'correo', 'pagina')
-# …y las que traen texto de un TERCERO (un correo, una página, quien llamó la
-# URL): ahí lo que actúa SIEMPRE pregunta, aunque el agente tenga «Permitir»
-# (prompt injection), salvo que la persona marque la rutina como confiable.
+# …and the ones that carry a THIRD party's text (a mail, a page, whoever called the URL): there, what acts
+# ALWAYS asks, even with «Permitir» (prompt injection), unless the person trusts that automation.
 FUENTES_DE_TERCEROS = ('webhook', 'correo', 'pagina')
 CATEGORIAS_QUE_ACTUAN = ('comandos', 'archivos', 'navegador')
-# Una aprobación en un turno desatendido (rutina, vigilancia, pedido de otro
-# agente) vence a los 30 min y se deniega («La persona no respondió a tiempo»).
+# An approval in a turn nobody is watching is denied after 30 min.
 EXPIRA_DESATENDIDO_S = 30 * 60
 
 
@@ -88,18 +72,18 @@ def ahora_iso() -> str:
 
 
 def slug(nombre: str) -> str:
-    plano = unicodedata.normalize('NFKD', str(nombre or '')).encode('ascii', 'ignore').decode()      # «Vigía» → vigia
+    plano = unicodedata.normalize('NFKD', str(nombre or '')).encode('ascii', 'ignore').decode()  # «Vigía» → vigia
     s = re.sub(r'[^a-z0-9]+', '-', plano.lower()).strip('-')
     return s[:40] or 'agente'
 
 
 def carpeta_defecto(nombre: str, base: str = None) -> str:
-    """~/Jarvis/agentes/<slug>: su casa."""
+    """~/Jarvis/agentes/<slug>: its home."""
     return os.path.join(base or CARPETA_BASE, slug(nombre))
 
 
 def carpeta_libre(nombre: str, usadas, base: str = None) -> str:
-    """La suya y de nadie más: dos «Ana» no comparten carpeta (…/ana, …/ana-2)."""
+    """Its own and nobody else's: two «Ana» don't share a folder (…/ana, …/ana-2)."""
     raiz = carpeta_defecto(nombre, base)
     usadas = {os.path.normpath(u) for u in usadas if u}
     ruta, n = raiz, 1
@@ -110,7 +94,7 @@ def carpeta_libre(nombre: str, usadas, base: str = None) -> str:
 
 
 def _ids(xs) -> list:
-    """Enteros positivos sin repetir (lo raro se descarta)."""
+    """Positive integers without repeats; anything odd is dropped."""
     out = []
     for x in xs if isinstance(xs, list) else []:
         try:
@@ -123,8 +107,8 @@ def _ids(xs) -> list:
 
 
 def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> dict:
-    """Limpia lo que llega de la UI. Lanza ValueError con un motivo legible.
-    `cli_actual` = el motor que ya tiene el agente (el modelo se valida contra él)."""
+    """Cleans what comes from the UI; ValueError with a reason people can read. `cli_actual` = the engine it
+    already has (the model is checked against it)."""
     out = {}
     if 'nombre' in datos or not parcial:
         nombre = str(datos.get('nombre') or '').strip()
@@ -140,7 +124,7 @@ def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> d
             raise ValueError(L(f'Motor no soportado: {cli}', f'Unsupported engine: {cli}'))
         out['cli'] = cli
         if 'modelo' not in datos and cli != cli_actual:
-            out['modelo'] = M.modelo_por_defecto(cli)      # cambió de motor: su modelo de siempre
+            out['modelo'] = M.modelo_por_defecto(cli)  # another engine: its usual model
     if 'modelo' in datos:
         modelo = str(datos.get('modelo') or '').strip()
         if not M.modelo_valido(cli, modelo):
@@ -161,9 +145,6 @@ def validar(datos: dict, parcial: bool = False, cli_actual: str = 'claude') -> d
         c = str(datos.get('color') or '')
         c = _COLOR_VIEJO.get(c, c)
         out['color'] = c if c in COLORES else COLORES[0]
-    if 'forma' in datos:
-        f = str(datos.get('forma') or '')
-        out['forma'] = f if f in FORMAS + _FORMAS_VIEJAS else FORMAS[0]
     if 'permisos' in datos:
         out['permisos'] = json.dumps(F.permisos_normalizados(datos.get('permisos')))
     if 'project_id' in datos:
@@ -209,8 +190,8 @@ def carpeta_propia(agente: dict) -> str:
 
 
 def directorio_de(agente: dict, conn=None) -> str:
-    """Dónde trabaja: su carpeta, o el primer proyecto que le dieron (ahí está el
-    repo, con su CLAUDE.md). «Solo su computadora» es siempre su carpeta."""
+    """Where it works: its folder, or the first project it was given (the repo with its AGENTS.md is there).
+    «Solo su computadora» is always its folder."""
     modo = I.modo_de(agente)
     pid = None if modo == 'computadora' else ((agente.get('proyectos') or [None])[0] if modo == 'proyectos'
                                               else agente.get('project_id'))
@@ -232,8 +213,7 @@ def crear(datos: dict) -> dict:
     try:
         n = conn.execute('SELECT COUNT(*) FROM agentes').fetchone()[0]
         v.setdefault('color', COLORES[(n * 3) % len(COLORES)])
-        v.setdefault('forma', FORMAS[n % len(FORMAS)])
-        # Nace encerrado en su carpeta (o en el proyecto que le dieron); ahí adentro no pregunta.
+        # It is born confined to its folder (or to the project it was given); in there it doesn't ask.
         if 'toca' not in v:
             v['toca'] = 'proyectos' if v.get('project_id') or json.loads(v.get('proyectos') or '[]') else I.MODO_NUEVOS
         if v['toca'] == 'proyectos' and not json.loads(v.get('proyectos') or '[]') and v.get('project_id'):
@@ -242,10 +222,10 @@ def crear(datos: dict) -> dict:
         if not v.get('carpeta'):
             v['carpeta'] = carpeta_libre(nombre, [r[0] for r in conn.execute('SELECT carpeta FROM agentes')])
         cli = v.get('cli', 'claude')
-        cols = ['nombre', 'instrucciones', 'cli', 'modelo', 'color', 'forma', 'project_id',
+        cols = ['nombre', 'instrucciones', 'cli', 'modelo', 'color', 'project_id',
                 'carpeta', 'permisos', 'equipo', 'toca', 'proyectos']
         vals = [v.get('nombre'), v.get('instrucciones', ''), cli,
-                v.get('modelo', M.modelo_por_defecto(cli)), v['color'], v['forma'], v.get('project_id'),
+                v.get('modelo', M.modelo_por_defecto(cli)), v['color'], v.get('project_id'),
                 v['carpeta'], v['permisos'], v.get('equipo', '[]'), v['toca'], v.get('proyectos', '[]')]
         cur = conn.execute(
             f'INSERT INTO agentes ({", ".join(cols)}, creado, actualizado) '
@@ -258,7 +238,7 @@ def crear(datos: dict) -> dict:
 
 
 def _completar(d: dict, conn) -> dict:
-    """Lo que sale de otras tablas: dónde trabaja, su carpeta y los proyectos que le dieron."""
+    """What comes from other tables: where it works, its folder and the projects it was given."""
     d['carpeta_propia'] = carpeta_propia(d)
     d['directorio'] = directorio_de(d, conn)
     dados = d['proyectos'] if d['toca'] == 'proyectos' else [d['project_id']] if d['toca'] == 'maquina' and d.get('project_id') else []
@@ -285,13 +265,13 @@ def obtener(aid) -> Optional[dict]:
 def actualizar(aid, datos: dict) -> Optional[dict]:
     actual = obtener(aid) or {}
     v = validar(datos, parcial=True, cli_actual=actual.get('cli') or 'claude')
-    # Una sesión es de UN motor y de UNA carpeta: retomarla desde otra cuelga a
-    # OpenCode y Claude no la encuentra. Si cambia cualquiera, arranca de cero.
+    # A session belongs to ONE engine and ONE folder: resumed from another, OpenCode hangs and Claude
+    # doesn't find it. If either changes, it starts from zero.
     if actual:
         nuevo = {**actual, **v, 'proyectos': _ids(json.loads(v['proyectos'])) if 'proyectos' in v else actual['proyectos']}
         if nuevo.get('cli') != actual.get('cli') or directorio_de(nuevo) != actual['directorio']:
             v['sesion'] = ''
-        # Lo que no preguntaba adentro de su computadora sí pregunta en lo tuyo.
+        # What didn't ask inside its own computer does ask in the person's things.
         if actual['toca'] == 'computadora' and nuevo.get('toca') != 'computadora' and 'permisos' not in v:
             v['permisos'] = json.dumps({**actual['permisos'], 'comandos': 'preguntar', 'archivos': 'preguntar'})
     if not v:
@@ -356,10 +336,8 @@ def guardar_mensaje(aid, rol: str, texto: str = '', pasos=None, estado: str = 'o
 
 
 def marcar_envio(aid, msg: dict) -> Optional[dict]:
-    """Una entrada que esperó en la cola se muestra donde EMPEZÓ, no donde se
-    encoló: `meta.tras` = el último mensaje que había al arrancar su turno (la
-    UI ordena por ahí). Sin eso, «tres» quedaba arriba de la respuesta a «uno».
-    Devuelve el mensaje actualizado, o None si no hizo falta moverlo."""
+    """An entry that waited in the queue is shown where it STARTED: `meta.tras` = the last message there was
+    when its turn began (the UI sorts by it). → the updated message, or None if it didn't have to move."""
     conn = get_db()
     try:
         r = conn.execute('SELECT MAX(id) FROM agente_mensajes WHERE agente_id=?', (int(aid),)).fetchone()
@@ -379,7 +357,7 @@ def marcar_envio(aid, msg: dict) -> Optional[dict]:
 
 
 def borrar_mensajes(aid, ids) -> None:
-    """Borra entradas que nunca corrieron (la persona las sacó de la cola)."""
+    """Deletes entries that never ran (the person took them out of the queue)."""
     ids = [int(i) for i in ids or []]
     if not ids:
         return
@@ -443,18 +421,32 @@ def buscar_por_nombre(nombre: str, excepto=None) -> Optional[dict]:
     return None
 
 
+def _resumen_ultimo(row) -> dict:
+    """The last message, with only what the row in the list says of it."""
+    d = dict(row)
+    try:
+        meta = json.loads(d.pop('meta') or '{}')
+    except ValueError:
+        meta = {}
+    return {**d, **{k: meta[k] for k in ('tipo', 'rutina', 'error') if meta.get(k)}}
+
+
 def listar() -> list:
-    """Todos los agentes con su último mensaje y los no leídos (para la lista)."""
+    """Every agent with its last message, what it asks for and what is unread (for the list)."""
     conn = get_db()
     try:
         rows = conn.execute('SELECT * FROM agentes ORDER BY archivado, actualizado DESC').fetchall()
         out = []
         for r in rows:
             d = _fila(r)
-            ult = conn.execute('SELECT id, rol, texto, ts, estado FROM agente_mensajes '
+            ult = conn.execute('SELECT id, rol, texto, ts, estado, meta FROM agente_mensajes '
                                'WHERE agente_id=? ORDER BY id DESC LIMIT 1', (d['id'],)).fetchone()
-            d['ultimo'] = dict(ult) if ult else None
-            # Ni lo propio ni los marcadores de rutina (rol 'rutina') son «no leídos».
+            d['ultimo'] = _resumen_ultimo(ult) if ult else None
+            # «Acción necesaria» cards still open: the row says it needs the person, also after a reload.
+            d['necesita'] = conn.execute(
+                "SELECT COUNT(*) FROM agente_mensajes WHERE agente_id=? AND rol='aviso' AND meta LIKE "
+                "'%\"tipo\": \"accion_necesaria\"%' AND meta LIKE '%\"resuelta\": false%'", (d['id'],)).fetchone()[0]
+            # Neither what the person wrote nor an automation's marker is «unread».
             d['no_leidos'] = conn.execute(
                 "SELECT COUNT(*) FROM agente_mensajes WHERE agente_id=? AND id>? AND rol NOT IN ('yo', 'rutina')",
                 (d['id'], d.get('leido_hasta') or 0)).fetchone()[0]
@@ -464,12 +456,11 @@ def listar() -> list:
         conn.close()
 
 
-# ─── El CLI ───────────────────────────────────────────────────────────────────
+# ─── The CLI ──────────────────────────────────────────────────────────────────
 
 def sistema_de(agente: dict, directorio: str, otros: list = None, equipo: list = None) -> str:
-    """Lo que el agente sabe de sí mismo (va con --append-system-prompt en Claude,
-    como archivo de `instructions` en OpenCode). `equipo` = [{nombre, motor, modelo}]
-    de los agentes que orquesta."""
+    """What the agent knows about itself (--append-system-prompt in Claude, an `instructions` file in
+    OpenCode). `equipo` = [{nombre, motor, modelo}] of the agents it leads."""
     from plotspace.core import agentes_computadora as C
     partes = [
         f'Sos «{agente["nombre"]}», un agente persistente de Jarvis Workspace. '
@@ -503,7 +494,7 @@ def sistema_de(agente: dict, directorio: str, otros: list = None, equipo: list =
 
 
 def mcp_config(agente_id, token: str, url: str, python: str = None) -> str:
-    """JSON de --mcp-config: el puente stdio de Jarvis para ESTE agente."""
+    """JSON of --mcp-config: Jarvis' stdio bridge for THIS agent."""
     ruta = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'agentes_mcp.py')
     return json.dumps({'mcpServers': {'jarvis': {
         'command': python or sys.executable,
@@ -515,10 +506,8 @@ def mcp_config(agente_id, token: str, url: str, python: str = None) -> str:
 
 def argv_claude(agente: dict, sistema: str, mcp: str, binario: str = 'claude',
                 aparte: bool = False, snapshot_off: bool = False, puerto_red: int = 0) -> list:
-    """`aparte`: una sesión NUEVA (turnos automáticos), nunca el chat de la persona.
-    `puerto_red`: el proxy que filtra la red de sus comandos (agentes_red).
-    `snapshot_off`: el system prompt se arma de nuevo en cada pedido (ver
-    `_snapshot_viejo`): sin eso, `--resume` reusa el del primer turno."""
+    """`aparte`: a NEW session (automatic turns), never the person's chat. `puerto_red`: the proxy that
+    filters its commands' network (agentes_red). `snapshot_off`: see `_snapshot_viejo`."""
     argv = [binario, '-p',
             '--model', agente.get('modelo') or 'sonnet',
             '--verbose', '--output-format', 'stream-json', '--include-partial-messages',
@@ -532,11 +521,9 @@ def argv_claude(agente: dict, sistema: str, mcp: str, binario: str = 'claude',
     return argv
 
 
-# Lo que un server lanzado DESDE una terminal de Jarvis hereda de su pane: con
-# JARVIS_TERMINAL_ID (o TMUX → la sesión `jarvis_<id>`) los hooks del enjambre se
-# disparaban dentro del turno del agente (briefings, ediciones atribuidas a esa
-# terminal, el guard de commits) y los marcadores de sesión de Claude Code lo
-# confundían con un subproceso suyo.
+# What a server started FROM a Jarvis terminal inherits from its pane. With JARVIS_TERMINAL_ID (or TMUX →
+# `jarvis_<id>`) the terminals' hooks would fire inside the agent's turn, and Claude Code's session marks make
+# it think it is a child of its own.
 _ENV_FUERA = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
               'NO_COLOR', 'FORCE_COLOR', 'NODE_DISABLE_COLORS', 'CI',
               'JARVIS_TERMINAL_ID', 'TMUX', 'TMUX_PANE',
@@ -546,8 +533,8 @@ _ENV_FUERA = ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDECODE', 'CLAUDE
 
 
 def env_agente(base: dict = None) -> dict:
-    """La suscripción, nunca la API paga; el MCP puede esperar una aprobación.
-    Sin las marcas de un pane de Jarvis (`_ENV_FUERA`)."""
+    """The subscription, never the paid API; the MCP can wait for an approval. Without the marks of a Jarvis
+    pane (`_ENV_FUERA`)."""
     env = dict(os.environ if base is None else base)
     for k in _ENV_FUERA:
         env.pop(k, None)
@@ -562,15 +549,13 @@ def url_local() -> str:
     return f'http://127.0.0.1:{puerto}'
 
 
-# ─── Sesión aparte (turnos automáticos) y el puente al chat ──────────────────
-# Una rutina, una vigilancia, un webhook o el pedido de otro agente corren en una
-# sesión NUEVA del motor (con la misma identidad, memoria e instrucciones): antes
-# retomaban el chat entero de la persona en cada corrida (todo su historial
-# re-leído por un chequeo de cron) y le dejaban los datos y los NADA adentro.
-# Lo que respondieron se ve en el chat como siempre, y el próximo mensaje de la
-# PERSONA le lleva al agente un prefacio corto con eso («contame más» funciona).
-MAX_PUENTE = 3                 # corridas que entran al prefacio (las más nuevas)
-MAX_PUENTE_CHARS = 1200        # de cada respuesta
+# ─── The session apart (automatic turns) and the bridge to the chat ───────────
+# An automation, a watch, a webhook or another agent's request runs in a NEW session (same identity, memory
+# and instructions): resuming the person's chat would re-read all its history on every run. The answer is
+# shown in the chat as usual, and the person's next message takes the agent a short preface with it, so
+# «contame más» works.
+MAX_PUENTE = 3  # runs in the preface (the newest)
+MAX_PUENTE_CHARS = 1200  # of each answer
 _NOMBRE_FUENTE = {'rutina': 'Automatización', 'webhook': 'Webhook', 'correo': 'Vigilancia de correo',
                   'pagina': 'Vigilancia de página', 'agente': 'Pedido de'}
 AVISO_APARTE = ('Este turno es una corrida automática (una automatización, una vigilancia, un webhook o el pedido '
@@ -579,9 +564,8 @@ AVISO_APARTE = ('Este turno es una corrida automática (una automatización, una
 
 
 def prefacio_puente(items: list) -> str:
-    """El prefacio del mensaje de la persona: lo que respondieron las corridas
-    aparte (las últimas MAX_PUENTE, la más nueva al final, cada una recortada).
-    `items` = [{fuente, nombre, ts, texto}] en orden. '' si no hay nada."""
+    """What the runs apart answered (the last MAX_PUENTE, the newest at the end, each cut). `items` =
+    [{fuente, nombre, ts, texto}] in order. '' if there is nothing."""
     items = [x for x in (items or []) if str(x.get('texto') or '').strip()][-MAX_PUENTE:]
     if not items:
         return ''
@@ -598,10 +582,10 @@ def prefacio_puente(items: list) -> str:
     return '\n\n'.join(partes) + '\n\n'
 
 
-# ─── Un turno que quedó corriendo sin Jarvis ─────────────────────────────────
-# El CLI de un turno es hijo del server, pero sobrevive a un kill -9 (y al re-exec de
-# «Actualizar»): seguiría gastando cuota sin que nadie lea lo que hace. Se anota mientras
-# corre, y el próximo arranque lo termina y lo cuenta en el chat.
+# ─── A turn that kept running without Jarvis ──────────────────────────────────
+# The CLI of a turn is the server's child, but it survives a kill -9 and the re-exec of an update: it would
+# keep spending quota with nobody reading it. It is written down while it runs, and the next boot ends it and
+# says so in the chat.
 
 _ARRANQUE = time.time()
 
@@ -620,9 +604,9 @@ def _anotar_turno(aid, pid: Optional[int]) -> None:
         import psutil
         os.makedirs(os.path.dirname(ruta), exist_ok=True)
         with open(ruta, 'w', encoding='utf-8') as f:
-            json.dump({'pid': pid, 'nacio': psutil.Process(pid).create_time()}, f)
+            json.dump({'pid': pid, 'nacio': psutil.Process(pid).create_time(), 'jarvis': _ARRANQUE}, f)
     except Exception:
-        pass        # sin ficha el turno corre igual
+        pass  # without the note the turn runs all the same
 
 
 def aviso_reinicio() -> str:
@@ -631,8 +615,8 @@ def aviso_reinicio() -> str:
 
 
 def cortar_turnos_huerfanos(avisar: bool = True) -> int:
-    """Termina los CLI anotados (sólo si son EL mismo proceso) y, con `avisar`, lo dice en
-    el chat y borra la ficha. → cuántos seguían vivos."""
+    """Ends the noted CLIs (only if they are THE same process) and, with `avisar`, says so in the chat and
+    deletes the note. → how many were alive."""
     import glob
     import psutil
     from plotspace.core.datadir import ruta_data
@@ -644,16 +628,16 @@ def cortar_turnos_huerfanos(avisar: bool = True) -> int:
             aid = int(os.path.basename(os.path.dirname(ruta)))
         except (OSError, ValueError):
             continue
-        if avisar and float(d.get('nacio') or 0) > _ARRANQUE:
-            continue                                # lo empezó este Jarvis
+        if avisar and d.get('jarvis') == _ARRANQUE:
+            continue                                # this very Jarvis started it
         if not avisar and aid in motor._turnos:
-            motor._turnos[aid]['reinicio'] = True   # si alcanza a cerrarse antes, lo dice él
+            motor._turnos[aid]['reinicio'] = True  # if it gets to close first, it says it
         try:
             p = psutil.Process(int(d['pid']))
             if abs(p.create_time() - float(d['nacio'])) < 1:
                 hijo = p.ppid() == os.getpid()
                 p.kill()
-                if hijo and not avisar:             # el re-exec no hereda quién lo espera: quedaría zombi
+                if hijo and not avisar:  # the re-exec doesn't inherit who waits for it: it would stay a zombie
                     try:
                         os.waitpid(p.pid, 0)
                     except ChildProcessError:
@@ -671,16 +655,16 @@ def cortar_turnos_huerfanos(avisar: bool = True) -> int:
 
 
 def _conversacion_perdida(fin: dict, crudo: list) -> bool:
-    """¿El CLI no encontró la conversación que le pedimos retomar?"""
+    """Did the CLI not find the conversation we asked it to resume?"""
     if fin and fin.get('ok'):
         return False
     txt = ' '.join([(fin or {}).get('texto') or ''] + list(crudo or []))
-    return bool(re.search(r'no conversation found|session\b.{0,80}\bnot found', txt, re.I))
+    return bool(re.search(r'no conversation found|session\b.{0,80}\bnot found|requires a valid session', txt, re.I))
 
 
 def prefacio_retomar(aid, mid) -> str:
-    """Lo último que se dijeron la persona y el agente, para seguir el hilo en una
-    conversación nueva del CLI (cambió de motor o de carpeta, o la anterior ya no está)."""
+    """The last things the person and the agent said, to go on in a new session of the CLI (the engine or
+    the folder changed, or the previous one is gone)."""
     conn = get_db()
     try:
         filas = conn.execute("SELECT * FROM agente_mensajes WHERE agente_id=? AND id<? AND texto<>'' "
@@ -713,9 +697,8 @@ def _actualizar_meta(mid, cambios: dict) -> None:
 
 
 def puente(aid, msg_yo: dict) -> str:
-    """El prefacio para este mensaje de la persona: las respuestas de corridas aparte
-    desde que arrancó su turno ANTERIOR (lo que ese ya llevó no se repite). Anota en
-    el mensaje hasta dónde se cubrió (`meta.puente`)."""
+    """The preface for this message: the answers of runs apart since the person's PREVIOUS turn began (what
+    that one carried isn't repeated). `meta.puente` notes how far it covered."""
     aid, mid = int(aid), int(msg_yo['id'])
     conn = get_db()
     try:
@@ -741,11 +724,9 @@ TIMEOUT_BREVE_S = 180
 
 
 async def consulta_breve(agente: dict, sistema: str, prompt: str, timeout: float = TIMEOUT_BREVE_S) -> dict:
-    """Una pregunta corta al motor del agente SIN herramientas, sin MCP y sin sesión
-    (el filtro «solo si importa» de las vigilancias): Claude con un modelo chico,
-    OpenCode con el del agente. Corre en una carpeta neutra (ni el CLAUDE.md ni el
-    AGENTS.md del proyecto). Nada queda en el chat ni en la sesión del agente.
-    → {'ok': bool, 'texto': str, 'error': str}."""
+    """A short question to the agent's engine WITHOUT tools, MCP or session (the «solo si importa» filter):
+    Claude with a small model, OpenCode with the agent's. It runs in a neutral folder (no AGENTS.md of a
+    project) and leaves nothing in the chat. → {'ok': bool, 'texto': str, 'error': str}."""
     cli = agente.get('cli') or 'claude'
     binario = M.binario(cli)
     if not shutil.which(binario):
@@ -802,7 +783,7 @@ def _huella(texto: str) -> str:
 
 
 def registrar_sistema(aid, sesion: str, sistema: str) -> None:
-    """Con qué system prompt arrancó la sesión de Claude del chat (su snapshot)."""
+    """The system prompt the chat's Claude session started with (its snapshot)."""
     ruta = _ruta_sesion(aid)
     try:
         os.makedirs(os.path.dirname(ruta), exist_ok=True)
@@ -813,13 +794,11 @@ def registrar_sistema(aid, sesion: str, sistema: str) -> None:
 
 
 def _snapshot_viejo(agente: dict, sistema: str, binario: str) -> bool:
-    """¿Hay que pedirle a Claude que NO reuse el system prompt grabado? Claude Code
-    2.1 graba el del primer pedido de la conversación (`--system-prompt-snapshot`,
-    `on` por defecto) y `--resume` lo reenvía tal cual hasta compactar: la memoria
-    nueva (`recordar`), las instrucciones editadas o el equipo no llegaban nunca. Si lo
-    que sabe el agente cambió desde que arrancó esta sesión (o no se sabe), va `off`
-    — y queda así: volver a `on` reenviaría el viejo. Sin cambios sigue el snapshot,
-    que mantiene estable el caché. Sólo si el CLI tiene la opción."""
+    """Must Claude be told NOT to reuse the recorded system prompt? Claude Code records the one of the first
+    request (`--system-prompt-snapshot`) and `--resume` sends it again until it compacts, so new memories,
+    edited instructions or the team would never arrive. If what the agent knows changed since this session
+    began, it goes `off`, and stays off: `on` would send the old one. Unchanged, the snapshot keeps the
+    cache warm. Only if the CLI has the option."""
     try:
         with open(_ruta_sesion(agente['id']), encoding='utf-8') as f:
             reg = json.load(f)
@@ -833,20 +812,20 @@ def _snapshot_viejo(agente: dict, sistema: str, binario: str) -> bool:
 # ─── Motor: colas, turnos, aprobaciones ───────────────────────────────────────
 
 class Motor:
-    """Uno por proceso. Todo corre en el event loop de uvicorn."""
+    """One per process. Everything runs in uvicorn's event loop."""
 
     def __init__(self):
         self._colas: dict = {}          # aid -> list[mensaje 'yo' pendiente]
-        self._tareas: dict = {}         # aid -> asyncio.Task del worker
-        self._procs: dict = {}          # aid -> Process del turno en curso
-        self._turnos: dict = {}         # aid -> estado vivo del turno
-        self._tokens: dict = {}         # aid -> token del puente MCP
-        self._aprob: dict = {}          # id -> aprobación pendiente
-        self._tarea_ok: dict = {}       # aid -> set(categorías permitidas para este turno)
-        self._esperas: dict = {}        # id de mensaje 'yo' -> Future con la respuesta (pedir_a_agente)
-        self._cadena: dict = {}         # aid -> ids que lo están esperando (anti círculo)
-        self._control: dict = {}        # aid -> 'computadora': espera que la persona le devuelva el control
-        self.emitir = None              # async (dict) -> None; lo pone el router
+        self._tareas: dict = {}  # aid -> asyncio.Task of the worker
+        self._procs: dict = {}  # aid -> Process of the running turn
+        self._turnos: dict = {}  # aid -> live state of the turn
+        self._tokens: dict = {}  # aid -> token of the MCP bridge
+        self._aprob: dict = {}  # id -> pending approval
+        self._tarea_ok: dict = {}  # aid -> set(categories allowed for this turn)
+        self._esperas: dict = {}  # id of a 'yo' message -> Future with the answer (pedir_a_agente)
+        self._cadena: dict = {}  # aid -> ids waiting for it (no circles)
+        self._control: dict = {}  # aid -> 'computadora': it waits for the person to hand control back
+        self.emitir = None  # async (dict) -> None; the router sets it
         # Sigue las corridas de las rutinas (core/rutinas.py): métodos async
         # iniciar(aid, entrada) · cerrar(aid, entrada, salida) -> salida ·
         # guardado(aid, entrada, mensaje) · descartado(aid, entrada).
@@ -894,7 +873,7 @@ class Motor:
                                        'expira', 'terceros', 'sin_aislar')}
 
     async def _avisar(self, metodo: str, *args):
-        """Llama al observador de rutinas; un error suyo nunca rompe el turno."""
+        """Calls the automations' observer; its errors never break the turn."""
         f = getattr(self.observador, metodo, None) if self.observador else None
         if not f:
             return None
@@ -917,14 +896,12 @@ class Motor:
                           'control': self.control_esperado(aid)})
 
     def control_esperado(self, aid) -> Optional[str]:
-        """'computadora' si una acción del agente espera que la persona le devuelva
-        el control; si no, None."""
+        """'computadora' if an action waits for the person to hand control back; else None."""
         return self._control.get(int(aid))
 
     async def espera_control(self, aid, fuente: str, esperando: bool, quien: str = 'persona'):
-        """Una acción del agente quedó (o dejó de estar) esperando el control que tomó
-        la persona: cuenta como «te espera» (fila ámbar, Bandeja) y el chat ofrece
-        «Devolver»."""
+        """An action of the agent started (or stopped) waiting for the control the person took: it
+        counts as «te espera» and the chat offers «Devolver»."""
         aid = int(aid)
         if esperando:
             self._control[aid] = fuente
@@ -936,7 +913,7 @@ class Motor:
 
     # ── enviar / parar ──
     def cola(self, aid) -> list:
-        # `rol` 'rutina' + `rutina` (su nombre): la UI muestra «Rutina X» y no el prompt entero.
+        # `rutina` = its name: the UI shows it instead of the whole prompt.
         return [{'id': m['id'], 'texto': m['texto'][:300], 'rol': m.get('rol') or 'yo',
                  'rutina': (m.get('meta') or {}).get('rutina')}
                 for m in self._colas.get(int(aid), [])]
@@ -958,7 +935,7 @@ class Motor:
         return True
 
     async def enviar_ya(self, aid, mid) -> bool:
-        """«Enviar ahora»: lo pone primero en la cola y corta el turno en curso."""
+        """«Enviar ahora»: puts it first and cuts the running turn."""
         aid = int(aid)
         cola = self._colas.get(aid, [])
         m = next((x for x in cola if x['id'] == int(mid)), None)
@@ -978,10 +955,9 @@ class Motor:
         return True
 
     async def enviar(self, aid, texto: str, meta: dict = None, rol: str = 'yo') -> dict:
-        """Encola una entrada. `rol` 'yo' (la persona u otro agente) o 'rutina'
-        (core/rutinas.py, con `meta.fuente`). Lo de la persona pasa ADELANTE de
-        las entradas automáticas que todavía no empezaron (nunca corta el turno
-        en curso); entre iguales, FIFO."""
+        """Queues an entry. `rol` 'yo' (the person or another agent) or 'rutina' (rutinas.py, with
+        `meta.fuente`). The person's goes AHEAD of automatic entries that haven't started (it never cuts
+        the running one); among equals, FIFO."""
         aid = int(aid)
         texto = str(texto or '').strip()[:MAX_MENSAJE]
         if not texto:
@@ -1008,12 +984,10 @@ class Motor:
         return msg
 
     async def parar(self, aid, devolver: bool = False, esperar: bool = False) -> bool:
-        """Corta el turno en curso y descarta lo que esperaba en la cola. Lo
-        descartado nunca corrió: sale del chat (`quitados`) y, con `devolver`
-        (el botón Parar), la UI le devuelve al compositor lo que escribió la persona.
-        `esperar`: vuelve recién cuando el turno cortado terminó de guardarse (su
-        mensaje «parado» y su sesión). «Borrar el chat» y «Eliminar» lo necesitan:
-        si no, el turno guardaba DESPUÉS del borrado y la sesión vieja seguía viva."""
+        """Cuts the running turn and drops what waited in the queue. What is dropped never ran: it
+        leaves the chat (`quitados`) and, with `devolver` (the Stop button), the UI gives the person
+        back what they wrote. `esperar`: returns when the cut turn has finished storing itself; clearing
+        the chat and deleting need it, or the turn would write after them."""
         aid = int(aid)
         descartados = self._colas.get(aid, [])
         for m in descartados:
@@ -1053,7 +1027,7 @@ class Motor:
         for aid in list(self._procs):
             await self.parar(aid)
 
-    # ── worker y turno ──
+    # ── worker and turn ──
     async def _worker(self, aid):
         while self._colas.get(aid):
             msg = self._colas[aid].pop(0)
@@ -1063,14 +1037,15 @@ class Motor:
             await self._emit({'type': 'agente_cola', 'agente_id': aid, 'cola': self.cola(aid)})
             try:
                 await self._turno(aid, msg)
-            except Exception as e:  # un turno roto no mata la cola
-                aviso = guardar_mensaje(aid, 'aviso', f'El turno falló: {str(e)[:300]}', estado='error')
+            except Exception as e:  # a broken turn doesn't kill the queue
+                aviso = guardar_mensaje(aid, 'aviso', estado='error', meta={'detalle': str(e)[:600], 'error': L(
+                    'Algo falló en Jarvis y no pudo responder.', "Something failed in Jarvis and it couldn't answer.")})
                 await self._avisar('guardado', aid, msg, aviso)
             finally:
                 self._turnos.pop(aid, None)
                 self._procs.pop(aid, None)
                 self._tarea_ok.pop(aid, None)
-                self._control.pop(aid, None)      # un turno cortado ya no espera nada
+                self._control.pop(aid, None)  # a cut turn no longer waits for anything
                 await self._emit_estado(aid)
 
     async def _turno(self, aid, msg_yo: dict):
@@ -1087,9 +1062,10 @@ class Motor:
         binario = M.binario(cli)
         if not shutil.which(binario):
             nombre_cli = M.NOMBRES.get(cli, cli)
-            m = guardar_mensaje(aid, 'agente', f'No encuentro {nombre_cli} (`{os.path.basename(binario)}`). '
-                                'Instalalo desde «Nueva terminal» y volvé a escribirme.', estado='error',
-                                meta={'codigo': 'no_instalado', 'cli': cli})
+            m = guardar_mensaje(aid, 'agente', estado='error', meta={
+                'codigo': 'no_instalado', 'cli': cli,
+                'error': L(f'{nombre_cli} no está instalado en esta máquina. Instalalo y volvé a escribirme.',
+                           f"{nombre_cli} isn't installed on this machine. Install it and write to me again.")})
             await self._emit({'type': 'agente_mensaje', 'agente_id': aid, 'mensaje': m})
             await self._avisar('guardado', aid, msg_yo, m)
             fut = self._esperas.pop(msg_yo['id'], None)
@@ -1099,9 +1075,9 @@ class Motor:
         inicio = time.time()
         turno = F.nuevo_turno()
         entrada = msg_yo.get('meta') or {}
-        # De dónde vino el turno: la persona, otro agente o una rutina/vigilancia.
+        # Where the turn comes from: the person, another agent or an automation.
         fuente = entrada.get('fuente') or ('agente' if entrada.get('de') else 'persona')
-        # Todo lo que NO escribió la persona corre en una sesión aparte (ver prefacio_puente).
+        # Everything the person did NOT write runs in a session apart (see prefacio_puente).
         aparte = fuente != 'persona'
         turno.update(inicio=inicio, mensaje_id=msg_yo['id'], parado=False, fuente=fuente,
                      confiar=bool(entrada.get('confiar')),
@@ -1141,8 +1117,8 @@ class Motor:
         fin, sesion, crudo = await self._correr_cli(aid, turno, cli, argv, env, prompt, directorio)
         if (agente.get('sesion') and not aparte and not turno['pasos'] and not turno.get('parado')
                 and _conversacion_perdida(fin, crudo)):
-            # Su conversación ya no está (Claude Code borra las de más de 30 días): sigue en una
-            # nueva, con lo último que se dijeron.
+            # Its conversation is gone (Claude Code deletes the ones older than 30 days): it goes
+            # on in a new one, with the last things they said.
             agente['sesion'] = ''
             _set(aid, sesion='')
             turno.update(texto='', vivo='')
@@ -1150,41 +1126,38 @@ class Motor:
             prompt = (await asyncio.to_thread(prefacio_retomar, aid, msg_yo['id'])) + prompt
             fin, sesion, crudo = await self._correr_cli(aid, turno, cli, argv, env, prompt, directorio)
 
-        # La sesión de una corrida aparte se tira: el chat sigue en la suya.
+        # The session of a run apart is thrown away: the chat goes on in its own.
         if sesion and not aparte and sesion != agente.get('sesion'):
             _set(aid, sesion=sesion)
             if cli == 'claude':
                 registrar_sistema(aid, sesion, sistema)
         dur = int((time.time() - inicio) * 1000)
-        if turno.get('parado'):
+        en_vivo = turno['vivo'].strip()             # the paragraph it was writing when it was cut
+        if fin is None or turno.get('parado'):
             for p in turno['pasos']:
-                if p['estado'] == 'corriendo':      # lo cortó la persona: no «falló»
+                if turno.get('parado') and p['estado'] == 'corriendo':      # the person cut it: it didn't fail
                     p.update(estado='parado', fin=time.time())
             F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
-            estado, texto = 'parado', turno['texto']
-        elif fin is None and turno.get('reinicio'):
-            F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
-            estado, texto = 'error', aviso_reinicio()
-        elif fin is None:
-            from plotspace.core.orq_cli import diagnosticar
-            detalle = ' · '.join(crudo[-3:]) or 'el CLI terminó sin responder'
-            F.aplicar(turno, {'t': 'fin', 'ok': False, 'texto': ''}, time.time())
-            estado = 'error'
-            texto = turno['texto'] or f'No pude terminar: {detalle}'
-            turno['meta_codigo'] = diagnosticar(detalle)['codigo']
+        texto = '\n\n'.join(x for x in (turno['texto'], en_vivo) if x)
+        meta = {}
+        if turno.get('parado'):
+            estado = 'parado'
+        elif fin and fin['ok']:
+            estado, texto = 'ok', turno['texto']
         else:
-            estado = 'ok' if fin['ok'] else 'error'
-            texto = turno['texto']
-            if not fin['ok']:
-                from plotspace.core.orq_cli import diagnosticar
-                turno['meta_codigo'] = diagnosticar(fin.get('texto') or '')['codigo']
-        meta = {'codigo': turno['meta_codigo']} if turno.get('meta_codigo') else {}
-        if aparte:          # el puente se lo cuenta a la persona en su próximo turno
+            estado = 'error'
+            if fin is None and turno.get('reinicio'):
+                meta = {'error': aviso_reinicio()}
+            else:
+                crudo_err = (fin.get('texto') if fin else ' · '.join(crudo[-3:])) or ''
+                meta = F.error_claro(crudo_err, cli)
+                texto = F.sin_repetir_error(texto, crudo_err)
+        if aparte:  # the bridge tells the agent in the person's next turn
             meta['aparte'] = {'fuente': fuente, 'nombre': entrada.get('rutina') or entrada.get('de') or ''}
         salida = {'rol': 'agente', 'texto': texto, 'pasos': turno['pasos'], 'estado': estado,
                   'meta': meta, 'dur_ms': dur}
-        # Una rutina «solo si es importante» que respondió NADA se guarda como un
-        # marcador callado (core/rutinas.py), sin aviso ni no leído.
+        # An automation «solo si importa» that answered NADA is stored as a quiet marker (rutinas.py),
+        # without a notice.
         salida = (await self._avisar('cerrar', aid, msg_yo, salida)) or salida
         m = guardar_mensaje(aid, salida['rol'], salida['texto'], salida['pasos'], salida['estado'],
                             salida['meta'], salida['dur_ms'])
@@ -1193,10 +1166,10 @@ class Motor:
         await self._avisar('guardado', aid, msg_yo, m)
         fut = self._esperas.pop(msg_yo['id'], None)
         if fut and not fut.done():
-            fut.set_result(texto if estado == 'ok' else f'({estado}) {texto}'.strip())
+            fut.set_result(texto if estado == 'ok' else ' '.join(x for x in (f'({estado})', meta.get('error'), texto) if x))
 
     async def _correr_cli(self, aid, turno: dict, cli: str, argv: list, env: dict, prompt: str, directorio: str) -> tuple:
-        """Corre el CLI hasta el final y vuelca sus eventos en `turno`. → (fin, sesion, líneas sueltas)."""
+        """Runs the CLI to the end and pours its events into `turno`. → (fin, session, loose lines)."""
         proc = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT, cwd=directorio if os.path.isdir(directorio) else None,
@@ -1245,7 +1218,8 @@ class Motor:
                     if forzar or time.time() - ultimo_emit >= CADA_S_VIVO:
                         ultimo_emit = time.time()
                         await self._emit({'type': 'agente_turno', 'agente_id': aid, 'turno': self.vivo(aid)})
-                if not hubo and texto_l.strip() and not texto_l.lstrip().startswith('{'):     # un evento sin uso no es un error
+                # an event without use isn't an error
+                if not hubo and texto_l.strip() and not texto_l.lstrip().startswith('{'):
                     crudo.append(texto_l.strip()[:300])
                     del crudo[:-6]
             await proc.wait()
@@ -1253,7 +1227,7 @@ class Motor:
             if proc.returncode is None:
                 proc.kill()
             _anotar_turno(aid, None)
-        # Motores sin evento final (OpenCode): el fin sale del código de salida.
+        # Engines without a final event (OpenCode): the end comes from the exit code.
         if fin is None and not turno.get('parado') and proc.returncode is not None:
             fin = lector.cerrar(proc.returncode)
             if fin:
@@ -1265,7 +1239,7 @@ class Motor:
 
     def _lanzamiento(self, agente: dict, cli: str, binario: str, sistema: str,
                      aparte: bool = False, snapshot_off: bool = False, puerto_red: int = 0) -> tuple:
-        """(argv, env) del turno según el motor del agente. `aparte` = sesión nueva."""
+        """(argv, env) of the turn for the agent's engine. `aparte` = a new session."""
         aid = int(agente['id'])
         url = url_local()
         if aparte:
@@ -1293,7 +1267,7 @@ class Motor:
 
     # ── pedido entre agentes (herramienta pedir_a_agente) ──
     async def pedir(self, aid, nombre_destino: str, mensaje: str, cadena: list = None) -> str:
-        """Encola el pedido en el otro agente y espera su respuesta (30 min)."""
+        """Queues the request in the other agent and waits for its answer (30 min)."""
         aid = int(aid)
         origen = obtener(aid)
         destino = buscar_por_nombre(nombre_destino, excepto=aid)
@@ -1322,20 +1296,20 @@ class Motor:
             self._cadena.pop(destino['id'], None)
         return f'Respuesta de «{destino["nombre"]}»:\n{respuesta}'
 
-    # ── permiso (lo llama el puente MCP) ──
+    # ── permission (the MCP bridge calls it) ──
     async def permiso(self, aid, args: dict) -> dict:
-        """Decide una herramienta: devuelve el JSON que espera el CLI
-        ({behavior: allow, updatedInput} o {behavior: deny, message})."""
+        """Decides about a tool: the JSON the CLI expects ({behavior: allow, updatedInput} or {behavior:
+        deny, message})."""
         aid = int(aid)
         nombre = str(args.get('tool_name') or '')
         entrada = args.get('input') if isinstance(args.get('input'), dict) else {}
-        if args.get('motor') == 'opencode':          # lo manda el plugin de OpenCode
+        if args.get('motor') == 'opencode':  # sent by the OpenCode plugin
             nombre = M.herramienta_opencode(nombre)
             entrada = M.entrada_opencode(entrada)
         cat = F.categoria_de(nombre, entrada)
         agente = obtener(aid) or {}
         corta = F.herramienta_corta(nombre)
-        # «Qué puede tocar»: una ruta de afuera no se pregunta, se niega.
+        # «Qué puede tocar»: a path outside isn't asked about, it is refused.
         donde = I.raices(agente)
         if cat in ('archivos', 'lectura') or (nombre == 'Bash' and agente.get('cli') == 'opencode'):
             fuera = I.fuera_de_lugar(nombre, entrada, donde, agente.get('directorio') or '')
@@ -1345,10 +1319,10 @@ class Motor:
         if corta.startswith('escritorio_') and cat == 'navegador' and agente.get('directorio'):
             from plotspace.core.agentes_escritorio import en_terminal
             if await asyncio.to_thread(en_terminal, aid):
-                cat = 'comandos'             # escribir en una terminal es ejecutar
-        # Encerrado de verdad sólo si esta máquina puede: si no, CADA comando pregunta.
-        # OpenCode no tiene sandbox (sólo mira las rutas): pregunta, pero se le puede dar la
-        # tarea entera. Una terminal de Jarvis trabaja con todo el acceso de la persona.
+                cat = 'comandos'  # typing in a terminal is running
+        # Really confined only if this machine can: if not, EACH command asks. OpenCode has no sandbox
+        # (it only looks at paths): it asks, but can be given the whole task. A Jarvis terminal works
+        # with all of the person's access.
         sin_aislar = ''
         if donde is not None and cat == 'comandos':
             if corta == 'terminal_tarea':
@@ -1364,10 +1338,9 @@ class Motor:
             sitio = nav.sitio() if nav else ''
             elemento = nav.elemento(entrada.get('ref')) if nav else ''
         turno = self._turnos.get(aid) or {}
-        # Trabajo que pidió un tercero (correo, página, webhook) o que leyó un
-        # correo: lo que actúa pregunta aunque el agente tenga «Permitir». Y en
-        # los turnos que DISPARÓ un tercero no confiable, también lo que agranda el
-        # trabajo automático (crear/editar/borrar rutinas, pedir a otro agente).
+        # Work a third party asked for (mail, page, webhook), or that read a mail: what acts asks even
+        # with «Permitir». And in turns STARTED by one that isn't trusted, so does what grows the
+        # automatic work (automations, requests to other agents).
         forzar = bool(turno.get('terceros')) and cat in CATEGORIAS_QUE_ACTUAN
         if cat == F.AUTOMATIZACION:
             forzar = turno.get('fuente') in FUENTES_DE_TERCEROS and not turno.get('confiar')
@@ -1418,8 +1391,8 @@ class Motor:
         return {'behavior': 'allow', 'updatedInput': entrada}
 
     def _denegar(self, aid, nombre: str, mensaje: str) -> dict:
-        """La respuesta «no» para el CLI. Anota la herramienta en el turno para que
-        su paso diga «Denegado» y no «Falló» (agentes_flujo.aplicar)."""
+        """The «no» for the CLI. Notes the tool in the turn so that its step says it wasn't allowed, not
+        that it failed."""
         t = self._turnos.get(int(aid))
         if t is not None:
             t.setdefault('denegados', []).append(F.herramienta_corta(nombre))
@@ -1431,12 +1404,14 @@ class Motor:
             return False
         if decision not in ('una', 'tarea', 'siempre', 'sitio', 'denegar'):
             decision = 'denegar'
+        if motivo:  # «No, y decile qué hacer»: the agent reads it and goes on
+            motivo = f'La persona no lo permitió y te dice: {motivo[:2000]}'
         a['futuro'].set_result({'decision': decision, 'motivo': motivo})
         return True
 
 
 def _entrada_visible(entrada: dict) -> dict:
-    """Lo que se muestra en la tarjeta: valores cortos, sin blobs."""
+    """What the question shows: short values, no blobs."""
     out = {}
     for k, v in list(entrada.items())[:8]:
         s = v if isinstance(v, (int, float, bool)) else str(v)

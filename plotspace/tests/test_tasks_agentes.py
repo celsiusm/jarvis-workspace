@@ -1,35 +1,16 @@
 # plotspace/tests/test_tasks_agentes.py
-"""Estado en vivo de los agentes (barra lateral): derivación del estado (puro),
-mapa de «terminó» alimentado por eventos y el endpoint GET /api/agentes con las
-fuentes mockeadas."""
+"""GET /api/agentes: the row of each terminal (the state itself: test_estado_terminal.py)."""
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from plotspace.core.database import get_db
+from plotspace.core import estado_terminal
 from plotspace.routers import tasks
-
-
-# ─── derivar_estado ───────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize('info,termino,esperado', [
-    ({'estado': 'caido', 'esperando': True, 'fase': 'trabajando'}, True, 'caido'),
-    ({'estado': 'sin_sesion'}, False, 'caido'),
-    ({'esperando': True, 'fase': 'trabajando'}, True, 'esperando'),
-    ({'fase': 'trabajando'}, True, 'trabajando'),
-    ({'fase': 'arrancando'}, True, 'arrancando'),
-    ({'fase': 'idle'}, True, 'termino'),
-    ({'fase': 'idle'}, False, 'quieto'),
-    ({}, False, 'quieto'),
-    (None, False, 'quieto'),
-])
-def test_derivar_estado_prioridad(info, termino, esperado):
-    assert tasks.derivar_estado(info, termino) == esperado
 
 
 def test_limpiar_tarea_corta_el_protocolo():
@@ -41,95 +22,38 @@ def test_limpiar_tarea_corta_el_protocolo():
     assert len(tasks.limpiar_tarea(largo)) == tasks._TOPE_TAREA
 
 
-# ─── mapa de «terminó» ────────────────────────────────────────────────────────
-
-@pytest.fixture(autouse=True)
-def _limpiar_terminados():
-    tasks._terminados.clear()
-    yield
-    tasks._terminados.clear()
-
-
-def test_marcar_evento_termino_y_reset():
-    tasks.marcar_evento({'type': 'agente_termino', 'terminal_id': 7}, ahora=100.0)
-    assert tasks._terminados[7]['via'] == 'agente_termino'
-    tasks.marcar_evento({'type': 'agente_trabajando', 'terminal_id': 7})
-    assert 7 not in tasks._terminados
-    tasks.marcar_evento({'type': 'task_event', 'terminal_id': '8', 'event': 'TASK_BLOCKED',
-                         'motivo': 'falta la API key'}, ahora=5.0)
-    assert tasks._terminados[8] == {'ts': 5.0, 'via': 'TASK_BLOCKED', 'motivo': 'falta la API key'}
-    tasks.marcar_evento({'type': 'agente_espera', 'terminal_id': 8})
-    assert 8 not in tasks._terminados
-    # eventos ajenos o sin terminal: no-op
-    tasks.marcar_evento({'type': 'live_update'})
-    tasks.marcar_evento({'type': 'task_event', 'terminal_id': 9, 'event': 'TASK_STARTED'})
-    assert tasks._terminados == {}
-
-
-def test_listener_registrado_una_vez():
-    from plotspace.core.events import broadcaster
-    tasks.registrar_listener()
-    tasks.registrar_listener()
-    assert broadcaster._listeners.count(tasks._on_evento) == 1
-
-
 # ─── armar_agente / agrupar ───────────────────────────────────────────────────
 
 def _row(tid, **kw):
     base = {'id': tid, 'nombre': f'Agente {tid}', 'tipo_ia': 'claude',
-            'fecha_creacion': '2026-09-28T10:00:00', 'origen': None, 'tarea': None,
-            'orquestacion': None, 'orquestacion_ts': None}
+            'fecha_creacion': '2026-09-28T10:00:00', 'tarea': None}
     base.update(kw)
     return base
 
 
-def test_armar_agente_termino_tiempo_y_evento():
-    term = {'ts': 40.0, 'via': 'TASK_DONE', 'motivo': 'listo'}
-    a = tasks.armar_agente(_row(1), {'fase': 'idle', 'fase_hace_s': 3}, 'Refactor auth', term, ahora=100.0)
-    assert a['estado'] == 'termino'
-    assert a['estado_hace_s'] == 60
-    assert a['titulo'] == 'Refactor auth'
-    assert a['ultimo_evento'] == {'event': 'TASK_DONE', 'motivo': 'listo', 'hace_s': 60}
-    assert a['origen'] == 'usuario'
+def test_the_row_says_how_it_is_with_the_words_of_the_state():
+    estado = {'marca': 'fin', 'porque': '', 'cerrada': False, 'pregunta': None}
+    a = tasks.armar_agente(_row(1), None, 'Refactor auth', estado)
+    assert (a['marca'], a['titulo']) == ('fin', 'Refactor auth')
+    assert tasks.armar_agente(_row(2), None, None)['marca'] == ''
 
 
-def test_armar_agente_pregunta_en_pantalla_al_arrancar():
-    a = tasks.armar_agente(_row(2), {'fase': 'arrancando'}, None, None, pregunta_en_pantalla=True)
-    assert a['estado'] == 'esperando'
-    # una shell con «[y/N]» en pantalla NO se marca esperando
-    s = tasks.armar_agente(_row(3, tipo_ia='shell'), {'fase': 'idle'}, None, None, pregunta_en_pantalla=True)
-    assert s['estado'] == 'quieto'
-    # trabajando gana a la heurística de pantalla
-    w = tasks.armar_agente(_row(4), {'fase': 'trabajando'}, None, None, pregunta_en_pantalla=True)
-    assert w['estado'] == 'trabajando'
+def test_el_nombre_de_la_carpeta_no_es_lo_que_hace():
+    """Codex titles its window «conversation | folder», and with the folder alone until it has one."""
+    fila = _row(1, ruta='/casa/shop/')
+    assert [tasks.armar_agente(fila, None, t)['titulo'] for t in ('shop', 'Carrito | shop', 'Carrito', None)] == [None, 'Carrito', 'Carrito', None]
+
+
+def test_a_hidden_terminal_is_not_a_service():
+    a = tasks.armar_agente(_row(1, segundo_plano=1, comando=None), None, None)
+    b = tasks.armar_agente(_row(2, segundo_plano=1, comando='npm run dev'), None, None)
+    assert (a['segundo_plano'], a['servicio']) == (True, False) and (b['segundo_plano'], b['servicio']) == (True, True)
 
 
 def test_armar_agente_tarea_columna_gana_a_envio():
-    info = {'fase': 'trabajando', 'tarea': {'texto': 'otra', 'hace_s': 12},
-            'archivos': [{'path': 'a.py', 'writes': 2, 'reads': 1}],
-            'dev_servers': ['http://localhost:5173'],
-            'ultimo_evento': {'event': 'TASK_ERROR', 'motivo': 'rompió', 'hace_s': 9.7}}
-    a = tasks.armar_agente(_row(5, tarea='La de la columna', origen='jarvis', orquestacion='Login'), info, None, None)
-    assert a['tarea'] == {'texto': 'La de la columna', 'hace_s': None}
-    assert a['archivos'] == [{'path': 'a.py', 'writes': 2}]
-    assert a['dev_servers'] == ['http://localhost:5173']
-    assert a['ultimo_evento']['motivo'] == 'rompió'
-    assert a['origen'] == 'jarvis' and a['orquestacion'] == 'Login'
-    b = tasks.armar_agente(_row(6), info, None, None)
-    assert b['tarea'] == {'texto': 'otra', 'hace_s': 12}
-
-
-def test_resumen():
-    ags = [
-        tasks.armar_agente(_row(1, origen='jarvis', orquestacion='Login', orquestacion_ts='2026-09-28T09'),
-                           {'fase': 'trabajando'}, None, None),
-        tasks.armar_agente(_row(2, origen='jarvis', orquestacion='Login', orquestacion_ts='2026-09-28T09'),
-                           {'fase': 'idle'}, None, {'ts': 0, 'via': 'agente_termino'}),
-        tasks.armar_agente(_row(3, origen='jarvis', orquestacion='Pagos', orquestacion_ts='2026-09-28T11'),
-                           {'fase': 'trabajando'}, None, None),
-        tasks.armar_agente(_row(4), {'estado': 'caido'}, None, None),
-    ]
-    assert tasks.resumir(ags) == {'trabajando': 2, 'termino': 1, 'caido': 1}
+    assert tasks.armar_agente(_row(5, tarea='La de la columna'), 'otra', None)['tarea'] == {'texto': 'La de la columna'}
+    assert tasks.armar_agente(_row(6), 'otra', None)['tarea'] == {'texto': 'otra'}
+    assert tasks.armar_agente(_row(7), None, None)['tarea'] is None
 
 
 # ─── endpoint ─────────────────────────────────────────────────────────────────
@@ -159,54 +83,12 @@ def _client():
     return TestClient(app)
 
 
-def _sin_pantallas(monkeypatch):
-    async def _vacias(tids):
-        return {}
-    monkeypatch.setattr(tasks, '_capturas', _vacias)
-    monkeypatch.setattr(tasks, '_atenciones', lambda tids: {})
-
-
-def _del_proyecto(data, pid):
-    return [a for a in data['agentes'] if a['project_id'] == pid]
-
-
-def test_endpoint_agentes(monkeypatch):
+def test_endpoint_without_tmux(monkeypatch):
+    """Without tmux the list still comes, with nothing to say."""
     pid, (t1, t2, _t3) = _proyecto_con_terminales()
-    monkeypatch.setattr(tasks, '_infos', lambda p, ts: {
-        t1: {'fase': 'trabajando', 'fase_hace_s': 30, 'archivos': [{'path': 'x.py', 'writes': 1}]},
-        t2: {'fase': 'idle', 'esperando': True, 'fase_hace_s': 4},
-    } if p == pid else {})
-    monkeypatch.setattr(tasks, '_titulos', lambda: {t1: 'Escribiendo tests', t2: None})
-    _sin_pantallas(monkeypatch)
-
-    r = _client().get('/api/agentes')
-    assert r.status_code == 200
-    agentes = _del_proyecto(r.json(), pid)
-    assert [a['id'] for a in agentes] == [t1, t2]          # la inactiva no sale
-    a1, a2 = agentes
-    assert a1['estado'] == 'trabajando' and a1['titulo'] == 'Escribiendo tests'
-    assert a1['estado_hace_s'] == 30 and a1['tipo_ia'] == 'claude'
-    assert a2['estado'] == 'esperando' and a2['nombre'] == 'Front'
-    assert a1['proyecto'] == 'demo'
-
-
-def test_endpoint_fuentes_caidas_degradan(monkeypatch):
-    """Si orq_contexto o tmux fallan, el endpoint igual responde (todos quietos)."""
-    pid, (t1, t2, _t3) = _proyecto_con_terminales()
-    from plotspace.core import orq_contexto
-
-    def _boom(*a, **k):
-        raise RuntimeError('sin tabla')
-    monkeypatch.setattr(orq_contexto, 'infos_terminales', _boom)
+    estado_terminal.reiniciar()
     monkeypatch.setattr(tasks, '_titulos', lambda: {})
-    _sin_pantallas(monkeypatch)
     r = _client().get('/api/agentes')
     assert r.status_code == 200
-    assert {a['estado'] for a in _del_proyecto(r.json(), pid)} == {'quieto'}
-
-
-def test_viejos_endpoints_del_kanban_y_del_monitor_no_existen():
-    c = _client()
-    assert c.get('/api/projects/1/agentes').status_code == 404
-    assert c.get('/api/projects/1/tasks').status_code == 404
-    assert c.post('/api/tasks/1/asignar', json={'terminal_id': 1}).status_code in (404, 405)
+    filas = [a for a in r.json()['agentes'] if a['project_id'] == pid]
+    assert [a['id'] for a in filas] == [t1, t2] and {a['marca'] for a in filas} == {''}

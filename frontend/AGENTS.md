@@ -1,50 +1,46 @@
 # frontend/ — what you need to know here
 
-Vanilla HTML/CSS/JS, no build. Each section's JS, CSS and tests live together in `sections/<name>/`. Read [`shared/DESIGN.md`](shared/DESIGN.md) before you style anything; sections with their own `AGENTS.md`: terminals, agentes, settings, memory, orchestrator, panel, review.
+Vanilla HTML/CSS/JS, no build. Each section's JS, CSS and tests live together in `sections/<name>/`, with an `AGENTS.md` when there is something to know. Read [`shared/DESIGN.md`](shared/DESIGN.md) before you style anything.
 
 ## Map
 ```
-shell/    workspace.html  the page (GET /workspace)     workspace.js   glue: WebSocket, projects, terminals
-          modo.js         JarvisShell: project ⇄ agent (Ctrl+.), URLs ?id= / ?agente=
-          paleta.js       JarvisPaleta: Ctrl+K             controles.js  rebindable keys (JarvisControls)
-          voz.js voz-pure.js  dictation                    foco-hover.js  the mouse points the terminal
-shared/   tokens.css controls.css base.css  design system   ui.js  icon toast menu popover dialogo confirmar
-          tip.js tooltips · i18n.js i18n-dict.js ES⇄EN · themes.js mode/accent/contrast · escala.js app zoom
-          cargar.js JarvisCargar: load on first use · markdown.js safe Markdown · nombre-terminal.js names
-sections/ sidebar  terminals  servicios  publicar  review  browser  files  editor-slide  orchestrator (Jarvis chat)
-          agentes  settings  memory  panel (dock + updater)  proyecto-nuevo
-vendor/   xterm.js 5.3 + addons, Hanken Grotesk, JetBrains Mono — licenses inside, no CDN
+shell/    workspace.html  the page        workspace.js  start, changing project; the only file that knows every section
+          eventos.js  JarvisEventos: live channel, what each WS message does     estados.js  JarvisEstados: how every terminal is
+          teclas.js  JarvisTeclas: shortcuts     controles.js  JarvisControls: keys the person can change     barra.js  title bar
+          modo.js  JarvisShell: project ⇄ agent, URLs ?id= / ?agente=     paleta.js  Ctrl+K     voz*.js  dictation
+          foco-hover.js  FocoHover: the mouse points
+shared/   tokens.css base.css controls.css  design system     ui.js  icons, toast, menu, popover, dialog     tip.js  tooltips
+          i18n.js i18n-dict.js  ES⇄EN     cargar.js  loading on first use     markdown.js  safe Markdown     themes.js escala.js
+          notify.js sonido-fin.js  notices     and small helpers
+sections/ sidebar (the list) · terminals · composer (entry box, Chat) · panel (right panel, updater) · review (Cambios) · publicar
+          files + editor (Archivos) · browser · orchestrator (Jarvis tab) · servicios (Ejecutar) · agentes · settings (Ajustes) · memory · proyecto-nuevo
+vendor/   xterm.js 5.3 + addons, Hanken Grotesk, JetBrains Mono, each with its license
 ```
 
 ## The screen
-- **Sidebar** (264 px, rail 56 px with Ctrl+B or under 720 px): Nueva terminal · Buscar · Bandeja · projects with their live terminals · agents · update row · account · settings.
-- **Top bar**: project / branch, then three hosts: `#jw-servicios` (run the project), `#jw-publicar` (changes, PR, publish), `.jw-bar-tools` (Mosaico | Foco, Disposición, dock). A host paints itself and is invisible when empty.
-- **Middle**: terminals, or the agent's chat in agent mode (the project stays alive underneath). **Dock** (right): Navegador · Cambios · Archivos · Jarvis. **Editor** opens between them.
-- The parts talk through one global each (`JarvisDock`, `JarvisServicios`, `JarvisReview`, `JarvisAgentes`…) and DOM events; never reach into another section's internals. `workspace.js` is the only file that knows them all.
-- Changing project doesn't reload the page: `cargarProyecto()` calls `onProjectChanged(projectId)` on every section.
+- **Title bar**: `barra.js` paints project / branch; `#jw-servicios` and `#jw-publicar` are painted by their sections. **List** (248 px; folds to 44 with Ctrl+Shift+B, by itself under 800 px or when the open panel leaves the middle under 700). **Middle**: terminals, or an agent (the project stays alive underneath). **Panel** (closed by default): Cambios · Archivos · Navegador · Jarvis; a file opens inside it.
+- Ajustes and the project's memory are views under the title bar (`JarvisPagina`), one at a time.
+- Parts talk through one global each and window events (`jw-estados`, `jw-proyectos`, `jw-modo`, `jw-panel`…); never reach into another section's internals. Changing project doesn't reload the page: `workspace.js` calls `onProjectChanged(id)` on each.
 
 ## Hard rules
+- **States come from ONE place**: `JarvisEstados` (`de(id)`, `filas()`, event `jw-estados`; marks `espera` · `error` · `trabajando` · `fin` · ''). It reads `GET /api/agentes` every 4 s plus the WS event `terminal_estado`. Never add a poll per terminal; a hidden tab polls nothing.
 - **Next to a live terminal** nothing blurs, and nothing animates its width or height: each step reflows every xterm. A panel opens at its final size; whoever changes sizes calls `TerminalLayout.relayoutAll()`.
-- **Zoom**: the app scale is `zoom` on `<html>`, and `vh`/`vw` ignore it. Use `var(--jw-vh)` / `var(--jw-vw)`, and container queries for layouts that depend on width.
-- **One poll for "who is working"**: the sidebar's `GET /api/agentes` (4 s, and right after WS events) is broadcast as the DOM event `jw-agentes-vivos`. Never add a poll per terminal; a hidden tab polls nothing.
-- **Focus**: hovering a card makes it the target of dictation and, after 200 ms, of the keyboard. The voice target freezes while recording, focus is never stolen from a text field, and typing in another terminal gives 800 ms of grace.
-- **Voice**: the microphone and the speech model are touched only when the voice key is pressed.
+- **Focus**: resting the mouse on a terminal makes it the target of dictation at once and of the keyboard after 200 ms, but doesn't select it (owner's rule). Focus is never taken from something you write in; typing in another terminal gives 800 ms of grace. After an action give the keyboard back: `JarvisTarjetas.enfocar()`.
+- **A new shortcut** is a row of `TABLA` in `teclas.js` (Ajustes lists that table) and must work with a terminal focused: letters a shell uses (Ctrl+B, C, D, E, J, L, R, T, W…) stay theirs. All stand down while a dialog is open.
+- **One entry box** for telling an AI anything: `JarvisComposer`. What is typed for a terminal goes through its endpoints (`/api/terminals/{id}/conversacion/…`), never as raw keys. The Jarvis chat gets file paths, not contents.
 - **Files open one way**: `JarvisAbrirArchivo(path, line, col)`.
-- The Jarvis chat sends file PATHS, never contents. Answers to a terminal's question go through `POST /api/agentes/{id}/responder`, never raw keys.
+- **Voice**: the microphone and the speech model wake up only with the voice key or a mic button.
+- **Zoom**: the app scale is `zoom` on `<html>`, and `vh`/`vw` ignore it. Use `var(--jw-vh)` / `var(--jw-vw)`, and container queries for what depends on width.
 
-## Serving and caching
-- `/static` is versioned by CONTENT (`core/estaticos.py`): write plain `/static/x.js` in `workspace.html`; the server adds `?v=<hash>`. Never add or bump versions by hand.
-- What isn't needed for the first paint goes in a group of the `#jw-carga` block and loads on first use with `JarvisCargar('group')`; `JarvisCargar.puente()` (inline, right after the block) leaves a stand-in so callers don't change. A method called from outside its group must be in the stand-in (`cargar.test.js` checks), and a group's CSS can't hold rules others need.
+## Serving and loading
+- `/static` is versioned by CONTENT (`core/estaticos.py`): write plain `/static/x.js` in `workspace.html`; the server adds `?v=<hash>`.
+- What the first paint doesn't need goes in a group of the `#jw-carga` block and loads with `JarvisCargar('group')` (`@other` = load that one first). `puente()` right below leaves a stand-in, so callers don't change: a method called from outside its group must be in it (`cargar.test.js` checks), and a group's CSS can't hold rules others need.
 - `localStorage`: every read and write in try/catch, keys `jarvis.<thing>[.<projectId>]`, and tolerate old values.
 
 ## Text (ES ⇄ EN)
-Write Spanish in the code and add its English to `shared/i18n-dict.js` (an `agregar({...})` block per feature). In English the engine translates text nodes, `placeholder`, `aria-label`, `title` and `data-tip`, matched whole.
+Write Spanish in the code and its English in `shared/i18n-dict.js`. In English the engine translates text nodes, `placeholder`, `aria-label`, `title` and `data-tip`, matched whole.
 - Dynamic text is a template with the same markers on both sides: `"hace {t}": "{t} ago"`.
-- It never sees terminals, `document.title`, notifications, canvas or `[data-i18n-skip]` (put that on anything the person or an agent wrote): there use `JarvisI18n.t('frase {x}').replace('{x}', v)`.
-- Text born on the server is localized there: `core/idioma_ui.L(es, en)`.
-
-## Shortcuts
-Listed for people in ⚙ → Atajos (`_FIJOS` in `settings.js`): keep it in sync with `workspace.js`. Every global shortcut stands down while a dialog is open. Letters a shell uses (Ctrl+M, Ctrl+R, Ctrl+W…) are not available.
+- It never sees terminals, `document.title`, notifications, canvas or `[data-i18n-skip]` (put that on anything the person or an AI wrote): there use `JarvisI18n.t('frase {x}').replace('{x}', () => v)` (a function: `v` may contain `$&`).
 
 ## Checking your work
-Pure logic goes in UMD modules (`module.exports` or a `_pure` object) with a Node suite in `__tests__/`. Then look at it: dark and light, 1440 and 1100 px wide, Spanish and English. In a headless browser use a normal Chrome user agent and device scale 1, on your own server: Jarvis treats a headless UA as an observer (it won't resize terminals), and at scale 2 the xterm canvas comes out blank.
+Pure logic goes in UMD modules (`module.exports` or a `_pure` object) with a Node suite in `__tests__/`. Then look at it: dark and light, 1440 and 1100 px, both languages (skill `qa-browser-jarvis`).

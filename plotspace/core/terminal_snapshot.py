@@ -14,7 +14,6 @@ corte y NO reviven; lo que vuelve es el texto (comandos + salida). El cwd y el
 import asyncio
 import os
 import shlex
-import subprocess
 import time
 
 from plotspace.core.database import get_db

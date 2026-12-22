@@ -37,7 +37,8 @@ def _bajar_modelo(raiz):
 
 def test_sin_groq_ni_modelo_no_esta_lista(pc):
     c, raiz = pc
-    assert c.get('/api/voice/setup').json() == {'groq': False, 'motor': 'parakeet', 'local': 'sin_modelo', 'lista': False}
+    assert c.get('/api/voice/setup').json() == {
+        'groq': False, 'clave_groq': False, 'motor': 'parakeet', 'local': 'sin_modelo', 'lista': False}
     _bajar_modelo(raiz)
     r = c.get('/api/voice/setup').json()
     assert r['local'] == 'listo' and r['lista'] is True      # the local engine is enough: no Groq key needed
@@ -86,6 +87,7 @@ def test_pedir_el_motor_local_avisa_al_terminar(pc, monkeypatch, salida, ok):
                 break
             await asyncio.sleep(0.05)
         assert w.listo is ok
+        assert voice._estado_local() == ('listo' if ok else 'sin_modelo')      # not «downloading» any more
         await w.terminar()
     asyncio.run(_flujo())
     assert len(emitidos) == 1

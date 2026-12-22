@@ -1,28 +1,18 @@
 # plotspace/core/codex_rollout.py
-"""Parser del rollout JSONL de Codex — provenance de un CLI que NO tiene hook útil.
+"""Reads what Codex writes about its own session: `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<ISO>-<uuid>.jsonl`.
 
-POR QUÉ EXISTE
---------------
-Codex edita con la herramienta `apply_patch`, que NO pasa por el gate de los
-hooks `PostToolUse` (esos cubren solo la herramienta shell). Y `notify` es
-por-turno, sin rutas. Así que la provenance de Codex no puede venir por hook como
-la de Claude (core/hooks_cli.py) o la de opencode (plugin). PERO Codex escribe
-CADA edición en el rollout de la sesión —`$CODEX_HOME/sessions/YYYY/MM/DD/
-rollout-<ISO>-<uuid>.jsonl`, append-only— como un evento `patch_apply_end` con la
-ruta ABSOLUTA y el `unified_diff`. La vía robusta es TAILEAR ese archivo.
+Codex edits with `apply_patch`, which no hook reports, but every edit ends up in that append-only file with its
+absolute path: that is how Jarvis knows who changed what. No network, no DB; who follows it is codex_watch.py.
 
-Este módulo es solo el PARSER (puro, sin red/DB/tmux): el poller que tailea y
-correlaciona rollout↔terminal vive en core/codex_watch.py. Formato verificado
-contra rollouts reales en disco (codex-cli 0.144.0):
+  line 0       {"type":"session_meta","payload":{"id":<uuid>,"cwd":<folder>,"source":"cli"|"exec"|…,"timestamp":…}}
+  edit, 0.17x  {"type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","status":"completed",
+                "changes":{<path>:{"type":"add|delete","content":…} | {"type":"update","unified_diff":…}}}}}
+  edit, older  {"type":"event_msg","payload":{"type":"patch_apply_end","success":true,"changes":{…"unified_diff"…}}}
 
-  línea 0  → {"type":"session_meta","payload":{"id":<uuid>,"cwd":<proyecto>,...}}
-  edición  → {"type":"event_msg","payload":{"type":"patch_apply_end","success":true,
-              "changes":{<ruta_abs>:{"type":"add|update|delete","unified_diff":...}}}}
-
-Caveat operativo: el flag `--ephemeral` de Codex DESACTIVA el rollout — los
-agentes Codex de Jarvis no deben correr con él (Jarvis los lanza sin ese flag).
+`--ephemeral` writes no rollout: Jarvis never passes it.
 """
 import json
+from datetime import datetime
 
 
 def parse_linea(linea):
@@ -35,29 +25,53 @@ def parse_linea(linea):
 
 
 def session_meta(o):
-    """Si `o` es el `session_meta` (línea 0), devuelve {id, cwd}; si no, None.
-    `id` es el uuid de la sesión (== el del nombre del rollout) y `cwd` el
-    proyecto — la base de la correlación rollout↔terminal."""
+    """{id, cwd, origen, inicio} if `o` is the first line of a rollout, else None. `origen`: who runs it (`cli`,
+    `exec`…, None for a sub-agent); `inicio`: epoch, 0 if it doesn't say."""
     if not isinstance(o, dict) or o.get('type') != 'session_meta':
         return None
     p = o.get('payload')
     if not isinstance(p, dict):
         return None
-    return {'id': p.get('id'), 'cwd': p.get('cwd')}
+    try:
+        inicio = datetime.fromisoformat(str(p.get('timestamp')).replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        inicio = 0.0
+    return {'id': p.get('id'), 'cwd': p.get('cwd'), 'inicio': inicio,
+            'origen': p.get('source') if isinstance(p.get('source'), str) else None}
+
+
+_metas: dict = {}              # path → session_meta: the first line never changes
+
+
+def leer_meta(ruta):
+    """The session_meta of a rollout on disk, or None while it isn't written."""
+    if ruta not in _metas:
+        try:
+            with open(ruta, encoding='utf-8', errors='replace') as f:
+                m = session_meta(parse_linea(f.readline()))
+        except OSError:
+            return None
+        if not m or not m['cwd']:
+            return None
+        if len(_metas) > 5000:
+            _metas.clear()
+        _metas[ruta] = m
+    return _metas[ruta]
 
 
 def patch_changes(o):
-    """Si `o` es un `patch_apply_end` EXITOSO, devuelve su dict `changes`
-    ({ruta_abs: {type, unified_diff}}); si no (otra línea, o una edición que
-    falló → no cambió nada), None."""
-    if not isinstance(o, dict):
+    """The `changes` ({path: {type, unified_diff | content}}) of a row that is a finished edit, else None. A failed
+    edit changed nothing: None."""
+    p = o.get('payload') if isinstance(o, dict) else None
+    if not isinstance(p, dict):
         return None
-    p = o.get('payload')
-    if not isinstance(p, dict) or p.get('type') != 'patch_apply_end':
-        return None
-    if p.get('success') is False:
-        return None
-    ch = p.get('changes')
+    if p.get('type') == 'patch_apply_end':
+        ch = None if p.get('success') is False else p.get('changes')
+    elif p.get('type') == 'item_completed':
+        it = p.get('item')
+        ch = it.get('changes') if isinstance(it, dict) and it.get('type') == 'FileChange' and it.get('status') == 'completed' else None
+    else:
+        ch = None
     return ch if isinstance(ch, dict) else None
 
 
@@ -83,16 +97,18 @@ def diff_antes_despues(unified_diff):
 
 
 def changes_a_ops(changes):
-    """El `changes` de un `patch_apply_end` → [{op, path, antes, despues,
-    sobrescritura}], la forma que consume agent_live.registrar_op_externa.
-      add    → archivo nuevo (todo el contenido va a despues, sobrescritura=True)
-      update → edición por zona (antes/despues del diff)
-      delete → borrado (todo el contenido va a antes → sus símbolos se pierden)."""
+    """`changes` → [{op, path, antes, despues, sobrescritura}], what agent_live.registrar_op_externa takes. A new
+    file is all `despues`; a deleted one, all `antes`."""
     ops = []
     for path, info in (changes or {}).items():
         if not isinstance(info, dict) or not path:
             continue
-        antes, despues = diff_antes_despues(info.get('unified_diff'))
+        if isinstance(info.get('content'), str):
+            antes, despues = (info['content'], '') if info.get('type') == 'delete' else ('', info['content'])
+        else:
+            antes, despues = diff_antes_despues(info.get('unified_diff'))
         ops.append({'op': 'write', 'path': path, 'antes': antes, 'despues': despues,
                     'sobrescritura': info.get('type') == 'add'})
+        if info.get('move_path'):
+            ops.append({'op': 'write', 'path': info['move_path'], 'antes': '', 'despues': despues, 'sobrescritura': False})
     return ops

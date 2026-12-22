@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from plotspace.core.mailbox import (
-    construir_avisos, leer_lineas_nuevas, resolver_destinos,
+    leer_lineas_nuevas, resolver_destinos,
     clase_de_mensaje, debe_despertar,
 )
 
@@ -107,30 +107,6 @@ def test_exacto_duplicado_no_entrega_a_nadie():
 
 def test_sin_match_no_entrega():
     assert resolver_destinos(TERMINALES, 'Inexistente') == []
-
-
-# ─── construir_avisos: aura NO intrusiva en la card del destinatario ──────────
-# Reemplaza la entrega in-terminal (OFF, interrumpía): por cada destinatario
-# CONCRETO se emite un WS 'mailbox_aviso' que enciende el aura de su card. Un
-# broadcast/ambiguo resuelve a [] (resolver_destinos) → no enciende nada.
-
-def test_construir_avisos_un_evento_por_destinatario():
-    avisos = construir_avisos(
-        [{'id': 7, 'nombre': 'Claude Code #1'}], 'Claude Code #2', '  hola che  ')
-    assert avisos == [{
-        'type': 'mailbox_aviso', 'terminal_id': 7,
-        'de': 'Claude Code #2', 'resumen': 'hola che',
-    }]
-
-
-def test_construir_avisos_sin_destino_no_enciende_nada():
-    # broadcast/ambiguo → resolver_destinos da [] → cero auras (no se molesta a nadie)
-    assert construir_avisos([], 'Claude Code #2', 'cualquier cosa') == []
-
-
-def test_construir_avisos_resumen_acotado():
-    avisos = construir_avisos([{'id': 1, 'nombre': 'X'}], 'A', 'z' * 500)
-    assert len(avisos[0]['resumen']) <= 140
 
 
 # ─── leer_lineas_nuevas (lectura incremental robusta del MAILBOX) ─────────────
@@ -265,7 +241,7 @@ def test_solo_se_tipea_lo_que_amerita_despertar(monkeypatch):
     import asyncio
     from plotspace.tests._harness import fresh_db
     from plotspace.core import database as db, mailbox, agent_watch
-    import plotspace.routers.orchestrator as orch
+    from plotspace.core.conversacion import envio
     fresh_db()
     conn = db.get_db()
     try:
@@ -287,7 +263,7 @@ def test_solo_se_tipea_lo_que_amerita_despertar(monkeypatch):
         tipeado.append((tid, texto))
         assert registrar is False, 'un digest no es la tarea de la terminal'
         return True
-    monkeypatch.setattr(orch, 'send_to_agent', _fake_send)
+    monkeypatch.setattr(envio, 'send_to_agent', _fake_send)
 
     asyncio.run(mailbox._entregar_pendientes_idle(7))
 
@@ -306,7 +282,7 @@ def test_digest_que_no_se_pudo_pegar_queda_pendiente(monkeypatch):
     import asyncio
     from plotspace.tests._harness import fresh_db
     from plotspace.core import database as db, mailbox, agent_watch
-    import plotspace.routers.orchestrator as orch
+    from plotspace.core.conversacion import envio
     fresh_db()
     conn = db.get_db()
     try:
@@ -321,13 +297,13 @@ def test_digest_que_no_se_pudo_pegar_queda_pendiente(monkeypatch):
     monkeypatch.setattr(agent_watch, '_estados', {8: {'fase': 'idle', 'esperando': False}})
 
     async def _no_llega(tid, texto, registrar=True):
-        orch._motivos_no_entrega[tid] = 'Frontend is on its setup screen'
+        envio.motivos_no_entrega[tid] = 'Frontend is on its setup screen'
         return False
-    monkeypatch.setattr(orch, 'send_to_agent', _no_llega)
+    monkeypatch.setattr(envio, 'send_to_agent', _no_llega)
 
     asyncio.run(mailbox._entregar_pendientes_idle(7))
     assert len(db.mensajes_pendientes_mailbox(7, 8)) == 1
-    assert 8 not in orch._motivos_no_entrega
+    assert 8 not in envio.motivos_no_entrega
 
 
 def test_bloque_pendientes_para_tarea_marca_entregado():

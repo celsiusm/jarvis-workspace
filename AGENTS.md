@@ -1,64 +1,55 @@
 # Jarvis Workspace
 
-A local web app (localhost:3000) where a person runs many AI coding agents at once on their own projects: CLI agents (Claude Code, Codex, OpenCode, Qwen, Antigravity, Grok, Cursor, Pi) in tmux terminals, plus persistent **Agents** with chat, automations and their own computer. From the same window they see what changed, publish it (commit, pull request, release) and run the project. The «Jarvis» chat hands work to terminals using the person's Claude subscription (`claude -p`), never a paid API key.
+A local web app (localhost:3000) for running many AI coding CLIs at once on your own projects: Claude Code, Codex, OpenCode, Qwen, Antigravity, Grok, Cursor, Pi. Each one is real, in a tmux terminal: **terminals are the heart**. Chat is a second view of the same session, for who prefers it. Around them: what each one changed, saving and publishing it, running the project, a browser, the Jarvis chat that splits work among terminals, and persistent Agents with their own computer. The person may know nothing about git or code: simple beats complete.
 
-> Every agent loads this file in every session: keep it short. Detail loads on demand from the folder you work in: [`frontend/AGENTS.md`](frontend/AGENTS.md), [`plotspace/AGENTS.md`](plotspace/AGENTS.md), each section's `AGENTS.md`, [`frontend/shared/DESIGN.md`](frontend/shared/DESIGN.md), [`docs/env.md`](docs/env.md). `AGENTS.md` is the only source; every `CLAUDE.md` just imports it (`@AGENTS.md`). Before adding a line here, ask whether it belongs there.
-
-## How to work
-- Do the work directly: no spec or plan documents. Settle design trade-offs yourself; ask only when the choice is the person's (visible behavior, product).
-- Tests first where there is logic. Run the WHOLE suite before calling anything done, and use what you built in a browser.
-- UI text is Spanish (rioplatense, plain words) with its English translation; code, comments, commits and docs are short English.
-- All agents work on `main` in one shared tree: no worktrees, no feature branches. Edit disjoint files and coordinate with `.jarvis/jv` (last section).
+**Before you touch a folder read its `AGENTS.md`**: [`frontend/`](frontend/AGENTS.md), [`plotspace/`](plotspace/AGENTS.md), `frontend/sections/<name>/`. Before styling, [`frontend/shared/DESIGN.md`](frontend/shared/DESIGN.md). Environment variables: [`docs/env.md`](docs/env.md). Each `CLAUDE.md` only imports the `AGENTS.md` beside it. Every session pays for this file: a line stays only if removing it causes mistakes.
 
 ## Commands
 ```bash
-source venv/bin/activate && pip install -r plotspace/requirements.txt
-# --loop asyncio is mandatory (uvloop stalls and typing hiccups)
-python3 -m uvicorn plotspace.main:app --host 127.0.0.1 --port 3000 --loop asyncio --no-access-log
-
+source venv/bin/activate
+scripts/sandbox.sh 5790                  # your own Jarvis with a demo project; Ctrl+C removes it
 python -m pytest plotspace/tests/ -q
 for t in $(find frontend -path '*__tests__*' -name '*.test.js' | sort); do node "$t" || break; done
-python -c "import plotspace.main"     # startup smoke, the same check the updater runs
+python -c "import plotspace.main"        # startup smoke, the check the updater runs
 ```
-No build step, no linter. **Never restart or kill the person's server** (port 3000): they apply updates from the sidebar. To try backend changes run your own server on another port with its own `JARVIS_DATA_DIR`, `HOME` and `TMUX_TMPDIR`. Open the person's instance only with `?qa=1` (read-only observer).
+No build step, no linter. **Port 3000 is the person's running Jarvis**: never restart it, kill it or test on it (to look, add `?qa=1`: read-only).
+
+## How to work
+- Do the work directly: no spec or plan documents. Settle trade-offs yourself; ask only when the choice is the person's (visible behavior, product).
+- Done means: tests first where there is logic, the whole suite green, and what you built used in a browser (skill `qa-browser-jarvis`).
+- The screen says one thing once. Before adding a control, a counter or a label, look for the default that makes it unnecessary.
+- UI text is Spanish (rioplatense, plain words) with its English translation. Code, comments, commits and docs: short English; a comment says why, not what changed.
+- Name the CLIs Jarvis runs and nothing else: no other product of this kind in code, comments, docs or commits.
 
 ## Commits
-- Only your files, by path: `git add <path…> && git commit -m "…"`, or `.jarvis/jv commit -m "…"` (only YOUR hunks). Never `git add -A` / `commit -am`, `stash`, `reset --hard`, `clean -f` (a hook denies them: others have half-done work in this tree).
-- Small and early: only HEAD is safe. Conventional Commits with scope; people read `feat:`/`fix:` subjects as the update notes, so write them for a person (`chore:` stays out).
-- Never `--no-verify`: the hook also runs the secret scanner. It blocks a file another agent owns; with their OK, `GUARD_OK="path" git commit …`.
-- **Public repo**: no session links, no names, emails or keys in commits, code or tests. `Co-Authored-By:` is fine.
-- Don't `git push` (on the owner's machine the server does it: `AUTO_PUSH=on`).
+- Small and by path: `git add <path…> && git commit -m "…"`. Never `add -A`, `commit -a`, `stash`, `reset --hard`, `clean -f`: others may have half-done work in this tree.
+- **The person is the only author**: no `Co-Authored-By`, «Generated with», session links or tool names in commits, pull requests or files, whatever your CLI does by default.
+- Conventional Commits with scope. People read the `feat:` and `fix:` subjects as update notes: write them for a person.
+- Never `--no-verify` (it scans for secrets). Public repo: no names, emails or keys; tests build fake secrets by concatenation (`'sk-ant-' + …`).
+- On the owner's machine: `main`, no branches, no push (the server pushes). In a fork: a branch and a pull request ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
 
 ## Rules that break things when ignored
-- **tmux, git, gh, Xvfb, xdotool from Python**: synchronous `subprocess.run` with a timeout, inside `asyncio.to_thread` from async code. `asyncio.create_subprocess_exec` with `tmux new-session -d` hangs forever.
-- **Stack is fixed**: FastAPI + SQLite, vanilla HTML/CSS/JS served at `/static` (no framework, npm or CDN), tmux control mode + xterm.js as the only terminal engine, Claude subscription only for the orchestrator. Ask before changing it.
-- **Design**: tokens and primitives only, no violet or pink, keep the original Jarvis icon.
-- **Secrets**: provider keys stay in `data/` (0600) or `.env` and never go back to the browser, to a terminal or to git. Fake secrets in tests are built by concatenation (`'sk-ant-' + …`).
-- **Removed on purpose — don't bring back**: worktrees per agent, non-tmux engines, native app, home page, kanban/workflows/tasks monitor, themes and glass, extensions viewer, Activity page, split browser, memory health/graph, spoken welcome and alert tones, control of the person's own screen, Monaco or any CDN, CORS, `/login`.
+- **tmux, git, gh, Xvfb, xdotool from Python**: synchronous `subprocess.run` with a timeout, inside `asyncio.to_thread` from async code. `asyncio.create_subprocess_exec` with tmux hangs forever. uvicorn always with `--loop asyncio`.
+- **Fixed stack**: FastAPI + SQLite; vanilla HTML/CSS/JS from `/static` (no framework, npm or CDN); tmux control mode + xterm.js as the only terminal engine; the Jarvis chat runs on the person's Claude subscription (`claude -p`), never a paid API key.
+- **Never type into a terminal without looking at its screen**: an Enter on a question answers it for the person.
+- **Design**: tokens and primitives only; no violet, pink, gradients, glow or glass; the Jarvis mark is not redrawn.
+- **Secrets** stay in `data/` (0600) or `.env`: never in the browser, a terminal or git.
+- **Removed on purpose, don't bring back**: status bar, counters of agents, inbox, a worktree per agent, native app, home page, kanban/workflows/task monitor, theme gallery, extensions viewer, Activity page, split browser, memory graph, spoken welcome, control of the person's own screen, CORS, `/login`.
 
-## Map
-- `plotspace/` — `main.py`, `routers/` (one per area), `core/` (domain), `protocolos/` (text Jarvis writes into projects), `tests/`, `cli.py` (`jarvis` command).
-- `frontend/` — `shell/` (page, glue, voice, palette), `shared/` (design system, i18n, helpers), `sections/<name>/`.
-- `scripts/` — `jv`, commit guard, hooks, secret scanner (`bash scripts/setup-hooks.sh` after cloning). `install.sh`, `install.ps1`, `docker/`, `docs/`.
-- `data/` — local state, gitignored.
+`plotspace/protocolos/` is text Jarvis gives to agents in other people's projects: change it as carefully as code.
 
 <!-- JARVIS_START -->
-## Jarvis workspace (generated by Jarvis — edit outside these markers)
+## Working inside Jarvis (generated: edit outside these markers)
 
-Other agents share this working tree with you. Three rules:
+Only for agents in a Jarvis terminal (`$JARVIS_TERMINAL_ID` is set). Otherwise skip this section.
 
-**1. Shared memory.** `.jarvis/memory/` holds what agents learned about this project. Before a task, grep the index for your topic (`grep -i "<topic>" .jarvis/memory/INDEX.md`) — don't read it whole — and open what matches. Learned something the next agent needs? Save ONE short note as `.jarvis/memory/<kebab-slug>.md` with frontmatter `titulo`, `tags: [...]`, `categoria` (one of `terminales`, `ui`, `swarm`, `diseno`, `preview`, `cuentas`, `voz`, `desktop`, `entorno`, `producto`), `resumen` (one line), `creado`, `actualizado`, `autor`, `estado: vigente`. Update an existing note instead of adding a twin; a removed feature's note gets `estado: lapida`. Never edit INDEX.md (Jarvis rebuilds it). When a note and the code disagree, the code wins — fix the note.
+- **Commit and push only when asked.** The person reviews your changes in Jarvis and publishes them.
+- **Port `$JARVIS_PORT` is Jarvis.** Start servers on another one and stop only those you started.
+- **Notes from earlier sessions** are in `.jarvis/memory/`: grep `INDEX.md` for your topic. Learned something the code doesn't show? Write or fix one short note there: `# Title`, one sentence with the fact, then details.
 
-**2. Coordinate with `.jarvis/jv`** (don't read state files):
+`.jarvis/jv status` (run it from the project's folder) lists the agents open right now. If there are others, they are editing these same files:
 
-    .jarvis/jv estado                   who is touching what, and what arrived for you
-    .jarvis/jv claim "<file|symbol>"    reserve your zone before editing (by name, not line)
-    .jarvis/jv msg "<agent>" "<text>"   leave a note (does NOT wake them)
-    .jarvis/jv ask "<agent>" "<text>"   ask and wait (wakes them; so does a msg starting HANDOFF)
-    .jarvis/jv inbox                    your unread messages
-    .jarvis/jv commit -m "<message>"    commit ONLY your hunks
-
-Address agents by their exact terminal name. Never overwrite a whole file another agent is editing, never delete what someone else claimed, never `git add -A` / `git commit -am`, never wait for someone else's commit (`jv commit` takes only yours), and commit your finished work before closing the task.
-
-**3. Ports.** 3000 is Jarvis — never use it. Check `ss -tlnp`, pick a free port (5000-5999 or 8081-8999) and pass it explicitly. Never kill a process on a port you didn't start.
+- Stay on this branch: don't switch, stash, reset or rebase.
+- Edit the files they touch, never rewrite them. `.jarvis/jv claim "<path or name>"` keeps one for you, `jv ask "<agent>" "<question>"` waits for an answer, `jv msg` leaves a note.
+- Asked to commit? `.jarvis/jv commit -m "<message>"` takes only your changes; `git add -A` takes everybody's.
 <!-- JARVIS_END -->

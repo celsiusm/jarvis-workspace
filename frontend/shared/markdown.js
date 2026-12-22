@@ -23,8 +23,9 @@
     const guardar = (h) => { listo.push(h); return `\u0000${listo.length - 1}\u0000`; };
     let h = escapar(String(txt).replace(/\u0000/g, '')).replace(/`([^`\n]+)`/g, (_, c) => guardar(`<code>${c}</code>`));
     if (opts && opts.nota) h = h.replace(/\[\[([^\]\n]+)\]\]/g, (_, t) => guardar(opts.nota(t)));
-    h = h.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, t, url) => guardar(A(url, t)));
-    h = h.replace(/(^|[\s(])(https?:\/\/[^\s<]+?)(?=[.,;:!?)]*(?:\s|$))/g, (_, a, url) => a + guardar(A(url, url)));
+    // An address never takes a piece already marked up: its quotes would end the attribute.
+    h = h.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s\u0000]+)\)/g, (_, t, url) => guardar(A(url, t)));
+    h = h.replace(/(^|[\s(])(https?:\/\/[^\s<\u0000]+?)(?=[.,;:!?)]*(?:\s|\u0000|$))/g, (_, a, url) => a + guardar(A(url, url)));
     h = h.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
     h = h.replace(/(^|[\s(¿¡«])([*_])([^*_\s](?:[^*_\n]*[^*_\s])?)\2(?=[\s).,;:!?»]|$)/g, '$1<i>$3</i>');
     for (let i = 0; i < 3 && h.includes('\u0000'); i++) h = h.replace(/\u0000(\d+)\u0000/g, (_, n) => listo[+n]);

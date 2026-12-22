@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 
 from plotspace.core import database
 from plotspace.core.database import init_db, get_db
-from plotspace.routers import projects_files
+from plotspace.routers import archivos, projects_files
 
 
 def fresh_db() -> str:
@@ -47,9 +47,10 @@ def fresh_db() -> str:
 
 
 def _build_app() -> FastAPI:
-    """FastAPI mínimo con SOLO el router projects_files montado."""
+    """FastAPI mínimo con SOLO los routers de archivos montados."""
     app = FastAPI()
     app.include_router(projects_files.router)
+    app.include_router(archivos.router)
     return app
 
 

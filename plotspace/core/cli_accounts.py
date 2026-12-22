@@ -17,7 +17,7 @@ Delicadezas resueltas:
   - CLAUDE mezcla credencial con config NO-credencial (projects/mcpServers) en
     ~/.claude.json. El snapshot extrae SÓLO las 3 claves de cuenta y el restore
     las MERGEA (no pisa el archivo entero → no se pierden proyectos ni MCPs).
-  - CODEX comparte ~/.codex con otro producto (sqlite): se snapshotea SÓLO
+  - CODEX guarda en ~/.codex además un sqlite propio: se snapshotea SÓLO
     auth.json, jamás el dir.
   - Antes de switchear, se re-snapshotea el perfil que estaba activo si el HOME
     coincide con su email (los access tokens se refrescan solos → no perderlos).

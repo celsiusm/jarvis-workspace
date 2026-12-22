@@ -1,43 +1,41 @@
-/* ═══════════════════════════════════════════════════════════════
-   «Archivos» tab of the right panel (sections/files/files.js): a search
-   box, «Agregar» and the tree. Rows of 28 px; what changed says so at the
-   right. No backdrop-filter (it lives next to xterm).
-═══════════════════════════════════════════════════════════════ */
-#jw-pane-files { min-height: 0; }
-.fx { display: flex; flex-direction: column; height: 100%; min-height: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-1); }
+/* «Archivos» tab of the panel (sections/files/): one search field, «Nuevo» and the tree. */
 
-.fx-bar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-3) var(--sp-2); flex: none; }
-.fx-bar > .btn { flex: none; height: var(--h-md); }
-.fx-filtro { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1_5); height: var(--h-md); padding: 0 var(--sp-2); border-radius: var(--radius-sm);
-  color: var(--ob-fg-3); background: var(--ob-bg-2); border: 1px solid var(--ob-line-2); cursor: text; }
-:root[data-mode="light"] .fx-filtro { background: var(--ob-bg-void); }
-.fx-filtro:hover { border-color: var(--ob-line-3); }
-.fx-filtro:focus-within { border-color: var(--ob-accent); }
-.fx-filtro svg { flex: none; }
-.fx-filtro input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; font: 400 var(--text-base)/1 var(--font-ui); color: var(--ob-fg-0); }
-.fx-filtro input::placeholder { color: var(--ob-fg-3); }
+.fx { flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--text); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.fx-barra { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); }
+.fx-barra > .input-wrap { flex: 1; }
 
-.fx-tree { flex: 1; min-height: 0; overflow: auto; padding: 2px var(--sp-2) var(--sp-2); scrollbar-width: thin; scrollbar-color: var(--ob-line-2) transparent; }
-.fx-tree.sb-drop-over { box-shadow: inset 0 0 0 1px var(--ob-accent); border-radius: var(--radius); }
-.fx-r { display: flex; align-items: center; gap: var(--sp-1_5); height: 28px; padding-right: var(--sp-1); border-radius: var(--radius-sm);
-  white-space: nowrap; cursor: default; outline: none; }
-.fx-r:hover { background: var(--ob-hover); }
+.fx-lista { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1); outline: none; scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.fx-lista.encima { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.fx-r { display: flex; align-items: center; gap: var(--sp-1_5); box-sizing: border-box; width: 100%; height: var(--h-md); padding: 0 var(--sp-1) 0 calc(var(--sp-1) + var(--nivel, 0) * 14px);
+  border: 0; border-radius: var(--radius-xs); background: none; color: inherit; font: inherit; text-align: left; white-space: nowrap; cursor: default; outline: none; }
+.fx-r:hover { background: var(--hover); }
+.fx-r[aria-selected="true"] { background: var(--selected); }
+.fx-r.encima { background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent-line); }
 :root[data-kbd] .fx-r:focus-visible { box-shadow: var(--focus-ring); }
-.fx-r.sel { background: var(--ob-active); color: var(--ob-fg-0); }
-.fx-ch { width: 12px; flex: none; display: grid; place-items: center; color: var(--ob-fg-3); }
-.fx-r.cerrada .fx-ch svg { transform: rotate(-90deg); }
-.fx-ic { width: 16px; flex: none; display: grid; place-items: center; color: var(--ob-fg-3); }
-.fx-n { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; }
-.fx-g { flex: none; padding-right: var(--sp-1); font: 400 var(--text-xs)/1 var(--font-ui); }
-.fx-g.m { color: var(--ob-work); } .fx-g.a { color: var(--ob-run); }
-.fx-pt { flex: none; width: 6px; height: 6px; margin-right: var(--sp-1_5); border-radius: 50%; background: var(--ob-work); }
+.fx-r > svg { flex: none; color: var(--muted); }
+.fx-chev { flex: none; width: 12px; height: 12px; }
+.fx-r.abierta > .fx-chev { transform: rotate(90deg); }
+.fx-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fx-r > .fx-n { flex: 0 1 auto; margin-right: auto; }
 /* not saved yet in the editor */
-.fx-r.sucio .fx-n::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle;
-  border-radius: 50%; background: var(--ob-accent-fg); }
-/* «⋯» takes the place of the mark while the row is hovered or its menu is open */
-.fx-mas { display: none; }
-.fx-r:is(:hover, :focus-within, :has(> .fx-mas[aria-expanded="true"])) > .fx-mas { display: inline-grid; }
-.fx-r:is(:hover, :focus-within, :has(> .fx-mas[aria-expanded="true"])) > :is(.fx-g, .fx-pt) { display: none; }
-.fx-nuevo-in { flex: 1; min-width: 0; height: 24px; padding: 0 var(--sp-1_5); border-radius: var(--radius-xs); border: 1px solid var(--ob-accent); outline: 0;
-  font: 400 var(--text-base)/1 var(--font-ui); color: var(--ob-fg-0); background: var(--ob-bg-2); }
-.fx-vacio { padding: var(--sp-6) var(--sp-3); text-align: center; color: var(--ob-fg-3); }
+.fx-r.sucio > .fx-n::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: var(--sp-1_5); vertical-align: 1px; border-radius: 50%; background: var(--text); }
+.fx-m { flex: none; padding-right: var(--sp-1); color: var(--muted); font-size: var(--text-sm); }
+/* «⋯» takes the place of the mark while the row is under the mouse or its menu is open */
+.fx-r > .btn-icon { display: none; }
+.fx-r:is(:hover, :has(> .btn-icon[aria-expanded="true"])) > .btn-icon { display: inline-flex; }
+.fx-r:is(:hover, :has(> .btn-icon[aria-expanded="true"])) > .fx-m { display: none; }
+.fx-in { flex: 1; min-width: 0; height: 22px; padding: 0 var(--sp-1); border: 1px solid var(--accent-line); border-radius: var(--radius-xs); outline: 0; background: var(--field); color: var(--text); font: inherit; }
+.fx-in::placeholder { color: var(--muted); opacity: 1; }
+.fx-in[aria-invalid="true"] { border-color: var(--err); }
+.fx-nada { display: flex; justify-content: center; margin: 0; padding: var(--sp-5) var(--sp-3); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+
+/* ── Found ── */
+.fx-t { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-2) var(--sp-1); font: 600 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
+.fx-r small, .fx-g small { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--text-sm); }
+.fx-r--h { padding-left: var(--sp-2); }
+.fx-r--h > .fx-n { margin-right: 0; }
+.fx-g { display: flex; align-items: baseline; gap: var(--sp-1_5); padding: var(--sp-2) var(--sp-2) var(--sp-0_5); white-space: nowrap; }
+.fx-r--l { height: 22px; padding-left: 0; font: 400 var(--text-sm)/22px var(--font-mono); }
+.fx-r--l > i { flex: none; width: 40px; font-style: normal; text-align: right; color: var(--muted); }
+.fx-r--l > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: inherit; white-space: pre; }
+.fx mark { background: var(--wait-bg); color: inherit; border-radius: 2px; }

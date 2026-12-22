@@ -12,7 +12,7 @@ from functools import wraps
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from plotspace.core import git_estado, github
+from plotspace.core import agentes_motores, github
 from plotspace.core import git_repo as G
 from plotspace.core import pedir_agente
 from plotspace.core import publicar as P
@@ -73,12 +73,17 @@ def preparar(project_id: int):
     ramas = G.salida(cwd, 'for-each-ref', '--format=%(refname)', 'refs/heads', f"refs/remotes/{r['remoto'] or 'origin'}").split('\n')
     quitar = ('refs/heads/', f"refs/remotes/{r['remoto'] or 'origin'}/")
     nombres = {n[len(q):] for n in ramas for q in quitar if n.startswith(q)} - {'HEAD'}
+    asuntos = [a for a in G.salida(cwd, 'log', '-n', '10', '--no-merges', '--format=%s').split('\n') if a]
     info = github._infos.get(r['host']['gh_repo'])[1] if r['host'] and r['host']['gh_repo'] in github._infos else {}
-    locales = G.cambiados_entre(cwd, G.salida(cwd, 'merge-base', 'HEAD', f"refs/remotes/{r['remoto']}/{r['base']}") or 'HEAD', 'HEAD') \
+    raiz, pre = G.lugar(cwd)
+    locales = G.cambiados_entre(raiz, G.salida(cwd, 'merge-base', 'HEAD', f"refs/remotes/{r['remoto']}/{r['base']}") or 'HEAD', 'HEAD') \
         if commits else {}
-    return {**base, 'grupos': review.listar(project_id, cwd)['grupos'], 'commits': commits, 'archivos_locales': list(locales)[:2000],
+    locales = [a[len(pre):] for a in locales if a.startswith(pre)]
+    return {**base, 'grupos': review.listar(project_id, cwd)['grupos'], 'commits': commits, 'archivos_locales': locales[:2000],
             'prs': F.abiertas(project_id, cwd), 'ramas': sorted(nombres)[:2000], 'en_curso': G.operacion_en_curso(cwd),
-            'publico': info.get('publico')}
+            'publico': info.get('publico'), 'con_claude': agentes_motores.instalado('claude'),
+            # How this project writes its messages: the language, and «feat: …» or plain words.
+            'mensajes': {'es': P.en_espanol(asuntos, actual() == 'es'), 'tipos': P.con_tipos(asuntos)}}
 
 
 @router.get('/visibilidad')
@@ -93,9 +98,8 @@ def visibilidad(project_id: int):
 
 @router.post('/sugerir')
 async def sugerir(project_id: int, body: dict = Body(default=None)):
-    """A commit message from the real diff. Only on click: it spends a little of
-    the Claude subscription (one short tool-less call to the small model). With
-    no Claude CLI, a plain one from the file names. → {mensaje, ia}"""
+    """A commit message from the real diff. Only on click: it spends a little of the
+    Claude subscription (one short tool-less call to the small model). → {mensaje}"""
     cwd = await asyncio.to_thread(review._ruta_proyecto, project_id)
 
     def armar():
@@ -103,26 +107,23 @@ async def sugerir(project_id: int, body: dict = Body(default=None)):
         if not rels:
             raise Traba('nada', L('Elegí al menos un archivo.', 'Choose at least one file.'))
         asuntos = G.salida(cwd, 'log', '-n', '10', '--no-merges', '--format=%s').split('\n')
-        es = P.en_espanol(asuntos, actual() == 'es')
-        elegidos = set(rels)
-        filas = [f for f in git_estado.cambios(cwd)[1] if f['path'] in elegidos]
-        return P.prompt_mensaje(cwd, rels, es), P.mensaje_de_archivos(filas, es)
+        return P.prompt_mensaje(cwd, rels, P.en_espanol(asuntos, actual() == 'es'))
 
     try:
-        prompt, sencillo = await asyncio.to_thread(armar)
+        prompt = await asyncio.to_thread(armar)
     except Traba as t:
         return {'ok': False, 'error': t.dict()}
-    from plotspace.core import agentes, agentes_motores
-    if agentes_motores.instalado('claude'):
-        try:
-            r = await agentes.consulta_breve({'id': 0, 'cli': 'claude'}, P.SISTEMA_MENSAJE, prompt, timeout=60)
-        except Exception as e:
-            r = {'ok': False, 'error': str(e)}
-        texto = P.limpiar_mensaje(r.get('texto')) if r.get('ok') else ''
-        if texto:
-            return {'ok': True, 'mensaje': texto, 'ia': True}
-        print(f"[publicar] la sugerencia no salió: {r.get('error') or 'respuesta vacía'}")
-    return {'ok': True, 'mensaje': sencillo, 'ia': False}
+    from plotspace.core import agentes
+    try:
+        r = await agentes.consulta_breve({'id': 0, 'cli': 'claude'}, P.SISTEMA_MENSAJE, prompt, timeout=60)
+    except Exception as e:
+        r = {'ok': False, 'error': str(e)}
+    texto = P.limpiar_mensaje(r.get('texto')) if r.get('ok') else ''
+    if texto:
+        return {'ok': True, 'mensaje': texto}
+    print(f"[publicar] no message from Claude: {r.get('error') or 'empty answer'}")
+    return {'ok': False, 'error': Traba('sin_ia', L('Claude no pudo escribirlo.', "Claude couldn't write it."),
+                                        L('Quedó el mensaje que había.', 'The message stays as it was.')).dict()}
 
 
 @router.post('')
@@ -131,12 +132,8 @@ def publicar(project_id: int, body: dict = Body(default=None)):
     ids whose changes stay out], mensaje, rama?, sumar?: branch of an open PR,
     repo?: {nombre, privado}, sin_revisar?}. → the job (poll /trabajo)."""
     cwd = review._ruta_proyecto(project_id)
-    datos = _cuerpo(body)
     try:
-        rels = P.rels_validos(cwd, datos.get('archivos') or [])
-        excluir = {str(x) for x in datos.get('excluir') or []}
-        autores = [a for a in review.autores_de(project_id, rels) if str(a[0]) not in excluir]
-        return {'ok': True, 'trabajo': F.publicar(project_id, cwd, datos, autores).dict()}
+        return {'ok': True, 'trabajo': F.publicar(project_id, cwd, _cuerpo(body)).dict()}
     except Traba as t:
         return {'ok': False, 'error': t.dict()}
 
@@ -195,7 +192,10 @@ async def pedir(project_id: int, body: dict = Body(default=None)):
     def armar():
         r = F.refs(cwd)
         if b.get('motivo') == 'conflicto':
-            archivos = [a for a in P.rels_validos(cwd, b.get('archivos') or [])]
+            # The clash can be outside the project's folder: they come as `../api/x.py`.
+            raiz, pre = G.lugar(cwd)
+            crudos = b.get('archivos') if isinstance(b.get('archivos'), list) else []
+            archivos = [G.de_proyecto(pre, a) for a in P.rels_validos(raiz, [os.path.normpath(pre + str(a)) for a in crudos])]
             return pedir_agente.prompt_conflicto(f"{r['remoto']}/{r['rama']}", archivos), L('Juntar lo nuevo', 'Merge the latest')
         fila = next((p for p in F.registro(project_id) if p.get('numero') == b.get('pr')), None)
         check = next((c for c in ((fila or {}).get('vista') or {}).get('checks') or [] if c['id'] == b.get('check')), None)
@@ -225,6 +225,8 @@ async def pedir(project_id: int, body: dict = Body(default=None)):
 @_con_trabas
 def ver_version(project_id: int):
     cwd = review._ruta_proyecto(project_id)
+    P.solo_raiz(cwd, L('Una versión marca todo el repositorio, no solo esta carpeta.',
+                       'A version tags the whole repository, not just this folder.'))
     r = F.refs(cwd)
     info = P.version_info(cwd)
     vieja = P.partir_version(info['ultimo'])
@@ -265,6 +267,8 @@ def enlazar_remoto(project_id: int, body: dict = Body(default=None)):
         raise Traba('link', L('Ese link no parece de un repositorio.', "That link doesn't look like a repository."))
     if G.remoto(cwd):
         raise Traba('link', L('Este proyecto ya está conectado a un repositorio.', 'This project is already connected to a repository.'))
+    P.solo_raiz(cwd, L('Conectarlo a GitHub conecta todo el repositorio, no solo esta carpeta.',
+                       'Connecting it to GitHub connects the whole repository, not just this folder.'))
     rc, out, err = G.git(cwd, 'remote', 'add', '--', 'origin', url)
     if rc != 0:
         raise P.explicar(G.error_git(out, err, 'git remote add'))

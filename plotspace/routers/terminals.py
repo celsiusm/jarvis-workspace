@@ -1,10 +1,8 @@
 import asyncio
-import base64
 import glob
 import os
 import re
 import subprocess
-import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -13,6 +11,8 @@ from typing import List, Optional
 from fastapi import APIRouter, File, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
+from plotspace.core import subidas
+from plotspace.core.idioma_ui import L
 from plotspace.core.database import get_db
 from plotspace.core.terminal_backend import EspecSesion, backend as motor_terminales
 
@@ -41,6 +41,7 @@ _SQL_EN_MOSAICO = ('SELECT COUNT(*) AS cnt FROM terminals WHERE project_id = ? A
 # (medido 2026-10-13: 55 → 17 secuencias de color). Quien quiera NO_COLOR a
 # propósito lo exporta en su ~/.bashrc: el shell del pane lo vuelve a leer.
 _VARS_FUERA_DEL_PANE = ('ANTHROPIC_API_KEY',
+                        'GROQ_API_KEY', 'JARVIS_TOKEN',   # Jarvis's own, from its .env
                         'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION',
                         'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
                         'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SSE_PORT',
@@ -65,6 +66,9 @@ def _env_sesion() -> dict:
     el del proceso que crea la sesión — sin `-e`, un tmux arrancado por otro
     proceso dejaba a Claude Code sin COLORTERM (todo gris) y sin estos ajustes."""
     env = {'COLORTERM': 'truecolor'}
+    # The hooks of an agent run inside its terminal: what the person set in .env has to get there.
+    if os.environ.get('JARVIS_GIT_GUARD'):
+        env['JARVIS_GIT_GUARD'] = os.environ['JARVIS_GIT_GUARD']
     # Prompt suggestions (ghost text) de Claude Code APAGADAS (pedido del usuario
     # 2026-07-02): el mensaje sugerido agranda el cuadro de input con texto que él
     # no puso. Var verificada contra el binario 2.1.198 + docs oficiales; solo
@@ -207,10 +211,11 @@ def _comando_lanzamiento(tipo_ia: Optional[str], session_uuid: Optional[str],
       `--resume <uuid>` al reanudar. claude decide con el transcript en disco
       (jsonl_existe); qwen con es_reanudacion, + `--chat-recording` (sin el cual
       qwen NO guarda ni --resume anda). Es el modo más robusto (per-terminal).
-    - codex / opencode / antigravity: NO dejan fijar el id al arrancar, así que se
-      reanuda "la MÁS RECIENTE" (`codex resume --last`, `opencode --continue`,
-      `agy --continue`). Perfecto con 1 instancia por cuenta/proyecto; con varias
-      del mismo tipo en la misma cuenta puede traer la de otra terminal (best-effort).
+    - codex: no deja fijar el id, pero codex_watch anota el de cada terminal →
+      `codex resume <uuid>` si esa sesión está en disco (jsonl_existe).
+    - opencode / antigravity (y codex sin id): se reanuda "la MÁS RECIENTE"
+      (`codex resume --last`, `opencode --continue`, `agy --continue`). Con varias
+      del mismo tipo puede traer la de otra terminal (best-effort).
     es_reanudacion=True lo pasa reconciliar_sesiones_tmux (recrear tras reboot); en
     la creación normal es False (arranque en frío). SIN `--permission-mode auto`
     (lo pone el settings.json). None para manual/shell (no se autolanza CLI).
@@ -230,6 +235,8 @@ def _comando_lanzamiento(tipo_ia: Optional[str], session_uuid: Optional[str],
                     else f'qwen --session-id {session_uuid} {rec}')
         return f'qwen --continue {rec}' if es_reanudacion else f'qwen {rec}'
     if t == 'codex':
+        if session_uuid and jsonl_existe:
+            return f'codex resume {session_uuid}'
         return 'codex resume --last' if es_reanudacion else 'codex'
     if t == 'opencode':
         return 'opencode --continue' if es_reanudacion else 'opencode'
@@ -329,18 +336,12 @@ from plotspace.core import hooks_cli as _hooks_cli
 
 def asegurar_session_hook(settings_path: str, hook_cmd: str) -> bool:
     """Instala el SessionStart hook de claude en settings_path (idempotente,
-    preservando todo lo demás). Devuelve True si lo agregó, False si ya estaba.
-    Se llama al boot con ~/.claude/settings.json. Best-effort: cualquier IO/JSON
-    roto se traga (nunca rompe el arranque del server)."""
+    preservando todo lo demás). Devuelve True si lo agregó, False si ya estaba o si
+    el archivo no se entiende. Nunca rompe el arranque del server."""
     try:
-        import json as _json
-        try:
-            with open(settings_path, encoding='utf-8') as f:
-                data = _json.load(f)
-        except (OSError, ValueError):
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
+        data = _hooks_cli.leer_settings(settings_path)
+        if data is None:
+            return False
         hooks = data.setdefault('hooks', {})
         grupos = hooks.setdefault('SessionStart', [])
         # ¿ya está el comando EXACTO? Nada que hacer.
@@ -363,9 +364,7 @@ def asegurar_session_hook(settings_path: str, hook_cmd: str) -> bool:
                     reemplazado = True
         if not reemplazado:
             grupos.append({'hooks': [{'type': 'command', 'command': hook_cmd}]})
-        os.makedirs(os.path.dirname(settings_path), exist_ok=True)
-        with open(settings_path, 'w', encoding='utf-8') as f:
-            _json.dump(data, f, indent=2, ensure_ascii=False)
+        _hooks_cli.escribir_settings(settings_path, data)
         return True
     except Exception:
         return False
@@ -387,6 +386,28 @@ def _guardar_session_uuid(terminal_id: int, session_uuid: str) -> bool:
         return True
     finally:
         conn.close()
+
+
+def _ruta_con_node() -> Optional[str]:
+    """The PATH a pane gives its CLI (see _prefijo_path_wsl), to look up a program as it will."""
+    nvm = _nvm_bin_dir()
+    return f"{nvm}:{os.environ.get('PATH', '')}" if nvm else None
+
+
+def _con_opciones(comando: Optional[str]) -> Optional[str]:
+    if 'codex' not in (comando or ''):
+        return comando
+    from plotspace.core import cli_accounts, codex_watch
+    home = cli_accounts.codex_home_activo()
+    return codex_watch.con_opciones(comando, {'CODEX_HOME': home} if home else None, _ruta_con_node())
+
+
+def _sesion_en_disco(tipo_ia: Optional[str], session_uuid: Optional[str]) -> bool:
+    """Does the CLI still have that conversation, where it will look for it?"""
+    if tipo_ia == 'codex':
+        from plotspace.core.conversacion import sesiones
+        return sesiones.en_home_codex(session_uuid)
+    return _transcript_claude_existe(session_uuid)
 
 
 def _transcript_claude_existe(session_uuid: Optional[str]) -> bool:
@@ -419,7 +440,7 @@ def _launch_command_de_terminal(terminal_id: int, es_reanudacion: bool = False) 
         return None
     cmd = _comando_lanzamiento(
         row['tipo_ia'], row['session_uuid'],
-        _transcript_claude_existe(row['session_uuid']),
+        _sesion_en_disco(row['tipo_ia'], row['session_uuid']),
         es_reanudacion,
     )
     # Shell (sin CLI → cmd None): al REANUDAR tras un reboot, re-imprimir el
@@ -431,7 +452,7 @@ def _launch_command_de_terminal(terminal_id: int, es_reanudacion: bool = False) 
             cmd = comando_restore_shell(row['ruta'], terminal_id)
         except Exception:
             cmd = None
-    return cmd
+    return _con_opciones(cmd)
 
 
 def _tipo_ia_de(terminal_id: int) -> Optional[str]:
@@ -456,36 +477,14 @@ def _nombres_activos(cursor, project_id: int, salvo_id: int = None) -> list:
     return [r['nombre'] for r in cursor.fetchall()]
 
 
-# ─── Git helpers (síncronos) ───────────────────────────────────────────────────
-
-def _git_run(cwd: str, args: list) -> tuple:
-    """Ejecuta comando git síncrono. Devuelve (returncode, salida).
-    timeout=15: git init/commit (con hooks) o una ruta en un mount de red lento
-    no deben colgar el handler indefinidamente (auditoría perf)."""
-    try:
-        result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=15)
-        return result.returncode, result.stdout + result.stderr
-    except subprocess.TimeoutExpired:
-        return -1, 'git timeout'
-    except Exception as e:
-        return -1, str(e)
-
-
 def _asegurar_git(project_path: str):
-    """Inicializa repo git con commit vacío si no existe o no tiene commits."""
-    if not os.path.isdir(os.path.join(project_path, '.git')):
-        _git_run(project_path, ['git', 'init'])
-        _git_run(project_path, [
-            'git', '-c', 'user.email=jarvis@local', '-c', 'user.name=JARVIS',
-            'commit', '--allow-empty', '-m', 'init: JARVIS workspace',
-        ])
-        return
-    rc, _ = _git_run(project_path, ['git', 'rev-parse', 'HEAD'])
-    if rc != 0:
-        _git_run(project_path, [
-            'git', '-c', 'user.email=jarvis@local', '-c', 'user.name=JARVIS',
-            'commit', '--allow-empty', '-m', 'init: JARVIS workspace',
-        ])
+    """`git init` only when no repository holds the project. A clone, a linked
+    worktree, a submodule and a folder of a bigger repository already have one.
+    Jarvis never commits: the first version is the person's (Publicar)."""
+    from plotspace.core import git_repo, gitutil
+    git_repo.quitar_repo_de_mas(project_path)
+    if gitutil.ubicar(project_path) is None and not gitutil.git_ilegible(project_path):
+        git_repo.iniciar(project_path)
 
 
 # Lock por proyecto para serializar _preparar_proyecto: el cuerpo era atómico
@@ -536,8 +535,7 @@ def _preparar_proyecto_sync(project_path: str, project_id: Optional[int] = None)
         # Agents Live: .jarvis/LIVE.md en .gitignore + el CLI `.jarvis/jv`
         from plotspace.core.agent_live import asegurar_live
         asegurar_live(project_path)
-        # El ÚNICO bloque generado en CLAUDE.md/AGENTS.md (memoria, jv, puertos,
-        # cierre); quita los seis bloques viejos si quedaron.
+        # El ÚNICO bloque generado en las instrucciones del proyecto.
         from plotspace.core.protocolo_proyecto import asegurar as asegurar_protocolo
         asegurar_protocolo(project_path)
     except Exception as e:
@@ -550,12 +548,6 @@ def _preparar_proyecto_sync(project_path: str, project_id: Optional[int] = None)
 # ya no hablan tmux: delegan en `core/terminal_backend`, donde vive el CÓMO y
 # el porqué de cada flag. Lo único que sigue hablando tmux en este archivo es
 # el camino de ATTACH (el stream de bytes del WS) — a propósito, ver CLAUDE.md.
-
-
-async def _refresh_clientes_sesion(session: str):
-    """Repinta (full redraw) todos los clientes de la sesión.
-    El porqué del enumerado de ttys vive en `TmuxBackend._refrescar_clientes`."""
-    await motor_terminales()._refrescar_clientes(session)
 
 
 def _sesion_tmux_existe(terminal_id: int) -> bool:
@@ -665,7 +657,7 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
     #   tras un restart, así que no toca panes vivos ni el motor control-mode.
     # try/except: un hipo de DB/disco al computar NO debe romper la creación.
     try:
-        cmd_cli = comando_cli or _launch_command_de_terminal(terminal_id, es_reanudacion)
+        cmd_cli = _con_opciones(comando_cli) or _launch_command_de_terminal(terminal_id, es_reanudacion)
     except Exception as e:
         print(f'[tmux] {nombre}: no pude computar el CLI de arranque: {e}')
         cmd_cli = comando_cli
@@ -708,7 +700,7 @@ def _crear_sesion_tmux_sync(terminal_id: int, cwd: str, comando_cli: Optional[st
     # -l -- literal + Enter aparte (mismo patrón anti-inyección que el Command
     # Room del batch y send_to_agent).
     if visible and cmd_cli:
-        corto = _comando_corto(tipo_ia)
+        corto = _con_opciones(_comando_corto(tipo_ia))
         if corto:
             _lanzar_tipeo_visible(terminal_id, corto)
 
@@ -717,21 +709,6 @@ async def _matar_sesion_tmux(terminal_id: int) -> bool:
     """Mata la sesión del agente y VERIFICA el kill (False = sigue viva).
     El target exacto y el porqué de la verificación viven en el motor."""
     return await motor_terminales().matar(terminal_id)
-
-
-async def _tmux_refresh(terminal_id: int):
-    """Repintado completo a pedido del browser ({'type':'refresh'} por el WS).
-    Lo manda terminal.js cuando la pestaña vuelve a ser visible: si algo dejó
-    el buffer de xterm desincronizado, se repinta TODO y la terminal se
-    auto-sana sin F5. Ver [[tmux-size-clamping]] (séptima capa)."""
-    await motor_terminales().refrescar(terminal_id)
-
-
-async def _tmux_resize(terminal_id: int, cols: int, rows: int):
-    """Repinta tras un resize del browser. async def para asyncio.create_task.
-    El tamaño real lo propaga el SIGWINCH del PTY; acá solo se repinta (y por
-    qué NO se usa resize-window está en el motor). Ver [[tmux-size-clamping]]."""
-    await motor_terminales().redimensionar(terminal_id, cols, rows)
 
 
 # ─── Startup: reconciliar sesiones tmux con la DB ─────────────────────────────
@@ -999,6 +976,10 @@ class TerminalBatchItem(BaseModel):
     # «¿Qué tiene que hacer?»: el agente la recibe apenas llega a su prompt; en
     # una shell queda escrita en la línea, sin ejecutarse.
     tarea: Optional[str] = None
+    # Archivos que van con esa tarea (rutas del proyecto o de lo que soltó).
+    adjuntos: List[str] = []
+    # Una conversación anterior de esta carpeta (GET …/sesiones) para seguirla.
+    reanudar: Optional[str] = None
 
 
 class TerminalBatchCreate(BaseModel):
@@ -1006,9 +987,7 @@ class TerminalBatchCreate(BaseModel):
     # Carpeta de trabajo del launcher: relativa a la raíz del proyecto
     # (ej. "backend" o "apps/web"). Vacía/None = raíz del proyecto.
     carpeta: Optional[str] = None
-    # "Command Room": comando inicial que se ejecuta en las terminales
-    # tipo 'manual' del lote (ej. "npm run dev", "pytest -x --watch").
-    # Las terminales con IA lo ignoran (el agente toma el shell).
+    # A command to run in the plain shells of the batch; the ones with an AI ignore it.
     comando: Optional[str] = None
     # "Instalar" de un CLI que falta: id del CLI (claude, codex…). El SERVER arma el
     # comando (core/clis.comando_terminal) y lo tipea en la terminal del lote — el
@@ -1054,6 +1033,9 @@ async def actualizar_session_uuid(terminal_id: int, body: SessionUuidUpdate):
     la reanudación (--resume) traiga el transcript actual, no el inicial.
     Idempotente y silencioso: uuid inválido → ok:false sin tocar la DB."""
     ok = await asyncio.to_thread(_guardar_session_uuid, terminal_id, body.session_uuid)
+    from plotspace.core.conversacion import sala
+    if ok and sala.de(terminal_id):
+        sala.de(terminal_id).pedir_revinculo()
     return {"ok": ok}
 
 
@@ -1106,6 +1088,22 @@ async def crear_terminal(project_id: int, terminal: TerminalCreate):
     return terminal_row
 
 
+def _validar_reanudar(project_id: int, pedidas: list) -> None:
+    """Each (cli, session) is a conversation of this project that nobody has open. Blocks."""
+    from plotspace.core.conversacion import sesiones
+    conn = get_db()
+    try:
+        f = conn.execute('SELECT ruta FROM projects WHERE id = ?', (project_id,)).fetchone()
+    finally:
+        conn.close()
+    for cli, sesion in pedidas:
+        por_que = sesiones.se_puede_seguir(f['ruta'] if f else '', cli, sesion) or ('abierta' if pedidas.count((cli, sesion)) > 1 else '')
+        if por_que:
+            raise HTTPException(404 if por_que == 'no_existe' else 409, {
+                'no_existe': L('Esa conversación ya no está', 'That conversation is gone'),
+                'abierta': L('Esa conversación ya está abierta en otra terminal', 'That conversation is already open in another terminal')}[por_que])
+
+
 @router.post("/api/projects/{project_id}/terminals/batch", response_model=List[TerminalResponse], status_code=201)
 async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
     """Crea varias terminales de una. Valida el tope (MAX_TERMINALES) UNA sola vez sobre el
@@ -1121,6 +1119,9 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         comando_instalacion = await asyncio.to_thread(_clis.comando_terminal, batch.instalar_cli)
         if not comando_instalacion:
             raise HTTPException(status_code=400, detail="ese agente no se instala por comando")
+    pedidas = [(i.tipo_ia, i.reanudar) for i in batch.terminales if i.reanudar]
+    if pedidas:
+        await asyncio.to_thread(_validar_reanudar, project_id, pedidas)
 
     conn = get_db()
     try:
@@ -1144,7 +1145,7 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         ahora = datetime.now().isoformat()
         nuevas_ids = []
         nombres = _nombres_activos(cursor, project_id)
-        tareas = {}
+        tareas, siguen, adjuntos = {}, set(), {}
         for item in batch.terminales:
             nombre = resolver_nombre_unico(nombres, nombre_limpio(item.nombre) or "Terminal")
             nombres.append(nombre)
@@ -1152,11 +1153,15 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
             cursor.execute(
                 'INSERT INTO terminals (project_id, nombre, tipo_ia, activa, fecha_creacion, '
                 'session_uuid, tarea) VALUES (?, ?, ?, 1, ?, ?, ?)',
-                (project_id, nombre, item.tipo_ia, ahora, _session_uuid_para(item.tipo_ia),
+                (project_id, nombre, item.tipo_ia, ahora, item.reanudar or _session_uuid_para(item.tipo_ia),
                  (tarea or None) if item.tipo_ia != 'manual' else None)
             )
             nuevas_ids.append(cursor.lastrowid)
-            if tarea:
+            if item.reanudar:
+                siguen.add(cursor.lastrowid)
+            if item.adjuntos and item.tipo_ia != 'manual':
+                adjuntos[cursor.lastrowid] = item.adjuntos
+            if tarea or cursor.lastrowid in adjuntos:
                 tareas[cursor.lastrowid] = tarea
         conn.commit()
 
@@ -1186,19 +1191,19 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
     # 2. Una sesión tmux por terminal. Con tarea, el CLI es el programa del pane
     #    (sin shell a la vista en el medio): lo pegado nunca puede caer en bash.
     for terminal_id in nuevas_ids:
-        f, tarea = filas[terminal_id], tareas.get(terminal_id)
-        cli = _comando_lanzamiento(f['tipo_ia'], f['session_uuid'], False) if tarea else None
+        f, tarea, sigue = filas[terminal_id], tareas.get(terminal_id), terminal_id in siguen
+        cli = _comando_lanzamiento(f['tipo_ia'], f['session_uuid'], sigue) if sigue or tarea is not None else None
         try:
-            await _crear_sesion_tmux(terminal_id, cwd_lote, comando_cli=cli)
+            # Un CLI solo encuentra una conversación desde la carpeta en la que nació.
+            await _crear_sesion_tmux(terminal_id, project_path if sigue else cwd_lote, comando_cli=cli)
         except Exception as e:
             print(f'[crear_terminales_batch] Error creando sesión tmux {terminal_id}: {e}')
             continue
-        if tarea:
+        if tarea is not None:
             _en_fondo(_escribir_en_shell(terminal_id, tarea) if f['tipo_ia'] == 'manual'
-                      else _entregar_tarea(project_id, terminal_id, f['nombre'], tarea))
+                      else _entregar_tarea(project_id, terminal_id, f['nombre'], tarea, adjuntos.get(terminal_id, ())))
 
-    # 3. "Command Room": comando inicial en las terminales Bash del lote
-    #    (las de IA lo ignoran — el agente toma el shell al conectar).
+    # 3. The command, in the plain shells of the batch.
     comando = (comando_instalacion or batch.comando or '').strip()
     if comando:
         if comando_instalacion:
@@ -1206,16 +1211,9 @@ async def crear_terminales_batch(project_id: int, batch: TerminalBatchCreate):
         for terminal_id in nuevas_ids:
             if filas[terminal_id].get('tipo_ia') != 'manual':
                 continue
-            # -l -- : modo LITERAL + fin de flags. Sin esto, un comando que
-            # empieza con '-' o que contiene nombres de teclas tmux se
-            # interpretaba como flags/teclas (argument injection). El Enter va
-            # en un send-keys aparte (igual que send_to_agent).
-            # to_thread: los send-keys son síncronos y bloquearían el event loop
-            # por cada terminal del lote (un lote grande con comando inicial
-            # congelaba todas las requests/WS hasta terminar).
+            # Literal, and Enter apart: a command that starts with «-» or has the name of a key
+            # of tmux in it must not be taken for one.
             try:
-                # Literal + Enter aparte: el comando NUNCA se interpreta como
-                # tecla ni como flag (anti-inyección del Command Room).
                 await asyncio.to_thread(
                     motor_terminales().enviar_texto, terminal_id, comando)
                 await asyncio.to_thread(
@@ -1268,14 +1266,14 @@ async def _cli_caido(terminal_id: int) -> bool:
     return cmd is None or cmd.lstrip('-') in ('bash', 'sh', 'zsh', 'fish', 'dash')
 
 
-async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea: str) -> bool:
+async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea: str, adjuntos=()) -> bool:
     """Le pega la tarea al agente apenas está en su prompt, con las MISMAS guardas
     que usa Jarvis (nunca en un menú, un login ni un bash). Lo que la persona
     tiene que saber viaja por WS: `terminal_tarea` {estado: esperando | entregada
     | no_entregada, motivo, tarea}."""
     from plotspace.core.bandeja import motivo_bloqueo
     from plotspace.core.events import broadcaster
-    from plotspace.core.idioma_ui import L
+    from plotspace.core.conversacion import envio
     from plotspace.routers import orchestrator as orq      # lazy: import circular
 
     async def avisar(estado: str, motivo: str = ''):
@@ -1285,15 +1283,15 @@ async def _entregar_tarea(project_id: int, terminal_id: int, nombre: str, tarea:
 
     listo = await orq._esperar_agente_listo(terminal_id, timeout=30.0)
     if not listo and not await _cli_caido(terminal_id):
-        pant = await orq._pantalla_que_bloquea(terminal_id, crudo=False)
+        pant = await envio.pantalla_que_bloquea(terminal_id)
         if pant:
             await avisar('esperando', motivo_bloqueo(pant, nombre))
         listo = await orq._esperar_agente_listo(terminal_id, timeout=orq.ESPERA_PANTALLA_S if pant else 60.0)
     if await _cli_caido(terminal_id):
         await avisar('no_entregada', L(f'el programa de {nombre} se cerró', f"{nombre}'s program closed"))
         return False
-    if not listo or await orq.send_to_agent(terminal_id, tarea) is False:
-        await avisar('no_entregada', orq._motivos_no_entrega.pop(terminal_id, '')
+    if not listo or await envio.send_to_agent(terminal_id, tarea, adjuntos=adjuntos) is False:
+        await avisar('no_entregada', envio.motivos_no_entrega.pop(terminal_id, '')
                      or L(f'{nombre} no llegó a estar listo', f'{nombre} never got ready'))
         return False
     await avisar('entregada')
@@ -1306,7 +1304,6 @@ async def renombrar_terminal(terminal_id: int, body: TerminalRename):
     dos activas del proyecto no pueden compartirlo (409, sin numerar a escondidas).
     Lo que ya tiene pendiente viaja por id, así que no se pierde nada."""
     from plotspace.core.events import broadcaster
-    from plotspace.core.idioma_ui import L
     nombre = nombre_limpio(body.nombre)
     if not nombre:
         raise HTTPException(status_code=400, detail=L('Escribí un nombre', 'Type a name'))
@@ -1380,148 +1377,76 @@ async def teardown_terminal(terminal_id: int):
 
 @router.delete("/api/terminals/{terminal_id}", status_code=204)
 async def eliminar_terminal(terminal_id: int):
-    """Elimina permanentemente: mata sesión tmux y marca inactiva en DB."""
+    """Closes it. For a while `restaurar` brings back the same session (core/cierre.py)."""
+    from plotspace.core import cierre
+    await cierre.cerrar(terminal_id)
+
+
+async def _accion_cierre(corrutina):
+    from plotspace.core import cierre
+    try:
+        return await corrutina
+    except cierre.NoSePuede as e:
+        raise HTTPException(status_code=e.codigo, detail=str(e))
+
+
+@router.post("/api/terminals/{terminal_id}/restaurar", response_model=TerminalResponse)
+async def restaurar_terminal(terminal_id: int):
+    """«Deshacer» of a closing."""
+    from plotspace.core import cierre
+    return await _accion_cierre(cierre.deshacer(terminal_id))
+
+
+@router.post("/api/terminals/{terminal_id}/reabrir", status_code=204)
+async def reabrir_terminal(terminal_id: int):
+    """«Volver a abrir»: its CLI again, in the shell it left, with its conversation."""
+    from plotspace.core import cierre
+    await _accion_cierre(cierre.reabrir(terminal_id))
+
+
+async def _avisar_libre(terminal_id: int) -> None:
+    """The window that had taken this terminal let go of it: the one that lost it can have it
+    back without a click. Late on purpose: a reload lets go and takes it again."""
+    from plotspace.core.control_mode import con_dueno
+    from plotspace.core.events import broadcaster
+    await asyncio.sleep(1.5)
+    if con_dueno(terminal_id):
+        return
+    fila = await asyncio.to_thread(_fila_activa, terminal_id)
+    if fila:
+        await broadcaster.broadcast(fila['project_id'], {'type': 'terminal_libre', 'terminal_id': terminal_id})
+
+
+def _fila_activa(terminal_id: int):
     conn = get_db()
     try:
-        cursor = conn.cursor()
-        cursor.execute('UPDATE terminals SET activa = 0 WHERE id = ?', (terminal_id,))
-        conn.commit()
+        r = conn.execute('SELECT * FROM terminals WHERE id = ? AND activa = 1', (terminal_id,)).fetchone()
+        return dict(r) if r else None
     finally:
         conn.close()
 
-    # Teardown completo (attach + sesión tmux) AWAITEADO. Antes era
-    # fire-and-forget (create_task): un re-exec del updater en esa ventana
-    # mataba la task antes del kill → sesión viva con activa=0 = agente
-    # fantasma invisible (auditoría 2026-07-02; el reconcile del boot ahora
-    # también los caza). Los timeouts internos de 5s acotan el DELETE. Los
-    # archivos del proyecto se mantienen — el agente trabajó directo en main.
-    await teardown_terminal(terminal_id)
 
-
-UPLOAD_DIR = os.path.join(tempfile.gettempdir(), 'jarvis_uploads')
-MAX_UPLOAD_BYTES = 15 * 1024 * 1024      # tope de la imagen ya decodificada (15 MB)
-# Tope para VIDEOS por /upload-media (multipart streaming, no base64). Tiene que
-# quedar por DEBAJO de JARVIS_MAX_BODY_MB (256 default, main.py): el middleware
-# global corta el body entero antes si se supera.
+# Below JARVIS_MAX_BODY_MB (main.py), which cuts the whole request first.
 try:
-    MAX_VIDEO_BYTES = int(os.environ.get('JARVIS_MAX_VIDEO_MB', '200')) * 1024 * 1024
+    MAX_UPLOAD_BYTES = int(os.environ.get('JARVIS_MAX_VIDEO_MB', '200')) * 1024 * 1024
 except ValueError:
-    MAX_VIDEO_BYTES = 200 * 1024 * 1024
-_UPLOAD_TTL_SEG  = 24 * 3600             # borrar uploads más viejos que esto al subir uno nuevo
-
-
-class ImageUploadRequest(BaseModel):
-    image_base64: str
-    filename:     str = 'image.png'
-
-
-def _limpiar_uploads_viejos():
-    """Borra del UPLOAD_DIR los archivos con mtime más viejo que _UPLOAD_TTL_SEG.
-    Sin esto el dir crecía sin techo con cada drag-drop hasta llenar /tmp
-    (voice.py limpia sus temporales; acá faltaba). Best-effort: cualquier error
-    de borrado se ignora — no debe romper el upload en curso."""
-    try:
-        limite = datetime.now().timestamp() - _UPLOAD_TTL_SEG
-        with os.scandir(UPLOAD_DIR) as it:
-            for entrada in it:
-                try:
-                    if entrada.is_file() and entrada.stat().st_mtime < limite:
-                        os.remove(entrada.path)
-                except Exception:
-                    pass
-    except FileNotFoundError:
-        pass
-    except Exception:
-        pass
-
-
-@router.post("/api/terminals/{terminal_id}/upload-image")
-async def subir_imagen_terminal(terminal_id: int, req: ImageUploadRequest):
-    """Guarda una imagen drageada en /tmp/jarvis_uploads/ y devuelve la ruta absoluta.
-    Útil para drag-drop sobre terminales: el browser no expone file.path,
-    así que el frontend manda la imagen como base64 y acá la materializamos en disco
-    para que Claude Code (o cualquier app) pueda leerla."""
-    # Cap de tamaño ANTES de decodificar: base64 ocupa ~4/3 de los bytes reales,
-    # así que validar la longitud del string evita materializar en RAM un body
-    # gigante. Mismo criterio que voice.py con MAX_AUDIO_BYTES (413 al pasarse).
-    if len(req.image_base64) > MAX_UPLOAD_BYTES * 4 // 3 + 16:
-        raise HTTPException(status_code=413, detail='Imagen demasiado grande')
-
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    # Limpiar uploads viejos en cada subida (evita que el dir crezca sin techo).
-    _limpiar_uploads_viejos()
-    nombre_limpio = re.sub(r'[^a-zA-Z0-9._-]', '_', req.filename)[:60] or 'image.png'
-    ts = datetime.now().strftime('%H%M%S%f')[:9]
-    destino = os.path.join(UPLOAD_DIR, f't{terminal_id}_{ts}_{nombre_limpio}')
-    try:
-        datos = base64.b64decode(req.image_base64)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f'Imagen base64 inválida: {e}')
-    if len(datos) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail='Imagen demasiado grande')
-    try:
-        with open(destino, 'wb') as f:
-            f.write(datos)
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f'Error guardando imagen: {e}')
-    return {'path': destino}
+    MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 
 @router.post("/api/terminals/{terminal_id}/upload-media")
-async def subir_media_terminal(terminal_id: int, archivo: UploadFile = File(...)):
-    """Video (o imagen) drageado sobre una card → multipart streaming a disco.
-    Existe porque /upload-image viaja como base64-en-JSON con tope de 15 MB:
-    perfecto para el paste de screenshots, imposible para un video real. Acá el
-    archivo se escribe en chunks a /tmp/jarvis_uploads/ SIN materializarlo en
-    RAM ni inflarlo un 33% con base64; el tope es por tipo (video/* hasta
-    MAX_VIDEO_BYTES, el resto el de imagen). Devuelve la ruta absoluta que el
-    frontend pega en el pane."""
-    es_video = (archivo.content_type or '').lower().startswith('video/')
-    tope = MAX_VIDEO_BYTES if es_video else MAX_UPLOAD_BYTES
-    tipo = 'Video' if es_video else 'Imagen'
-
-    os.makedirs(UPLOAD_DIR, exist_ok=True)
-    _limpiar_uploads_viejos()
-    default = 'video.mp4' if es_video else 'image.png'
-    nombre_limpio = re.sub(r'[^a-zA-Z0-9._-]', '_', archivo.filename or default)[:60] or default
-    ts = datetime.now().strftime('%H%M%S%f')[:9]
-    destino = os.path.join(UPLOAD_DIR, f't{terminal_id}_{ts}_{nombre_limpio}')
-
+async def subir_archivo(terminal_id: int, archivo: UploadFile = File(...)):
+    """A file dropped or pasted on a terminal (0 = none yet) or in a chat → {path}, for the CLI to
+    read: the browser doesn't say where a file is. Written as it arrives, never whole in memory."""
     total = 0
-    try:
-        with open(destino, 'wb') as f:
-            while True:
-                chunk = await archivo.read(1024 * 1024)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > tope:
-                    raise HTTPException(
-                        status_code=413,
-                        detail=f'{tipo} demasiado grande (máx {tope // (1024 * 1024)} MB)',
-                    )
-                f.write(chunk)
-    except HTTPException:
-        # No dejar el parcial: un 413 repetido acumularía basura hasta el TTL.
-        try:
-            os.remove(destino)
-        except OSError:
-            pass
-        raise
-    except Exception as e:
-        try:
-            os.remove(destino)
-        except OSError:
-            pass
-        raise HTTPException(status_code=400, detail=f'Error guardando {tipo.lower()}: {e}')
-    return {'path': destino}
-
-
-# (Los endpoints /transcript y /claude-launch + sus helpers —_terminal_ctx,
-#  _pane_cwd, _backfill_session_uuid— y el módulo core/transcript.py se REMOVIERON:
-#  alimentaban el overlay de selección de claude en fullscreen, que se eliminó por
-#  pedido del usuario (2026-07-03, "sin magia, terminal nativa"). La columna
-#  terminals.session_uuid queda inerte (SQLite no dropea columnas fácil).)
+    with subidas.abrir(f't{terminal_id}_{archivo.filename or "archivo"}') as f:
+        while total <= MAX_UPLOAD_BYTES and (trozo := await archivo.read(1024 * 1024)):
+            total += len(trozo)
+            await asyncio.to_thread(f.write, trozo)
+    if total > MAX_UPLOAD_BYTES:
+        os.remove(f.name)
+        mb = MAX_UPLOAD_BYTES // (1024 * 1024)
+        raise HTTPException(413, L(f'El archivo es muy grande (hasta {mb} MB)', f'The file is too large (up to {mb} MB)'))
+    return {'path': f.name}
 
 
 # ── Títulos vivos: resumen corto de qué hace cada agente ─────────────────────
@@ -1572,35 +1497,6 @@ def _titulos_vivos_tmux():
         if m:
             titulos[int(m.group(1))] = _limpiar_titulo(titulo, host)
     return titulos
-
-
-@router.get("/api/projects/{project_id}/terminal-titles")
-async def titulos_terminales(project_id: int):
-    """Títulos vivos de las terminales activas del proyecto, en batch.
-    El frontend pollea esto cada ~5s y muestra el título en la card
-    (fallback al nombre de DB cuando es None)."""
-    def _ids_activas():
-        conn = get_db()
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                'SELECT id FROM terminals WHERE project_id = ? AND activa = 1',
-                (project_id,),
-            )
-            return {row['id'] for row in cursor.fetchall()}
-        finally:
-            conn.close()
-    ids = await asyncio.to_thread(_ids_activas)   # DB sync fuera del loop (handler polleado)
-    # to_thread: la captura tmux (polleada cada ~5s por el front) no debe correr
-    # en el event loop — congelaba todas las terminales/WS (auditoría perf).
-    vivos = await asyncio.to_thread(_titulos_vivos_tmux)
-    # Estado 'trabajando' EN VIVO (nivel, no edge): el brillo Liquid Glass del
-    # chrome se anima solo en las que trabajan. El WS agente_trabajando es
-    # edge-triggered y no cubre las que ya venían trabajando al cargar la página;
-    # este poll (cada ~3s) lo repara. Lazy import (patrón anti-circular).
-    from plotspace.core import agent_watch
-    trabajando = [str(tid) for tid in agent_watch.terminales_trabajando() if tid in ids]
-    return {"titles": {str(tid): vivos.get(tid) for tid in ids}, "trabajando": trabajando}
 
 
 # ─── WebSocket ─────────────────────────────────────────────────────────────────
@@ -1678,8 +1574,7 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
         conn.close()
 
     if not terminal:
-        await websocket.send_text("\r\n\x1b[31mTerminal no encontrada o inactiva\x1b[0m\r\n")
-        await websocket.close()
+        await websocket.close(code=4404, reason='cerrada')
         return
 
     project_path = terminal['project_path']
@@ -1708,7 +1603,9 @@ async def ws_terminal(websocket: WebSocket, terminal_id: int,
     finally:
         conn2.close()
     if not fila2 or not fila2['activa']:
-        await _matar_sesion_tmux(terminal_id)
+        from plotspace.core import cierre
+        if terminal_id not in cierre.en_gracia():
+            await _matar_sesion_tmux(terminal_id)
         try:
             await websocket.close(code=4404, reason='terminal-borrada')
         except Exception:
@@ -1768,13 +1665,17 @@ async def _clis_estado_cacheado():
 
 
 @router.get("/api/clis")
-async def listar_clis(refrescar: bool = False):
-    """Qué CLIs de agente hay instalados en esta máquina, y cuáles se pueden
-    instalar desde acá. `?refrescar=1` se salta el cache (la UI lo usa mientras
-    una instalación está en curso, para enterarse apenas termina)."""
+async def listar_clis(refrescar: bool = False, terminal: Optional[int] = None):
+    """Which CLIs this machine has and which can be installed from here. `?refrescar=1`
+    skips the cache: the page asks while one is being installed, with the `terminal`
+    where it runs, to know as soon as it ends, well or not (`instalando`)."""
     if refrescar:
         _CLIS_CACHE['data'] = None
-    return await _clis_estado_cacheado()
+    estado = await _clis_estado_cacheado()
+    if terminal is None:
+        return estado
+    from plotspace.core import clis as _clis
+    return {**estado, 'instalando': await asyncio.to_thread(_clis.sigue_instalando, terminal)}
 
 
 @router.post("/api/clis/{cli_id}/instalar")
@@ -1886,6 +1787,7 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                                            reseed_seguro, resolver_modos,
                                            seed_degradado, sincronizar_modos)
 
+    from plotspace.core import agent_watch, cierre, estado_terminal
     session = f'jarvis_{terminal_id}'
     r_ini, c_ini = _winsize_inicial(cols, rows)
     decoder = _nuevo_decoder_utf8()
@@ -1962,6 +1864,8 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                         try:
                             if desplazado:
                                 await websocket.close(code=4010, reason='desplazado')
+                            elif await cierre.termino_sola(terminal_id, cliente.razon_salida):
+                                await websocket.close(code=4404, reason='cerrada')
                             else:
                                 await websocket.close(code=4000, reason='pty-eof')
                         except Exception:
@@ -2228,6 +2132,8 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                 data = msg.get('data', '')
                 if data:
                     await cliente.enviar_bytes(data.encode('utf-8', errors='replace'))
+                    if agent_watch.registrar_tecleo(terminal_id, data) and estado_terminal.termino(terminal_id):
+                        _en_fondo(estado_terminal.visto(terminal_id))
 
             elif tipo == 'resize':
                 if observer:
@@ -2260,6 +2166,15 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
             elif tipo == 'visible':
                 flujo.set_visible(bool(msg.get('v', True)))
 
+            elif tipo == 'limpiar':
+                if not observer:
+                    vivos = await asyncio.to_thread(motor_terminales().comandos_vivos, 0.0)
+                    programa = agent_watch.programa_de((vivos or {}).get(session))
+                    en_prompt = programa in agent_watch._SHELLS
+                    await asyncio.to_thread(motor_terminales().limpiar, terminal_id, en_prompt)
+                    # The browser's own history (and its screen, when no program redrew it).
+                    cola.put_nowait('\x1b[3J' if en_prompt else '\x1bc')
+
             elif tipo == 'refresh':
                 # RE-SEED real ("F5 sin F5"): era un no-op y el frontend tiene
                 # 3 caminos de auto-sanación que confían en él — el peor hacía
@@ -2286,8 +2201,8 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
         pass
     finally:
         cerrando = True
-        if not observer:
-            liberar_dueno(terminal_id, cliente)
+        if not observer and liberar_dueno(terminal_id, cliente):
+            _en_fondo(_avisar_libre(terminal_id))
         if tarea_reseed is not None:
             tarea_reseed.cancel()
         if tarea_sync is not None:

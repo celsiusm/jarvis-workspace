@@ -21,6 +21,14 @@ for (const [k, v] of Object.entries(DICT)) {
 }
 assert.ok(n > 1500, 'el diccionario se cargó entero');
 
+// One English per phrase: written twice, the last one wins everywhere it is used.
+const vistas = new Set(), dos = [];
+for (const [, k] of require('fs').readFileSync(require.resolve('../i18n-dict.js'), 'utf8').matchAll(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*:\s*["']/g)) {
+  const c = _pure.normalizar(k.slice(1, -1));
+  if (vistas.has(c)) dos.push(c); else vistas.add(c);
+}
+assert.deepStrictEqual(dos, [], 'the same phrase twice');
+
 // Las plantillas compilan y se resuelven con valores reales.
 const P = _pure.compilarPlantillas(DICT);
 assert.ok(P.length > 20, 'hay plantillas compiladas');

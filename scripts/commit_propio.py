@@ -1,36 +1,26 @@
 #!/usr/bin/env python3
 """
-commit-propio — fearless committing in the shared tree.
+jv commit: commit your own work in a folder several agents share.
 
-In this repo N agents share a single working tree and ONE git index:
-hand-picking what to stage is a source of panic ("am I taking someone
-else's work?") and of the stage↔commit race (two agents staging at once).
-This script solves it:
+`git add <file>` takes the whole file, with another agent's half-done lines in it,
+and the git index is one for everybody. This:
 
-  1. Identifies the agent by its tmux session (jarvis_<id>).
-  2. Asks Jarvis WHAT TEXT each agent wrote in the files you touched (real
-     provenance, the one reported by the CLI hook) and picks the candidates
-     by crossing that with the dirty files + what LIVE.md says + the extras
-     you pass as arguments.
-  3. Stages at the right granularity:
-       · file only you touched → whole file.
-       · file where ANOTHER agent has uncommitted work → by HUNK,
-         filtering by CONTENT (never by line number: filtering by line
-         already took out someone else's function living 1300 lines below).
-       · hunk that cannot be attributed → NOT staged, and you are told.
-  4. Takes a LOCK (flock on .git/jarvis-commit.lock) that serializes
-     stage+commit, and also removes from the SHARED index whatever another
-     one left staged (otherwise it would ride along in your commit).
-  5. Commits with your message (hooks run as usual: secrets, ownership,
-     memories).
+  1. knows which agent you are by JARVIS_TERMINAL_ID (or the tmux session);
+  2. asks Jarvis what text each agent wrote and picks the changed files that are
+     yours (plus LIVE.md's, plus the paths you name);
+  3. stages each one: whole if only you wrote in it, by HUNK if another agent also
+     did (by content, never by line number), and says what it left out;
+  4. serializes stage + commit with a lock in the repository's .git, and takes out of
+     the shared index what somebody else had staged;
+  5. commits with your message and nothing added to it (the project's hooks run).
 
-If Jarvis does not answer, it degrades to the old path (LIVE.md + whole file)
-and tells you, so you can look at the staged diff before trusting it.
+The project can be a folder of a bigger repository: only what is under it goes in,
+unless you name a path outside. If Jarvis doesn't answer it falls back to LIVE.md and
+whole files, and says so.
 
-Usage:  python3 scripts/commit_propio.py -m "fix(x): message" [extra path ...]
+Usage:  .jarvis/jv commit -m "fix(x): message" [path ...]
 
-If you are not running inside a Jarvis terminal, it tells you and does
-nothing (the user commits as usual). Pure stdlib.
+Standard library only.
 """
 import argparse
 import os
@@ -71,7 +61,7 @@ def _tomar_lock(archivo, espera=30.0):
         except OSError:
             if time.monotonic() >= limite:
                 raise RuntimeError(
-                    'otro agente lleva más de 30s commiteando — reintentá en un momento')
+                    'another agent has been committing for over 30s: try again in a moment')
             time.sleep(0.1)
 
 
@@ -94,57 +84,73 @@ def archivos_de_mi_seccion(texto_live, mi_tid):
     return mios
 
 
-def nombre_de_agente(texto_live, mi_tid):
-    """Name of agent `mi_tid` according to its heading in LIVE.md, or None. It
-    is the identity stamped on the commit: the git author is the same for ALL
-    agents (same git user.name), so without this `git log` cannot tell whose
-    commit each one is."""
-    for linea in (texto_live or '').splitlines():
-        m = gp._RE_AGENTE.match(linea)
-        if m and int(m.group(2)) == mi_tid:
-            return m.group(1).strip()
-    return None
-
-
-def trailer_atribucion(nombre, mi_tid):
-    """`Jarvis-Agent: <name> (tid N)` trailer that makes it recoverable which
-    agent a commit came from, WITHOUT touching the git author (which the CI and
-    the changelog popup expect to stay stable). A single line: newlines are
-    flattened so they do not break git's trailer block."""
-    quien = ' '.join(str(nombre).split()) if nombre else f'terminal {mi_tid}'
-    return f'Jarvis-Agent: {quien} (tid {mi_tid})'
+def _git(cwd, *args, entrada=None, timeout=30):
+    """(rc, stdout, stderr), bytes kept as they are: a patch of a CRLF or non-UTF-8
+    file has to apply again."""
+    r = subprocess.run(['git', *args], cwd=cwd, timeout=timeout, capture_output=True,
+                       env=dict(os.environ, GIT_LITERAL_PATHSPECS='1'),
+                       **({'stdin': subprocess.DEVNULL} if entrada is None
+                          else {'input': entrada.encode('utf-8', 'surrogateescape')}))
+    return (r.returncode, r.stdout.decode('utf-8', 'surrogateescape'),
+            r.stderr.decode('utf-8', 'replace'))
 
 
 def _dirty(raiz):
-    r = subprocess.run(['git', 'status', '--porcelain'], capture_output=True,
-                       text=True, cwd=raiz, timeout=15)
-    out = []
-    for linea in r.stdout.splitlines():
-        if len(linea) > 3:
-            out.append(linea[3:].strip().strip('"'))
+    """{changed path: path it was renamed from or None}, from the repository's root.
+    One by one (-uall: a new folder would come as «src/» and match nobody's file) and
+    unquoted (-z: accents and spaces)."""
+    out, partes = {}, iter(_git(raiz, 'status', '--porcelain', '-uall', '-z')[1].split('\0'))
+    for p in partes:
+        if len(p) > 3:
+            out[p[3:]] = next(partes, None) if 'R' in p[:2] or 'C' in p[:2] else None
     return out
 
 
 def _untracked(raiz):
-    r = subprocess.run(['git', 'ls-files', '--others', '--exclude-standard'],
-                       capture_output=True, text=True, cwd=raiz, timeout=15)
-    return {l.strip() for l in r.stdout.splitlines() if l.strip()}
+    return {p for p in _git(raiz, 'ls-files', '--others', '--exclude-standard', '-z')[1].split('\0') if p}
+
+
+def carpeta_del_proyecto():
+    """The project this agent works in: where its `.jarvis/jv` is, or the closest
+    folder above with a `.jarvis/`, or the current one."""
+    jv = os.environ.get('JARVIS_JV')
+    if jv:
+        return os.path.dirname(os.path.dirname(os.path.abspath(jv)))
+    d = os.getcwd()
+    while not os.path.isdir(os.path.join(d, '.jarvis')):
+        arriba = os.path.dirname(d)
+        if arriba == d:
+            return os.getcwd()
+        d = arriba
+    return d
+
+
+def rutas_nombradas(raiz, extras, dirty, cwd=None):
+    """The paths typed after the message (from wherever the agent is) as the
+    repository names them; a folder is its changed files. → (paths, outside)."""
+    raiz, cwd = os.path.realpath(raiz), os.path.realpath(cwd or os.getcwd())
+    dentro, fuera = [], []
+    for e in extras:
+        full = os.path.normpath(os.path.join(cwd, e))
+        rel = os.path.relpath(full, raiz).replace(os.sep, '/')
+        if rel == '..' or rel.startswith('../'):
+            fuera.append(e)
+        elif os.path.isdir(full) and not os.path.islink(full):
+            dentro += [d for d in dirty if rel == '.' or d.startswith(rel + '/')]
+        else:
+            dentro.append(rel)
+    return list(dict.fromkeys(dentro)), fuera
 
 
 # ─── Stage by HUNK (real provenance, no line heuristic) ───────────────────────
 
 def elegir_candidatos(dirty, archivos_prov, mios_live, extras):
-    """Which files go into the commit: the DIRTY ones that provenance or LIVE.md
-    say I wrote, plus the explicit extras. Never other people's."""
-    mios = list(archivos_prov) + list(mios_live)
-    out = []
-    for f in dirty:
-        if any(gp._match_archivo(m, f) for m in mios) and f not in out:
-            out.append(f)
-    for e in extras:
-        if e not in out:
-            out.append(e)
-    return out
+    """Which files go into the commit: the CHANGED ones that provenance or LIVE.md
+    say I wrote, plus the ones I named. By exact path: with «ends with», my
+    README.md would take somebody else's docs/README.md along."""
+    mios = {gp._quitar_prefijo_rel(m) for m in list(archivos_prov) + list(mios_live)}
+    out = [f for f in dirty if f in mios]
+    return out + [e for e in extras if e not in out]
 
 
 def clasificar_archivos(candidatos, untracked, ajenos, extras):
@@ -152,19 +158,12 @@ def clasificar_archivos(candidatos, untracked, ajenos, extras):
       'archivo' → whole file: no one else wrote there, or it is new, or you asked.
       'hunk'    → by hunks: another agent also has uncommitted text there,
                   and staging the whole file would drag it along."""
-    modo = {}
-    for f in candidatos:
-        comparte = any(gp._match_archivo(k, f) and v for k, v in (ajenos or {}).items())
-        if comparte and f not in untracked and f not in extras:
-            modo[f] = 'hunk'
-        else:
-            modo[f] = 'archivo'
-    return modo
+    return {f: 'hunk' if (ajenos or {}).get(f) and f not in untracked and f not in extras else 'archivo'
+            for f in candidatos}
 
 
 def _fragmentos_de_jarvis(mi_tid):
-    """{mios, ajenos, archivos} from the server. None if Jarvis does not answer
-    (then it falls back to the old path: LIVE.md + whole file)."""
+    """{mios, ajenos, archivos} from the server, or None if Jarvis does not answer."""
     import json
     import urllib.request
     puerto = os.environ.get('JARVIS_PORT', '3000')
@@ -181,130 +180,128 @@ def _stage_por_hunk(raiz, archivo, mios, ajenos):
     """Applies to the index ONLY my hunks of `archivo`.
     Returns (ok, reason_if_not)."""
     import hunks_propios as hp
-    d = subprocess.run(['git', 'diff', '-U0', '--', archivo], capture_output=True,
-                       text=True, cwd=raiz, timeout=30)
-    if not d.stdout.strip():
+    _, diff, _ = _git(raiz, 'diff', '-U0', '--no-color', '--no-ext-diff', '--', archivo)
+    if not diff.strip():
         return False, 'no unstaged changes'
-    parche = hp.filtrar_parche(d.stdout, mios, ajenos)
+    parche = hp.filtrar_parche(diff, mios, ajenos)
     if not parche:
-        return False, ('could not attribute any hunk to you (did you edit lines '
-                       'adjacent to those of the other agent?)')
-    import tempfile
-    fd, tmp = tempfile.mkstemp(suffix='.patch', dir=os.path.join(raiz, '.git'))
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            f.write(parche)
-        r = subprocess.run(['git', 'apply', '--cached', '--unidiff-zero', tmp],
-                           capture_output=True, text=True, cwd=raiz, timeout=30)
-        if r.returncode != 0:
-            return False, f'git apply failed: {r.stderr.strip()[:200]}'
-        return True, ''
-    finally:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        return False, ('no change here is surely yours (are they next to the lines of the '
+                       'other agent?)')
+    rc, _, err = _git(raiz, 'apply', '--cached', '--unidiff-zero', '-', entrada=parche)
+    return (True, '') if rc == 0 else (False, f'git apply failed: {err.strip()[:200]}')
+
+
+def _stage_entero(raiz, archivo):
+    """(ok, reason_if_not) of the file as it is on disk; one that is gone is removed."""
+    if os.path.lexists(os.path.join(raiz, archivo)):
+        rc, _, err = _git(raiz, 'add', '--', archivo)
+    else:
+        rc, _, err = _git(raiz, 'rm', '--cached', '-q', '--ignore-unmatch', '--', archivo)
+    return rc == 0, err.strip()[:120]
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Safe commit in the shared tree')
-    ap.add_argument('-m', '--mensaje', required=True)
-    ap.add_argument('extras', nargs='*', help='extra paths to include')
+    ap = argparse.ArgumentParser(prog='jv commit', description='Commit only your own work')
+    ap.add_argument('-m', '--message', '--mensaje', dest='mensaje', required=True)
+    ap.add_argument('extras', nargs='*', metavar='path', help='files to include even if Jarvis did not see you edit them')
     args = ap.parse_args()
 
     mi_tid = gp.detectar_terminal_id()
     if mi_tid is None:
-        print('commit-propio: you are not in a Jarvis terminal (jarvis_<id>) — '
-              'commit normally with git add <paths> && git commit.')
+        print('jv commit: you are not in a Jarvis terminal. Commit as usual: '
+              'git add <paths> && git commit.')
         return 1
-    raiz = (gp._git('rev-parse', '--show-toplevel') or '').strip()
-    if not raiz:
-        print('commit-propio: there is no git repo here.')
+    proyecto = carpeta_del_proyecto()
+    rc, salida, _ = _git(proyecto, 'rev-parse', '--show-toplevel', '--show-prefix')
+    raiz, _, pre = salida.rstrip('\n').partition('\n')
+    if rc != 0 or not raiz:
+        print('jv commit: this project has no git repository.')
         return 1
     try:
-        with open(os.path.join(raiz, '.jarvis', 'LIVE.md'), encoding='utf-8') as f:
+        with open(os.path.join(proyecto, '.jarvis', 'LIVE.md'), encoding='utf-8') as f:
             live = f.read()
     except OSError:
         live = ''
-    mios_live = archivos_de_mi_seccion(live, mi_tid)
-    trailer = trailer_atribucion(nombre_de_agente(live, mi_tid), mi_tid)
 
-    # Real provenance (CLI hook). If Jarvis does not answer, it continues with
-    # LIVE.md and whole files — the old path, degraded but alive.
     prov = _fragmentos_de_jarvis(mi_tid)
     if prov is None:
-        print('commit-propio: Jarvis is not responding — going with LIVE.md and '
-              'whole files (no hunk filtering). Check the staged diff.')
+        print('jv commit: Jarvis is not answering: going by the files it had listed as '
+              'yours, whole. Check the commit with `git show --stat`.')
         prov = {'mios': {}, 'ajenos': {}, 'archivos': []}
 
+    # Jarvis names files from the project's folder; git, from the repository's root.
+    def de_raiz(paths):
+        return [pre + gp._quitar_prefijo_rel(p) for p in paths if not os.path.isabs(p)]
+
+    mios, ajenos = ({pre + k: v for k, v in (prov.get(c) or {}).items() if not os.path.isabs(k)}
+                    for c in ('mios', 'ajenos'))
     dirty = _dirty(raiz)
-    extras = set(args.extras)
-    candidatos = elegir_candidatos(dirty, prov.get('archivos') or [],
-                                   mios_live, args.extras)
+    extras, fuera = rutas_nombradas(raiz, args.extras, dirty)
+    for e in fuera:
+        print(f'jv commit: {e} is outside this repository, left out.')
+    candidatos = elegir_candidatos(dirty, de_raiz(prov.get('archivos') or []),
+                                   de_raiz(archivos_de_mi_seccion(live, mi_tid)), extras)
+    candidatos += [dirty[f] for f in candidatos if dirty.get(f) and dirty[f] not in candidatos]
     if not candidatos:
-        print('commit-propio: found no dirty files of yours. If tracking did '
-              'not see you, pass the explicit paths as arguments.')
+        print('jv commit: none of the changed files is recorded as yours. If you edited '
+              'some, name them after the message.')
         return 1
 
-    modo = clasificar_archivos(candidatos, _untracked(raiz),
-                               prov.get('ajenos') or {}, extras)
+    modo = clasificar_archivos(candidatos, _untracked(raiz), ajenos, extras)
 
-    lock_path = os.path.join(raiz, '.git', 'jarvis-commit.lock')
+    comun = _git(raiz, 'rev-parse', '--git-common-dir')[1].strip()
     staged, saltados = [], []
-    with open(lock_path, 'w') as lock:
-        try:
-            _tomar_lock(lock)                     # serializes stage+commit
+    with open(os.path.join(raiz, comun, 'jarvis-commit.lock'), 'w') as lock:
+        _tomar_lock(lock)                         # closing the file releases it
 
-            # The index is SHARED: whatever another one left staged would ride
-            # in MY commit. It is removed before starting (it stays in their tree).
-            ya = subprocess.run(['git', 'diff', '--cached', '--name-only'],
-                                capture_output=True, text=True, cwd=raiz, timeout=15)
-            ajeno_staged = [f for f in ya.stdout.split()
-                            if f and not any(gp._match_archivo(c, f) for c in candidatos)]
-            if ajeno_staged:
-                subprocess.run(['git', 'reset', '-q', '--'] + ajeno_staged,
-                               cwd=raiz, timeout=30)
-                print('commit-propio: removed from the index what is not yours: '
-                      + ', '.join(ajeno_staged[:6]))
+        # The index is SHARED: whatever another one left staged would ride in MY
+        # commit. It is taken out before starting (it stays in their files).
+        ya = _git(raiz, 'diff', '--cached', '--name-only', '--no-renames', '-z')[1].split('\0')
+        ajeno_staged = [f for f in ya if f and f not in candidatos]
+        if ajeno_staged:
+            _git(raiz, 'reset', '-q', '--', *ajeno_staged)
+            print('jv commit: unstaged what is not yours: ' + ', '.join(ajeno_staged[:6]))
+        # A shared file that somebody staged whole goes back too, to pick its lines again.
+        enteros = [f for f in ya if modo.get(f) == 'hunk']
+        if enteros:
+            _git(raiz, 'reset', '-q', '--', *enteros)
+            nuevos = _untracked(raiz)
+            modo.update({f: 'archivo' for f in enteros if f in nuevos})
 
-            for f in candidatos:
-                if modo[f] == 'archivo':
-                    r = subprocess.run(['git', 'add', '--', f], cwd=raiz,
-                                       capture_output=True, text=True, timeout=30)
-                    (staged if r.returncode == 0 else saltados).append(
-                        f if r.returncode == 0 else (f, r.stderr.strip()[:120]))
-                    continue
-                ok, motivo = _stage_por_hunk(
-                    raiz, f, (prov['mios'] or {}).get(f, []),
-                    (prov['ajenos'] or {}).get(f, []))
-                (staged if ok else saltados).append(f if ok else (f, motivo))
+        for f in candidatos:
+            ok, motivo = (_stage_entero(raiz, f) if modo[f] == 'archivo'
+                          else _stage_por_hunk(raiz, f, mios.get(f, []), ajenos.get(f, [])))
+            if ok:
+                staged.append(f)
+            else:
+                saltados.append((f, motivo))
 
-            if not staged:
-                for f, m in saltados:
-                    print(f'commit-propio: ⚠ {f} — {m}')
-                print('commit-propio: nothing of yours was left to commit.')
-                return 1
+        if not staged:
+            for f, m in saltados:
+                print(f'jv commit: {f}: {m}')
+            print('jv commit: nothing of yours was left to commit.')
+            return 1
 
-            r = subprocess.run(['git', 'commit', '-m', args.mensaje, '-m', trailer],
-                               cwd=raiz, timeout=120)
-            if r.returncode != 0:
-                # the hook blocked (ownership/secrets/memory): undo the stage
-                # so the index is not left half-done for the next one
-                subprocess.run(['git', 'reset', '-q', '--'] + staged,
-                               cwd=raiz, timeout=30)
-                return r.returncode
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+        r = subprocess.run(['git', 'commit', '-q', '-m', args.mensaje], cwd=raiz, timeout=600)
+        if r.returncode != 0:
+            # A hook of the project said no: leave the shared index clean for the next one.
+            _git(raiz, 'reset', '-q', '--', *staged)
+            return r.returncode
 
     por_hunk = [f for f in staged if modo.get(f) == 'hunk']
-    print(f'commit-propio: committed ({len(staged)} file(s)): '
-          + ', '.join(staged[:8]) + ('…' if len(staged) > 8 else ''))
+    print(f'jv commit: committed {len(staged)} file(s): '
+          + ', '.join(staged[:8]) + (' …' if len(staged) > 8 else ''))
     if por_hunk:
-        print('  · by HUNK (shared with another agent): ' + ', '.join(por_hunk))
+        print('  only your changes from: ' + ', '.join(por_hunk))
     for f, m in saltados:
-        print(f'  ⚠ left out: {f} — {m}')
+        print(f'  left out: {f} ({m})')
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except subprocess.TimeoutExpired as e:
+        sys.exit(f'jv commit: git took too long ({e.cmd[1]}). Nothing was committed.')
+    except RuntimeError as e:
+        sys.exit(f'jv commit: {e}')

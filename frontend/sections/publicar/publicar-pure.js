@@ -32,34 +32,52 @@
     return r;
   }
 
-  /** What applies in the top bar right now (nothing else is shown). */
+  /** What the title bar shows right now, and nothing else: {traer, prs, resumen, ir}.
+   *  `ir` is the one button to go on: 'guardar' (this project isn't on GitHub), 'publicar'
+   *  (it is), 'subir' (all saved, some of it not on GitHub yet), or null. */
   function barra(e) {
-    if (!e) return { visible: false };
-    if (!e.git) return { visible: !!e.nuevo, empezar: true, publicar: true, prs: [], cambios: 0, traer: 0, mas: false };
-    const prs = e.prs || [];
-    const orden = { fallo: 0, corriendo: 1, ok: 2, sin: 3 };
+    const nada = { traer: 0, mezclado: false, prs: [], resumen: '', ir: null, ocupado: false };
+    if (!e) return nada;
+    if (!e.git) return { ...nada, ir: e.nuevo && e.n ? 'guardar' : null };
+    const prs = e.prs || [], orden = { fallo: 0, corriendo: 1, ok: 2, sin: 3 };
     const peor = prs.slice().sort((a, b) => (orden[a.resumen] ?? 3) - (orden[b.resumen] ?? 3))[0];
-    const b = {
-      empezar: !!e.nuevo, cambios: e.n || 0, prs,
-      publicar: !!((e.n || 0) + (e.subir || 0)) || !!e.trabajo || !!e.nuevo,
-      resumen: peor ? peor.resumen : '',
-      traer: e.traer || 0, mezclado: !!e.mezclado,
-      mas: !e.nuevo,
+    return {
+      traer: e.traer || 0, mezclado: !!e.mezclado, prs, resumen: peor ? peor.resumen : '',
+      ir: e.n || e.trabajo ? (e.remoto ? 'publicar' : 'guardar') : e.subir && e.remoto ? 'subir' : null,
+      ocupado: !!e.trabajo,
     };
-    b.visible = b.publicar || b.mas || !!b.cambios || !!prs.length || !!b.traer;
-    return b;
+  }
+
+  /** The message that costs nothing: which files and what happened to them, in the
+   *  project's language and way of writing. filas: [{path, estado}]. */
+  function mensajeDeArchivos(filas, { es = true, tipos = false } = {}) {
+    if (!filas || !filas.length) return '';
+    const paths = filas.map((f) => f.path), todos = (x) => filas.every((f) => f.estado === x);
+    const nombres = paths.map((p) => p.replace(/\/$/, '').split('/').pop());
+    const [verbo, tipo] = todos('A') ? [es ? 'agrega' : 'add', 'feat'] : todos('D') ? [es ? 'borra' : 'remove', 'chore'] : [es ? 'cambia' : 'update', 'chore'];
+    const y = es ? ' y ' : ' and ', n = nombres.length;
+    const lista = n === 1 ? nombres[0] : n <= 3 ? nombres.slice(0, -1).join(', ') + y + nombres[n - 1]
+      : nombres.slice(0, 2).join(', ') + y + (es ? `${n - 2} archivos más` : `${n - 2} more files`);
+    if (!tipos) return `${verbo[0].toUpperCase()}${verbo.slice(1)} ${lista}`;
+    const de = paths.every((p) => /\.(md|mdx|rst|txt|adoc)$/i.test(p)) ? 'docs'
+      : paths.every((p) => /(^|\/)(tests?|__tests__|spec)\/|[._-](test|spec)\./i.test(p)) ? 'test' : tipo;
+    return `${de}: ${verbo} ${lista}`;
+  }
+
+  /** The message somebody wrote still says what these changes are: the files it was
+   *  about (`de`) are all pending. Others may have joined; saved ones take it with them. */
+  function sigueElMensaje(de, grupos) {
+    const hay = new Set((grupos || []).flatMap((g) => g.archivos.map((f) => f.path)));
+    return de?.length ? de.every((p) => hay.has(p)) : !hay.size;
   }
 
   /** The files that start ticked: everything still to publish, except what looks
    *  like a password file and what tools generate. */
   function seleccionInicial(grupos) {
-    const s = new Set();
-    for (const g of grupos || []) {
-      if (g.id === 'gen' || String(g.id).startsWith('pr:')) continue;
-      for (const f of g.archivos) if (!f.secreto && f.estado !== 'U') s.add(f.path);
-    }
-    return s;
+    return new Set((grupos || []).filter((g) => g.id !== 'gen' && !String(g.id).startsWith('pr:')).flatMap(deUnClic));
   }
+  /** What ticking a whole group ticks. */
+  const deUnClic = (g) => g.archivos.filter((f) => !f.secreto && f.estado !== 'U').map((f) => f.path);
 
   /** Agents whose group is entirely unticked: in a file they share with someone
    *  who does go in, their lines stay out. */
@@ -75,12 +93,15 @@
     return p ? p.rama : '';
   }
 
+  /** The branch, for the title bar: '' on the main one of a project that isn't on GitHub. */
+  const ramaQueDice = (e) => (e && (e.remoto || !e.en_base) && e.rama) || '';
+
   /** Which destinations can be chosen: {commit, subir, pr} → '' or why not. */
   function destinos(c) {
     const e = c.estado, nada = !c.elegidos;
     const libre = { commit: '', subir: '', pr: '' };
     if (nada) libre.commit = 'Elegí al menos un archivo.';
-    if (e.suelta) { libre.commit = libre.commit || 'Esta copia no está en ninguna rama: pedí una revisión.'; libre.subir = 'Esta copia no está en ninguna rama: pedí una revisión.'; }
+    if (e.suelta) { libre.commit = libre.commit || 'Esta copia no está en ninguna rama: elegí «Pull request».'; libre.subir = 'Esta copia no está en ninguna rama: elegí «Pull request».'; }
     if (!e.remoto) libre.pr = 'Primero subilo a GitHub.';
     else if (nada && !e.subir) {
       libre.subir = 'Elegí al menos un archivo.';
@@ -108,7 +129,9 @@
     const n = c.elegidos, s = e.subir || 0;
     const di = (t, v) => out.push({ t, v: v || {} });
     if (c.destino === 'commit') {
-      di(_n(n, '1 archivo queda guardado en {rama}, en esta computadora. No se publica nada.',
+      // Without GitHub there is nowhere else it could go, and a branch means nothing.
+      if (!e.remoto) di(_n(n, '1 archivo queda guardado en esta computadora.', '{n} archivos quedan guardados en esta computadora.'), { n });
+      else di(_n(n, '1 archivo queda guardado en {rama}, en esta computadora. No se publica nada.',
         '{n} archivos quedan guardados en {rama}, en esta computadora. No se publica nada.'), { n, rama });
       return out;
     }
@@ -142,9 +165,9 @@
   /** The label of the button that starts it. */
   function verbo(c) {
     if (c.destino === 'commit') return { t: 'Guardar' };
-    if (c.destino === 'subir') return { t: c.estado.remoto ? 'Subir a GitHub' : 'Crear y subir' };
+    if (c.destino === 'subir') return { t: !c.estado.remoto ? 'Crear y subir' : c.elegidos ? 'Guardar y subir' : 'Subir' };
     const n = c.sumar ? c.sumar.numero : ((c.estado.prs || []).find((p) => !c.estado.en_base && p.rama === c.estado.rama) || {}).numero;
-    return n ? { t: 'Actualizar el PR {n}', v: { n } } : { t: 'Pedir revisión' };
+    return n ? { t: 'Actualizar el PR {n}', v: { n } } : { t: 'Abrir pull request' };
   }
 
   /** 65 → «1 min 5 s». */
@@ -164,7 +187,7 @@
     return pendiente ? 20000 : 0;
   }
 
-  const pure = { slugRama, ramaLibre, barra, seleccionInicial, excluidos, prQueCorresponde, destinos, destinoInicial,
+  const pure = { ramaQueDice, slugRama, ramaLibre, barra, mensajeDeArchivos, sigueElMensaje, seleccionInicial, deUnClic, excluidos, prQueCorresponde, destinos, destinoInicial,
     frases, verbo, duracion, esperaChecks };
   global.JarvisPublicarPure = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;

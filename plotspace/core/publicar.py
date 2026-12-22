@@ -10,6 +10,10 @@ switches branches, stashes or resets:
   · bringing changes in (`traer`) first proves that no uncommitted work would be
     overwritten, and only then fast-forwards.
 
+Paths come and go relative to the project, also when it is a folder of a bigger
+repository: each function converts them at its door (`G.lugar`) and works from the
+repository's root.
+
 Synchronous: the callers (core/publicar_flujo.py, routers/publicar.py) run it in
 a thread. Failures a person can act on are `Traba` (code, sentence, what to do).
 """
@@ -20,7 +24,7 @@ import sys
 import time
 from typing import Dict, List, Optional, Tuple
 
-from plotspace.core import git_estado
+from plotspace.core import escritura, git_estado
 from plotspace.core import git_repo as G
 from plotspace.core.idioma_ui import L
 
@@ -38,6 +42,11 @@ class Traba(Exception):
         super().__init__(texto)
         self.codigo, self.texto, self.hacer, self.accion = codigo, texto, hacer, accion
         self.archivos, self.salida = archivos or [], G.limpio(salida)[-4000:]
+
+    def desde(self, pre: str) -> 'Traba':
+        """Its files as the project (a folder `pre` of the repository) sees them."""
+        self.archivos = [G.de_proyecto(pre, a) for a in self.archivos]
+        return self
 
     def dict(self) -> dict:
         return {'codigo': self.codigo, 'texto': self.texto, 'hacer': self.hacer, 'accion': self.accion,
@@ -100,8 +109,8 @@ def explicar(salida: str, rama: str = '', gh_instalado: bool = True) -> Traba:
                      L('Esperá unos segundos y reintentá.', 'Wait a few seconds and try again.'), salida=s)
     if hay('hook declined', 'pre-push', 'pre-commit', 'failed to push some refs'):
         return Traba('hook', L('Un control del proyecto rechazó los cambios.', "One of the project's own checks rejected the changes."),
-                     L('Abajo está lo que dijo. Se lo podés pasar al agente que lo escribió.',
-                       'What it said is below. You can pass it to the agent that wrote it.'), salida=s)
+                     L('Abajo está lo que dijo. Se lo podés pasar a la IA que lo escribió.',
+                       'What it said is below. You can pass it to the AI that wrote it.'), salida=s)
     return Traba('otro', L('No se pudo completar este paso.', "This step couldn't be completed."),
                  L('Abajo está lo que respondió git.', "What git answered is below."), salida=s)
 
@@ -200,8 +209,8 @@ def _stage_hunks(cwd: str, archivo: str, mios: list, ajenos: list, env: Optional
         return False, L('sin cambios', 'no changes')
     parche = hp.filtrar_parche(diff, mios, ajenos)
     if not parche:
-        return False, L('no hay cambios atribuibles a este agente (o están pegados a los de otro)',
-                        "none of these changes are this agent's (or they touch another agent's lines)")
+        return False, L('no hay cambios que sean solo de esta terminal (o están pegados a los de otra)',
+                        "none of these changes are only this terminal's (or they touch another one's lines)")
     rc, out, err = G.git(cwd, 'apply', '--cached', '--unidiff-zero', '-', env=env, entrada=parche)
     return (True, '') if rc == 0 else (False, G.error_git(out, err, 'git apply'))
 
@@ -220,8 +229,8 @@ class Candado:
             cp._tomar_lock(self.f)
         except RuntimeError as e:
             self.f.close()
-            raise Traba('ocupado', L('Un agente está guardando sus cambios ahora mismo.',
-                                     'An agent is saving its changes right now.'),
+            raise Traba('ocupado', L('Una terminal está guardando sus cambios ahora mismo.',
+                                     'A terminal is saving its changes right now.'),
                         L('Esperá unos segundos y reintentá.', 'Wait a few seconds and try again.'), salida=str(e))
         return self
 
@@ -229,20 +238,9 @@ class Candado:
         self.f.close()                  # closing releases the lock
 
 
-def con_trailers(mensaje: str, autores: List[Tuple[int, str]]) -> str:
-    """The message + one `Jarvis-Agent:` line per agent whose work goes in: the
-    git author is the same person for all of them. PURE."""
-    if not autores:
-        return mensaje.strip()
-    cp, _ = _scripts()
-    lineas = [cp.trailer_atribucion(nombre, tid) for tid, nombre in autores[:6]]
-    return mensaje.strip() + '\n\n' + '\n'.join(lineas)
-
-
 # ─── Commit on the current branch ────────────────────────────────────────────
 
-def commitear(cwd: str, pid, rels: List[str], mensaje: str, excluir: Optional[List[int]] = None,
-              autores: Optional[List[Tuple[int, str]]] = None) -> dict:
+def commitear(cwd: str, pid, rels: List[str], mensaje: str, excluir: Optional[List[int]] = None) -> dict:
     """A normal commit of ONLY those files (the project's hooks run; never
     `add -A`). Files an excluded agent also touched go in by hunk. A refused
     commit leaves the index as it was. → {commit, por_hunk, omitidos}."""
@@ -251,9 +249,11 @@ def commitear(cwd: str, pid, rels: List[str], mensaje: str, excluir: Optional[Li
     rels = expandir(cwd, rels)
     if not rels:
         raise Traba('nada', L('No hay archivos elegidos.', 'No files selected.'))
-    mensaje = con_trailers(mensaje, autores or [])
-    por_hunk = {} if not excluir else {p: v for p, v in compartidos(pid, rels, excluir).items()
-                                       if G.git(cwd, 'cat-file', '-e', f'HEAD:{p}')[0] == 0}
+    mensaje = mensaje.strip()
+    ajenos_en = compartidos(pid, rels, excluir or [])
+    cwd, pre = G.lugar(cwd)
+    rels = [pre + r for r in rels]
+    por_hunk = {pre + p: v for p, v in ajenos_en.items() if G.git(cwd, 'cat-file', '-e', f'HEAD:{pre}{p}')[0] == 0}
     enteros = [r for r in rels if norm(r) not in por_hunk]
     en_disco = [r for r in enteros if os.path.lexists(os.path.join(cwd, r))]
     borrados = [r for r in enteros if r not in en_disco]
@@ -294,15 +294,16 @@ def commitear(cwd: str, pid, rels: List[str], mensaje: str, excluir: Optional[Li
                 staged.append(p)
                 con_hunks.append(p)
             else:
-                omitidos.append({'path': p, 'motivo': motivo})
+                omitidos.append({'path': G.de_proyecto(pre, p), 'motivo': motivo})
         if not staged:
-            raise Traba('nada', L('No hay nada de esos agentes para guardar.', "There is nothing of those agents' to save."),
+            raise Traba('nada', L('Esas terminales no tienen nada para guardar.', 'Those terminals have nothing to save.'),
                         salida='; '.join(f"{o['path']}: {o['motivo']}" for o in omitidos))
         rc, out, err = G.git(cwd, 'commit', '-F', '-', entrada=mensaje, timeout=G.TIMEOUT_COMMIT)
         if rc != 0:
             G.git(cwd, 'reset', '-q', '--', *staged)
             raise _traba_commit(out, err)
-        return {'commit': G.salida(cwd, 'rev-parse', '--short', 'HEAD'), 'por_hunk': con_hunks, 'omitidos': omitidos}
+        return {'commit': G.salida(cwd, 'rev-parse', '--short', 'HEAD'),
+                'por_hunk': [G.de_proyecto(pre, p) for p in con_hunks], 'omitidos': omitidos}
 
 
 def _traba_commit(out: str, err: str) -> Traba:
@@ -315,23 +316,23 @@ def _traba_commit(out: str, err: str) -> Traba:
     # Anything else a commit says comes from the project's own hooks.
     return Traba('hook', L('Un control del proyecto no dejó guardar estos cambios.',
                            "One of the project's own checks did not let these changes be saved."),
-                 L('Abajo está lo que dijo. Se lo podés pasar al agente que lo escribió.',
-                   'What it said is below. You can pass it to the agent that wrote it.'), salida=s)
+                 L('Abajo está lo que dijo. Se lo podés pasar a la IA que lo escribió.',
+                   'What it said is below. You can pass it to the AI that wrote it.'), salida=s)
 
 
 def traba_en_curso(cwd: str) -> Traba:
     op = G.operacion_en_curso(cwd)
     return Traba('en_curso', L(f'Hay un {op} a medio hacer en este proyecto.', f'There is a half-done {op} in this project.'),
-                 L('Que lo termine quien lo empezó (un agente o vos en una terminal) y volvé a intentar.',
-                   'Whoever started it (an agent, or you in a terminal) has to finish it; then try again.'))
+                 L('Que lo termine quien lo empezó (una IA o vos en una terminal) y volvé a intentar.',
+                   'Whoever started it (an AI, or you in a terminal) has to finish it; then try again.'))
 
 
 # ─── A side branch without touching the working tree ─────────────────────────
 
-def _llenar(ix: G.Indice, pid, rels: List[str], excluir: Optional[List[int]]) -> list:
+def _llenar(ix: G.Indice, pid, rels: List[str], excluir: Optional[List[int]], pre: str) -> list:
     """The chosen files, as they are on disk, into `ix`. → left out."""
     cwd = ix.cwd
-    por_hunk = compartidos(pid, rels, excluir or [])
+    por_hunk = {pre + p: v for p, v in compartidos(pid, [r[len(pre):] for r in rels], excluir or []).items()}
     hay = set(ix._ok('ls-files', '-z', '--', *rels).split('\0')) if rels else set()
     por_hunk = {p: v for p, v in por_hunk.items() if p in hay}       # a new file has no hunks
     ix.poner_del_disco([r for r in rels if norm(r) not in por_hunk])
@@ -339,11 +340,11 @@ def _llenar(ix: G.Indice, pid, rels: List[str], excluir: Optional[List[int]]) ->
     for p, (mios, ajenos) in por_hunk.items():
         ok, motivo = _stage_hunks(cwd, p, mios, ajenos, env=ix.env)
         if not ok:
-            omitidos.append({'path': p, 'motivo': motivo})
+            omitidos.append({'path': G.de_proyecto(pre, p), 'motivo': motivo})
     return omitidos
 
 
-def crear_rama(cwd: str, pid, rama: str, rels: List[str], mensaje: str, excluir=None, autores=None) -> dict:
+def crear_rama(cwd: str, pid, rama: str, rels: List[str], mensaje: str, excluir=None) -> dict:
     """A NEW branch = HEAD + the chosen files. HEAD, the shared index and every
     file on disk stay as they are. With no files it carries only the local
     commits (the branch is HEAD). → {commit, omitidos}."""
@@ -351,18 +352,20 @@ def crear_rama(cwd: str, pid, rama: str, rels: List[str], mensaje: str, excluir=
         raise Traba('rama', L('Ese nombre de rama no es válido.', 'That branch name is not valid.'))
     if G.sha(cwd, f'refs/heads/{rama}'):
         raise Traba('rama', L(f'Ya existe una rama «{rama}».', f'A branch called «{rama}» already exists.'))
-    head = G.sha(cwd, 'HEAD')
     rels = expandir(cwd, rels)
+    cwd, pre = G.lugar(cwd)
+    rels = [pre + r for r in rels]
+    head = G.sha(cwd, 'HEAD')
     omitidos: list = []
     commit = head
     if rels:
         with G.Indice(cwd, head) as ix:
-            omitidos = _llenar(ix, pid, rels, excluir)
+            omitidos = _llenar(ix, pid, rels, excluir, pre)
             arbol = ix.arbol()
         if arbol == G.arbol_de(cwd, head):
             raise Traba('nada', L('Esos archivos ya no tienen cambios.', 'Those files have no changes any more.'))
         try:
-            commit = G.crear_commit(cwd, arbol, [head], con_trailers(mensaje, autores or []))
+            commit = G.crear_commit(cwd, arbol, [head], mensaje)
         except RuntimeError as e:
             raise explicar(str(e))
     _mover_rama(cwd, rama, commit, '0' * 40)
@@ -375,7 +378,7 @@ def _mover_rama(cwd: str, rama: str, commit: str, antes: str) -> None:
         raise explicar(G.error_git(out, err, 'git update-ref'))
 
 
-def sumar_a_rama(cwd: str, pid, rama: str, rem: str, rels: List[str], mensaje: str, excluir=None, autores=None) -> dict:
+def sumar_a_rama(cwd: str, pid, rama: str, rem: str, rels: List[str], mensaje: str, excluir=None) -> dict:
     """One more commit on an existing side branch (an open PR): what it had +
     the local commits + the chosen files. If someone pushed to that branch from
     elsewhere, their work is merged in, never overwritten."""
@@ -385,8 +388,10 @@ def sumar_a_rama(cwd: str, pid, rama: str, rem: str, rels: List[str], mensaje: s
     punta = local or remota
     if not punta:
         raise Traba('rama', L(f'La rama «{rama}» ya no existe.', f'The branch «{rama}» no longer exists.'))
-    head = G.sha(cwd, 'HEAD')
     rels = expandir(cwd, rels)
+    cwd, pre = G.lugar(cwd)
+    rels = [pre + r for r in rels]
+    head = G.sha(cwd, 'HEAD')
     padres = [punta]
     with G.Indice(cwd, punta) as ix:
         if not G.es_ancestro(cwd, head, punta):
@@ -399,15 +404,15 @@ def sumar_a_rama(cwd: str, pid, rama: str, rem: str, rels: List[str], mensaje: s
             if dudosos:
                 raise Traba('conflicto', L('Estos archivos cambiaron en el pull request y también acá, y no están elegidos.',
                                            'These files changed in the pull request and here too, and they are not selected.'),
-                            L('Tildalos para que vaya tu versión.', 'Tick them so your version goes in.'), archivos=dudosos)
+                            L('Tildalos para que vaya tu versión.', 'Tick them so your version goes in.'), archivos=dudosos).desde(pre)
             ix.poner_del_disco([p for p in conflictos if p not in rels])
             padres.append(head)
-        omitidos = _llenar(ix, pid, rels, excluir)
+        omitidos = _llenar(ix, pid, rels, excluir, pre)
         arbol = ix.arbol()
     commit = punta
     if arbol != G.arbol_de(cwd, punta) or len(padres) > 1:
         try:
-            commit = G.crear_commit(cwd, arbol, padres, con_trailers(mensaje, autores or []))
+            commit = G.crear_commit(cwd, arbol, padres, mensaje)
         except RuntimeError as e:
             raise explicar(str(e))
     if remota and not G.es_ancestro(cwd, remota, commit):
@@ -418,7 +423,7 @@ def sumar_a_rama(cwd: str, pid, rama: str, rem: str, rels: List[str], mensaje: s
                                            'Someone changed these files in the pull request from GitHub.'),
                             L('Mirá esos cambios en GitHub y pasalos a tus archivos antes de sumar.',
                               'Look at those changes on GitHub and bring them into your files before adding yours.'),
-                            archivos=conflictos)
+                            archivos=conflictos).desde(pre)
             arbol = ix.arbol()
         try:
             commit = G.crear_commit(cwd, arbol, [commit, remota], f"Merge remote-tracking branch '{rem}/{rama}'")
@@ -482,7 +487,9 @@ def traer(cwd: str, objetivo: str, salvadas: Optional[List[str]] = None, cambiar
     that already are inside a merged PR (squash merges rewrite them) are not
     merged again: the branch simply moves to what arrived.
     `cambiar_a`: after a branch's PR was merged, leave the tree on that (base)
-    branch. → {traidos: n files, commit}."""
+    branch. It is about the whole repository, also when the project is one of its
+    folders. → {traidos: n files, commit}."""
+    cwd, pre = G.lugar(cwd)
     if G.operacion_en_curso(cwd):
         raise traba_en_curso(cwd)
     salvadas = [s for s in salvadas or [] if s and G.sha(cwd, s)]
@@ -502,8 +509,8 @@ def traer(cwd: str, objetivo: str, salvadas: Optional[List[str]] = None, cambiar
         if choques:
             raise Traba('conflicto', L('Lo que llega choca con versiones que ya guardaste acá.',
                                        'What arrives clashes with versions you already saved here.'),
-                        L('Un agente puede juntar las dos partes por vos.', 'An agent can put both parts together for you.'),
-                        'agente', archivos=choques)
+                        L('Una IA puede juntar las dos partes por vos.', 'An AI can put both parts together for you.'),
+                        'agente', archivos=choques).desde(pre)
         try:
             nuevo = G.crear_commit(cwd, arbol, [head, hasta], f"Merge remote-tracking branch '{objetivo}'"
                                    if '/' in objetivo else f'Merge {hasta[:9]}')
@@ -534,8 +541,7 @@ def traer(cwd: str, objetivo: str, salvadas: Optional[List[str]] = None, cambiar
         if pisaria:
             raise Traba('pisaria', L('Estos archivos tienen cambios sin guardar que se perderían. No toqué nada.',
                                      'These files have unsaved changes that would be lost. Nothing was touched.'),
-                        L('Guardá esos cambios primero (Publicar → Solo guardar acá) y volvé a traer.',
-                          'Save those changes first (Publish → Just save here) and try again.'), archivos=pisaria)
+                        L('Guardalos primero y volvé a traer.', 'Save them first and get the updates again.'), archivos=pisaria).desde(pre)
         _avanzar(cwd, head, nuevo, llegan, iguales + reemplazar, cambiar_a)
         quedan = [p for p in reemplazar if llegan[p][0] != 'D']
         if quedan:
@@ -558,7 +564,7 @@ def _avanzar(cwd: str, head: str, nuevo: str, llegan: dict, aceptar: List[str], 
     if local and not G.es_ancestro(cwd, local, nuevo):
         raise Traba('base_propia', L(f'Tu {cambiar_a} tiene versiones que no están en GitHub.',
                                      f'Your {cambiar_a} has versions that are not on GitHub.'),
-                    L('Pedile a un agente que las junte con lo nuevo.', 'Ask an agent to merge them with the latest.'))
+                    L('Pedile a una IA que las junte con lo nuevo.', 'Ask an AI to merge them with the latest.'))
     antes = {}
     if aceptar:
         for reg in G.git(cwd, 'ls-files', '-s', '-z', '--', *aceptar)[1].split('\0'):
@@ -599,6 +605,35 @@ def _avanzar(cwd: str, head: str, nuevo: str, llegan: dict, aceptar: List[str], 
         raise t
 
 
+# ─── What changed ────────────────────────────────────────────────────────────
+
+_de_jarvis: dict = {}          # (folder, file, mtime, HEAD) → bool
+
+
+def solo_de_jarvis(cwd: str, rel: str) -> bool:
+    """The only change in `rel` is the block Jarvis writes there: nothing the person did
+    or has to save."""
+    from plotspace.core import protocolo_proyecto as pp
+    if rel not in pp.ARCHIVOS:
+        return False
+    try:
+        mtime = os.stat(os.path.join(cwd, rel)).st_mtime_ns
+    except OSError:
+        mtime = 0
+    clave = (cwd, rel, mtime, G.sha(cwd, 'HEAD'))
+    if clave not in _de_jarvis:
+        if len(_de_jarvis) > 200:
+            _de_jarvis.clear()
+        _de_jarvis[clave] = pp.es_de_jarvis(cwd, rel)
+    return _de_jarvis[clave]
+
+
+def cambios(cwd: str) -> Tuple[int, List[dict]]:
+    """git_estado.cambios without the files that only Jarvis touched."""
+    rc, filas = git_estado.cambios(cwd)
+    return rc, [f for f in filas if not solo_de_jarvis(cwd, f['path'])]
+
+
 # ─── Keys and passwords that must not leave ──────────────────────────────────
 
 _NOMBRE_SECRETO = re.compile(r'(^|/)(\.env(\..+)?|.*\.(pem|key|p12|pfx)|id_(rsa|ed25519|dsa|ecdsa)|'
@@ -620,12 +655,14 @@ def buscar_claves(cwd: str, rels: List[str], rem: str = '') -> List[dict]:
         sys.path.insert(0, ruta)
     import scan_secretos as S
     valores = S.valores_locales(_RAIZ)
+    cwd, pre = G.lugar(cwd)
+    rels = [pre + r for r in rels]
     out, vistos = [], set()
 
     def sumar(path, linea, tipo):
         if (path, linea) not in vistos and len(out) < 20:
             vistos.add((path, linea))
-            out.append({'path': path, 'linea': linea, 'tipo': tipo})
+            out.append({'path': G.de_proyecto(pre, path), 'linea': linea, 'tipo': tipo})
 
     en_head = G.entradas_arbol(cwd, 'HEAD', rels) if rels and G.sha(cwd, 'HEAD') else {}
     for r in rels:
@@ -703,11 +740,23 @@ Thumbs.db
 
 
 def sin_versiones(cwd: str) -> bool:
-    """No repo, no commit, or only the empty one Jarvis makes when it opens the
-    first terminal: nothing of the project was ever saved."""
+    """No repo, no commit, or only empty ones (older versions of Jarvis made one):
+    nothing of the project was ever saved."""
     if not G.sha(cwd, 'HEAD'):
         return True
     return G.arbol_de(cwd, 'HEAD') == G._VACIO
+
+
+def solo_raiz(cwd: str, porque: str) -> None:
+    """Some steps are about the whole repository (creating it on GitHub, a version
+    number): from a project that is one of its folders they stop with a reason."""
+    raiz, pre = G.lugar(cwd)
+    if pre:
+        nombre = os.path.basename(raiz.rstrip('/'))
+        raise Traba('anidado', L(f'Este proyecto es una carpeta del repositorio «{nombre}». {porque}',
+                                 f'This project is a folder of the «{nombre}» repository. {porque}'),
+                    L(f'Abrí en Jarvis la carpeta principal, {raiz}, y hacelo desde ahí.',
+                      f'Open its main folder, {raiz}, in Jarvis and do it from there.'))
 
 
 def empezar(cwd: str) -> dict:
@@ -715,21 +764,14 @@ def empezar(cwd: str) -> dict:
     commit with everything that isn't ignored nor looks like a secret."""
     if not os.path.isdir(cwd):
         raise Traba('ruta', L('La carpeta del proyecto no existe.', "The project's folder does not exist."))
-    if G.es_repo(cwd) and not os.path.exists(os.path.join(cwd, '.git')):
-        raise Traba('anidado', L('Esta carpeta es parte de otro proyecto que ya guarda versiones.',
-                                 'This folder is part of another project that already saves versions.'),
-                    L('Abrí en Jarvis la carpeta principal de ese proyecto.', "Open that project's main folder in Jarvis."))
+    solo_raiz(cwd, L('Las versiones de ese repositorio todavía no empezaron.', 'That repository has no versions yet.'))
     if not G.es_repo(cwd):
-        rc, out, err = G.git(cwd, 'init', '-q', '-b', 'main')
-        if rc != 0:                                   # git < 2.28 has no -b
-            rc, out, err = G.git(cwd, 'init', '-q')
-            G.git(cwd, 'symbolic-ref', 'HEAD', 'refs/heads/main')
+        rc, out, err = G.iniciar(cwd)
         if rc != 0:
             raise explicar(G.error_git(out, err, 'git init'))
     ign = os.path.join(cwd, '.gitignore')
     if not os.path.exists(ign):
-        with open(ign, 'w', encoding='utf-8') as f:
-            f.write(GITIGNORE)
+        escritura.escribir_atomico(ign, GITIGNORE.encode())
     git_estado.invalidar(cwd)
     rels = [p for p in G.git(cwd, 'ls-files', '--others', '--exclude-standard', '-z', timeout=60)[1].split('\0')
             if p and not p.endswith('/') and not nombre_secreto(p)]
@@ -739,7 +781,7 @@ def empezar(cwd: str) -> dict:
             if rc != 0:
                 raise explicar(G.error_git(out, err, 'git add'))
         rc, out, err = G.git(cwd, 'commit', '-q', '--allow-empty', '-F', '-', timeout=G.TIMEOUT_COMMIT,
-                             entrada=L('chore: primera versión', 'chore: first version'))
+                             entrada=L('Primera versión', 'First version'))
         if rc != 0:
             G.git(cwd, 'rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.')
             raise _traba_commit(out, err)
@@ -935,15 +977,13 @@ def subir_version(cwd: str, vieja_tag: str, nueva_tag: str) -> Optional[str]:
         full = os.path.join(cwd, nombre)
         with open(full, encoding='utf-8', newline='') as f:
             originales[nombre] = f.read()
-        with open(full, 'w', encoding='utf-8', newline='') as f:
-            f.write(texto)
+        escritura.escribir_atomico(full, texto.encode())
     git_estado.invalidar(cwd)
     try:
         return commitear(cwd, None, list(cambia), f'chore(release): {nueva_tag}')['commit']
     except Traba:
         for nombre, texto in originales.items():
-            with open(os.path.join(cwd, nombre), 'w', encoding='utf-8', newline='') as f:
-                f.write(texto)
+            escritura.escribir_atomico(os.path.join(cwd, nombre), texto.encode())
         git_estado.invalidar(cwd)
         raise
 
@@ -962,25 +1002,10 @@ def en_espanol(asuntos: List[str], defecto: bool) -> bool:
     return sum(1 for c in cuerpos if _ES.search(c)) * 2 >= len(cuerpos)
 
 
-def mensaje_de_archivos(filas: List[dict], es: bool) -> str:
-    """The message without an AI: what kind of files and which ones. PURE."""
-    if not filas:
-        return ''
-    paths = [f['path'] for f in filas]
-    nombres = [p.rstrip('/').split('/')[-1] for p in paths]
-    nuevos = all(f.get('estado') == 'A' for f in filas)
-    borrados = all(f.get('estado') == 'D' for f in filas)
-    docs = all(re.search(r'\.(md|mdx|rst|txt|adoc)$', p, re.I) for p in paths)
-    tests = all(re.search(r'(^|/)(tests?|__tests__|spec)/|[._-](test|spec)\.', p, re.I) for p in paths)
-    tipo = 'docs' if docs else 'test' if tests else 'feat' if nuevos else 'chore'
-    verbo = (('agrega' if es else 'add') if nuevos else ('borra' if es else 'remove') if borrados
-             else ('actualiza' if es else 'update'))
-    y = ' y ' if es else ' and '
-    if len(nombres) <= 3:
-        lista = nombres[0] if len(nombres) == 1 else ', '.join(nombres[:-1]) + y + nombres[-1]
-    else:
-        lista = ', '.join(nombres[:2]) + y + (f'{len(nombres) - 2} archivos más' if es else f'{len(nombres) - 2} more files')
-    return f'{tipo}: {verbo} {lista}'
+def con_tipos(asuntos: List[str]) -> bool:
+    """Does this project write «feat: …», «fix(x): …»? PURE."""
+    propios = [a for a in asuntos if a and not a.startswith(('Merge ', 'init:'))]
+    return sum(1 for a in propios if _CONV.match(a)) * 2 > len(propios)
 
 
 SISTEMA_MENSAJE = (

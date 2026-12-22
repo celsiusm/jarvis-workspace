@@ -17,7 +17,7 @@ There is no DMG / notarized app yet. Terminals are **tmux** sessions.
 xcode-select --install
 
 brew install python@3.12 tmux git ffmpeg
-# "New project" uses the native Finder folder dialog (osascript, already on macOS).
+# "Open project" uses the native Finder folder dialog (osascript, already on macOS).
 
 git clone https://github.com/celsiusm/jarvis-workspace
 cd jarvis-workspace
@@ -45,12 +45,12 @@ Open `http://127.0.0.1:3000`.
 ## What you need besides the app
 
 **Your own agent CLIs** (Claude Code, Codex, opencode, …), installed and logged in.
-Jarvis detects the logins; Settings → **Accounts & usage** adds more accounts per CLI.
+Jarvis detects the logins; Settings → **Accounts and models** adds more accounts per CLI.
 Jarvis does not redistribute those products.
 
 **tmux** and **git** are required.
 
-Voice dictation runs locally by default. Optional: a free Groq key (Settings → Voice, or
+Voice dictation runs locally by default. Optional: a free Groq key (Settings → Alerts and voice, or
 `GROQ_API_KEY` in `plotspace/.env`) sends it to Groq instead.
 
 ## Where data lives

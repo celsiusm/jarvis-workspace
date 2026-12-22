@@ -2,11 +2,10 @@
 """B1: el orquestador NO le pega texto a un CLI que no está en su prompt.
 
 Repro original: HOME nuevo → Claude Code en su selector de tema → «agregá un
-/health» en el chat → Jarvis: «On it, sir. Se lo mando a Claude Code #2». El
+/health» en el chat → Jarvis: «On it. Se lo mando a Claude Code #2». El
 Enter del pegado eligió un tema, el trust quedó en «❯ No, exit» y la tarea se
 perdió. Acá se fija, con panes REALES de Claude Code 2.1.346:
   · es_libre / el rechazo de enviar_prompt (también es_respuesta);
-  · send_to_agent no pega nada y deja el porqué;
   · la entrega de una tarea lanzada avisa en el chat en vez de mentir;
   · el trust se acepta eligiendo «Yes, I trust» (el Enter a ciegas era «No, exit»);
   · agent_watch mantiene st['pantalla'] y la Bandeja ve la pregunta."""
@@ -20,6 +19,7 @@ import pytest
 
 import plotspace.routers.orchestrator as orch
 from plotspace.core import agent_watch, bandeja, idioma_ui, orq_contexto
+from plotspace.core.conversacion import envio
 
 _FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'panes')
 
@@ -96,66 +96,15 @@ def test_el_bloque_de_estado_lo_marca_para_el_orquestador():
     assert 'libres: ninguna' in txt
 
 
-# ─── send_to_agent: nada se pega en un menú ──────────────────────────────────
-
-def test_send_to_agent_no_pega_en_el_selector_de_tema(monkeypatch):
-    motor = _Motor({5: THEME})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
-    monkeypatch.setattr(orch, '_nombre_terminal', lambda tid: 'Claude Code #2')
-    pegados = []
-    monkeypatch.setattr(orch.subprocess, 'run', lambda *a, **k: pegados.append(a))
-    ok = asyncio.run(orch.send_to_agent(5, 'Add a /health endpoint'))
-    assert ok is False
-    assert pegados == [] and motor.teclas == []
-    assert orch._motivos_no_entrega.pop(5).startswith('Claude Code #2 is on its setup screen')
-
-
-def test_send_to_agent_sin_prefijo_y_registra_la_tarea(monkeypatch):
-    motor = _Motor({6: READY})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
-
-    class _R:
-        returncode = 0
-        stderr = b''
-    pegados = []
-    monkeypatch.setattr(orch.subprocess, 'run', lambda argv, **k: pegados.append(argv) or _R())
-    monkeypatch.setattr(orch.asyncio, 'sleep', _no_dormir)
-    monkeypatch.setattr(orch, 'get_db', _db_rota)
-    orq_contexto._envios.pop(6, None)
-    assert asyncio.run(orch.send_to_agent(6, 'Add a /health endpoint')) is True
-    texto = pegados[0][pegados[0].index('--') + 1]
-    assert texto == 'Add a /health endpoint', 'sin «Lee tu CLAUDE.md primero»'
-    assert orq_contexto.ultimo_envio(6)[1] == 'Add a /health endpoint'
-
-
-def test_send_to_agent_registrar_false_no_pisa_la_tarea(monkeypatch):
-    motor = _Motor({7: READY})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
-
-    class _R:
-        returncode = 0
-        stderr = b''
-    monkeypatch.setattr(orch.subprocess, 'run', lambda argv, **k: _R())
-    monkeypatch.setattr(orch.asyncio, 'sleep', _no_dormir)
-    monkeypatch.setattr(orch, 'get_db', _db_rota)
-    orq_contexto.registrar_envio(7, 'la tarea de verdad')
-    assert asyncio.run(orch.send_to_agent(7, '📬 Mailbox — 1 message', registrar=False))
-    assert orq_contexto.ultimo_envio(7)[1] == 'la tarea de verdad'
-
-
 async def _no_dormir(*a, **k):
     return None
-
-
-def _db_rota():
-    raise RuntimeError('sin DB en este test')
 
 
 # ─── La entrega de una tarea lanzada: el chat se entera ──────────────────────
 
 def test_tarea_lanzada_a_un_cli_en_su_setup_avisa_y_no_miente(monkeypatch):
     motor = _Motor({9: THEME})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
+    monkeypatch.setattr(envio, 'backend', lambda: motor)
     monkeypatch.setattr(orch, '_nombre_terminal', lambda tid: 'Claude Code #2')
     monkeypatch.setattr(orch, 'ESPERA_PANTALLA_S', 0.01)
     esperas = []
@@ -180,14 +129,14 @@ def test_tarea_lanzada_a_un_cli_en_su_setup_avisa_y_no_miente(monkeypatch):
     ok = asyncio.run(orch._entregar_tarea_cuando_listo(1, 9, 'Claude Code #2', 'tarea'))
     assert ok is False and enviados == []
     assert esperas == [30.0, 0.01], 'espera a la persona antes de rendirse'
-    assert chat[0].startswith('⚠️ Claude Code #2 is on its setup screen')
+    assert chat[0].startswith('Claude Code #2 is on its setup screen')
     assert 'finish it there first' in chat[0]
-    assert "didn't deliver the task to Claude Code #2" in chat[1]
+    assert "didn't hand the task to Claude Code #2" in chat[1]
 
 
 def test_tarea_que_llega_cuando_la_persona_termina_el_setup(monkeypatch):
     motor = _Motor({9: THEME})
-    monkeypatch.setattr(orch, 'backend', lambda: motor)
+    monkeypatch.setattr(envio, 'backend', lambda: motor)
     monkeypatch.setattr(orch, '_nombre_terminal', lambda tid: 'Claude Code #2')
     llamadas = []
 
@@ -209,7 +158,7 @@ def test_tarea_que_llega_cuando_la_persona_termina_el_setup(monkeypatch):
     monkeypatch.setattr(orch, 'send_to_agent', send)
     assert asyncio.run(orch._entregar_tarea_cuando_listo(1, 9, 'Claude Code #2', 'tarea')) is True
     assert enviados == [(9, 'tarea')]
-    assert len(chat) == 1 and 'as soon as it reaches its prompt' in chat[0]
+    assert len(chat) == 1 and "as soon as it's ready" in chat[0]
 
 
 # ─── El trust: elegir «Yes, I trust», nunca un Enter a ciegas ────────────────
@@ -244,22 +193,7 @@ def test_esperar_listo_acepta_el_trust_y_espera_el_prompt(monkeypatch):
     assert motor.teclas == [(4, 'tecla', 'Down'), (4, 'tecla', 'Enter')]
 
 
-# ─── agent_watch: st['pantalla'] ─────────────────────────────────────────────
-
-def test_con_pantalla_se_recalcula_solo_si_el_pane_cambio(monkeypatch):
-    st = agent_watch.con_pantalla({'fase': 'idle', 'hash': 1}, {}, THEME)
-    assert st['pantalla']['tipo'] == 'setup'
-    llamadas = []
-    monkeypatch.setattr(bandeja, 'pantalla_bloqueante', lambda t: llamadas.append(t))
-    igual = agent_watch.con_pantalla({'fase': 'idle', 'hash': 1}, st, THEME)
-    assert igual['pantalla'] == st['pantalla'] and llamadas == []
-    agent_watch.con_pantalla({'fase': 'idle', 'hash': 2}, st, READY)
-    assert llamadas == [READY]
-
-
 def test_hay_pregunta_ve_las_pantallas_sin_numero():
-    """La Bandeja marca «esperando» un CLI quieto en su arranque (tasks.py
-    usa agent_watch.hay_pregunta) y ahora trae el texto de la pregunta."""
     assert agent_watch.hay_pregunta(THEME) is True
     assert agent_watch.hay_pregunta(TRUST) is True
     assert agent_watch.hay_pregunta(READY) is False

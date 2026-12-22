@@ -183,7 +183,7 @@ def test_programa_del_pane_queda_en_primer_plano_tmux_real():
 
 def test_terminal_sin_cli_queda_shell_pelado():
     """Terminal manual/shell (sin CLI): new-session sin comando extra — shell
-    pelado, comportamiento de siempre (la Command Room le tipea después)."""
+    pelado, comportamiento de siempre (el comando inicial se le tipea después)."""
     ns = _argv_new_session(999, launch_auto=None)
     assert not any("exec bash" in str(a) for a in ns), f"no debía lanzar CLI. Argv: {ns}"
 
@@ -215,7 +215,7 @@ def test_snapshot_no_pisa_con_pane_vacio(tmp_path, monkeypatch):
     snap = ts.ruta_snapshot(str(tmp_path), 5)
     with open(snap, 'w') as f:
         f.write('HISTORIAL_BUENO\n')
-    monkeypatch.setattr(ts.subprocess, 'run',
+    monkeypatch.setattr('subprocess.run',
                         lambda *a, **k: type('R', (), {'stdout': '  \n \n'})())
     ts._snapshot_uno(5, str(tmp_path))
     with open(snap) as f:

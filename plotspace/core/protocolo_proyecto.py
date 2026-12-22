@@ -1,54 +1,49 @@
 """
-protocolo_proyecto — el ÚNICO bloque que Jarvis escribe en las instrucciones
-de cada proyecto (AGENTS.md, y CLAUDE.md si no importa a AGENTS.md).
+protocolo_proyecto: the only text Jarvis writes in a project's instructions (one
+short block, `protocolos/jarvis.md`) and the local ignore rules for what it
+generates there.
 
-Hasta 2026-12 eran SEIS bloques (skills/plugins + «INSTRUCCIÓN OBLIGATORIA»,
-memoria, mailbox, puertos, LIVE/jv y lecciones): ~150 líneas cargadas en cada
-sesión de cada agente. Ahora es uno corto (`protocolos/jarvis.md`): memoria
-compartida, `jv` y la regla de puertos. La señal de cierre (sentinel) NO va
-acá: viaja solo dentro de las tareas que lanza Jarvis
-(orchestrator._cierre_prompt_directo) — una tarea pegada a mano no la paga.
+Where the block goes (`destinos`): in the instruction file the project already
+has. Some CLIs read only the first name they find (AGENTS.md before CLAUDE.md), so
+creating an AGENTS.md next to somebody's CLAUDE.md would hide the project's own
+rules from them. AGENTS.md is created only when there is nothing to hide, and
+CLAUDE.md never.
 
-`asegurar(ruta)` es idempotente y compare-before-write: quita los bloques
-viejos (por sus markers, solo si están completos — un START sin END es texto
-del usuario y no se toca), refresca o agrega el bloque nuevo y no toca nada
-fuera de los markers salvo los renglones en blanco pegados a un bloque quitado.
-La lista de categorías del bloque es la del PROYECTO (memoria_categorias).
+`asegurar(path)` compares before writing: it removes the blocks older versions
+wrote (only complete ones: a START without its END is the person's text), adds or
+refreshes this one and leaves every other byte alone, line endings included.
 
-One source: Codex, qwen, OpenCode, Cursor… read AGENTS.md; Claude Code reads
-CLAUDE.md and expands `@AGENTS.md`. A project without a CLAUDE.md gets one that
-only imports AGENTS.md, and a CLAUDE.md that imports it never carries the block
-(Claude would load it twice, on every session).
+`asegurar_exclusiones(path)`: Jarvis's runtime files (LIVE.md, signals, snapshots…)
+go to the repository's `info/exclude`, local to this copy, never to the person's
+`.gitignore`.
 
-`asegurar_exclusiones(ruta)`: los archivos de runtime de Jarvis (LIVE.md,
-MAILBOX, señales, snapshots de `.workspace/`, el INDEX generado…) van al
-`.git/info/exclude` del proyecto — local, fuera del árbol — y no al
-`.gitignore` de la persona, que antes aparecía modificado al abrir el
-proyecto (junto con `.jarvis/`: Review arrancaba con 4 cambios).
+How a task launched by Jarvis is closed is not here: it travels only with those
+tasks (orchestrator.CIERRE_TAREA).
 """
 import os
 import re
 import subprocess
 
 from plotspace import protocolos
-from plotspace.core import memoria_categorias as mcat
+from plotspace.core import gitutil
+from plotspace.core.escritura import escribir_atomico
 
 MARKER_START = '<!-- JARVIS_START -->'
 MARKER_END = '<!-- JARVIS_END -->'
 
-# Los bloques que se generaban antes (se quitan en la próxima pasada).
+# Written by older versions; removed on the next pass.
 BLOQUES_VIEJOS = ('SKILLS', 'MEMORY', 'MAILBOX', 'PUERTOS', 'LIVE', 'LECCIONES')
 
 ARCHIVOS = ('AGENTS.md', 'CLAUDE.md')
-IMPORTA_AGENTS = '@AGENTS.md\n'
+IMPORTA_AGENTS = '@AGENTS.md\n'            # the CLAUDE.md older versions created
 
 
-def bloque(project_path: str = None) -> str:
-    """El texto del bloque, con las categorías de memoria del proyecto puestas
-    (salen de memoria_categorias, que es quien las valida: escritas a mano se
-    desincronizarían)."""
-    ids = ', '.join(f"`{cid}`" for cid in mcat.ids(project_path))
-    return protocolos.leer('jarvis').replace('{CATEGORIAS}', ids).rstrip('\n')
+def bloque() -> str:
+    return protocolos.leer('jarvis').rstrip('\n')
+
+
+def _fin(md: str) -> str:
+    return '\r\n' if '\r\n' in md else '\n'
 
 
 def _quitar(md: str, inicio: str, fin: str) -> str:
@@ -61,12 +56,10 @@ def _quitar(md: str, inicio: str, fin: str) -> str:
         b = md.find(fin, a + len(inicio))
         if b < 0:
             return md
-        izq = md[:a].rstrip('\n')
-        der = md[b + len(fin):].lstrip('\n')
-        if izq and der:
-            md = izq + '\n\n' + der
-        else:
-            md = izq + ('\n' if izq else '') + der
+        izq = md[:a].rstrip('\r\n')
+        der = md[b + len(fin):].lstrip('\r\n')
+        salto = _fin(md)
+        md = izq + (salto * 2 if izq and der else salto if izq else '') + der
 
 
 def sin_bloques_viejos(md: str) -> str:
@@ -76,15 +69,27 @@ def sin_bloques_viejos(md: str) -> str:
 
 
 def con_bloque(md: str, texto: str = None) -> str:
-    """El contenido de un CLAUDE.md/AGENTS.md con el bloque al día. Pura."""
-    texto = bloque() if texto is None else texto
+    """The content of an instruction file with the block up to date, written with
+    the file's own line endings. PURE."""
     md = sin_bloques_viejos(md or '')
+    salto = _fin(md)
+    texto = (bloque() if texto is None else texto).replace('\n', salto)
     a = md.find(MARKER_START)
     b = md.find(MARKER_END, a + len(MARKER_START)) if a >= 0 else -1
     if a >= 0 and b >= 0:
         return md[:a] + texto + md[b + len(MARKER_END):]
-    md = md.rstrip('\n')
-    return (md + '\n\n' if md else '') + texto + '\n'
+    hueco = '' if not md or md.endswith(('\n\n', '\n\r\n')) else salto if md.endswith('\n') else salto * 2
+    return md + hueco + texto + salto
+
+
+def sin_bloque(md: str) -> str:
+    return _quitar(sin_bloques_viejos(md), MARKER_START, MARKER_END)
+
+
+def solo_bloque(md: str) -> bool:
+    """Nothing in it but what Jarvis wrote. PURE."""
+    resto = sin_bloque(md or '')
+    return resto != md and not resto.strip()
 
 
 def importa_agents(md: str) -> bool:
@@ -94,38 +99,113 @@ def importa_agents(md: str) -> bool:
     return re.search(r'(?<![\w@/.])@(?:\./)?AGENTS\.md\b', sin_codigo) is not None
 
 
+def destinos(agents: str, claude: str, arriba: set = frozenset()) -> dict:
+    """{file: True = carries the block, False = must not, None = an older version of
+    Jarvis made it and it hides the other one: `_sobra` decides}. PURE.
+
+    `agents`/`claude` = each file's text, None if it doesn't exist. `arriba` =
+    names of the instruction files in the folders above, up to the repository's
+    root: with only a CLAUDE.md there, a new AGENTS.md here would hide it too."""
+    if agents is None and claude is None:
+        return {} if 'CLAUDE.md' in arriba and 'AGENTS.md' not in arriba else {'AGENTS.md': True}
+    if agents is None:
+        return {'CLAUDE.md': True}
+    if claude is None:
+        return {'AGENTS.md': True}
+    if importa_agents(claude):
+        return {'AGENTS.md': True, 'CLAUDE.md': False}     # loaded twice otherwise
+    if solo_bloque(claude):
+        return {'AGENTS.md': True, 'CLAUDE.md': None}
+    if solo_bloque(agents):
+        return {'AGENTS.md': None, 'CLAUDE.md': True}
+    return {'AGENTS.md': True, 'CLAUDE.md': True}
+
+
+def _arriba(project_path: str) -> set:
+    lugar = gitutil.ubicar(project_path)
+    out = set()
+    if lugar and lugar[1]:
+        carpeta = lugar[0]
+        for parte in [''] + lugar[1].rstrip('/').split('/')[:-1]:
+            carpeta = os.path.join(carpeta, parte) if parte else carpeta
+            out |= {n for n in ARCHIVOS if os.path.exists(os.path.join(carpeta, n))}
+    return out
+
+
+def _leer(ruta: str):
+    try:
+        with open(ruta, encoding='utf-8', newline='') as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def _sobra(project_path: str, nombre: str) -> bool:
+    """A file with nothing but the block, next to the one with the project's rules,
+    goes away if git doesn't follow it: the CLIs that read only one of the two would
+    never see the rules. One that git follows is the person's by now and stays."""
+    if any(os.path.islink(os.path.join(project_path, n)) for n in ARCHIVOS):
+        return False
+    try:
+        r = subprocess.run(['git', 'ls-files', '--error-unmatch', '--', nombre],
+                           cwd=project_path, capture_output=True, timeout=5)
+        return r.returncode == 1
+    except Exception:
+        return False
+
+
 def asegurar(project_path: str) -> list:
-    """Deja el bloque al día en las instrucciones del proyecto (crea los
-    archivos si faltan) y los archivos de runtime de Jarvis en su
-    `.git/info/exclude`. Devuelve los archivos que cambió. Nunca tira."""
+    """The block up to date in the project's instructions and Jarvis's runtime files
+    in the local exclude. Returns the files it changed. Never raises."""
     try:
         asegurar_exclusiones(project_path)
     except Exception as e:
         print(f'[protocolo] No pude actualizar el exclude de git de {project_path}: {e}')
-    texto = bloque(project_path)
+    try:
+        textos = {n: _leer(os.path.join(project_path, n)) for n in ARCHIVOS}
+        plan = destinos(textos['AGENTS.md'], textos['CLAUDE.md'], _arriba(project_path))
+    except Exception as e:
+        # An instruction file that can't be read: touch none of them.
+        print(f'[protocolo] No pude leer las instrucciones de {project_path}: {e}')
+        return []
     cambiados = []
-    for nombre in ARCHIVOS:
-        ruta = os.path.join(project_path, nombre)
+    for nombre, lleva in plan.items():
+        ruta, actual = os.path.join(project_path, nombre), textos[nombre]
         try:
-            actual = None
-            if os.path.exists(ruta):
-                with open(ruta, encoding='utf-8') as f:
-                    actual = f.read()
-            if nombre != 'CLAUDE.md':
-                nuevo = con_bloque(actual or '', texto)
-            elif actual is None:
-                nuevo = IMPORTA_AGENTS
-            elif importa_agents(actual):
-                nuevo = _quitar(sin_bloques_viejos(actual), MARKER_START, MARKER_END)
-            else:
-                nuevo = con_bloque(actual, texto)
+            if lleva is None and _sobra(project_path, nombre):
+                os.unlink(ruta)
+                cambiados.append(nombre)
+                continue
+            nuevo = sin_bloque(actual) if lleva is False else con_bloque(actual or '')
             if nuevo != actual:
-                with open(ruta, 'w', encoding='utf-8') as f:
-                    f.write(nuevo)
+                escribir_atomico(ruta, nuevo.encode('utf-8'))
                 cambiados.append(nombre)
         except Exception as e:
             print(f'[protocolo] No pude actualizar {ruta}: {e}')
     return cambiados
+
+
+def es_de_jarvis(project_path: str, rel: str) -> bool:
+    """The change in this file is only Jarvis's (its block came in, was refreshed or
+    went away): nothing of the person's to save. Notes in `.jarvis/memory/` are
+    somebody's work and answer False."""
+    if rel not in ARCHIVOS:
+        return False
+    try:
+        disco = _leer(os.path.join(project_path, rel))
+        r = subprocess.run(['git', '--no-optional-locks', 'cat-file', 'blob', f'HEAD:./{rel}'],
+                           cwd=project_path, capture_output=True, timeout=5)
+        head = r.stdout.decode('utf-8') if r.returncode == 0 else None
+    except Exception:
+        return False
+    if head is None and disco == IMPORTA_AGENTS and rel == 'CLAUDE.md':
+        return solo_bloque(_leer(os.path.join(project_path, 'AGENTS.md')) or '')       # older versions made both
+    if (disco is None and not solo_bloque(head)) or (head is None and not solo_bloque(disco)):
+        return False                       # the person added or deleted the file itself
+
+    def suyo(md):                          # line endings and the blank line before the block don't count
+        return sin_bloque(md or '').replace('\r\n', '\n').rstrip('\n')
+    return suyo(disco) == suyo(head)
 
 
 # ─── Runtime de Jarvis fuera de git, sin tocar el .gitignore de la persona ───
@@ -149,14 +229,21 @@ EXCLUSIONES = (
 MARCA_EXCLUDE = '# Jarvis runtime files (written by Jarvis; local to this clone)'
 
 
-def con_exclusiones(texto: str) -> str:
+def exclusiones(pre: str = '') -> list:
+    """EXCLUSIONES for a project that lives in the folder `pre` of its repository
+    (`app/[id]/` is a folder there, not a pattern). PURE."""
+    carpeta = re.sub(r'([\\*?\[\] ])', r'\\\1', pre)
+    return ['/' + carpeta + e[1:] for e in EXCLUSIONES]
+
+
+def con_exclusiones(texto: str, pre: str = '') -> str:
     """El contenido de un `info/exclude` con las EXCLUSIONES que falten
     agregadas al final, bajo la marca. No reescribe ni reordena lo que ya está
     (una línea igual ya puesta por la persona cuenta). Pura."""
     texto = texto or ''
     ya = {l.strip() for l in texto.splitlines()}
     # «.jarvis/LIVE.md» (sin barra) también la cubre.
-    faltan = [e for e in EXCLUSIONES if e not in ya and e.lstrip('/') not in ya]
+    faltan = [e for e in exclusiones(pre) if e not in ya and e.lstrip('/') not in ya]
     if not faltan:
         return texto
     sep = '' if (not texto or texto.endswith('\n')) else '\n'
@@ -166,9 +253,9 @@ def con_exclusiones(texto: str) -> str:
 
 
 def ruta_exclude(project_path: str):
-    """El `info/exclude` del repo del proyecto (bien resuelto en un worktree o
-    un submódulo, donde `.git` es un archivo), o None si no es un repo git."""
-    if not os.path.exists(os.path.join(project_path, '.git')):
+    """El `info/exclude` del repo del proyecto (bien resuelto en un worktree, un
+    submódulo o una carpeta de un repo más grande), o None si no hay repo."""
+    if gitutil.ubicar(project_path) is None:
         return None
     try:
         r = subprocess.run(['git', 'rev-parse', '--git-path', 'info/exclude'],
@@ -182,20 +269,14 @@ def ruta_exclude(project_path: str):
 
 
 def asegurar_exclusiones(project_path: str) -> bool:
-    """Agrega las EXCLUSIONES al `info/exclude` del proyecto. True si escribió.
-    Sin repo git, no hace nada (Jarvis le hace `git init` antes)."""
+    """Agrega las EXCLUSIONES al `info/exclude` del repo del proyecto. True si
+    escribió. Sin repo git, no hace nada (Jarvis le hace `git init` antes)."""
     ruta = ruta_exclude(project_path)
     if not ruta:
         return False
-    try:
-        with open(ruta, encoding='utf-8') as f:
-            actual = f.read()
-    except FileNotFoundError:
-        actual = ''
-    nuevo = con_exclusiones(actual)
+    actual = _leer(ruta) or ''
+    nuevo = con_exclusiones(actual, gitutil.ubicar(project_path)[1])
     if nuevo == actual:
         return False
-    os.makedirs(os.path.dirname(ruta), exist_ok=True)
-    with open(ruta, 'w', encoding='utf-8') as f:
-        f.write(nuevo)
+    escribir_atomico(ruta, nuevo.encode('utf-8'))
     return True

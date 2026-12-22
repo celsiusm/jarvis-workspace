@@ -113,7 +113,7 @@ def test_spawn_con_tarea_registra_origen_y_entrega_la_tarea(tmp_path, monkeypatc
     assert t_env == tid and crudo is False
     assert texto.startswith('OBJETIVO: CRUD /api/notes.')
     assert 'plotspace/routers/notes.py' in texto
-    assert f'.jarvis/signals/terminal_{tid}.json' in texto
+    assert '.jarvis/jv done' in texto
 
     assert (1, {'type': 'agentes_update'}) in broadcasts
 
@@ -158,7 +158,7 @@ def test_tarea_truncada_por_max_tokens_no_lanza_agentes(tmp_path, monkeypatch):
         raw, None, {'id': 1, 'ruta': str(tmp_path), 'nombre': 'P'}, req, [],
         stop_reason='max_tokens'))
     assert res['created_terminals'] == [] and enviados == []
-    assert 'longitud' in res['response'] or 'length' in res['response']
+    assert 'too long' in res['response'] or 'demasiado larga' in res['response']
 
 
 # ─── enviar_prompt deja el origen ────────────────────────────────────────────

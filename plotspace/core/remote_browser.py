@@ -1,24 +1,13 @@
-"""JARVIS — Browser server-side (Chromium headless + screencast CDP).
+"""The engine of «Navegador»: a real Chromium on the server. Its picture goes out by CDP
+screencast and the person's input comes back.
 
-POR QUÉ EXISTE
-==============
-Un `<iframe>` sólo muestra lo que se deja embeber (`X-Frame-Options`/`CSP
-frame-ancestors` dejan en blanco a casi todo lo de afuera). Este módulo es el
-motor ÚNICO del panel «Navegador»: un Chromium real del lado del server, del que
-se transmite el video por screencast CDP y al que se le reenvía el input. Adentro
-entra cualquier sitio, y Jarvis puede sacarle una captura con los errores de su
-consola para dársela a un agente (`Sesion.foto`).
+An `<iframe>` only shows what lets itself be embedded, which is almost nothing from
+outside. Here any site loads, and Jarvis can take a screenshot with the errors of its
+console for an AI (`Sesion.foto`).
 
-SEGURIDAD
-=========
-Todo lo que navega el usuario pasa por el guard anti-SSRF (`core/ssrf.py`): el
-server no puede quedar apuntando a loopback/metadata. Ver `_guard`.
-
-CONCURRENCIA
-============
-Playwright async corre sobre el MISMO event loop de uvicorn (que es asyncio
-puro: el repo no usa uvloop). Un Chromium se comparte entre sesiones; cada WS
-abre un contexto aislado (cookies/storage propios).
+Everything it opens goes through the SSRF guard (`_guard`, core/ssrf.py). Playwright runs
+on uvicorn's own event loop; one Chromium is shared, and each page has its own context
+(cookies and storage apart).
 """
 import asyncio
 import base64
@@ -32,46 +21,40 @@ from urllib.parse import urlsplit
 
 from plotspace.core import ssrf
 
-# Un Chromium por proceso; cada pestaña es un contexto. El tope evita que N
-# pestañas se coman la RAM (cada contexto ronda las decenas de MB). El front abre
-# hasta 5 (MAX_TABS): queda lugar para otra ventana de Jarvis.
+# Each page takes tens of MB. The browser opens up to 5 (MAX_TABS): there is room for a
+# second window of Jarvis.
 MAX_SESIONES = 8
-# Tamaño de un frame del screencast (JPEG). 70 es el balance calidad/peso.
+# JPEG quality of a frame.
 CALIDAD_JPEG = 70
-# Ancho/alto del stream: no manda más píxeles de los que se muestran.
+# No more pixels than are shown.
 MIN_ANCHO = 240
 MIN_ALTO = 160
 MAX_ANCHO = 1600
 MAX_ALTO = 1100
-MAX_ERRORES = 12   # errores de consola que se recuerdan por página
+MAX_ERRORES = 12   # console errors kept for each page
 
 
 def _args_chromium():
-    """Flags de headless en contenedor/WSL: sin sandbox, sin GPU, sin /dev/shm.
-    `--disable-blink-features=AutomationControlled` evita el fingerprint obvio
-    que activa los muros anti-bot de X/Google."""
+    """For containers and WSL: no sandbox, GPU or /dev/shm. The last one hides the mark
+    that makes big sites refuse the page."""
     return ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
             '--hide-scrollbars',
             '--disable-blink-features=AutomationControlled']
 
 
-# Playwright usa por defecto el `headless_shell`, que los muros anti-bot
-# detectan: X/Twitter devuelve un documento VACÍO y el panel queda en blanco.
-# `channel='chromium'` usa el Chromium full en el headless NUEVO: no lo detectan
-# y NO abre ventana (headed sobre WSLg sí mostraba la ventana en Windows).
+# Playwright's default (`headless_shell`) is detected and some sites answer with an empty
+# page. This is the full Chromium, still without a window.
 _CHANNEL = 'chromium'
 
 
-# UA de desktop real: el "HeadlessChrome" del default dispara muros anti-bot
-# en X, Google, YouTube… El motor tiene que parecer un browser normal.
+# The default says "HeadlessChrome", which some sites refuse.
 _UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
        '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36')
 
 
 def comando_instalar_chromium(sin_paquete: bool = False) -> str:
-    """The command that installs the Web Preview's Chromium — the same one
-    ⚙ → Computadora knows (core/agentes_computadora.INSTALAR_CHROMIUM), with
-    THIS server's interpreter so it lands in the right venv."""
+    """The command that installs Chromium, the same one Ajustes → Agentes shows, with this
+    server's interpreter so it lands in the right venv."""
     try:
         from plotspace.core.agentes_computadora import INSTALAR_CHROMIUM as base
     except Exception:
@@ -91,13 +74,12 @@ def _es_falta_de_chromium(err) -> bool:
 def _msg_sin_chromium(sin_paquete: bool = False) -> str:
     from plotspace.core.idioma_ui import L
     cmd = comando_instalar_chromium(sin_paquete)
-    return L(f'Falta el navegador del Web Preview (Chromium). Instalalo con: {cmd}',
-             f"The Web Preview's browser (Chromium) isn't installed. Install it with: {cmd}")
+    return L(f'Falta el navegador de Jarvis (Chromium). Instalalo con: {cmd}',
+             f"Jarvis's browser (Chromium) isn't installed. Install it with: {cmd}")
 
 
 class BrowserError(Exception):
-    """No se pudo abrir/navegar la sesión de browser. `codigo` le dice al front
-    qué explicar (ver `codigo_de_error`)."""
+    """`codigo` tells the page what to explain (see codigo_de_error)."""
 
     def __init__(self, mensaje: str, codigo: str = 'otro'):
         super().__init__(mensaje)
@@ -119,10 +101,9 @@ _CODIGOS = (('ERR_CONNECTION_REFUSED', 'nadie'), ('ERR_NAME_NOT_RESOLVED', 'no_e
 
 
 def codigo_de_error(e) -> Optional[str]:
-    """El porqué de una navegación fallida en una palabra que el front sabe
-    explicar: nadie · ajeno · no_existe · sin_red · certificado · tiempo ·
-    cortada · no_permitida · sin_chromium · otro. None = no fue un error (la
-    persona navegó a otro lado antes de que terminara). PURA."""
+    """Why a page didn't open, in a word the front can explain: nadie · ajeno · no_existe ·
+    sin_red · certificado · tiempo · cortada · no_permitida · sin_chromium · otro. None =
+    not an error (the person went elsewhere before it finished). Pure."""
     if isinstance(e, BrowserError):
         return e.codigo
     t = str(e or '')
@@ -132,7 +113,7 @@ def codigo_de_error(e) -> Optional[str]:
 
 
 class _Pool:
-    """Chromium compartido, arrancado perezosamente y protegido por lock."""
+    """The shared Chromium, started the first time it is needed."""
 
     def __init__(self):
         self._lock = asyncio.Lock()
@@ -141,8 +122,7 @@ class _Pool:
         self.vivas = 0
 
     async def playwright(self):
-        """El driver de Playwright compartido (lo usan también los navegadores
-        persistentes de los Agentes, `core/agentes_pc.py`)."""
+        """The shared driver; the browsers of the Agents use it too (core/agentes_pc.py)."""
         async with self._lock:
             if self._pw is None:
                 from playwright.async_api import async_playwright
@@ -158,7 +138,7 @@ class _Pool:
                     except ImportError:
                         raise SinChromium(sin_paquete=True)
                     self._pw = await async_playwright().start()
-                exe = os.environ.get('JARVIS_CHROMIUM')   # un Chromium propio, igual que los Agentes
+                exe = os.environ.get('JARVIS_CHROMIUM')   # the person's own Chromium
                 if exe:
                     self._browser = await self._pw.chromium.launch(
                         headless=True, executable_path=exe, args=_args_chromium())
@@ -167,10 +147,8 @@ class _Pool:
                     self._browser = await self._pw.chromium.launch(
                         headless=True, channel=_CHANNEL, args=_args_chromium())
                 except Exception:
-                    # Sin el build `chromium` full: default (peor fingerprint,
-                    # pero el motor no se cae). Without ANY Chromium (a fresh
-                    # native install), say how to install it instead of
-                    # Playwright's raw ASCII box.
+                    # Not the full build: the default one is better than nothing.
+                    # Without any, say how to install it.
                     try:
                         self._browser = await self._pw.chromium.launch(
                             headless=True, args=_args_chromium())
@@ -203,8 +181,8 @@ _LOOPBACK = ('localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]')
 
 
 def _puertos_loopback() -> set:
-    """Puertos de loopback que el browser puede abrir: los dev servers que Jarvis
-    detectó. `JARVIS_BROWSER_LOOPBACK=all` abre cualquier puerto (salvo el de Jarvis)."""
+    """The ports of this machine a page can open: the servers Jarvis detected.
+    `JARVIS_BROWSER_LOOPBACK=all`: any but Jarvis's own."""
     try:
         from plotspace.core import dev_detect
         if os.environ.get('JARVIS_BROWSER_LOOPBACK', '').strip().lower() == 'all':
@@ -215,7 +193,7 @@ def _puertos_loopback() -> set:
 
 
 def _alguien_escucha(url: str) -> bool:
-    """¿Hay algo atendiendo en ese host:puerto de loopback? (sync, 0,4 s)"""
+    """Is something listening there? Blocking, 0.4 s."""
     try:
         p = urlsplit(url)
         with socket.create_connection(('127.0.0.1', p.port or (443 if p.scheme == 'https' else 80)), 0.4):
@@ -230,9 +208,8 @@ def _scheme_permitido(url: str) -> bool:
 
 
 async def _guard(route):
-    """Guard anti-SSRF por request. El documento (navegación top-level) se valida
-    con DNS; los subrecursos se validan barato (IP literal interna / loopback),
-    para no resolver DNS por cada imagen. `data:`/`blob:` pasan."""
+    """SSRF guard of every request. A page is checked with DNS; what it loads, only for
+    this machine's addresses, or each image would cost a DNS query."""
     req = route.request
     url = req.url
     if not _scheme_permitido(url):
@@ -252,8 +229,8 @@ async def _guard(route):
             except ValueError:
                 pass
             if host in _LOOPBACK:
-                # Un dev server carga sus propios assets/API en loopback; una página
-                # PÚBLICA, en cambio, no puede tocar tu localhost (exfiltración).
+                # A server of yours loads its own files from localhost; a public page
+                # can't touch it.
                 try:
                     pagina = req.frame.page.url
                 except Exception:
@@ -270,7 +247,7 @@ async def _guard(route):
         pass
 
 
-# ── Mapeo de teclas para Input.dispatchKeyEvent ──────────────────────────────
+# ── Keys ─────────────────────────────────────────────────────────────────────
 _VK = {
     'Enter': 13, 'Backspace': 8, 'Tab': 9, 'Escape': 27, ' ': 32,
     'ArrowLeft': 37, 'ArrowUp': 38, 'ArrowRight': 39, 'ArrowDown': 40,
@@ -279,7 +256,7 @@ _VK = {
 
 
 def _evento_tecla(tipo: str, key: str, code: Optional[str], mods: int = 0) -> dict:
-    """Traduce una tecla del browser a un Input.dispatchKeyEvent de CDP."""
+    """A key of the person's browser → CDP's Input.dispatchKeyEvent."""
     ev = {'type': tipo, 'key': key or '', 'modifiers': mods}
     if code:
         ev['code'] = code
@@ -296,8 +273,8 @@ def _evento_tecla(tipo: str, key: str, code: Optional[str], mods: int = 0) -> di
 
 
 class Sesion:
-    """Una pestaña del navegador: su propio contexto de Chromium, page y canal de
-    screencast. Lo que le manda al cliente sale por `siguiente()`."""
+    """One page, with its own context. What it has for the client comes out of
+    `siguiente()`."""
 
     def __init__(self, contexto, page, cdp, ancho, alto):
         self.ctx = contexto
@@ -305,15 +282,15 @@ class Sesion:
         self.cdp = cdp
         self.ancho = ancho
         self.alto = alto
-        self.errores = deque(maxlen=MAX_ERRORES)   # consola de la página actual
+        self.errores = deque(maxlen=MAX_ERRORES)   # console of the current page
         self._cola: asyncio.Queue = asyncio.Queue()
-        self._frame = None               # solo el ÚLTIMO: un cliente lento no acumula latencia
+        self._frame = None               # only the last one: a slow client doesn't fall behind
         self._cerrada = False
         self._screencast_on = False
         self._pausada = False
         self._navegando = False
 
-    # ── Ciclo de vida ───────────────────────────────────────────────
+    # ── Life ────────────────────────────────────────────────────────
     @classmethod
     async def crear(cls, ancho: int = 1280, alto: int = 800):
         if _pool.vivas >= MAX_SESIONES:
@@ -342,9 +319,8 @@ class Sesion:
             return
         self._cerrada = True
         self._push(None)
-        # Liberar el cupo ANTES de cerrar los recursos: `ctx.close()` puede
-        # tardar segundos y, si esperamos, abrir/cerrar pestañas rápido agota
-        # el tope aunque las sesiones ya estén muertas.
+        # Its place is free before closing: ctx.close() can take seconds, and opening and
+        # closing tabs quickly would run out of places.
         _pool.vivas = max(0, _pool.vivas - 1)
         try:
             await asyncio.wait_for(self.cdp.send('Page.stopScreencast'), timeout=3)
@@ -355,15 +331,14 @@ class Sesion:
         except Exception:
             pass
 
-    # ── Navegación ──────────────────────────────────────────────────
+    # ── Navigation ──────────────────────────────────────────────────
     async def navegar(self, url: str):
         ok, motivo = await asyncio.to_thread(
             ssrf.url_destino_segura, url, _puertos_loopback())
         if not ok:
             codigo = 'no_existe' if 'no resuelve' in str(motivo) else 'no_permitida'
             if (urlsplit(url).hostname or '').lower() in _LOOPBACK:
-                # Solo se abre el localhost de tus proyectos: distinguir «no hay
-                # nada» (lo normal) de «hay algo, pero no es tuyo».
+                # «Nothing is running» (the usual) is not «something is, but not yours».
                 codigo = 'ajeno' if await asyncio.to_thread(_alguien_escucha, url) else 'nadie'
             raise BrowserError(f'URL no permitida: {motivo}', codigo)
         self._navegando = True
@@ -374,7 +349,6 @@ class Sesion:
         await self._emitir_nav()
 
     def _on_nav(self, frame):
-        # Sólo la navegación del frame principal; se emite async (handler sync).
         try:
             if frame == self.page.main_frame:
                 self.errores.clear()
@@ -390,15 +364,14 @@ class Sesion:
             h = await self.cdp.send('Page.getNavigationHistory')
         except Exception:
             return
-        # la about:blank con la que nace la sesión no es un lugar al que volver
+        # the about:blank it is born with is not a place to go back to
         i, visitas = h.get('currentIndex', 0), h.get('entries', [])
-        if not url.startswith('chrome-error:'):      # la página de error de Chromium no es un lugar
+        if not url.startswith('chrome-error:'):      # nor is Chromium's error page
             self._push({'t': 'nav', 'url': url, 'titulo': titulo, 'adelante': i < len(visitas) - 1,
                         'atras': any(v.get('url') != 'about:blank' for v in visitas[:i])})
 
     async def _ventana_nueva(self, p):
-        """Un link con target=_blank: su dirección se abre como pestaña del panel
-        (la ventana remota no la vería nadie)."""
+        """A link that opens a window: it becomes a tab, nobody would see the window."""
         try:
             await p.wait_for_url(lambda u: u != 'about:blank', timeout=5000, wait_until='commit')
             self._push({'t': 'ventana', 'url': p.url})
@@ -410,8 +383,8 @@ class Sesion:
             pass
 
     def _on_pedido_fallido(self, req):
-        """Un link de la página que lleva a un server caído (el `goto` propio ya
-        informa el suyo) y los recursos que no cargan."""
+        """A link of the page to a server that is down (goto reports its own), and what
+        the page couldn't load."""
         try:
             causa = req.failure or ''
             if req.is_navigation_request() and req.frame == self.page.main_frame:
@@ -433,9 +406,9 @@ class Sesion:
         if codigo:
             self._push({'t': 'err', 'codigo': codigo, 'url': url, 'msg': str(e).splitlines()[0][:200] if str(e) else ''})
 
-    # ── Captura para un agente ──────────────────────────────────────
+    # ── Screenshot ──────────────────────────────────────────────────
     async def foto(self) -> dict:
-        """La página como se ve, con su dirección y los errores de su consola."""
+        """The page as it looks, its address and the errors of its console."""
         png = await self.page.screenshot(type='png', timeout=10000)
         return {'t': 'foto', 'data': base64.b64encode(png).decode(), 'url': self.page.url,
                 'titulo': await self.page.title(), 'ancho': self.ancho, 'alto': self.alto,
@@ -472,7 +445,7 @@ class Sesion:
             await self.cdp.send('Page.stopScreencast')
 
     async def pausar(self, si: bool):
-        """Una pestaña que no se ve no transmite."""
+        """A tab nobody sees doesn't stream."""
         self._pausada = bool(si)
         if self._pausada:
             await self._parar_screencast()
@@ -518,9 +491,9 @@ class Sesion:
                                     _evento_tecla(msg.get('a') == 'up' and 'keyUp' or 'keyDown',
                                                   msg.get('key'), msg.get('code'),
                                                   int(msg.get('mods') or 0)))
-            elif t == 'texto':           # pegado, y lo que un teclado compone (á, ñ, emoji)
+            elif t == 'texto':           # pasted, or composed by the keyboard (á, ñ, emoji)
                 await self.cdp.send('Input.insertText', {'text': str(msg.get('v') or '')[:20000]})
-        except Exception as e:  # una acción que falla no debe tumbar el WS
+        except Exception as e:  # a failed action doesn't end the session
             if t == 'foto':
                 self._push({'t': 'foto', 'data': ''})
             else:
@@ -538,12 +511,12 @@ class Sesion:
             ev.pop('button')
         await self.cdp.send('Input.dispatchMouseEvent', ev)
 
-    # ── Hacia el cliente ────────────────────────────────────────────
+    # ── To the client ───────────────────────────────────────────────
     def _push(self, item: Optional[dict]):
         self._cola.put_nowait(item)
 
     async def siguiente(self) -> Optional[dict]:
-        """El próximo mensaje para el cliente; None = se terminó."""
+        """The next message for the client; None = it is over."""
         item = await self._cola.get()
         if item is _HAY_FRAME:
             data, self._frame = self._frame, None

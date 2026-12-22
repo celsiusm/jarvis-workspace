@@ -1,23 +1,8 @@
 # plotspace/tests/test_briefing.py
-"""Briefing del enjambre: que saber del otro NO dependa de que el agente pregunte.
+"""What an agent is told about the others before each task (core/briefing.py).
 
-EL PROBLEMA QUE RESUELVE
-`jv estado` tiene el dato fresco y completo, pero es PULL: el agente tiene que
-acordarse de correrlo, y no se acuerda. La única entrega garantizada de contexto
-(`bloque_pendientes_para_tarea`) solo corre cuando Jarvis entrega una tarea, y el trabajo real
-de este repo es en terminales directas — ahí no había ningún momento en el que
-el sistema garantizara que el agente sabe con quién está trabajando.
-
-Acá el briefing se ARMA en el server y se ENTREGA sin iniciativa del agente
-(UserPromptSubmit en los CLIs que lo tienen; piggyback en el resultado de su
-primera herramienta en los que no).
-
-DOS REGLAS QUE NO SE NEGOCIAN
-  · Si no hay nada que decir (solo en el proyecto, sin mensajes, sin herencia),
-    NO se inyecta NADA. Un briefing vacío en cada prompt es ruido que entrena al
-    agente a ignorar el bloque entero.
-  · Es CORTO y accionable. Viaja en cada prompt: si crece, se vuelve caro.
-"""
+Alone and without messages it is told NOTHING (zero tokens); with others, who they are,
+what they touch and how to share the folder, short and in one language."""
 from plotspace.core import briefing
 
 
@@ -32,7 +17,6 @@ def _estado(**kw):
         'mi_territorio': [],
         'territorio_ajeno': [],
         'herencia': [],
-        'salud_provenance': {'muda': False},
     }
     base.update(kw)
     return base
@@ -50,58 +34,36 @@ def test_solo_pero_con_mensajes_si_habla():
     assert 'jv inbox' in txt
 
 
-def test_solo_pero_con_herencia_si_habla():
-    """Un muerto que dejó trabajo sin commitear importa aunque estés solo."""
-    txt = briefing.armar_briefing(_estado(herencia=[
-        {'nombre': 'Claude Code #2', 'archivos': ['plotspace/x.py']}]))
-    assert 'Claude Code #2' in txt and 'plotspace/x.py' in txt
+def test_lo_que_dejo_un_agente_cerrado_no_interrumpe():
+    """Uncommitted changes are how every task ends now: `jv status` has them."""
+    assert briefing.armar_briefing(_estado(herencia=[
+        {'nombre': 'Claude Code #2', 'archivos': ['plotspace/x.py']}])) == ''
 
 
 # ─── Qué dice cuando hay con quién chocar ─────────────────────────────────────
 
-def test_nombra_a_los_pares_vivos_con_su_estado():
-    txt = briefing.armar_briefing(_estado(pares=[
-        {'nombre': 'Claude Code #1', 'tipo_ia': 'claude', 'estado': 'trabajando'},
-        {'nombre': 'Codex #2', 'tipo_ia': 'codex', 'estado': 'idle'}]))
-    assert 'Claude Code #1' in txt and 'Codex #2' in txt
-    assert 'trabajando' in txt
+PAR = {'nombre': 'Claude Code #1', 'tipo_ia': 'claude', 'estado': 'trabajando'}
 
 
-def test_un_par_caido_se_marca_como_caido_no_como_idle():
-    """Es el bug entero: un muerto que se ve idle hace que el otro le respete
-    el territorio y le espere los commits para siempre."""
-    txt = briefing.armar_briefing(_estado(pares=[
-        {'nombre': 'Claude Code #1', 'tipo_ia': 'claude', 'estado': 'caido'}]))
-    assert 'caído' in txt.lower()
-    assert 'idle' not in txt.lower()
-
-
-def test_dice_que_archivos_toca_cada_par():
+def test_nombra_a_los_otros_y_lo_que_tocan():
     txt = briefing.armar_briefing(_estado(
-        pares=[{'nombre': 'Claude Code #1', 'tipo_ia': 'claude', 'estado': 'trabajando'}],
-        otros={'Claude Code #1': ['frontend/shared/ui.js']}))
-    assert 'frontend/shared/ui.js' in txt
+        pares=[PAR, {'nombre': 'Codex #2', 'tipo_ia': 'codex', 'estado': 'idle'}],
+        otros={'Claude Code #1': ['frontend/shared/ui.js']},
+        territorio_ajeno=[('Claude Code #1', 'aplicarIdioma')], mensajes_sin_leer=1))
+    assert txt == (
+        '[Jarvis] You are Claude Code #4. Also working in this folder now:\n'
+        '  · Claude Code #1 (claude), edited frontend/shared/ui.js\n'
+        '  · Codex #2 (codex)\n'
+        'Kept by others, ask before touching: `aplicarIdioma` (Claude Code #1)\n'
+        '1 unread message: .jarvis/jv inbox\n'
+        'They edit the same files as you: stay on this branch, edit instead of rewriting what they touch, '
+        'and if you are asked to commit use .jarvis/jv commit -m "…" (only your changes).')
 
 
-def test_el_territorio_ajeno_viaja_con_su_dueno():
-    txt = briefing.armar_briefing(_estado(
-        pares=[{'nombre': 'Claude Code #1', 'tipo_ia': 'claude', 'estado': 'idle'}],
-        territorio_ajeno=[('Claude Code #1', 'aplicarIdioma')]))
-    assert 'aplicarIdioma' in txt and 'Claude Code #1' in txt
-
-
-def test_con_pares_recuerda_como_commitear_sin_llevarse_lo_ajeno():
-    txt = briefing.armar_briefing(_estado(pares=[
-        {'nombre': 'Claude Code #1', 'tipo_ia': 'claude', 'estado': 'idle'}]))
-    assert 'jv commit' in txt
-
-
-def test_avisa_si_la_provenance_esta_muda():
-    """Si los hooks están caídos NADIE está protegido: hay que decirlo."""
-    txt = briefing.armar_briefing(_estado(
-        pares=[{'nombre': 'X', 'tipo_ia': 'claude', 'estado': 'idle'}],
-        salud_provenance={'muda': True}))
-    assert 'tracking' in txt.lower() or 'protegid' in txt.lower()
+def test_un_agente_cerrado_no_esta():
+    for estado in ('caido', 'sin_sesion'):
+        assert briefing.armar_briefing(_estado(pares=[dict(PAR, estado=estado)],
+                                               territorio_ajeno=[('Claude Code #1', 'x')])) == ''
 
 
 # ─── Tamaño: viaja en CADA prompt ─────────────────────────────────────────────
@@ -115,12 +77,6 @@ def test_el_briefing_se_mantiene_corto_aun_con_un_enjambre_grande():
         mensajes_sin_leer=5))
     assert len(txt) < 2000, f'briefing de {len(txt)} chars: demasiado caro por prompt'
     assert txt.count('\n') < 25
-
-
-def test_marcadores_para_que_el_agente_sepa_que_es_contexto_de_jarvis():
-    txt = briefing.armar_briefing(_estado(pares=[
-        {'nombre': 'X', 'tipo_ia': 'claude', 'estado': 'idle'}]))
-    assert txt.startswith('[Enjambre]')
 
 
 # ─── Firma: evitar repetir lo idéntico en el canal de piggyback ───────────────
@@ -216,7 +172,7 @@ def test_el_canal_bueno_repite_si_el_estado_cambio(monkeypatch):
     assert briefing.briefing_para(1, ahora=1.0, sesion='s')['texto']
     estado['v'] = _estado(pares=[{'nombre': 'X', 'tipo_ia': 'claude', 'estado': 'idle'}],
                           mensajes_sin_leer=1)
-    assert 'mensaje' in briefing.briefing_para(1, ahora=2.0, sesion='s')['texto']
+    assert 'unread message' in briefing.briefing_para(1, ahora=2.0, sesion='s')['texto']
 
 
 def test_la_firma_no_cambia_cuando_un_par_trabaja_o_descansa():
@@ -260,7 +216,7 @@ def test_la_edicion_de_claude_no_arma_ni_lleva_briefing(monkeypatch):
     monkeypatch.setattr(agent_live, 'registrar_op_externa', op)
     armados = []
     monkeypatch.setattr(briefing, 'briefing_para',
-                        lambda *a, **k: armados.append(a) or {'texto': '[Enjambre] x'})
+                        lambda *a, **k: armados.append(a) or {'texto': '[Jarvis] x'})
     body = live.HookOp(terminal_id=3, tool_name='Write', prompt_hook=True,
                        tool_input={'file_path': 'a.py', 'content': 'x'})
     r = asyncio.run(live.swarm_op(body))
@@ -269,4 +225,4 @@ def test_la_edicion_de_claude_no_arma_ni_lleva_briefing(monkeypatch):
     monkeypatch.setattr(agent_live, '_row_terminal', lambda tid: {'tipo_ia': 'opencode'})
     body = live.HookOp(terminal_id=3, tool_name='Write',
                        tool_input={'file_path': 'a.py', 'content': 'x'})
-    assert asyncio.run(live.swarm_op(body))['briefing'] == '[Enjambre] x'
+    assert asyncio.run(live.swarm_op(body))['briefing'] == '[Jarvis] x'

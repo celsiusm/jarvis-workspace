@@ -1,0 +1,20 @@
+[38;2;142;142;142m[48;2;40;40;40m                                                                                  
+[39m[49m                                                                                  
+[2m• [0mHola. ¿En qué te ayudo?                                                         
+                                                                                  
+[2m  Worked for <1s • 16:17                                                          
+[0m                                                                                  
+[38;2;142;142;142m[48;2;40;40;40m                                                                                  
+[1;2m› [0m[38;2;142;142;142m[48;2;40;40;40mESC:largo                                                                       
+                                                                                  
+[39m[49m                                                                                  
+[2m• [0mParte uno del texto largo. Parte uno del texto largo. Parte uno del texto largo.
+  Parte uno del texto largo. Parte uno del texto largo. Parte uno del texto largo.
+  Parte uno del texto largo. Parte uno del texto largo. Parte uno del texto largo.
+  Parte uno del texto largo. Parte uno del texto largo. Parte uno del texto largo.
+                                                                                  
+[38;2;133;133;133m[48;2;30;30;30m                                                                                  
+[1m›[0m[38;2;133;133;133m[48;2;30;30;30m [2mAsk Codex to do anything[0m[38;2;133;133;133m[48;2;30;30;30m                                                        
+                                                                                  
+[39m[49m  [38;2;246;226;183mGPT-6-Sol medium fast[38;2;117;117;117m · [38;2;171;223;167m~/projects/cafe-online[38;2;117;117;117m · [38;2;137;220;235mESC:hola[39m                       
+  [1m[38;2;117;117;117m←[0m[38;2;117;117;117m for agents · [1mesc[0m[38;2;117;117;117m to interrupt

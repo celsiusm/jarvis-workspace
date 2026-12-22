@@ -29,14 +29,13 @@ from plotspace.routers import voice
 # ─── _atender (pura) ──────────────────────────────────────────────────────────
 
 def test_atender_ok():
-    r = stt_proc._atender({'id': 7, 'wav': '/x.wav', 'translate': False},
-                          lambda wav, tr: ('parakeet', f'texto de {wav} tr={tr}'))
+    r = stt_proc._atender({'id': 7, 'wav': '/x.wav'}, lambda wav: ('parakeet', f'texto de {wav}'))
     assert r == {'id': 7, 'ok': True, 'motor': 'parakeet',
-                 'texto': 'texto de /x.wav tr=False'}
+                 'texto': 'texto de /x.wav'}
 
 
 def test_atender_error_no_explota():
-    def _inferir(wav, tr):
+    def _inferir(wav):
         raise RuntimeError('modelo roto')
     r = stt_proc._atender({'id': 3}, _inferir)
     assert r['id'] == 3 and r['ok'] is False and 'modelo roto' in r['error']
@@ -67,7 +66,7 @@ def test_worker_roundtrip_y_listo():
         w = stt_proc.WorkerSTT(cmd=_FAKE_OK)
         await w.asegurar()
         assert w.vivo
-        motor, texto = await w.transcribir('/a.wav', False, timeout=10)
+        motor, texto = await w.transcribir('/a.wav', timeout=10)
         assert (motor, texto) == ('fake', 'eco:/a.wav')
         assert w.listo   # el ev listo ya llegó (respondió después de emitirlo)
         await w.terminar()
@@ -80,14 +79,14 @@ def test_worker_muerto_falla_el_pendiente_y_respawnea():
         w = stt_proc.WorkerSTT(cmd=_FAKE_MUERE)
         await w.asegurar()
         try:
-            await w.transcribir('/a.wav', False, timeout=10)
+            await w.transcribir('/a.wav', timeout=10)
             raise AssertionError('debía fallar: el worker murió sin responder')
         except RuntimeError:
             pass
         # Respawn limpio después de la muerte.
         w._cmd = _FAKE_OK
         await w.asegurar()
-        motor, _ = await w.transcribir('/b.wav', False, timeout=10)
+        motor, _ = await w.transcribir('/b.wav', timeout=10)
         assert motor == 'fake'
         await w.terminar()
     asyncio.run(_t())
@@ -115,8 +114,8 @@ class _FakeWorkerListo:
     async def asegurar(self):
         self.llamadas.append('asegurar')
 
-    async def transcribir(self, wav, translate, timeout=180.0):
-        self.llamadas.append(('transcribir', translate))
+    async def transcribir(self, wav, timeout=180.0):
+        self.llamadas.append('transcribir')
         return ('parakeet', 'hola por worker')
 
     async def terminar(self):
@@ -149,7 +148,7 @@ def test_transcribe_endpoint_via_worker(monkeypatch):
                     files={'audio': ('a.webm', b'x' * 64, 'audio/webm')})
     assert r.status_code == 200, r.text
     assert r.json()['text'] == 'hola por worker'
-    assert ('transcribir', False) in fake.llamadas
+    assert 'transcribir' in fake.llamadas
 
 
 def test_prewarm_worker_cargando(monkeypatch):

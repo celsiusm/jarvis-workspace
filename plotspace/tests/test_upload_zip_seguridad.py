@@ -36,7 +36,7 @@ def test_zip_slip_rechazado():
 
     body = _subir(client, pid, {"../../evil.txt": "pwned"})
     assert body["subidos"] == [], body
-    assert any(x["motivo"] == "ruta inválida" for x in body["rechazados"]), body
+    assert any(x["motivo"] == "la ruta no sirve" for x in body["rechazados"]), body
     parent = os.path.dirname(d.rstrip("/"))
     assert not os.path.exists(os.path.join(parent, "evil.txt"))
 
@@ -50,7 +50,7 @@ def test_zip_slip_un_nivel_tampoco_escapa_de_la_carpeta():
 
     body = _subir(client, pid, {"../evil.txt": "pwned", "ok.txt": "bien"})
     assert body["subidos"] == ["b/ok.txt"], body
-    assert any(x["motivo"] == "ruta inválida" for x in body["rechazados"]), body
+    assert any(x["motivo"] == "la ruta no sirve" for x in body["rechazados"]), body
     assert not os.path.exists(os.path.join(d, "evil.txt"))
     assert not os.path.exists(os.path.join(d, "b", "evil.txt"))
 
@@ -62,7 +62,7 @@ def test_zip_env_rechazado():
 
     body = _subir(client, pid, {"cfg/.env": "SECRET=1"})
     assert body["subidos"] == [], body
-    assert any(x["motivo"] == "archivo sensible" for x in body["rechazados"]), body
+    assert any(x["motivo"] == "puede tener claves" for x in body["rechazados"]), body
     assert not os.path.exists(os.path.join(d, "cfg", ".env"))
 
 
@@ -74,7 +74,7 @@ def test_zip_ignore_dir_rechazado():
     body = _subir(client, pid, {".git/config": "[core]", "node_modules/x/i.js": "1"})
     assert body["subidos"] == [], body
     motivos = {x["motivo"] for x in body["rechazados"]}
-    assert motivos == {"carpeta ignorada"}, body
+    assert motivos == {"es de las que no se suben"}, body
     assert not os.path.exists(os.path.join(d, ".git"))
     assert not os.path.exists(os.path.join(d, "node_modules"))
 
@@ -89,7 +89,7 @@ def test_zip_bomb_ratio_rechazado():
     miembros = {f"f/{i}.bin": b"\x00" * (1024 * 1024) for i in range(50)}
     body = _subir(client, pid, miembros)
     motivos = {x["motivo"] for x in body["rechazados"]}
-    assert any("ratio" in m or "supera" in m for m in motivos), body
+    assert any("se agranda" in m or "pasa los" in m for m in motivos), body
     # No escribió los 50 MB: se cortó antes.
     escritos = body["subidos"]
     assert len(escritos) < 50, body

@@ -1,122 +1,93 @@
-/* ═══════════════════════════════════════════════════════════════
-   JARVIS — Workspace shell
-   The frame around everything: sidebar slot, top bar, content row,
-   the two agent hosts, empty states, the voice HUD and the command
-   palette. Tokens and primitives only (shared/DESIGN.md): no
-   gradients, glows, blur or decorative keyframes. Nothing here is
-   animated or blurred next to a live xterm canvas.
-═══════════════════════════════════════════════════════════════ */
+/* The frame: title bar on top, list on the left, terminals in the middle, panel on the
+   right. Regions are square and touch; one line separates them. Also the empty states and
+   the command palette. Tokens and primitives only (shared/DESIGN.md). */
 
 :root {
-  --jw-strip-w: 264px;   /* sidebar */
-  --jw-rail-w:  56px;    /* collapsed rail (Ctrl+B) */
-  --jw-bar-h:   44px;    /* top bar = sidebar header = dock header (one baseline) */
+  --jw-strip-w: 248px;   /* list on the left */
+  --jw-rail-w:  44px;    /* the same, folded (Ctrl+Shift+B) */
 }
 
-body { background: var(--ob-bg-0); }
+/* ── Title bar: where you are · search · what you do with the project ── */
+.jw-bar {
+  position: fixed; inset: 0 0 auto 0; z-index: calc(var(--z-panel) + 1);
+  height: var(--h-bar);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--sp-3);
+  padding: 0 var(--sp-2);
+  background: var(--chrome);
+  border-bottom: 1px solid var(--line);
+}
+.jw-bar [hidden] { display: none !important; }
+.jw-bar-izq { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.jw-bar-right { justify-self: end; display: flex; align-items: center; gap: var(--sp-1_5); }
+/* Mount points: running the project · saving and publishing. An empty host takes no room. */
+.jw-bar-host { display: flex; align-items: center; gap: var(--sp-1); }
+.jw-bar-host:empty, body.jw-modo-agente .jw-vista { display: none; }
 
-/* ── Frame ─────────────────────────────────────────────────────── */
-/* The sidebar and the bar ARE the desk: no line between them and the
-   panels — the surface steps do that work. */
+/* The original mark, untouched. */
+.jw-marca { flex: none; display: grid; place-items: center; width: var(--h-md); height: var(--h-md); }
+.jw-marca svg { width: 22px; height: 22px; display: block; overflow: visible; }
+
+.jw-donde { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); height: var(--h-sm); padding: 0 var(--sp-1_5);
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--text); font: 600 var(--text-base)/var(--leading-base) var(--font-ui); cursor: default; }
+.jw-donde:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+.jw-donde > svg { flex: none; width: 12px; height: 12px; color: var(--muted); }
+.jw-donde-t { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jw-rama { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); }
+.jw-rama--texto { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+
+/* Search: a field in the middle; what it finds opens under it (Ctrl+K). */
+.jw-buscar { display: flex; align-items: center; gap: var(--sp-2); width: min(360px, 28vw); height: 26px; padding: 0 var(--sp-2);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--content); color: var(--muted);
+  font: 400 var(--text-base)/1 var(--font-ui); text-align: left; cursor: default; }
+.jw-buscar:hover { border-color: var(--edge); color: var(--text); }
+.jw-buscar > svg { flex: none; width: 14px; height: 14px; }
+.jw-buscar > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 960px) {
+  .jw-bar { grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--sp-1_5); }
+  .jw-buscar { width: var(--h-md); padding: 0; justify-content: center; border-color: transparent; background: none; }
+  .jw-buscar > span { display: none; }
+}
+
+/* WS state: only when NOT connected, as quiet text (ws-status.js sets title). */
+.jw-ws-dot { flex: none; margin-left: var(--sp-2); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--wait); white-space: nowrap; }
+.jw-ws-dot::after { content: attr(title); }
+.jw-ws-dot[data-estado="caido"] { color: var(--err); }
+
+/* ── Regions ───────────────────────────────────────────────────── */
+/* Width changes are instant: animating them would reflow every xterm. */
 .jw-strip {
-  position: fixed; left: 0; top: 0; z-index: var(--z-panel);
-  width: var(--jw-strip-w); height: var(--jw-vh, 100vh);
+  position: fixed; left: 0; top: var(--h-bar); z-index: var(--z-panel);
+  width: var(--jw-strip-w); height: calc(var(--jw-vh, 100vh) - var(--h-bar));
   display: flex; flex-direction: column;
-  background: var(--ob-bg-0);
-  color: var(--ob-fg-1);
+  background: var(--chrome);
+  border-right: 1px solid var(--line);
+  color: var(--text);
   font: 400 var(--text-base)/var(--leading-base) var(--font-ui);
 }
 body.jw-rail .jw-strip { width: var(--jw-rail-w); }
-
-/* Width changes are instant (never animate width: it reflows every xterm). */
 .jw-main {
   margin-left: var(--jw-strip-w);
+  padding-top: var(--h-bar);
   height: var(--jw-vh, 100vh);
   display: flex; flex-direction: column;
   overflow: hidden;
-  background: var(--ob-bg-0);
 }
 body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 
-/* ── Top bar (44 px) ───────────────────────────────────────────── */
-.jw-bar {
-  position: relative;
-  height: var(--jw-bar-h); flex: none;
-  display: flex; align-items: center; gap: var(--sp-2);
-  padding: 0 var(--sp-3) 0 var(--sp-2);
-  background: var(--ob-bg-0);
-}
-.jw-bar-right { margin-left: auto; flex: none; display: flex; align-items: center; gap: var(--sp-1); }
-/* Mount points of the bar: running services · changes/publish. Each section
-   paints its own; an empty host takes no room. */
-.jw-bar-host { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
-.jw-bar-host:empty { display: none; }
-.jw-bar-host:not(:empty) + .jw-bar-host:not(:empty)::before,
-.jw-bar-host:not(:empty) + .jw-bar-tools::before { content: ""; width: 1px; height: 18px; margin: 0 var(--sp-1); background: var(--ob-line-2); }
-.jw-bar-tools { display: flex; align-items: center; gap: var(--sp-0_5); }
-.jw-bar [hidden] { display: none !important; }
-/* Mosaico | Foco: icons only */
-.jw-vista { height: var(--h-sm); }
-.jw-vista > [role="radio"] { width: 28px; height: calc(var(--h-sm) - 4px); padding: 0; }
-.jw-bar .oculto, body.jw-modo-agente .jw-vista { display: none; }
-.jw-bar .btn-icon[aria-pressed="true"] { background: var(--ob-active); color: var(--ob-fg-0); }
-
-/* Breadcrumb: left aligned. Project 13/500 · «/» · branch (mono). In agent
-   mode it reads «Agentes / Nombre». */
-.jw-crumb {
-  display: flex; align-items: center; gap: var(--sp-1_5);
-  min-width: 0; padding-left: var(--sp-1);
-  white-space: nowrap; overflow: hidden;
-}
-/* The project half shrinks with the bar (phone width): name and branch ellipsize. */
-.jw-crumb-proy { display: inline-flex; align-items: center; gap: var(--sp-1_5); min-width: 0; overflow: hidden; }
-.jw-crumb-t { font: 600 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-0);
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; max-width: 40ch; }
-.jw-crumb-sep { color: var(--ob-fg-3); flex: none; }
-.jw-crumb-sub { font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-3);
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.jw-crumb-sub:empty, .jw-crumb-sub:empty + * { display: none; }
-.jw-crumb-sep:has(+ .jw-crumb-sub:empty) { display: none; }
-.jw-crumb-btn {
-  display: inline-flex; align-items: center; gap: var(--sp-1_5); min-width: 0;
-  height: var(--h-sm); padding: 0 var(--sp-1_5); margin-left: calc(-1 * var(--sp-1_5));
-  border: 0; border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit;
-  cursor: default;
-}
-.jw-crumb-btn:hover { background: var(--ob-hover); }
-.jw-crumb [hidden] { display: none; }
-
-/* WS state: only when NOT connected, as quiet text (ws-status.js sets title). */
-.jw-ws-dot { font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-work); white-space: nowrap; }
-.jw-ws-dot[hidden] { display: none; }
-.jw-ws-dot::after { content: attr(title); }
-.jw-ws-dot[data-estado="caido"] { color: var(--ob-err); }
-
-/* ── Content row: editor · terminals · agent host · splitter · dock ── */
-.jw-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: var(--ob-bg-0); }
-.jw-content .panel-terminales { flex: 1; min-width: 0; }
-/* The code editor loads on first use (sections/editor-slide/): its place, and nothing while closed. */
-.panel-terminales { order: 1; }
-#jw-editor-split { order: 2; }
-#jw-editor { order: 3; }
-.jw-dock-splitter { order: 4; }
-.jw-dock { order: 5; }
-.jw-content:not([data-editor-open]) :is(#jw-editor, #jw-editor-split) { display: none; }
-.panel-terminales { display: flex; flex-direction: column; overflow: hidden; background: var(--ob-bg-0); }
+/* ── Content row: terminals (or the agent's chat) · splitter · panel (panel.css) ── */
+.jw-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; background: var(--content); }
+.panel-terminales { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--content); }
 .panel-terminales-content { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
 
 /* Agent mode (JarvisShell.modo() === 'agente'): the agent chat owns the main
-   column; terminals and editor step aside (display:none — xterm freezes its
-   size under 60×40 and refits when the project comes back). */
+   column; the terminals step aside (display:none — xterm freezes its size under
+   60×40 and refits when the project comes back). */
 .jw-agente-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
-  margin: var(--terminal-gap); border: 1px solid var(--ob-line-1); border-radius: var(--radius);
-  overflow: hidden; background: var(--ob-bg-1); }
+  overflow: hidden; background: var(--content); }
 .jw-agente-main[hidden] { display: none; }
-.jw-content[data-modo="agente"] .panel-terminales,
-.jw-content[data-modo="agente"] #jw-editor,
-.jw-content[data-modo="agente"] #jw-editor-split { display: none !important; }
+.jw-content[data-modo="agente"] > .panel-terminales { display: none; }
 
-/* ── Empty states (§8.8): one recipe ──────────────────────────── */
+/* ── Empty states ──────────────────────────────────────────────── */
 .terminals-empty, .jw-welcome {
   position: absolute; inset: 0;
   display: grid; place-items: center;
@@ -127,88 +98,39 @@ body.jw-rail .jw-main { margin-left: var(--jw-rail-w); }
 .terminals-empty.oculto, .jw-welcome.oculto { display: none; }
 /* First run: nothing to open a terminal in, nothing for the top bar to act on. */
 .jw-sin-proyecto :is(#sb-nuevo, #jw-bar-right) { display: none; }
+.jw-sin-proyecto:not(.jw-modo-agente) #sidebar-nav .sb-nada { display: none; }     /* the middle already says it, with its button */
 .es { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
   max-width: 420px; text-align: center; }
-/* The original Jarvis mark (owner decision: keep it exactly). */
-.es-mark { width: 56px; height: 56px; object-fit: contain; margin-bottom: var(--sp-2); }
-.es-title { margin: 0; font: 600 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-0); }
-.es-title--xl { font-size: var(--text-2xl); line-height: var(--leading-2xl); letter-spacing: -0.015em; }
-.es-desc { margin: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); max-width: 46ch; }
+.es-mark { width: 48px; height: 48px; object-fit: contain; margin-bottom: var(--sp-2); }
+.es-title { margin: 0; font: 600 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--text); }
+.es-title--xl { font-size: var(--text-xl); line-height: var(--leading-xl); }
+.es-desc { margin: 0; font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--muted); max-width: 46ch; }
 .es-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin-top: var(--sp-3); }
-/* A project without terminals: «¿Qué querés hacer?», who does it, «Empezar». */
-.arr { width: min(560px, 100%); max-width: 560px; gap: var(--sp-3); }
-.arr .es-mark { margin-bottom: 0; }
-.arr-caja { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-2) var(--sp-2) var(--sp-4); text-align: left;
-  border: 1px solid var(--ob-line-2); border-radius: var(--radius-lg); background: var(--ob-bg-1);
-  transition: border-color var(--dur-1) var(--ease-out); }
-.arr-caja:hover { border-color: var(--ob-line-3); }
-.arr-caja:focus-within { border-color: var(--ob-accent); }
-:root[data-mode="light"] .arr-caja { background: var(--ob-bg-void); }
-.arr-caja textarea { display: block; width: 100%; box-sizing: border-box; padding: 0 var(--sp-2) 0 0; border: 0; outline: 0; resize: none; background: transparent;
-  color: var(--ob-fg-0); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
-.arr-caja textarea::placeholder { color: var(--ob-fg-4); }
-.arr-pie { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-2); }
-.arr-ia { margin-left: calc(var(--sp-2) * -1); }
-.arr-ia .cli-logo, .arr-ia img, .arr-ia svg { width: 16px; height: 16px; }
-.arr-ia .arr-chev { width: 12px; height: 12px; color: var(--ob-fg-3); }
-.arr-links { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); margin: var(--sp-1) 0 0;
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-4); }
-.arr-link { padding: 0; border: 0; background: none; color: var(--ob-fg-2); font: inherit; cursor: default; border-radius: var(--radius-xs); }
-.arr-link:hover { color: var(--ob-fg-0); text-decoration: underline; text-underline-offset: 3px; }
 
-/* ── Command palette (Ctrl+K, shell/paleta.js) — §7.15 ──────────── */
-.pal-scrim { position: fixed; inset: 0; z-index: var(--z-modal); background: var(--ob-overlay);
-  display: flex; justify-content: center; align-items: flex-start;
-  padding-top: calc(var(--jw-vh, 100vh) * .14);
-  animation: ob-fade-in var(--dur-2) var(--ease-out); }
-.pal {
-  width: min(600px, calc(var(--jw-vw, 100vw) - 32px));
-  max-height: calc(var(--jw-vh, 100vh) * .7);
+/* ── Search (Ctrl+K, shell/paleta.js): opens over the field, what it finds under it ── */
+.pal-scrim { position: fixed; inset: 0; z-index: var(--z-modal); }
+.pal { position: absolute; top: 5px; width: min(600px, calc(var(--jw-vw, 100vw) - 16px)); max-height: calc(var(--jw-vh, 100vh) * .7);
   display: flex; flex-direction: column; overflow: hidden;
-  background: var(--ob-bg-2); border-radius: var(--radius-xl); box-shadow: var(--shadow-dialog);
-  animation: ob-modal-in var(--dur-3) var(--ease-out);
-}
-.pal-in { display: flex; align-items: center; gap: var(--sp-2); height: 52px; padding: 0 var(--sp-4);
-  border-bottom: 1px solid var(--ob-line-1); color: var(--ob-fg-3); flex: none; }
-.pal-in > svg { flex: none; }
-.pal-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
-  font: 400 var(--text-md)/var(--leading-md) var(--font-ui); color: var(--ob-fg-0); }
-.pal-in input::placeholder { color: var(--ob-fg-4); }
-.pal-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1_5); }
-.pal-group { padding: var(--sp-2) var(--sp-3) var(--sp-1); font: 500 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
-.pal-row {
-  display: flex; align-items: center; gap: var(--sp-2); width: 100%;
-  height: var(--h-lg); padding: 0 var(--sp-3); border: 0; border-radius: var(--radius-sm);
-  background: transparent; color: var(--ob-fg-1); text-align: left; cursor: default;
-  font: 400 var(--text-base)/var(--leading-base) var(--font-ui);
-}
-.pal-row[aria-selected="true"] { background: var(--ob-bg-3); color: var(--ob-fg-0); }
-.pal-ic { flex: none; width: 18px; height: 18px; display: grid; place-items: center; color: var(--ob-fg-2); }
-.pal-ic > svg, .pal-ic > img { width: 16px; height: 16px; }
-.pal-tile { width: 16px; height: 16px; border-radius: var(--radius-xs); display: grid; place-items: center;
-  font: 600 var(--text-2xs)/1 var(--font-ui); background: var(--ob-active); color: var(--ob-fg-1); }
+  background: var(--raised); border-radius: var(--radius); box-shadow: var(--shadow-dialog); }
+.pal-in { flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--line); color: var(--muted); }
+.pal-in > svg { flex: none; width: 14px; height: 14px; }
+.pal-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--text); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
+.pal-in input::placeholder { color: var(--muted); opacity: 1; }
+.pal-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1); }
+.pal-group { padding: var(--sp-2) var(--sp-2) var(--sp-0_5); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
+.pal-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: var(--h-md); padding: 0 var(--sp-2);
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--text); text-align: left; cursor: default;
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.pal-row[aria-selected="true"] { background: var(--raised-hover); }
+.pal-ic { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--muted); }
+.pal-ic > :is(svg, img) { width: 16px; height: 16px; }
 .pal-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pal-t mark { background: none; color: var(--ob-fg-0); font-weight: 600; }
-.pal-m { margin-left: auto; flex: 0 1 auto; min-width: 0; padding-left: var(--sp-3);
-  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pal-row .kbd { flex: none; margin-left: auto; }
-.pal-m + .kbd { margin-left: var(--sp-2); }
-.pal-vacio { padding: var(--sp-6) var(--sp-4); text-align: center; color: var(--ob-fg-3); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
-.pal-foot { flex: none; display: flex; align-items: center; gap: var(--sp-3); height: var(--h-lg); padding: 0 var(--sp-4);
-  border-top: 1px solid var(--ob-line-1); font: 400 var(--text-xs)/var(--leading-xs) var(--font-ui); color: var(--ob-fg-3); }
-.pal-foot .kbd { margin-right: var(--sp-1); }
-
-/* Breadcrumb link «Agentes» (agent mode): same rhythm as «proyecto / rama» */
-.jw-crumb-ag { display: inline-flex; align-items: center; gap: var(--sp-1_5); min-width: 0; }
-.jw-crumb-lnk { font: 400 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-3); }
-.jw-crumb-btn:hover .jw-crumb-lnk { color: var(--ob-fg-1); }
-
-/* In agent mode the project rows step back: no selection, no nested terminals. */
-body.jw-modo-agente .sb-row.activo { background: transparent; }
-body.jw-modo-agente .sb-row.activo .sb-row-name { font-weight: 400; color: var(--ob-fg-1); }
-body.jw-modo-agente .sb-terms { display: none; }
+.pal-t mark { background: none; color: inherit; font-weight: 600; }
+.pal-m { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--muted); }
+.pal-marca { flex: none; font: 600 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--wait); }
+.pal-marca[data-estado="error"] { color: var(--err); }
+.pal-vacio { padding: var(--sp-4) var(--sp-3); color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) {
-  .terminals-empty, .jw-welcome, .pal-scrim, .pal { animation: none; }
+  .terminals-empty, .jw-welcome { animation: none; }
 }

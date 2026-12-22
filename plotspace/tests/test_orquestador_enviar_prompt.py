@@ -120,7 +120,7 @@ def test_estado_sin_terminales():
 # ─── Guardas con estado VIVO ─────────────────────────────────────────────────
 
 from plotspace.routers.orchestrator import (  # noqa: E402
-    _cierre_prompt_directo, _motivo_rechazo_envio,
+    CIERRE_TAREA, _motivo_rechazo_envio,
 )
 
 
@@ -138,9 +138,8 @@ def test_respuesta_solo_a_quien_espera_una():
 
 
 def test_la_tarea_suelta_lleva_su_cierre_estructurado():
-    c = _cierre_prompt_directo(42)
-    assert '.jarvis/signals/terminal_42.json' in c
-    assert '"estado":"done"' in c
+    assert '.jarvis/jv done' in CIERRE_TAREA and '.jarvis/jv blocked "' in CIERRE_TAREA
+    assert len(CIERRE_TAREA) < 160, 'viaja con cada tarea: corto'
 
 
 def test_schema_acepta_es_respuesta():

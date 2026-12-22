@@ -1,15 +1,13 @@
-// JARVIS — The computer of an agent (section «Agentes», window.JarvisAgentesCompu).
+// JARVIS — The computer of an agent (window.JarvisAgentesCompu).
 //
-// A place, not a dialog: agentes.js gives it a host (`montar(host, agente)`) next to or
-// instead of the chat. It shows the agent's screen as large as it fits, says in words
-// what is going on, opens its apps (Navegador · Terminal · Archivos) and lets the person
-// take the control: mouse, wheel, every character of their keyboard, copy and paste.
+// agentes.js gives it a host (`montar(host, agente)`). It shows the agent's screen as large as it
+// fits, says in words what is going on and opens its programs. The first click (or Enter) on the
+// screen takes control: mouse, wheel, every character of the keyboard, copy and paste.
 //
-// WS /ws/bots/{id}/pantalla: state as JSON, image as binary — 16-byte header (rectangle
-// + full size) and the JPEG of what changed, painted on a canvas and acknowledged with
-// `{t:'ok'}`. The socket only lives while the view is on screen (hidden tab = nobody is
-// watching = the server captures nothing).
-// Also here: the receipt of a turn and the terminals it handed tasks to.
+// WS /ws/bots/{id}/pantalla: state as JSON, image as binary — 16-byte header (rectangle + full
+// size) and the JPEG of what changed, painted on a canvas and acknowledged with `{t:'ok'}`. The
+// socket only lives while the view is on screen (hidden tab = the server captures nothing).
+// Also here: what it did, step by step, and the terminals it handed tasks to.
 (function (global) {
   'use strict';
 
@@ -24,20 +22,14 @@
 
   let C = null;
   let V = null;                 // the open view
-  const D = { pc: {}, ts: {} };
+  const D = { pc: {} };
 
   function init(ctx) { C = ctx; }
 
   async function cargar(aid) {
     if (!C || aid == null) return null;
-    D.ts[aid] = Date.now();
     try { D.pc[aid] = await C.api(`/api/bots/${aid}/computadora`); } catch (_) {}
     return D.pc[aid] || null;
-  }
-  // At most one read every 2.5 s per agent (a turn sends many events).
-  function cargarPronto(aid) {
-    if (Date.now() - (D.ts[aid] || 0) < 2500) return Promise.resolve(D.pc[aid] || null);
-    return cargar(aid);
   }
   const datos = (aid) => D.pc[aid] || null;
 
@@ -50,11 +42,10 @@
         <div class="agc-barra">
           <span class="agc-frase" role="status" data-i18n-skip></span>
           <span class="agc-apps" role="toolbar" aria-label="${esc(t('Programas'))}"></span>
-          <span class="agc-ctl"></span>
-          <button class="btn-icon" type="button" data-l="mas" aria-label="${esc(t('Más'))}" data-tip="${esc(t('Más'))}">${ic('dots-h')}</button>
+          <button class="btn btn--primary btn--sm" type="button" data-l="devolver" hidden>${esc(t('Devolver'))}</button>
         </div>
         <div class="agc-aviso" hidden></div>
-        <div class="agc-mesa"><div class="agc-marco"><canvas class="agc-pantalla" width="1280" height="800"></canvas>
+        <div class="agc-mesa"><div class="agc-marco" tabindex="0" role="application" aria-label="${esc(fill(t('Pantalla de {x}. Enter para manejarla vos.'), { x: a.nombre }))}"><canvas class="agc-pantalla" width="1280" height="800"></canvas>
           <textarea class="agc-teclas" aria-label="${esc(t('Teclado de su computadora'))}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" tabindex="-1"></textarea></div>
           <div class="agc-msg"></div></div>
         <div class="agc-pie" hidden></div>
@@ -74,7 +65,8 @@
     v.pintar = () => {
       const f = P.fraseCompu(v.a, { quien: v.quien, esperando: v.esperando, nav: v.nav }, t);
       const frase = $('.agc-frase');
-      const html = `${f.icono === 'spin' ? '<span class="spinner"></span>' : `<span class="dot dot--${f.icono}"></span>`}<span>${esc(f.texto)}</span>`;
+      const html = `<span>${v.estado && v.estado.activo === false ? '' : esc(f.texto)}</span>${v.conImagen && v.quien !== 'persona' ? `<span class="agc-pista">${esc(t('Hacé clic en la pantalla para manejarla vos'))}</span>` : ''}`;
+      raiz.classList.toggle('espera', !!f.espera);
       if (frase.dataset.h !== html) { frase.dataset.h = html; frase.innerHTML = html; }
       raiz.dataset.quien = v.quien;
       const est = v.estado || {};
@@ -82,11 +74,7 @@
       const ha = apps.map((k) => `<button class="btn btn--ghost btn--sm" type="button" data-l="app" data-v="${k}" aria-pressed="${(est.al_frente || (est.modo === 'navegador' ? 'navegador' : '')) === k ? 'true' : 'false'}" data-tip="${esc(t(APPS[k][0]))}">${ic(APPS[k][1], 14)}<span>${esc(t(APPS[k][0]))}</span></button>`).join('');
       const ea = $('.agc-apps');
       if (ea.dataset.h !== ha) { ea.dataset.h = ha; ea.innerHTML = ha; }
-      const hc = !v.conImagen ? '' : v.quien === 'persona'
-        ? `<button class="btn btn--primary btn--sm" type="button" data-l="devolver">${esc(t('Devolver'))}</button>`
-        : `<button class="btn btn--sm" type="button" data-l="tomar">${esc(t('Tomar el control'))}</button>`;
-      const ec = $('.agc-ctl');
-      if (ec.dataset.h !== hc) { ec.dataset.h = hc; ec.innerHTML = hc; }
+      $('[data-l="devolver"]').hidden = v.quien !== 'persona';
       pintarAviso();
       pintarPie();
     };
@@ -160,6 +148,8 @@
     const soltar = () => { clearTimeout(v.tr); const ws = v.ws; v.ws = null; if (ws) { try { ws.close(); } catch (_) {} } };
     const dormida = () => mensaje(`<p>${esc(fill(t('La computadora de {x} está apagada.'), { x: v.a.nombre }))}</p><button class="btn" type="button" data-l="otra">${esc(t('Prender'))}</button>`);
     const alCambiarControl = () => { if (v.quien === 'persona') teclas.focus({ preventScroll: true }); else teclas.blur(); };
+    // Said at once here; the server confirms it.
+    const tomar = () => { if (v.quien === 'persona' || !v.conImagen) return; enviar({ t: 'tomar' }); v.quien = 'persona'; alCambiarControl(); v.pintar(); };
 
     // The screen keeps its shape and is as large as it fits (never upscaled past 1.5×).
     v.medir = () => {
@@ -182,8 +172,9 @@
     const mods = (e) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
     const boton = (e) => (e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left');
     lienzo.addEventListener('pointerdown', (e) => {
-      if (v.quien !== 'persona') { invitar(); return; }
+      if (!v.conImagen) return;
       e.preventDefault();
+      tomar();                                                     // the first click takes control, and counts
       teclas.focus({ preventScroll: true });
       try { lienzo.setPointerCapture(e.pointerId); } catch (_) {}
       enviar({ t: 'mouse', a: 'down', ...xy(e), b: boton(e), mods: mods(e), n: 1 });
@@ -202,10 +193,7 @@
       const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
       enviar({ t: 'wheel', ...xy(e), dx: e.deltaX * k, dy: e.deltaY * k });
     }, { passive: false });
-    const invitar = () => {
-      const b = $('.agc-ctl [data-l="tomar"]');
-      if (b) { b.classList.remove('agc-pulso'); void b.offsetWidth; b.classList.add('agc-pulso'); }
-    };
+    $('.agc-marco').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); tomar(); } });
 
     // ── keyboard ──
     // A hidden text field receives it: what the person's keyboard composes (dead keys, ñ,
@@ -236,7 +224,7 @@
       const b = e.target.closest('[data-l]');
       if (!b) return;
       const l = b.dataset.l;
-      if (l === 'tomar' || l === 'devolver') enviar({ t: l });
+      if (l === 'devolver') enviar({ t: l });
       else if (l === 'otra') { soltar(); v.conImagen = false; conectar(); }
       else if (l === 'app') {
         b.setAttribute('aria-busy', 'true');
@@ -246,23 +234,17 @@
         if (v.quien === 'persona') teclas.focus({ preventScroll: true });
       } else if (l === 'dlg') { await dialogoPagina(v.a.id, b.dataset.v); }
       else if (l === 'copiar') { try { await navigator.clipboard.writeText(b.dataset.v); C.toast(t('Copiado.'), 'success', 2000); } catch (_) {} }
-      else if (l === 'mas') menu(b);
     });
-    const menu = (b) => UI().menu && UI().menu(b, [
-      { label: t('Qué hizo, paso a paso'), icon: 'history', onSelect: () => recibos(v.a) },
-      { label: t('Tareas que le pasó a terminales'), icon: 'terminal', onSelect: () => delegaciones(v.a) },
-      '-',
-      { label: t('Apagar la computadora'), icon: 'plug', disabled: !v.conImagen, onSelect: async () => {
-        try { await C.api(`/api/bots/${v.a.id}/computadora`, { method: 'POST', body: { accion: 'apagar' } }); } catch (err) { C.toast(err.message, 'error'); }
-      } },
-    ], { lado: 'bottom', alinear: 'end' });
 
     // Nobody looks at a hidden tab: let it go, and come back with the current screen.
     v.alOcultar = () => { if (document.hidden) soltar(); else conectar(); };
     document.addEventListener('visibilitychange', v.alOcultar);
     v.cerrar = () => {
       v.vivo = false;
-      if (v.quien === 'persona') enviar({ t: 'devolver' });
+      if (v.quien === 'persona') {
+        enviar({ t: 'devolver' });
+        C.toast(fill(t('Le devolviste la computadora a {x}.'), { x: v.a.nombre }), 'info', 4000);
+      }
       setTimeout(soltar, 50);
       v.ro.disconnect();
       global.removeEventListener('keydown', v.tecla, true);
@@ -289,9 +271,8 @@
     catch (e) { C.toast(e.status === 404 ? t('Ese diálogo ya no está abierto.') : e.message, 'info'); }
   }
 
-  function evento(d) {
-    if (d.type === 'computadora_partes') { for (const k in D.ts) D.ts[k] = 0; }
-  }
+  /** Settings changed what computers can do: whatever was read is old. */
+  function olvidar() { D.pc = {}; }
 
   // ── What it did (receipts) ──────────────────────────────────────
   const NOMBRE_HERR = {
@@ -315,7 +296,7 @@
       return `<div class="agc-acc">${img ? `<a href="${esc(img)}" target="_blank" rel="noopener"><img src="${esc(img)}" alt="" loading="lazy"></a>` : '<span class="agc-acc-sin"></span>'}
         <div class="agc-acc-t"><b>${esc(t(NOMBRE_HERR[x.herramienta] || 'Usó su computadora'))}${x.ok ? '' : ` <span class="badge badge--err">${esc(t('Falló'))}</span>`}</b>
           ${que ? `<span data-i18n-skip>${esc(P.recorte(que, 200))}</span>` : ''}${x.args && x.args.motivo ? `<span data-i18n-skip>${esc(P.recorte(x.args.motivo, 200))}</span>` : ''}${x.ok ? '' : `<span class="err" data-i18n-skip>${esc(P.recorte(x.resultado, 240))}</span>`}</div></div>`;
-    }).join('') || `<p class="agr-vacio">${esc(t('No usó su computadora en esa respuesta.'))}</p>`;
+    }).join('') || `<p class="agr-nota">${esc(t('No usó su computadora en esa respuesta.'))}</p>`;
     UI().dialogo({ titulo: t('Qué hizo, paso a paso'), descripcion: _fecha(d.inicio), cuerpo: n, ancho: 'lg' });
   }
 
@@ -325,7 +306,7 @@
     const n = document.createElement('div');
     n.innerHTML = xs.length ? xs.map((r) => `<button class="row" type="button" data-turno="${esc(r.turno)}">
         <span class="row__title">${esc(_fecha(r.inicio))}</span><span class="row__meta">${esc(r.acciones === 1 ? t('1 acción') : fill(t('{n} acciones'), { n: r.acciones }))}</span></button>`).join('')
-      : `<p class="agr-vacio">${esc(t('Todavía no usó su computadora.'))}</p>`;
+      : `<p class="agr-nota">${esc(t('Todavía no usó su computadora.'))}</p>`;
     n.addEventListener('click', (e) => {
       const b = e.target.closest('[data-turno]');
       if (!b) return;
@@ -346,7 +327,7 @@
         ${global.cliLogo ? global.cliLogo(x.cli || 'claude', 16) : ''}
         <span class="row__text"><span class="row__title" data-i18n-skip>${esc(x.terminal)} · ${esc(x.proyecto || '')}</span><span class="row__meta" data-i18n-skip>${esc(P.recorte(x.tarea, 140))}</span></span>
         <span class="row__meta agc-est">${punto}${esc(s.texto)}</span></button>`;
-    }).join('') : `<p class="agr-vacio">${esc(t('Todavía no le pasó tareas a una terminal.'))}</p>`;
+    }).join('') : `<p class="agr-nota">${esc(t('Todavía no le pasó tareas a una terminal.'))}</p>`;
     n.addEventListener('click', (e) => {
       const b = e.target.closest('[data-tid]');
       if (!b) return;
@@ -357,7 +338,6 @@
   }
 
   global.JarvisAgentesCompu = {
-    init, cargar, cargarPronto, datos, montar, desmontar, pintar, dialogoPagina, evento, recibo, recibos, delegaciones,
-    abierta: () => (V ? V.a.id : null),
+    init, cargar, datos, olvidar, montar, desmontar, pintar, dialogoPagina, recibo, recibos, delegaciones,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

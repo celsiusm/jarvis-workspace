@@ -1,18 +1,16 @@
-// JARVIS — Appearance: Mode × Accent × Contrast (redesign 2026-12).
-// Replaces the 24 themes + Tonalidad. Three settings, written on <html>:
-//   data-mode="dark|light"   (System resolves through prefers-color-scheme)
-//   data-accent="<swatch>"   (blue = default → no attribute)
-//   data-contrast="high"     (std = default → no attribute)
-// tokens.css owns the values; this module only picks the attributes.
-// Pure logic (normalizar, migrar, resolverModo…) is tested in Node
-// (shared/__tests__/themes.test.js); the DOM part runs only in the browser.
+// JARVIS — Appearance: Mode × Accent × Contrast, written on <html> as data-mode,
+// data-accent (blue is the default: no attribute) and data-contrast="high".
+// tokens.css owns the values; this module only picks the attributes. The pure part
+// is tested in shared/__tests__/themes.test.js.
 (function (global) {
   'use strict';
 
   const MODOS = ['system', 'light', 'dark'];
-  // Cool + neutral on purpose: NO violet / pink / magenta swatch (owner
-  // decision 2026-12 — the old violet/pink gradient look is retired).
-  const ACENTOS = ['blue', 'sky', 'teal', 'green', 'orange', 'mono'];
+  // Only hues nobody can mistake for a state (amber waits, red fails, green is fine),
+  // and never violet or pink.
+  const ACENTOS = ['blue', 'teal', 'ink'];
+  // Accents of older installs → the nearest one that exists.
+  const ACENTO_VIEJO = { sky: 'blue', green: 'teal', orange: 'blue', mono: 'ink' };
   const CONTRASTES = ['std', 'high'];
   const DEFAULT = Object.freeze({ modo: 'system', acento: 'blue', contraste: 'std' });
 
@@ -20,30 +18,13 @@
   // paints each swatch with var(--swatch-<accent>) from tokens.css.
   const NOMBRES = {
     modo: { system: 'Sistema', light: 'Claro', dark: 'Oscuro' },
-    acento: { blue: 'Azul', sky: 'Cielo', teal: 'Turquesa', green: 'Verde', orange: 'Naranja', mono: 'Mono' },
+    acento: { blue: 'Azul', teal: 'Turquesa', ink: 'Tinta' },
     contraste: { std: 'Estándar', high: 'Alto' },
   };
 
-  // <meta name="theme-color"> per effective mode (= --ob-bg-0).
-  const META_COLOR = { dark: '#1a1e22', light: '#e9ecef' };
+  // <meta name="theme-color"> per effective mode (= --chrome).
+  const META_COLOR = { dark: '#17191c', light: '#f0f2f4' };
 
-  // Migration of the old 24 themes (localStorage 'jarvis.theme'):
-  // papel/alba were the light ones; every other theme was dark. The accent
-  // maps to the nearest swatch of the new set (spec §4.1) — except that every
-  // violet / pink / magenta theme (the old default 'violeta' included) lands
-  // on the neutral palette + Blue: that look does not survive the redesign.
-  // crepusculo, neon and aurora had an orange / cyan / teal accent on a
-  // violet-ish background, so they keep their accent's hue.
-  const ACENTO_DE_TEMA = {
-    violeta: 'blue', medianoche: 'blue', orquidea: 'blue', rosa: 'blue', sakura: 'blue',
-    azul: 'blue', hielo: 'blue', oceano: 'blue', tinta: 'blue',
-    neon: 'sky', aurora: 'teal', crepusculo: 'orange',
-    verde: 'green', esmeralda: 'green', lima: 'green', salvia: 'green', bosque: 'green', petroleo: 'green',
-    naranja: 'orange', oro: 'orange', rojo: 'orange',
-    grafito: 'mono',
-    papel: 'blue', alba: 'blue',
-  };
-  const TEMAS_CLAROS_VIEJOS = ['papel', 'alba'];
   // Keys of removed features, deleted once on migration.
   const CLAVES_VIEJAS = ['jarvis.theme', 'jarvis.tinte', 'jarvis.glass', 'jarvis.fondo'];
 
@@ -54,34 +35,22 @@
     const src = (a && typeof a === 'object') ? a : {};
     return {
       modo: _de(MODOS, src.modo, DEFAULT.modo),
-      acento: _de(ACENTOS, src.acento, DEFAULT.acento),
+      acento: _de(ACENTOS, ACENTO_VIEJO[src.acento] || src.acento, DEFAULT.acento),
       contraste: _de(CONTRASTES, src.contraste, DEFAULT.contraste),
     };
   }
 
-  // Old theme name → { modo, acento } (unknown/removed names → null).
-  function migrarTema(nombre) {
-    if (!Object.prototype.hasOwnProperty.call(ACENTO_DE_TEMA, nombre)) return null;
-    return {
-      modo: TEMAS_CLAROS_VIEJOS.includes(nombre) ? 'light' : 'dark',
-      acento: ACENTO_DE_TEMA[nombre],
-    };
-  }
-
-  // What to boot with, from the raw localStorage values:
-  //   guardado = 'jarvis.apariencia' (JSON string or null)
-  //   temaViejo = 'jarvis.theme' (old theme name or null)
-  // → { apariencia, migrado } — migrado=true means "persist it and delete the
-  // old keys". A saved appearance always wins over the old theme.
+  // What to boot with, from the raw localStorage values: the saved appearance and the
+  // theme of a very old install (only whether it was a light one matters).
+  // → { apariencia, migrado }: migrado means «save it and delete the old keys».
   function arrancar(guardado, temaViejo) {
     if (guardado != null) {
       let obj = null;
       try { obj = JSON.parse(guardado); } catch (_) { obj = null; }
       if (obj && typeof obj === 'object') return { apariencia: normalizar(obj), migrado: false };
     }
-    const m = temaViejo != null ? migrarTema(String(temaViejo)) : null;
-    if (m) return { apariencia: normalizar({ ...m, contraste: 'std' }), migrado: true };
-    return { apariencia: normalizar(null), migrado: temaViejo != null };
+    if (temaViejo == null) return { apariencia: normalizar(null), migrado: false };
+    return { apariencia: normalizar({ modo: ['papel', 'alba'].includes(temaViejo) ? 'light' : 'dark' }), migrado: true };
   }
 
   // 'system' + the OS preference → the mode actually painted.
@@ -101,8 +70,8 @@
   }
 
   const pure = {
-    MODOS, ACENTOS, CONTRASTES, DEFAULT, NOMBRES, META_COLOR, ACENTO_DE_TEMA,
-    CLAVES_VIEJAS, normalizar, migrarTema, arrancar, resolverModo, atributos,
+    MODOS, ACENTOS, CONTRASTES, DEFAULT, NOMBRES, META_COLOR,
+    CLAVES_VIEJAS, normalizar, arrancar, resolverModo, atributos,
   };
   global.JarvisThemes = Object.assign(global.JarvisThemes || {}, { _pure: pure, ...pure });
 

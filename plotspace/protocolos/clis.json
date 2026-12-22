@@ -12,7 +12,7 @@
     "label": "Codex",
     "modo": "files",
     "como_loguear": "codex login",
-    "_nota": "~/.codex está compartido con el sqlite de otro producto: SOLO auth.json",
+    "_nota": "~/.codex also holds a sqlite that is not a credential: ONLY auth.json",
     "files": [
       "$CODEX_HOME/auth.json"
     ],

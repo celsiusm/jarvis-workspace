@@ -10,6 +10,11 @@ matter:
     CRLF file still applies;
   · what is computed for a commit is built in a TEMPORARY index (`Indice`),
     never in the one every agent of the project shares.
+
+A project can be a folder of a bigger repository. The plumbing here speaks the
+language of the repository's root (some git commands do, some don't); whoever
+knows the project calls `lugar(cwd)`, works from that root with prefixed paths
+and turns them back with `de_proyecto`.
 """
 import os
 import re
@@ -19,7 +24,7 @@ import uuid
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from plotspace.core import git_estado
-from plotspace.core.gitutil import entorno_no_interactivo
+from plotspace.core.gitutil import entorno_no_interactivo, ubicar
 from plotspace.core.idioma_ui import L
 
 TIMEOUT = 15            # local reads
@@ -95,7 +100,51 @@ def limpio(s: str) -> str:
 
 
 def es_repo(cwd: str) -> bool:
-    return git(cwd, 'rev-parse', '--git-dir')[0] == 0
+    """A repository holds this project (its own, or the one it is a folder of)."""
+    return ubicar(cwd) is not None
+
+
+def iniciar(cwd: str) -> Tuple[int, str, str]:
+    """`git init`, on `main` unless the person's git says another name."""
+    nombre = salida(cwd, 'config', '--get', 'init.defaultBranch') or 'main'
+    r = git(cwd, 'init', '-q')
+    if r[0] == 0 and not salida(cwd, 'rev-parse', '--verify', '--quiet', 'HEAD'):
+        git(cwd, 'symbolic-ref', 'HEAD', f'refs/heads/{nombre}')
+    return r
+
+
+def quitar_repo_de_mas(cwd: str) -> bool:
+    """Older versions ran `git init` and made an empty commit in a project that was a folder of
+    a bigger repository: from then on git sees that one there, and everything looks new. If it
+    holds nothing of the person's it goes to the bin (core/papelera). True if it went."""
+    from plotspace.core import gitutil, papelera
+    if not os.path.isdir(os.path.join(cwd, '.git')) or os.path.exists(os.path.join(cwd, '.git', 'worktrees')):
+        return False
+    refs = [r for r in salida(cwd, 'for-each-ref', '--format=%(refname)').split('\n') if not r.startswith('refs/jarvis/')]
+    if (len(refs) != 1 or not refs[0].startswith('refs/heads/') or salida(cwd, 'remote')
+            or salida(cwd, 'log', '-n', '2', '--format=%ae %P %T %s', 'HEAD') != f'jarvis@local  {_VACIO} init: JARVIS workspace'):
+        return False
+    padre, nombre = os.path.split(os.path.abspath(cwd))
+    if not re.match(r'\d+ tree ', salida(padre, 'ls-tree', 'HEAD', '--', nombre)):
+        return False                       # nobody above follows this folder: its repository is the project's
+    papelera.tirar(0, cwd, '.git')
+    gitutil.olvidar_ubicacion(cwd)
+    git_estado.invalidar(cwd)
+    print(f'[git] {cwd} is a folder of a bigger repository: the empty one an older Jarvis made inside went to the bin')
+    return True
+
+
+def lugar(cwd: str) -> Tuple[str, str]:
+    """(root of the repository, prefix of the project inside it: '' or 'packages/web/')."""
+    return ubicar(cwd) or (cwd, '')
+
+
+def de_proyecto(pre: str, path: str) -> str:
+    """A path from the repository's root as the project sees it; what is outside
+    the project reads `../api/x.py`. PURE."""
+    if not pre or path.startswith(pre):
+        return path[len(pre):]
+    return os.path.relpath(path, pre.rstrip('/'))
 
 
 def sha(cwd: str, rev: str) -> str:

@@ -65,14 +65,6 @@ if ! "$_JV_PY" "$(git rev-parse --show-toplevel)/scripts/guard_propiedad.py"; th
   fail=1
 fi
 
-# ── 5) Gate de admisión de memorias (.jarvis/memory/) ────────────────────────
-# Contrato duro al nacer: frontmatter completo (estado obligatorio), ≤150
-# líneas, sin títulos-bitácora, resumen: en las nuevas. Mensajes de fix de una
-# línea. Falla ABIERTO ante error del guard.
-if ! "$_JV_PY" "$(git rev-parse --show-toplevel)/scripts/guard_memoria.py"; then
-  fail=1
-fi
-
 if [ "$fail" -ne 0 ]; then
   echo ""
   echo "Commit abortado (ver el motivo arriba)."

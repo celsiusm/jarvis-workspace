@@ -16,6 +16,8 @@ import subprocess
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'scripts'))
 
 import jarvis_ops_hook as hook   # noqa: E402
@@ -173,11 +175,11 @@ def test_briefing_sin_server_no_rompe_ni_ensucia_el_prompt(tmp_path):
 def test_briefing_emite_contexto_en_el_evento_correcto(capsys):
     """El texto viaja como additionalContext de UserPromptSubmit — si el
     hookEventName no coincide, el CLI lo descarta y el briefing muere mudo."""
-    hook._contexto('[Enjambre] Sos X', evento='UserPromptSubmit')
+    hook._contexto('[Jarvis] You are X', evento='UserPromptSubmit')
     d = json.loads(capsys.readouterr().out)
-    assert d['additionalContext'] == '[Enjambre] Sos X'
+    assert d['additionalContext'] == '[Jarvis] You are X'
     assert d['hookSpecificOutput']['hookEventName'] == 'UserPromptSubmit'
-    assert d['hookSpecificOutput']['additionalContext'] == '[Enjambre] Sos X'
+    assert d['hookSpecificOutput']['additionalContext'] == '[Jarvis] You are X'
 
 
 def test_briefing_vacio_no_escribe_nada(tmp_path, monkeypatch):
@@ -272,6 +274,36 @@ def test_stop_avisa_el_fin_y_no_imprime_nada(monkeypatch, capsys):
     assert capsys.readouterr().out == ''
 
 
+@pytest.mark.parametrize('evento', ['Stop', 'UserPromptSubmit'])
+def test_un_claude_p_del_agente_no_es_el_turno_de_la_terminal(monkeypatch, evento):
+    """`claude -p` in the agent's Bash fires the same hooks with the pane's marks: its end is
+    not the end of the terminal's turn, and it gets no briefing."""
+    llamadas = []
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '12')
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', 'sdk-cli')
+    monkeypatch.setattr(hook, '_post', lambda *a: llamadas.append(a))
+    monkeypatch.setattr(hook, '_get', lambda *a: llamadas.append(a))
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps({'hook_event_name': evento, 'session_id': 'x'})))
+    hook.main()
+    assert llamadas == []
+
+
+@pytest.mark.parametrize('entrada, esperado', [('cli', [('/api/terminals/12/session-uuid', 's1')]), ('sdk-cli', [])])
+def test_la_conversacion_de_la_terminal_no_es_la_de_un_claude_p(monkeypatch, entrada, esperado):
+    """Saving it would make the terminal come back with the script's conversation."""
+    import urllib.request
+    from urllib.parse import urlsplit
+    import jarvis_claude_hook as sesion
+    llamadas = []
+    monkeypatch.setenv('JARVIS_TERMINAL_ID', '12')
+    monkeypatch.setenv('CLAUDE_CODE_ENTRYPOINT', entrada)
+    monkeypatch.setattr(urllib.request, 'urlopen', lambda r, timeout: llamadas.append(
+        (urlsplit(r.full_url).path, json.loads(r.data)['session_uuid'])) or io.BytesIO())
+    monkeypatch.setattr(sys, 'stdin', io.StringIO(json.dumps({'session_id': 's1'})))
+    sesion.main()
+    assert llamadas == esperado
+
+
 def test_stop_con_server_caido_no_rompe(monkeypatch, capsys):
     monkeypatch.setenv('JARVIS_TERMINAL_ID', '12')
     def _boom(*a, **k): raise OSError('caído')
@@ -286,8 +318,6 @@ def test_stop_con_server_caido_no_rompe(monkeypatch, capsys):
 # `clean -f`, `checkout -- .`, `add -A` o `commit -a` se llevan (o barren) el
 # trabajo SIN commitear de TODOS. El hook los frena antes de que corran, con un
 # motivo que le dice al agente qué hacer en su lugar. Es local: no llama al server.
-
-import pytest  # noqa: E402
 
 PELIGROSOS = [
     'git stash',
@@ -317,6 +347,20 @@ PELIGROSOS = [
     'npm test && git add -A && git commit -m x',
     'FOO=1 git stash',
     'sudo git reset --hard',
+    # Moving the branch moves the files of everybody.
+    'git checkout -b feature/x',
+    'git checkout develop',
+    'git checkout HEAD~1',
+    'git switch main',
+    'git switch -c otra',
+    'git switch -',
+    'git rebase main',
+    'git fetch && git rebase origin/main',
+    'git pull --rebase',
+    'git pull -r origin main',
+    'git pull --rebase=merges',
+    '(cd src && git stash)',
+    'git commit -m "it\'s fine" && git stash',
 ]
 
 SEGUROS = [
@@ -331,7 +375,6 @@ SEGUROS = [
     'git commit -ma',                       # -m con mensaje "a": no es -a
     'git commit --amend --no-edit',
     'git restore --staged src/app.py',
-    'git checkout -b feature/x',
     'git reset HEAD src/app.py',
     'git reset --soft HEAD~1',
     'git clean -n',
@@ -339,46 +382,92 @@ SEGUROS = [
     'grep -r "git stash" docs/',
     'ls -la',
     '.jarvis/jv commit -m "fix: x"',
+    'git branch otra',
+    'git pull --ff-only',
+    'git pull --rebase=false',
+    'git rebase --abort',
+    'git merge origin/main',
+    # A message or a file being written is text, not a command.
+    'git commit -m "docs; git rebase main explained" -- a.md',
+    "cat > notas.md <<'EOF'\ngit stash\ngit add -A\nEOF",
+    'printf "a\ngit checkout main\n" > x',
 ]
 
 
 @pytest.mark.parametrize('cmd', PELIGROSOS)
-def test_git_destructivo_se_frena(cmd, tmp_path):
+def test_git_que_afecta_a_todos_se_ve(cmd, tmp_path):
     (tmp_path / 'src').mkdir()
     (tmp_path / 'src' / 'app.py').write_text('x')
-    assert hook.motivo_git_destructivo(cmd, str(tmp_path)), cmd
+    assert hook.motivos_git(cmd, str(tmp_path)), cmd
 
 
 @pytest.mark.parametrize('cmd', SEGUROS)
 def test_git_normal_pasa(cmd, tmp_path):
     (tmp_path / 'src').mkdir()
     (tmp_path / 'src' / 'app.py').write_text('x')
-    assert hook.motivo_git_destructivo(cmd, str(tmp_path)) is None, cmd
+    assert hook.motivos_git(cmd, str(tmp_path)) == [], cmd
 
 
-def test_checkout_de_un_archivo_existente_se_frena_y_de_una_rama_no(tmp_path):
-    (tmp_path / 'app.py').write_text('x')
-    assert hook.motivo_git_destructivo('git checkout app.py', str(tmp_path))
-    assert hook.motivo_git_destructivo('git checkout develop', str(tmp_path)) is None
+@pytest.fixture
+def proyecto(tmp_path, monkeypatch):
+    """A repo and what Jarvis answers about who else is in it."""
+    subprocess.run(['git', 'init', '-q', str(tmp_path / 'p')], check=True)
+    (tmp_path / 'p' / 'src').mkdir()
+    d = {'otros': ['Tests'], 'ruta': str(tmp_path / 'p')}
+    monkeypatch.setattr(hook, '_http_get', lambda puerto, ruta, timeout: d)
+    return d
 
 
-def test_el_motivo_dice_que_hacer():
-    m = hook.motivo_git_destructivo('git add -A', '/tmp')
-    assert 'jv commit' in m
+def test_solo_en_el_proyecto_nada_se_frena(proyecto):
+    proyecto['otros'] = []
+    for cmd in PELIGROSOS:
+        assert hook.frenar_git(cmd, proyecto['ruta'], '1') is None, cmd
 
 
-def test_hook_bash_deniega_sin_llamar_al_server(tmp_path):
+def test_con_otros_agentes_el_motivo_dice_por_que_y_que_hacer(proyecto):
+    p = proyecto['ruta']
+    for cmd, haz in (('git add -A', '`.jarvis/jv commit -m "…"`'), ('git switch otra', 'Stay on this branch'),
+                     ('git pull --rebase', '`git pull --ff-only`'), ('git stash', 'git show HEAD:<path>')):
+        m = hook.frenar_git(cmd, p, '1')
+        assert m.startswith('Other agents are editing files in this same folder: ') and haz in m, m
+    assert '`../.jarvis/jv commit' in hook.frenar_git('git add .', os.path.join(p, 'src'), '1'), 'runnable from there'
+
+
+def test_otro_repositorio_no_es_de_nadie_mas(proyecto, tmp_path):
+    """A test clone in /tmp or a worktree of its own: nobody else works there."""
+    p = proyecto['ruta']
+    subprocess.run(['git', 'init', '-q', str(tmp_path / 'demo')], check=True)
+    assert hook.frenar_git(f'cd {tmp_path}/demo && git checkout -b x', p, '1') is None
+    assert hook.frenar_git(f'git -C {tmp_path}/demo stash', p, '1') is None
+    assert hook.frenar_git(f'mkdir -p {tmp_path}/nuevo && cd {tmp_path}/nuevo && git init && git add -A', p, '1') is None
+    assert hook.frenar_git(f'cd {tmp_path}/demo && git stash; cd {p}/src && git stash', p, '1')
+
+
+def test_con_el_server_caido_mira_live_md(tmp_path, monkeypatch):
+    def caido(*a):
+        raise OSError
+    monkeypatch.setattr(hook, '_http_get', caido)
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
+    (tmp_path / '.jarvis').mkdir()
+    (tmp_path / 'src').mkdir()
+    live = tmp_path / '.jarvis' / 'LIVE.md'
+    live.write_text('## Uno (claude, terminal 1) — 🟢 trabajando\n\n## Consola (manual, terminal 3) — ⚪ quieta\n'
+                    '\n## Dos (codex, terminal 2) — 💀 caído (su CLI se cerró)\n', encoding='utf-8')
+    assert hook.frenar_git('git stash', str(tmp_path / 'src'), '1') is None
+    live.write_text(live.read_text(encoding='utf-8').replace('💀 caído (su CLI se cerró)', '⚪ quieta'), encoding='utf-8')
+    assert hook.frenar_git('git stash', str(tmp_path / 'src'), '1')
+
+
+def test_hook_bash_deniega(tmp_path):
+    (tmp_path / '.jarvis').mkdir()
+    (tmp_path / '.jarvis' / 'LIVE.md').write_text('## Dos (codex, terminal 2) — ⚪ quieta\n', encoding='utf-8')
     payload = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'cwd': str(tmp_path),
                'tool_input': {'command': 'git reset --hard'}}
-    t0 = time.monotonic()
     r = _correr(payload, {'JARVIS_TERMINAL_ID': '1', 'JARVIS_PORT': '59999', '_data': str(tmp_path)})
-    out = json.loads(r.stdout)
-    assert out['hookSpecificOutput']['permissionDecision'] == 'deny'
-    assert time.monotonic() - t0 < 5
-    assert not (tmp_path / hook.CAIDO_NOMBRE).exists(), 'no tenía que intentar hablar con el server'
+    assert json.loads(r.stdout)['hookSpecificOutput']['permissionDecision'] == 'deny'
 
 
-def test_hook_bash_normal_no_dice_nada(tmp_path):
+def test_hook_bash_normal_no_dice_nada_ni_llama_al_server(tmp_path):
     payload = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'cwd': str(tmp_path),
                'tool_input': {'command': 'git status && npm test'}}
     r = _correr(payload, {'JARVIS_TERMINAL_ID': '1', 'JARVIS_PORT': '59999', '_data': str(tmp_path)})
@@ -387,6 +476,8 @@ def test_hook_bash_normal_no_dice_nada(tmp_path):
 
 
 def test_guardia_apagable(tmp_path):
+    (tmp_path / '.jarvis').mkdir()
+    (tmp_path / '.jarvis' / 'LIVE.md').write_text('## Dos (codex, terminal 2) — ⚪ quieta\n', encoding='utf-8')
     payload = {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash', 'cwd': str(tmp_path),
                'tool_input': {'command': 'git stash'}}
     r = _correr(payload, {'JARVIS_TERMINAL_ID': '1', 'JARVIS_GIT_GUARD': 'off', '_data': str(tmp_path)})

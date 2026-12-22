@@ -1,22 +1,15 @@
-"""JARVIS — «Delegar a una terminal» (idea #2): un Agente le pasa una tarea de
-código a una terminal de Jarvis.
+"""JARVIS — an Agent hands a coding task to a Jarvis terminal.
 
-Es la versión Jarvis del `code_agent` de OpenBot: en vez de hablar ACP con un
-CLI, el agente crea una TERMINAL de verdad en un proyecto de la persona (Claude
-Code, Codex, OpenCode…) por el MISMO camino que usa el orquestador
-(`orchestrator._spawn_terminales` + `_lanzar_agente_con_tarea`: origen
-registrado, territorio, tarea pegada cuando el CLI está listo y el cierre
-sentinel). La terminal aparece en el workspace y en el monitor de Tasks como
-cualquier agente de Jarvis; la persona la ve trabajar y puede intervenir.
+It opens a REAL terminal in a project of the person (Claude Code, Codex, OpenCode…) through the SAME path the
+orchestrator uses (`orchestrator._spawn_terminales` + `_lanzar_agente_con_tarea`: the origin is recorded, the
+task is pasted when the CLI is ready, and a sentinel closes it). The person sees it work in the workspace and
+can step in.
 
-En el chat del agente queda un marcador «Le pasó la tarea a <terminal>»
-(mensaje `aviso`, meta.tipo='delegacion' con terminal_id y project_id para
-saltar a ella) que se actualiza cuando la terminal cierra (task_event del
-sentinel). Con `esperar` la herramienta devuelve el resultado al agente: cómo
-cerró, el motivo, los commits nuevos y las últimas líneas de la terminal.
+The agent's chat keeps a marker (`aviso`, meta.tipo='delegacion' with terminal_id and project_id to jump there)
+that is updated when the terminal closes (the sentinel's task_event). With `esperar` the tool returns the result
+to the agent: how it closed, the reason, the files that changed, the new commits and the terminal's last lines.
 
-Herramientas: proyectos_ver (lectura) · terminal_tarea (categoría «comandos»:
-pregunta por defecto) · terminal_estado (lectura).
+Tools: proyectos_ver (reads) · terminal_tarea (category «comandos»: asks by default) · terminal_estado (reads).
 """
 import asyncio
 import os
@@ -26,11 +19,12 @@ import time
 from datetime import datetime
 from typing import Optional
 
-CLIS = ('claude', 'codex', 'opencode', 'qwen', 'gemini', 'antigravity', 'grok')
-NOMBRES_CLI = {'claude': 'Claude Code', 'codex': 'Codex', 'opencode': 'OpenCode', 'qwen': 'Qwen Code',
-               'gemini': 'Gemini CLI', 'antigravity': 'Antigravity', 'grok': 'Grok'}
-_ALIAS = {'claude code': 'claude', 'claude-code': 'claude', 'qwen code': 'qwen', 'gemini cli': 'gemini',
-          'agy': 'antigravity', 'open code': 'opencode'}
+from plotspace.core.clis import CATALOGO
+
+CLIS = tuple(c['id'] for c in CATALOGO)
+NOMBRES_CLI = {**{c['id']: c['nombre'] for c in CATALOGO}, 'codex': 'Codex', 'opencode': 'OpenCode', 'grok': 'Grok'}
+_ALIAS = {'claude code': 'claude', 'claude-code': 'claude', 'qwen code': 'qwen', 'agy': 'antigravity',
+          'open code': 'opencode', 'cursor cli': 'cursor', 'cursor-agent': 'cursor'}
 TIMEOUT_S = float(os.environ.get('JARVIS_DELEGAR_TIMEOUT', str(50 * 60)))
 ESTADOS = {'TASK_DONE': 'hecha', 'TASK_BLOCKED': 'bloqueada', 'TASK_ERROR': 'error'}
 
@@ -54,8 +48,8 @@ def normalizar_cli(cli) -> Optional[str]:
 
 
 def resolver_proyecto(ref, lista: list, defecto_pid=None):
-    """(proyecto, '') o (None, motivo). `ref` = id o nombre (exacto o una parte
-    única); vacío → el proyecto del agente, o el único que haya."""
+    """(project, '') or (None, reason). `ref` = id or name (exact, or a part only one has); empty → the
+    agent's project, or the only one there is."""
     activos = [p for p in lista if p.get('seccion') != 'archived'] or lista
     if ref in (None, '', 0, '0'):
         if defecto_pid:
@@ -91,7 +85,7 @@ def fase_legible(fase: str, esperando: bool = False) -> str:
 
 
 def texto_proyectos(lista: list, agente_pid=None, instalados: list = None) -> str:
-    """Lo que ve el agente con proyectos_ver. `lista` trae `terminales`."""
+    """What the agent sees with proyectos_ver. `lista` brings `terminales`."""
     if not lista:
         return 'La persona no tiene proyectos en Jarvis.'
     lineas = ['Proyectos de la persona (usá el id o el nombre en terminal_tarea):']
@@ -110,12 +104,15 @@ def texto_proyectos(lista: list, agente_pid=None, instalados: list = None) -> st
 
 
 def resultado_texto(nombre: str, cli: str, tid: int, proyecto: str, estado: str, motivo: str = '',
-                    commits: list = None, cola: list = None) -> str:
-    """Lo que vuelve al agente cuando la terminal cierra su tarea. PURA."""
+                    commits: list = None, cola: list = None, archivos: list = None) -> str:
+    """What goes back to the agent when the terminal closes its task. PURE."""
     palabra = {'hecha': 'TERMINADA', 'bloqueada': 'BLOQUEADA', 'error': 'CON ERROR'}.get(estado, estado.upper())
     out = [f'«{nombre}» ({NOMBRES_CLI.get(cli, cli)}, terminal #{tid} en «{proyecto}») cerró la tarea: {palabra}.']
     if motivo:
         out.append(f'Motivo: {motivo}')
+    if archivos:
+        out.append('Archivos que cambió (la persona los revisa en Cambios): ' + ', '.join(archivos[:20])
+                   + (f' (+{len(archivos) - 20})' if len(archivos) > 20 else ''))
     if commits:
         out.append('Commits nuevos:\n' + '\n'.join(f'- {c}' for c in commits))
     if cola:
@@ -126,15 +123,8 @@ def resultado_texto(nombre: str, cli: str, tid: int, proyecto: str, estado: str,
 # ─── DB / entorno (impuras) ──────────────────────────────────────────────────
 
 def clis_instalados(which=shutil.which) -> list:
-    """Los CLIs de CLIS que están en el PATH (los binarios de core/clis.CATALOGO)."""
-    try:
-        from plotspace.core import clis
-        bins = {c['id']: tuple(c.get('binarios') or (c['binario'],)) for c in clis.CATALOGO
-                if c.get('binarios') or c.get('binario')}
-    except Exception:
-        bins = {}
-    bins.setdefault('gemini', ('gemini',))
-    return [c for c in CLIS if any(which(b) for b in bins.get(c, (c,)))]
+    """The CLIs of CLIS that are in the PATH (binaries of core/clis.CATALOGO)."""
+    return [c['id'] for c in CATALOGO if any(which(b) for b in c.get('binarios') or (c['binario'],))]
 
 
 def proyectos() -> list:
@@ -150,7 +140,7 @@ def proyectos() -> list:
 
 
 def proyectos_de(agente: dict) -> list:
-    """Los que este agente puede ver: todos, o sólo los que le dieron si está aislado."""
+    """The ones this agent can see: all, or only those it was given if it is confined."""
     from plotspace.core import agentes_aislado as I
     dados = set(agente.get('proyectos') or [])
     return [p for p in proyectos() if not I.aislado(agente) or p['id'] in dados]
@@ -225,6 +215,12 @@ def _commits_desde(ruta: str, inicio: float, n: int = 8) -> list:
         return []
 
 
+def archivos_de(tid: int) -> list:
+    """The files that terminal edited, as its CLI reported them."""
+    from plotspace.core import provenance
+    return sorted({e['path'] for e in provenance.ediciones(tid=tid)})
+
+
 async def _cola_pane(tid: int, lineas: int = 20) -> list:
     try:
         from plotspace.core import orq_contexto, pane_capture
@@ -235,8 +231,8 @@ async def _cola_pane(tid: int, lineas: int = 20) -> list:
 
 
 def _buscar_marcador(tid: int) -> Optional[dict]:
-    """Tras un reinicio no queda nada en memoria: el marcador del chat que
-    sigue «trabajando» con esa terminal es el registro."""
+    """After a restart nothing is left in memory: the chat's marker that still says «trabajando» with that
+    terminal is the record."""
     import json
     from plotspace.core.database import get_db
     conn = get_db()
@@ -276,7 +272,7 @@ async def delegar(agente: dict, args: dict) -> str:
         raise RuntimeError(f'CLI no soportado: {args.get("cli")}. Usá uno de: {", ".join(CLIS)}.')
     instalados = await asyncio.to_thread(clis_instalados)
     if cli not in instalados:
-        # Sin el CLI el pane queda en una shell y la tarea se pegaría como comandos.
+        # Without the CLI the pane stays in a shell and the task would be pasted as commands.
         raise RuntimeError(f'{NOMBRES_CLI[cli]} no está instalado en esta computadora. Instalados: '
                            f'{", ".join(instalados) or "ninguno"} (se instalan desde «Nueva terminal»).')
     proj, err = resolver_proyecto(args.get('proyecto'), await asyncio.to_thread(proyectos_de, agente),
@@ -297,7 +293,7 @@ async def delegar(agente: dict, args: dict) -> str:
     except (TypeError, ValueError):
         pass
 
-    # El MISMO camino que spawn_terminal con tarea del orquestador.
+    # The SAME path as the orchestrator's spawn_terminal with a task.
     nuevas = await orch._spawn_terminales(proj['id'], nombre, cli, 1, len(activas))
     if not nuevas:
         raise RuntimeError('No pude crear la terminal.')
@@ -343,8 +339,7 @@ async def delegar(agente: dict, args: dict) -> str:
 
 
 async def on_evento(data: dict):
-    """Listener del broadcaster: un cierre (sentinel → task_event) de una
-    terminal a la que un agente le pasó una tarea."""
+    """Broadcaster listener: a terminal an agent handed a task to has closed (sentinel → task_event)."""
     if data.get('type') != 'task_event' or data.get('event') not in ESTADOS:
         return
     try:
@@ -369,7 +364,7 @@ async def on_evento(data: dict):
     fut = p.get('futuro')
     if fut is not None and not fut.done():
         fut.set_result(resultado_texto(p['nombre'], p.get('cli') or '', tid, p.get('proyecto') or '',
-                                       estado, motivo, commits, cola))
+                                       estado, motivo, commits, cola, archivos_de(tid)))
 
 
 async def estado_texto(tid) -> str:
@@ -412,7 +407,7 @@ HERRAMIENTAS = [
        'están trabajando o libres). Usalo antes de terminal_tarea.'),
     _t('terminal_tarea', 'Le pasa una tarea de código a una TERMINAL nueva de Jarvis (Claude Code, Codex, '
        'OpenCode…) en un proyecto de la persona. La terminal trabaja sola y cierra con un resumen; con '
-       'esperar=true (por defecto) te devuelvo cómo cerró, sus commits y sus últimas líneas.',
+       'esperar=true (por defecto) te devuelvo cómo cerró, qué archivos cambió y sus últimas líneas.',
        {'proyecto': {'type': 'string', 'description': 'Id o nombre del proyecto (vacío = el tuyo).'},
         'cli': {'type': 'string', 'enum': list(CLIS), 'description': 'Qué CLI corre la terminal (claude por defecto).'},
         'tarea': {'type': 'string', 'description': 'La tarea AUTOSUFICIENTE: objetivo, archivos que puede tocar y '
@@ -450,14 +445,14 @@ async def llamar(agente: dict, nombre: str, args: dict) -> dict:
 
 
 def catalogo(agente: dict) -> list:
-    """Una terminal trabaja con todo el acceso de la persona: a un agente encerrado en su
-    computadora no se le ofrece; al que tiene proyectos, sólo ahí (y siempre pregunta)."""
+    """A terminal works with all of the person's access: an agent confined to its computer isn't offered
+    one; one with projects, only there (and it always asks)."""
     from plotspace.core import agentes_aislado as I
     return [] if I.modo_de(agente) == 'computadora' else HERRAMIENTAS
 
 
 def delegaciones(aid: int, n: int = 30) -> list:
-    """Los marcadores de delegación de un agente (más nuevos primero), para la UI."""
+    """An agent's delegation markers (newest first), for the UI."""
     import json
     from plotspace.core.database import get_db
     conn = get_db()

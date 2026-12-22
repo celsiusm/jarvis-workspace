@@ -24,7 +24,7 @@ def ctx(tmp_path, monkeypatch):
     async def _crear(tid, cwd, comando_cli=None, es_reanudacion=False):
         creadas.append((tid, comando_cli))
 
-    async def _entregar(project_id, tid, nombre, tarea):
+    async def _entregar(project_id, tid, nombre, tarea, adjuntos=()):
         entregas.append(('agente', nombre, tarea))
 
     async def _shell(tid, texto):
@@ -89,6 +89,7 @@ def test_rename_keeps_names_unique_and_mailbox_safe(ctx):
     ([False], True, ['no_entregada'], 0),                       # the CLI died: never pasted into bash
 ])
 def test_delivery(monkeypatch, listo, caido, estados, pegadas):
+    from plotspace.core.conversacion import envio
     from plotspace.core.events import broadcaster
     from plotspace.routers import orchestrator as orq
     avisos, envios, cola = [], [], list(listo)
@@ -96,10 +97,10 @@ def test_delivery(monkeypatch, listo, caido, estados, pegadas):
     async def _listo(tid, timeout=0):
         return cola.pop(0)
 
-    async def _pant(tid, crudo):
+    async def _pant(tid):
         return {'tipo': 'setup', 'pregunta': 'Choose a theme'}
 
-    async def _enviar(tid, texto):
+    async def _enviar(tid, texto, adjuntos=()):
         envios.append(texto)
         return True
 
@@ -109,8 +110,8 @@ def test_delivery(monkeypatch, listo, caido, estados, pegadas):
     async def _bc(pid, msg):
         avisos.append(msg)
     monkeypatch.setattr(orq, '_esperar_agente_listo', _listo)
-    monkeypatch.setattr(orq, '_pantalla_que_bloquea', _pant)
-    monkeypatch.setattr(orq, 'send_to_agent', _enviar)
+    monkeypatch.setattr(envio, 'pantalla_que_bloquea', _pant)
+    monkeypatch.setattr(envio, 'send_to_agent', _enviar)
     monkeypatch.setattr(rt, '_cli_caido', _caido)
     monkeypatch.setattr(broadcaster, 'broadcast', _bc)
     asyncio.run(rt._entregar_tarea(1, 5, 'Carrito', 'hacelo'))

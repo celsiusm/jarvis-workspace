@@ -90,7 +90,7 @@ def _detectar_python(project_path: str, info: dict) -> None:
     else:
         info['stack'].append('Python')
     if 'uvicorn' in contenido:
-        info['correr'].append('uvicorn <modulo>:app --reload  (ver el entrypoint real)')
+        info['correr'].append('uvicorn <module>:app --reload')
     if 'pytest' in contenido or os.path.isdir(os.path.join(project_path, 'tests')):
         info['tests'].append('pytest')
 
@@ -142,9 +142,7 @@ def _cuerpo(info: dict) -> str:
         lineas.append('**Tests:** ' + ' · '.join(f'`{c}`' for c in info['tests']) + '\n')
     if info['estructura']:
         lineas.append(f"**{L('Carpetas', 'Folders')}:** {' '.join(info['estructura'])}\n")
-    lineas.append(L('Para levantar un servidor usá cualquier puerto menos el 3000: ese es de Jarvis.',
-                    'To start a server use any port except 3000: that one is Jarvis.'))
-    return '\n'.join(lineas)
+    return '\n'.join(lineas).rstrip('\n')
 
 
 # What older versions ended this note with: a link to a note no project ever had.

@@ -1,5 +1,5 @@
 // JARVIS — window.JarvisShell: one permanent sidebar, two kinds of rows
-// (contract shell ⇄ agentes, spec ade-diseno §9 option A).
+// (the contract between the shell and the Agents section).
 //
 //   · Selecting a PROJECT row shows the terminal workspace (main column) and the
 //     project dock tabs (Navegador · Cambios · Archivos · Jarvis).
@@ -76,27 +76,11 @@
   let _agente = null;
   let _host = {};          // { proyecto(), irAProyecto(id), refit() } — workspace.js
   let _montado = false;
-  let _crumbAg = null;     // override from the agents view (breadcrumb())
 
   function _A() { return global.JarvisAgentes; }
 
   function _emitir() {
     global.dispatchEvent(new CustomEvent('jw-modo', { detail: { modo: _modo, id: _modo === 'agente' ? _agente : (_host.proyecto?.() ?? null) } }));
-  }
-
-  function _nombreAgente(id) {
-    const lista = global.JarvisSidebar?.bots?.() || _A()?.agentes?.() || [];
-    const a = lista.find((x) => String(x.id) === String(id));
-    return a ? a.nombre : '';
-  }
-
-  function _pintarCrumb() {
-    const proy = $('jw-crumb-proy'), ag = $('jw-crumb-ag'), tit = $('jw-crumb-ag-t');
-    if (proy) proy.hidden = _modo === 'agente';
-    if (ag) ag.hidden = _modo !== 'agente';
-    if (tit && _modo === 'agente') tit.textContent = _crumbAg || _nombreAgente(_agente) || '';
-    const lay = $('jw-layout-btn');
-    if (lay) lay.hidden = _modo === 'agente';
   }
 
   /** Mount the two hosts in the agents module, once (contract shell ⇄ agentes). */
@@ -117,7 +101,7 @@
     const eraProyecto = _modo !== 'agente';
     _modo = 'agente';
     _agente = id;
-    _crumbAg = null;
+    global.JarvisBarra?.detalle?.('');
     guardar(K_AGENTE, id);
     document.body.classList.add('jw-modo-agente');
     const cont = $('jw-content');
@@ -126,7 +110,6 @@
     if (main) main.hidden = false;
     if (dock) dock.hidden = false;
     global.JarvisDock?.setModo?.('agente');
-    _pintarCrumb();
     if (opts.push !== false) {
       const url = urlDe('agente', id, esQa());
       if (location.pathname + location.search !== url) history.pushState({ agente: id }, '', url);
@@ -143,7 +126,7 @@
     const eraAgente = _modo === 'agente';
     if (eraAgente) {
       _modo = 'proyecto';
-      _crumbAg = null;
+      global.JarvisBarra?.detalle?.('');
       _A()?.cerrar?.();
       document.body.classList.remove('jw-modo-agente');
       const cont = $('jw-content');
@@ -153,13 +136,11 @@
       if (dock) dock.hidden = true;
       global.JarvisDock?.setModo?.('proyecto');
       global.JarvisSidebar?.marcarAgente?.(null);
-      _pintarCrumb();
     }
-    if (destino != null && String(destino) !== String(actual)) {
-      await _host.irAProyecto?.(destino, { push: opts.push });
-    } else if (eraAgente && opts.push !== false && actual != null) {
-      history.pushState({ projectId: String(actual) }, '', urlDe('proyecto', actual, esQa()));
+    if (eraAgente && opts.push !== false && actual != null && destino === String(actual)) {
+      history.pushState({ projectId: destino }, '', urlDe('proyecto', destino, esQa()));
     }
+    if (destino != null) await _host.irAProyecto?.(destino, { push: opts.push });      // it knows if it is there already
     // The mosaic was display:none: lay it out and refit once it is visible.
     if (eraAgente) requestAnimationFrame(() => _host.refit?.());
     _emitir();
@@ -187,15 +168,8 @@
     return !!D.isOpen?.();
   }
 
-  /** The agents view names where it is: «Agentes / Ana / Ajustes». The
-   *  «Agentes» segment is already the crumb's link, so it is not repeated. */
-  function breadcrumb(texto) {
-    if (texto == null) { _crumbAg = null; _pintarCrumb(); return; }
-    const partes = String(texto).split(' / ').map((x) => x.trim()).filter(Boolean);
-    if (partes.length > 1 && (partes[0] === t('Agentes') || partes[0] === 'Agentes')) partes.shift();
-    _crumbAg = partes.join(' / ');
-    _pintarCrumb();
-  }
+  /** The agents view says which of its pages is open: «Agentes / Ana / Ajustes». */
+  const breadcrumb = (texto) => global.JarvisBarra?.detalle?.(String(texto || '').split(' / ').slice(2).join(' / '));
 
   global.JarvisShell = {
     _pure: pure,
@@ -207,16 +181,6 @@
     conectar(host) { _host = Object.assign({}, _host, host || {}); },
     recordarProyecto(id) { if (id != null) guardar(K_PROYECTO, id); },
     url: (modo, id) => urlDe(modo, id, esQa()),
-    refrescarCrumb: () => _pintarCrumb(),   // the agent list changed: its name may have too
   };
 
-  // The crumb's «Agentes» goes back to the agents list (the agents module may
-  // own a list view; otherwise it just focuses the sidebar section).
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest?.('#jw-crumb-agentes')) return;
-    const A = _A();
-    if (typeof A?.inicio === 'function') A.inicio();
-    else global.JarvisSidebar?.enfocarAgentes?.();
-  });
-  global.addEventListener('jarvis:lang', () => { if (_modo === 'agente') _pintarCrumb(); });
 })(typeof window !== 'undefined' ? window : globalThis);

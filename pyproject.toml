@@ -35,7 +35,6 @@ dependencies = [
   "python-multipart>=0.0.6",
   "httpx>=0.27.0",
   "python-dotenv>=1.0.0",
-  "edge-tts>=6.0.0",
   # LISTEN ports, cwd and process cmdline: replaces `ss` and reading /proc,
   # neither of which exists outside Linux.
   "psutil>=5.9.0",

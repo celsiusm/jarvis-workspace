@@ -14,8 +14,8 @@ function nodo() {
   const hijos = {};
   const el = {
     dataset: {}, style: { setProperty() {} }, textContent: '', offsetParent: null, id: '',
-    classList: { c: new Set(), add(x) { this.c.add(x); }, remove(x) { this.c.delete(x); }, toggle(x, v) { v ? this.add(x) : this.remove(x); }, contains(x) { return this.c.has(x); } },
-    setAttribute() {}, appendChild() {}, closest: () => null,
+    isConnected: true, classList: { c: new Set(), add(x) { this.c.add(x); }, remove(x) { this.c.delete(x); }, toggle(x, v) { v ? this.add(x) : this.remove(x); }, contains(x) { return this.c.has(x); } },
+    setAttribute() {}, appendChild(h) { this.hijo = h; }, closest: () => null, contains: () => false,
     querySelector: (s) => (hijos[s] = hijos[s] || nodo()), querySelectorAll: () => [nodo(), nodo(), nodo()],
   };
   return el;
@@ -30,15 +30,15 @@ function pagina(r = {}) {
   const caja = Object.assign(nodo(), { value: '', focus() {}, setSelectionRange() {}, dispatchEvent() {} });
   const w = {
     performance, setTimeout, clearTimeout, setInterval, clearInterval, console: { warn() {} }, Blob, FormData, AbortController,
-    Event: class { constructor(t) { this.type = t; } },
+    Event: class { constructor(t) { this.type = t; } }, CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o.detail; } },
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, isSecureContext: true,
     localStorage: { d: {}, getItem(k) { return k in this.d ? this.d[k] : null; }, setItem(k, v) { this.d[k] = String(v); }, removeItem(k) { delete this.d[k]; } },
-    addEventListener: oir, dispatchEvent() {},
+    addEventListener: oir, dispatchEvent(e) { if (e.type === 'jw-voz') hizo.push(e.detail.grabando ? 'escucha' : 'dejó'); },
     document: { addEventListener: oir, createElement: nodo, body: nodo(), activeElement: null, visibilityState: 'visible',
       querySelector: () => null, getElementById: () => null },
-    icon: () => '', toast: (m) => hizo.push('toast ' + m),
+    icon: () => '', toast: (m) => hizo.push('toast ' + m), JarvisPagina: { abierta: () => r.pagina || null },
     JarvisGroqSetup: { abrir: () => hizo.push('groq') },
-    ui: { dialogo: async () => { hizo.push('guía'); return r.elige || null; } },
+    ui: { hayDialogo: () => !!r.dialogo, dialogo: async () => { hizo.push('guía'); return r.elige || null; } },
     fetch: async (url, o) => {
       const cual = url.split('/').pop();
       hizo.push(cual);
@@ -70,16 +70,18 @@ function pagina(r = {}) {
   w.JarvisVozHost = {
     proyecto: () => 1, terminales: () => [1, 2], activa: () => 1, nombre: (i) => 'T' + i,
     escribir: (id, t) => { assert.ok(t.endsWith(' '), 'the next dictation must not stick to this one'); hizo.push(`T${id}: ${t.trim()}`); return ''; },
-    jarvis: { caja: () => caja, visible: () => !!r.jarvis, estado: (s) => hizo.push('chat ' + s), abrir() {}, enviar: (t) => hizo.push('jarvis: ' + t), mandar: () => hizo.push('mandar') },
+    jarvis: { caja: () => caja, visible: () => !!r.jarvis, abrir() {}, enviar: (t) => hizo.push('jarvis: ' + t) },
     agente: { caja: () => null, nombre: () => '' },
   };
+  if (r.tecla) w.localStorage.setItem('jarvis.voz.tecla', r.tecla);
   const ctx = vm.createContext(w);
   for (const f of ['controles.js', 'foco-hover.js', 'voz-pure.js', 'voz.js']) vm.runInContext(leer(f), ctx, { filename: f });
   const lanzar = (type, x = {}) => {
     const e = { type, code: 'AltLeft', button: 0, target: nodo(), preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...x };
     (oye[type] || []).slice().forEach((f) => f(e));
   };
-  return { w, hizo, caja, lanzar, voz: w.JarvisVoz, dijo: () => hizo.filter((x) => /^(T\d|jarvis|toast|guía)/.test(x)),
+  const pildora = () => w.document.body.hijo;
+  return { w, hizo, caja, lanzar, pildora, tecla: () => w.localStorage.getItem('jarvis.voz.tecla'), voz: w.JarvisVoz, dijo: () => hizo.filter((x) => /^(T\d|jarvis|toast|guía)/.test(x)),
     dictar: async (ms = 300) => { lanzar('keydown'); await dormir(ms); lanzar('keyup'); } };
 }
 const TODO = 2700;    // the tail (2 s without a meter) + the answer
@@ -95,25 +97,67 @@ const pruebas = {
     const p = pagina();
     await p.dictar();
     await dormir(TODO);
-    assert.deepStrictEqual(p.hizo, ['setup', 'prewarm', 'micrófono', 'graba', 'transcribe', 'T1: hola mundo']);
+    assert.deepStrictEqual(p.hizo, ['setup', 'prewarm', 'micrófono', 'graba', 'escucha', 'dejó', 'transcribe', 'T1: hola mundo']);
     p.hizo.length = 0;
     await p.dictar();
-    assert.deepStrictEqual(p.hizo, ['prewarm', 'graba'], 'asked once; the microphone stays warm');
+    assert.deepStrictEqual(p.hizo, ['prewarm', 'graba', 'escucha', 'dejó'], 'asked once; the microphone stays warm');
+    assert.strictEqual(p.tecla(), '1', 'whoever could already dictate keeps their key');
   },
-  async 'no engine: the guide, and the microphone is never opened'() {
+  async 'the key never opens a dialog: without an engine it turns itself off, in silence'() {
     const p = pagina({ setup: { lista: false, local: 'sin_modelo' } });
     await p.dictar();
-    assert.deepStrictEqual(p.hizo, ['setup', 'guía']);
-    assert.ok(!p.voz.grabando());
-    const b = pagina({ setup: { lista: false, local: 'sin_modelo' }, elige: 'bajar' });
-    await b.dictar();
-    assert.deepStrictEqual(b.hizo, ['setup', 'guía', 'local', 'toast Bajando el motor de voz. Te aviso cuando esté.']);
-    const q = pagina({ setup: { lista: false, local: 'sin_motor' }, elige: 'groq' });
+    assert.deepStrictEqual(p.hizo, ['setup']);
+    assert.ok(!p.voz.grabando() && p.tecla() === '0' && !p.pildora());
+    await p.dictar();
+    assert.deepStrictEqual(p.hizo, ['setup'], 'from then on the key is just Alt');
+    const q = pagina({ setup: { lista: false, local: 'sin_modelo' }, tecla: '1' });
     await q.dictar();
-    assert.deepStrictEqual(q.hizo, ['setup', 'guía', 'groq']);
-    const d = pagina({ setup: { lista: false, local: 'descargando' } });
-    await d.dictar();
-    assert.deepStrictEqual(d.hizo, ['setup'], 'downloading: it says so, no guide');
+    assert.deepStrictEqual(q.hizo, ['setup']);
+    assert.match(q.pildora().querySelector('.voz-txt').textContent, /Ajustes/, 'turned on by the person: it says where to fix it');
+  },
+  async 'turned off: Alt is only Alt; the microphone button still works'() {
+    const p = pagina({ tecla: '0' });
+    await p.dictar();
+    p.lanzar('mousedown'); p.lanzar('mouseup');
+    assert.deepStrictEqual(p.hizo, []);
+    p.voz.alternar();
+    await dormir(300);
+    assert.ok(p.voz.grabando());
+    p.voz.alternar();
+    await dormir(TODO);
+    assert.deepStrictEqual(p.dijo(), ['T1: hola mundo']);
+    assert.strictEqual(p.tecla(), '0');
+  },
+  async 'a click on a microphone without an engine: the guide, and the microphone is never opened'() {
+    const con = async (r) => { const p = pagina(r); p.voz.alternar(); await dormir(30); return p; };
+    assert.deepStrictEqual((await con({ setup: { lista: false, local: 'sin_modelo' } })).hizo, ['setup', 'guía']);
+    assert.deepStrictEqual((await con({ setup: { lista: false, local: 'sin_modelo' }, elige: 'bajar' })).hizo,
+      ['setup', 'guía', 'local', 'toast Bajando el motor de voz. Te aviso cuando esté.']);
+    assert.deepStrictEqual((await con({ setup: { lista: false, local: 'sin_motor' }, elige: 'groq' })).hizo, ['setup', 'guía', 'groq']);
+    assert.deepStrictEqual((await con({ setup: { lista: false, local: 'descargando' } })).hizo, ['setup'], 'downloading: it says so, no guide');
+  },
+  async 'writing in an entry box: only a hold dictates, and into that box'() {
+    const p = pagina({ tecla: '1' });
+    const ta = Object.assign(nodo(), { tagName: 'TEXTAREA', value: 'arreglá el', focus() {}, setSelectionRange() {}, dispatchEvent() {} });
+    p.w.document.activeElement = ta;
+    p.lanzar('keydown', { target: ta }); await dormir(60); p.lanzar('keydown', { target: ta, code: 'KeyB' }); p.lanzar('keyup', { target: ta });
+    p.lanzar('keydown', { target: ta }); await dormir(100); p.lanzar('keyup', { target: ta });
+    await dormir(300);
+    assert.deepStrictEqual(p.hizo, [], 'Alt+B and a tap are writing');
+    p.lanzar('keydown', { target: ta }); await dormir(600); p.lanzar('keyup', { target: ta });
+    await dormir(TODO);
+    assert.strictEqual(ta.value, 'arreglá el hola mundo');
+    assert.deepStrictEqual(p.dijo(), [], 'nothing reached the terminal');
+    const otra = Object.assign(nodo(), { tagName: 'TEXTAREA', value: '', focus() {}, setSelectionRange() {}, dispatchEvent() {} });
+    p.voz.alternar(otra); await dormir(300); p.voz.alternar(otra); await dormir(TODO);
+    assert.strictEqual(otra.value, 'hola mundo', 'the button says which box');
+  },
+  async 'Ajustes is open, or a dialog: the key does nothing'() {
+    for (const r of [{ pagina: 'ajustes' }, { dialogo: true }]) {
+      const p = pagina({ tecla: '1', ...r });
+      await p.dictar();
+      assert.deepStrictEqual(p.hizo, []);
+    }
   },
   async 'the engine will not load: recording stops there, with the reason'() {
     const p = pagina({ prewarm: { estado: 'error', error: 'sin espacio' } });
@@ -150,18 +194,13 @@ const pruebas = {
     await dormir(TODO);
     assert.deepStrictEqual(p.dijo(), ['T1: antes después']);
   },
-  async 'Jarvis: added to the draft; the chat shows it only while it lasts'() {
+  async 'Jarvis: added to the draft, never sent alone'() {
     const p = pagina({ jarvis: true, texto: 'hace que mid' });
+    p.w.FocoHover.fijar({ type: 'jarvis' });
     p.caja.value = 'Che,';
     await p.dictar();
     await dormir(TODO);
     assert.strictEqual(p.caja.value, 'Che, hace commit');
-    assert.deepStrictEqual(p.hizo.filter((x) => x.startsWith('chat')), ['chat recording', 'chat processing', 'chat idle']);
-    assert.ok(!p.hizo.includes('mandar'));
-    p.w.localStorage.setItem('jarvis.voz.autoenviar', '1');
-    await p.dictar();
-    await dormir(TODO);
-    assert.ok(p.hizo.includes('mandar'));
   },
   async 'errors in words, wherever they come from'() {
     const dice = async (r) => { const p = pagina(r); await p.dictar(); await dormir(TODO); return p; };
@@ -173,7 +212,7 @@ const pruebas = {
   },
   async 'old options that no longer exist are ignored'() {
     const p = pagina();
-    for (const [k, v] of [['pill', 'off'], ['saludo', '1'], ['pos', '{"left":4}'], ['sonido', 'off']]) p.w.localStorage.setItem('jarvis.voz.' + k, v);
+    for (const [k, v] of [['pill', 'off'], ['traducir', '1'], ['autoenviar', '1'], ['sonido', 'off']]) p.w.localStorage.setItem('jarvis.voz.' + k, v);
     await p.dictar();
     await dormir(TODO);
     assert.deepStrictEqual(p.dijo(), ['T1: hola mundo']);

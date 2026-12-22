@@ -1,13 +1,5 @@
-"""Guardas de cierre del orquestador (auditoría 2026-07-02).
-
-El JSON de acciones viene de un modelo chico (haiku) SIN confirmación:
-  - close_terminal con un id alucinado podía matar una terminal de OTRO proyecto;
-  - close_all mataba agentes a mitad de tarea sin preguntar.
-
-Reglas nuevas: validación de proyecto; cierre negado si la víctima está
-'trabajando' (con INSISTENCIA: repetir el pedido dentro de la ventana ejecuta
-igual — el guard es contra el accidente, no contra el usuario).
-"""
+"""What Jarvis may close from the chat (the actions come from a model, without a confirmation):
+never a terminal of another project, and one at work only if the person asks twice."""
 import asyncio
 import os
 import sys
@@ -17,8 +9,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from plotspace.routers import orchestrator as orch
-from plotspace.routers import terminals as terminals_mod
-from plotspace.core import agent_watch
+from plotspace.core import agent_watch, cierre
 
 
 # ─── Fakes mínimos de DB ──────────────────────────────────────────────────────
@@ -63,30 +54,31 @@ class _Conn:
         pass
 
 
-class _TeardownRec:
+class _Cierre:
     def __init__(self):
         self.calls = []
 
     async def __call__(self, tid):
         self.calls.append(tid)
+        return True
 
 
 def _con_parches(term_rows, estados, fn):
-    """Corre `fn(teardown_recorder)` con get_db/teardown/agent_watch parcheados."""
-    rec = _TeardownRec()
+    """Corre `fn(cierres)` with the database, the closing and agent_watch replaced."""
+    rec = _Cierre()
     conn = _Conn(term_rows)
     orig_db = orch.get_db
-    orig_td = terminals_mod.teardown_terminal
+    orig_c = cierre.cerrar
     orig_est = agent_watch._estados
     orch.get_db = lambda: conn
-    terminals_mod.teardown_terminal = rec
+    cierre.cerrar = rec
     agent_watch._estados = dict(estados)
     orch._cierres_rechazados.clear()
     try:
         return fn(rec), rec, conn
     finally:
         orch.get_db = orig_db
-        terminals_mod.teardown_terminal = orig_td
+        cierre.cerrar = orig_c
         agent_watch._estados = orig_est
         orch._cierres_rechazados.clear()
 
@@ -98,7 +90,7 @@ def test_cerrar_terminal_de_otro_proyecto_se_niega():
     motivo, rec, _ = _con_parches(
         [fila], {},
         lambda r: asyncio.run(orch._cerrar_terminal(5, project_id=8)))
-    assert motivo and 'OTRO proyecto' in motivo
+    assert motivo and 'Claude Code #1' in motivo and 'otro proyecto' in motivo
     assert rec.calls == []          # no hubo teardown
 
 
@@ -115,7 +107,6 @@ def test_cerrar_terminal_del_proyecto_correcto_cierra():
         lambda r: asyncio.run(orch._cerrar_terminal(5, project_id=8)))
     assert motivo is None
     assert rec.calls == [5]
-    assert conn.updates              # activa=0 antes del teardown
 
 
 def test_cerrar_terminal_sin_project_id_no_valida_proyecto():
@@ -137,7 +128,7 @@ def test_cerrar_terminal_trabajando_se_niega_y_con_insistencia_cierra():
         return m1, m2
 
     (m1, m2), rec, _ = _con_parches([fila], {5: {'fase': 'trabajando'}}, flujo)
-    assert m1 and 'TRABAJANDO' in m1     # primera vez: negado con motivo
+    assert m1 and 'Builder: está trabajando' in m1     # primera vez: negado con motivo
     assert m2 is None                     # el usuario insistió: se ejecuta
     assert rec.calls == [5]
 
@@ -149,11 +140,8 @@ def test_cerrar_todas_con_uno_trabajando_no_cierra_ninguna():
     saltadas, rec, conn = _con_parches(
         rows, {1: {'fase': 'trabajando'}, 2: {'fase': 'idle'}},
         lambda r: asyncio.run(orch._cerrar_todas(8)))
-    # Todo-o-nada: closed_all=true en el frontend borra TODAS las cards, así que
-    # un cierre parcial desincronizaría la UI. Se niega entero y se avisa.
-    assert saltadas == ['Builder']
+    assert saltadas == ([], ['Builder'])
     assert rec.calls == []
-    assert conn.updates == []
 
 
 def test_cerrar_todas_insistencia_cierra_todo():
@@ -166,7 +154,7 @@ def test_cerrar_todas_insistencia_cierra_todo():
 
     (s1, s2), rec, _ = _con_parches(
         rows, {1: {'fase': 'trabajando'}}, flujo)
-    assert s1 == ['Builder'] and s2 == []
+    assert s1 == ([], ['Builder']) and s2 == ([1, 2], [])
     assert sorted(rec.calls) == [1, 2]
 
 
@@ -175,7 +163,7 @@ def test_cerrar_todas_idle_cierra_directo():
     saltadas, rec, _ = _con_parches(
         rows, {1: {'fase': 'idle'}},   # 2 sin estado (recién nacida) = cerrable
         lambda r: asyncio.run(orch._cerrar_todas(8)))
-    assert saltadas == [] and sorted(rec.calls) == [1, 2]
+    assert saltadas == ([1, 2], []) and rec.calls == [1, 2]
 
 
 if __name__ == '__main__':

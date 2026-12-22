@@ -280,14 +280,11 @@ def texto_aviso_colision(colisiones) -> str:
     avisarle: un aviso que no dice qué hacer es ruido."""
     if not colisiones:
         return ''
-    lineas = ['⚠ COLISIÓN DE SUPERFICIE — acabás de borrar o renombrar algo que '
-              'otro agente está usando:']
+    lineas = ['[Jarvis] You just removed or renamed something another agent uses:']
     for c in colisiones:
-        lineas.append(f"  · `{c['simbolo']}` lo usa {c['nombre']} en "
-                      f"`{c['path']}`")
-    lineas.append('Si fue a propósito, avisale con `.jarvis/jv msg "<agente>" "…"` '
-                  'AHORA (antes de que se entere rompiéndose). Si no, revertí esa '
-                  'parte o adaptá su uso.')
+        lineas.append(f"  · `{c['simbolo']}`: {c['nombre']} uses it in `{c['path']}`")
+    lineas.append('If you meant to, tell them now: `.jarvis/jv msg "<agent>" "…"`. If not, '
+                  'put it back.')
     return '\n'.join(lineas)
 
 

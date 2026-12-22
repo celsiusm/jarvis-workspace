@@ -1,10 +1,10 @@
-// JARVIS — window.JarvisPaleta: the command palette (Ctrl+K). One place for
-// everything: Terminales · Proyectos · Agentes · Acciones (every action a person may
-// want, with its shortcut) · Archivos (type its name, or a leading «/» for files only:
-// Ctrl+Shift+P) · Configuración (sections, and each setting when you search it).
-// Ranking is pure (`_pure`, tests in shell/__tests__/paleta.test.js; Settings' own
-// search uses it too); the sources are read from the public surfaces of the other
-// modules when it opens (nothing is cached here).
+// JARVIS — window.JarvisPaleta: the search (Ctrl+K). It opens where the field of the title
+// bar is and finds terminals, projects, agents, actions, files and settings. Before typing
+// it shows the few likely things. It offers only what can work right now and never anything
+// that destroys; what it doesn't find can be asked to a new terminal. `abrir({archivos: true})`
+// (Ctrl+P, or typing «/» first) looks only for files.
+// Ranking is pure (tests in shell/__tests__/paleta.test.js; Settings uses it too); the
+// sources are the public surfaces of the other modules, read when it opens.
 (function (global) {
   'use strict';
 
@@ -13,6 +13,7 @@
     return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   }
   const SEP = ' /-_.·:';
+  const DIFUSO_MAX = 200;      // the best a scattered match can score
 
   /** How well `q` matches `texto`: null = no match; otherwise {s, pos} where a
    *  higher s is better and pos are the matched character indexes.
@@ -44,21 +45,21 @@
       if (prev >= 0) huecos += f - prev - 1;
       pos.push(f); prev = f; ti = f + 1;
     }
-    if (huecos > pos.length * 3) return null;
-    return { s: Math.max(1, 200 - huecos * 4 - pos[0]), pos };
+    if (huecos > pos.length * 1.5) return null;
+    return { s: Math.max(1, DIFUSO_MAX - huecos * 4 - pos[0]), pos };
   }
 
-  /** Items {grupo, titulo, buscar?} ranked for q. Without q: the input order,
-   *  `porGrupo` per group (not the ones marked soloBuscando). With q: title matches weigh more than the extra
-   *  search text (meta, keywords); best first, ties keep the input order. */
+  /** Items {grupo, titulo, buscar?} ranked for q. Without q: the ones marked `inicio`, in
+   *  the order given, `porGrupo` per group. With q: a match in the title weighs more than
+   *  one in the other words; best first, ties keep the order. */
   function rankear(items, q, opts = {}) {
     const max = opts.max || 60;
-    const porGrupo = opts.porGrupo || 8;
+    const porGrupo = opts.porGrupo || 5;
     const lista = Array.isArray(items) ? items : [];
     if (!normalizar(q).trim()) {
       const cuenta = {};
       return lista.filter((it) => {
-        if (it.soloBuscando) return false;
+        if (!it.inicio) return false;
         cuenta[it.grupo] = (cuenta[it.grupo] || 0) + 1;
         return cuenta[it.grupo] <= porGrupo;
       })
@@ -73,7 +74,9 @@
       out.push(Object.assign({}, it, { score: Math.max(sa, sb), pos: sa >= sb ? a.pos : [], _i: i }));
     });
     out.sort((x, y) => (y.score - x.score) || (x._i - y._i));
-    return out.slice(0, max);
+    // The letters are there as written: the ones that only have them scattered are noise.
+    const exactas = out.filter((it) => it.score > DIFUSO_MAX);
+    return (exactas.length ? exactas : out).slice(0, max);
   }
 
   /** Ranked rows → [{grupo, items}]; groups in the order their best row appears
@@ -97,12 +100,6 @@
     return ((i + delta) % total + total) % total;
   }
 
-  /** «/texto» = file search. Returns the file query or null. */
-  function consultaArchivos(q) {
-    const s = String(q || '');
-    return s.startsWith('/') ? s.slice(1).trim() : null;
-  }
-
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
   /** Escaped HTML of `texto` with `pos` wrapped in <mark>. */
@@ -114,224 +111,210 @@
     return out.replace(/<\/mark><mark>/g, '');
   }
 
-  const GRUPOS = ['Terminales', 'Proyectos', 'Agentes', 'Acciones', 'Archivos', 'Configuración'];
-  const pure = { normalizar, puntaje, rankear, agrupar, mover, consultaArchivos, resaltar, GRUPOS };
+  /** Is what was typed a request rather than a search? «agregá un carrito» is; «carrito» isn't. */
+  const esPedido = (q) => String(q || '').trim().split(/\s+/).length >= 3;
+
+  const GRUPOS = ['Terminales', 'Acciones', 'Proyectos', 'Agentes', 'Archivos', 'Ajustes'];
+  const pure = { normalizar, puntaje, rankear, agrupar, mover, resaltar, esPedido, GRUPOS };
   global.JarvisPaletaPure = pure;
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (typeof document === 'undefined') return;
 
-  // ── DOM ────────────────────────────────────────────────────────────
+  // ── What can be found ──────────────────────────────────────────────
   const t = (s) => (global.JarvisI18n?.t ? global.JarvisI18n.t(s) : s);
-  const ico = (n, s = 16) => (global.icon ? global.icon(n, s) : '');
+  const ico = (n) => global.icon(n, 16);
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const SVG = {
-    folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>',
-    search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
-    grilla: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>',
-    toggle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/></svg>',
-    panel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>',
-    sidebar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>',
-    review: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><path d="M13 6h3a2 2 0 0 1 2 2v7.5M6 8.5V21"/></svg>',
-    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>',
+    cambios: svg('<circle cx="18" cy="18" r="2.5"/><circle cx="6" cy="6" r="2.5"/><path d="M13 6h3a2 2 0 0 1 2 2v7.5M6 8.5V21"/>'),
+    grilla: svg('<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>'),
+    panel: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>'),
+    lista: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>'),
+    luna: svg('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
   };
-  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '');
-  const kbd = (s) => (isMac ? s.replace(/Ctrl /g, '⌘').replace(/Shift /g, '⇧').replace(/Alt /g, '⌥') : s);
-
-  function _proyectoActual() { return global.JarvisShell?.proyecto?.() || new URLSearchParams(location.search).get('id') || null; }
 
   function _items() {
     const out = [];
-    const S = global.JarvisShell;
-    const ir = (fn) => () => { cerrar(); fn(); };
-    // Proyectos (sidebar order; archived last)
-    (global.JarvisProyectos?.() || []).forEach((p, i) => {
-      const ini = global.JarvisSidebarPure?.inicial?.(p.nombre) || '?';
-      out.push({
-        grupo: 'Proyectos', titulo: p.nombre, meta: p.branch || '', buscar: `${p.branch || ''} ${p.ruta || ''}`,
-        icono: `<span class="pal-tile" aria-hidden="true">${esc(ini)}</span>`,
-        kbd: i < 9 && p.seccion !== 'archived' ? kbd(`Ctrl ${i + 1}`) : '',
-        accion: ir(() => S ? S.abrirProyecto(p.id) : global.JarvisIrAProyecto?.(p.id)),
-      });
-    });
-    // Agentes (persistent bots)
-    (global.JarvisSidebar?.bots?.() || []).filter((a) => !a.archivado).forEach((a) => {
-      const av = global.JarvisAgentesAvatar?.svg ? global.JarvisAgentesAvatar.svg(a, { size: 16, quieto: true }) : ico('message');
-      out.push({ grupo: 'Agentes', titulo: a.nombre, meta: '', buscar: a.instrucciones || '',
-        icono: av, accion: ir(() => S?.abrirAgente(a.id)) });
-    });
-    // Terminales (the live ones of every project; background services are not places)
+    const S = global.JarvisShell, D = global.JarvisDock, E = global.JarvisEstados, V = global.JarvisVista;
+    const pid = S?.proyecto?.() ?? null, hay = pid != null, aqui = String(pid);
+
+    // Terminals of every project: the ones that need you, then the ones of this project.
     const NT = global.JarvisNombreTerminal;
-    const actual = String(_proyectoActual());
-    const vivas = (global.JarvisSidebar?.agentes?.() || []).filter((x) => !x.segundo_plano);
-    vivas.sort((x, y) => (String(y.project_id) === actual) - (String(x.project_id) === actual));
-    vivas.forEach((x) => {
-      const n = NT ? NT.partes({ nombre: x.nombre, titulo: x.titulo, tarea: x.tarea?.texto }) : { principal: x.nombre, detalle: '' };
-      const donde = String(x.project_id) === actual ? '' : x.proyecto || '';
-      out.push({ grupo: 'Terminales', titulo: n.principal, meta: [n.detalle, donde].filter(Boolean).join(' · '),
-        buscar: `${n.detalle} ${x.proyecto || ''} ${x.tipo_ia || ''}`, icono: global.cliLogo ? global.cliLogo(x.tipo_ia, 16) : ico('terminal'),
-        accion: ir(async () => {
-          if (S?.modo?.() === 'agente') await S.abrirProyecto(x.project_id);
-          global.JarvisIrATerminal?.(x.project_id, x.id);
-        }) });
+    const peso = (f) => (E._pure.URGENCIA[f.marca] || 0) * (f.marca === 'trabajando' ? 0 : 10) + (String(f.project_id) === aqui ? 1 : 0);
+    E.filas().filter((f) => !f.servicio).sort((a, b) => peso(b) - peso(a)).forEach((f) => {
+      const n = NT.partes({ nombre: f.nombre, titulo: f.titulo, tarea: f.tarea?.texto });
+      const donde = String(f.project_id) === aqui ? '' : f.proyecto || '';
+      out.push({ grupo: 'Terminales', inicio: true, titulo: n.principal, marca: E.palabra(f.marca), estado: f.marca, meta: donde || n.detalle,
+        buscar: `${n.detalle} ${f.proyecto || ''} ${f.tipo_ia || ''}`, icono: global.cliLogo(f.tipo_ia, 16),
+        accion: () => global.JarvisIrATerminal(f.project_id, f.id) });
     });
 
-    // Acciones: [title, icon, shortcut, what it does, other words for it, only if…]
-    const D = global.JarvisDock;
-    const enProyecto = async () => { if (S?.modo?.() === 'agente') await S.abrirProyecto(); };
-    const panel = (tab) => async () => { await enProyecto(); D?.setTab?.(tab); };
+    const P = global.JarvisPublicar, cambios = P?.estado?.()?.n || 0, R = global.JarvisServicios;
+    const enProyecto = (fn) => async () => { if (S.modo() === 'agente') await S.abrirProyecto(); fn(); };
+    const pestana = (tab) => enProyecto(() => D?.open?.(tab));
     const claro = global.JarvisThemes?.modoEfectivo?.() === 'light';
-    const hay = !!_proyectoActual();
-    const T = global.TerminalLayout;
-    [
-      ['Nueva terminal', 'plus', 'Ctrl \\', async () => { await enProyecto(); global.JarvisNuevoAgente?.(); }, 'abrir claude codex gemini shell consola new terminal'],
-      ['Nuevo agente', 'plus', '', () => global.JarvisAgentes?.nuevo?.(), 'crear asistente bot new agent'],
-      ['Nuevo proyecto', SVG.folder, 'Ctrl T', () => global.abrirLauncher?.(), 'abrir carpeta github clonar new project open folder'],
-      ['Publicar los cambios', SVG.review, '', () => global.JarvisPublicar.abrir(), 'commit push pull request pr subir git publish ship', !!global.JarvisPublicar?.abrir],
-      ['Ejecutar el proyecto', 'play', '', () => global.JarvisServicios.abrir(), 'servidor servicios dev server npm run localhost start', !!global.JarvisServicios?.abrir],
-      ['Ver los cambios', SVG.review, '', panel('review'), 'git diff revisar commit changes', hay],
-      ['Hablar con Jarvis', 'sparkle', 'Ctrl J', panel('jarvis'), 'chat pedir ask', hay],
-      ['Abrir el navegador', 'globe', '', panel('preview'), 'web preview localhost ver la página browser', hay],
-      ['Ir a un archivo…', 'file', 'Ctrl Shift P', () => setTimeout(() => abrir('/'), 0), 'buscar archivo open file', hay],
-      ['Abrir archivos y editor', 'edit', 'Ctrl E', async () => { await enProyecto(); global.JarvisAbrirEditor?.(); }, 'código code editor files', hay],
-      ['Ver la Bandeja', 'message', '', () => global.JarvisSidebar?.abrir?.(), 'avisos preguntas pendientes inbox'],
-      [global.JarvisVista?.enFoco?.() ? 'Ver todas las terminales' : 'Ver una terminal en grande', 'maximize', 'Ctrl Shift F', async () => { await enProyecto(); global.JarvisVista?.alternar?.(); }, 'mosaico foco maximizar pantalla completa focus', hay && !!global.JarvisVista],
-      ['Elegir la disposición de las terminales', SVG.grilla, '', async () => { await enProyecto(); T?.abrirDisposicion?.(document.getElementById('jw-layout-btn')); }, 'layout mosaico columnas grilla tamaño', hay && !!T?.abrirDisposicion],
-      ['Reacomodar las terminales', 'refresh', '', async () => { await enProyecto(); global.JarvisDisposicion?.redistribuir?.(); }, 'redistribuir ordenar layout reset', hay && !!global.JarvisDisposicion],
-      ['Ir del proyecto al último agente, y volver', SVG.toggle, 'Ctrl .', () => S?.alternar?.(), 'cambiar vista switch'],
-      ['Mostrar u ocultar el panel derecho', SVG.panel, 'Ctrl P', () => D?.toggle?.(), 'dock panel'],
-      ['Mostrar u ocultar la barra lateral', SVG.sidebar, 'Ctrl B', () => global.toggleStrip?.(), 'sidebar'],
-      [claro ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro', SVG.moon, '', () => global.JarvisThemes?.aplicar?.({ modo: claro ? 'dark' : 'light' }), 'tema apariencia noche theme dark light mode'],
-      ['Buscar actualizaciones', 'download', '', () => global.JarvisUpdater?.buscarYAvisar?.(), 'versión nueva update version', !!global.JarvisUpdater?.buscarYAvisar],
-    ].forEach(([titulo, icono, kb, fn, extra, si = true]) => {
-      if (si) out.push({ grupo: 'Acciones', titulo: t(titulo), icono: icono.startsWith('<') ? icono : ico(icono), kbd: kb ? kbd(kb) : '', buscar: `${titulo} ${extra}`, accion: ir(fn) });
-    });
+    const accion = (titulo, icono, fn, { kbd = '', mas = '', si = true, inicio = false } = {}) => {
+      if (si) out.push({ grupo: 'Acciones', inicio, titulo: t(titulo), icono: icono.startsWith('<') ? icono : ico(icono), kbd, buscar: `${titulo} ${mas}`, accion: fn });
+    };
+    accion('Nueva terminal', 'plus', () => global.JarvisNuevoAgente(), { kbd: 'Ctrl \\', si: hay, inicio: true, mas: 'abrir claude codex consola shell new terminal' });
+    accion('Ir a un archivo', 'file', () => abrir({ archivos: true }), { kbd: 'Ctrl P', si: hay, inicio: true, mas: 'abrir buscar open file' });
+    accion('Ver los cambios', SVG.cambios, pestana('review'), { si: hay, inicio: cambios > 0, mas: 'git diff revisar changes review' });
+    accion('Ejecutar el proyecto', 'play', enProyecto(() => R.ejecutarPrincipal()), { si: hay && !!R?.principal?.(), inicio: true, mas: 'servidor dev server npm run localhost start run' });
+    if (hay) (R?._pure?.abribles(R.lista()) || []).forEach((x) => accion(t('Abrir {x}').replace('{x}', `localhost:${x.puerto}`), 'globe', enProyecto(() => R.abrirEnNavegador(x.url)), { inicio: true, mas: `${x.nombre} página ver web open` }));
+    accion('Abrir proyecto', 'folder', () => global.JarvisProyectoNuevo.abrir(), { kbd: 'Ctrl Shift O', inicio: !hay, mas: 'nuevo carpeta github clonar new project open folder' });
+    accion('Guardar los cambios', SVG.cambios, enProyecto(() => P.abrir()), { si: hay && cambios > 0, mas: 'publicar commit push pull request pr subir git save publish ship' });
+    accion('Hablar con Jarvis', 'sparkle', pestana('jarvis'), { kbd: 'Ctrl Shift J', si: hay, mas: 'chat pedir ask' });
+    accion('Abrir el navegador', 'globe', pestana('preview'), { si: hay, mas: 'web preview localhost página browser' });
+    accion('Ver los archivos', 'folder', pestana('files'), { si: hay, mas: 'árbol código code files' });
+    accion('Memoria del proyecto', 'file', () => global.JarvisMemory.abrir(), { si: hay && !!global.JarvisMemory?.abrir, mas: 'notas aprendido memory notes' });
+    accion(V?.enFoco?.() ? 'Ver todas las terminales' : 'Ver una terminal en grande', SVG.grilla, enProyecto(() => V.alternar()),
+      { kbd: 'Ctrl Shift F', si: hay && global.terminalesXterm?.size > 1, mas: 'maximizar mosaico foco una todas focus grid' });
+    accion('Crear agente', 'plus', () => global.JarvisAgentes?.nuevo?.(), { mas: 'nuevo asistente bot new agent' });
+    accion('Mostrar u ocultar el panel', SVG.panel, () => D?.toggle?.(), { kbd: 'Ctrl Shift E', si: hay, mas: 'dock panel derecho' });
+    accion('Plegar o desplegar la lista', SVG.lista, () => global.JarvisPlegado.alternar(), { kbd: 'Ctrl Shift B', mas: 'barra lateral sidebar' });
+    accion(claro ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro', SVG.luna, () => global.JarvisThemes?.aplicar?.({ modo: claro ? 'dark' : 'light' }), { mas: 'tema apariencia noche theme dark light mode' });
+    accion('Buscar actualizaciones', 'download', () => global.JarvisUpdater?.buscarYAvisar?.(), { mas: 'versión nueva update version' });
+    if (hay) (P?.opciones?.() || []).forEach((o) => { if (o?.label && o.onSelect && !o.disabled) out.push({ grupo: 'Acciones', titulo: o.label, meta: 'GitHub', icono: ico(o.icon || 'external-link'), buscar: 'github', accion: o.onSelect }); });
 
-    // Configuración: its sections, and each setting once you type
+    global.JarvisLista.todos().forEach((p, i) => {
+      if (String(p.id) === aqui && S.modo() !== 'agente') return;
+      out.push({ grupo: 'Proyectos', inicio: p.seccion !== 'archived', titulo: p.nombre, meta: p.seccion === 'archived' ? t('Archivado') : '', buscar: `${p.branch || ''} ${p.ruta || ''}`,
+        icono: ico('folder'), kbd: p.seccion !== 'archived' && i < 9 ? `Ctrl ${i + 1}` : '', accion: () => S.abrirProyecto(p.id) });
+    });
+    (global.JarvisSidebar?.bots?.() || []).forEach((a) => out.push({ grupo: 'Agentes', titulo: a.nombre, buscar: a.instrucciones || '',
+      icono: global.JarvisAgentesAvatar?.svg?.(a, { size: 16 }) || ico('message'), accion: () => S.abrirAgente(a.id) }));
+
+    out.push({ grupo: 'Ajustes', titulo: t('Ajustes'), buscar: 'configuración preferencias opciones settings', icono: ico('settings'), kbd: 'Ctrl ,',
+      accion: () => global.JarvisSettings?.open?.() });
     const C = global.JarvisSettingsSecciones;
-    (C ? C.buscables(t) : []).forEach((f) => out.push({
-      grupo: 'Configuración', titulo: f.titulo, meta: f.meta || '', buscar: f.buscar, soloBuscando: !!f.fila,
-      icono: ico(C.SECCIONES.find((x) => x.id === f.sec).icon), accion: ir(() => global.JarvisSettings?.open?.(f.sec, f.fila)),
-    }));
+    (C ? C.buscables(t) : []).forEach((f) => out.push({ grupo: 'Ajustes', titulo: f.titulo, meta: f.meta || '', buscar: f.buscar,
+      icono: ico(C.SECCIONES.find((x) => x.id === f.sec)?.icon || 'sliders'), accion: () => global.JarvisSettings?.open?.(f.sec, f.fila) }));
     return out;
   }
 
-  // Files of the current project (lazy, per open) for «/…»
-  let _archivos = null, _archivosPid = null, _archivosP = null;
-  function _cargarArchivos() {
-    const pid = _proyectoActual();
-    if (!pid) return Promise.resolve([]);
-    if (_archivos && _archivosPid === pid) return Promise.resolve(_archivos);
-    if (_archivosP) return _archivosP;
-    _archivosP = fetch(`/api/projects/${encodeURIComponent(pid)}/files/tree`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { _archivos = global.JarvisAbrirRapido?.aplanar?.(d?.children) || []; _archivosPid = pid; return _archivos; })
-      .catch(() => [])
-      .finally(() => { _archivosP = null; });
-    return _archivosP;
+  // Files of the open project, read once per opening.
+  let _archivos = null, _pedido = null;
+  function _leerArchivos() {
+    const pid = global.JarvisShell?.proyecto?.();
+    if (_archivos || pid == null) return Promise.resolve();
+    _pedido = _pedido || fetch(`/api/projects/${encodeURIComponent(pid)}/files/tree`).then((r) => (r.ok ? r.json() : null))
+      .then((d) => { _archivos = global.JarvisAbrirRapido.aplanar(d?.children); }).catch(() => { _archivos = []; }).finally(() => { _pedido = null; });
+    return _pedido;
+  }
+  function _filasArchivos(q, max) {
+    const F = global.JarvisAbrirRapido;
+    return (q ? F.filtrar(q, _archivos || [], max) : (_archivos || []).slice(0, max)).map((a) => ({ grupo: 'Archivos', titulo: a.name,
+      meta: a.path === a.name ? '' : a.path.slice(0, -a.name.length - 1), icono: ico('file'), score: 1, pos: [], accion: () => global.JarvisAbrirArchivo?.(a.path) }));
   }
 
-  let _scrim = null, _input = null, _lista = null, _filas = [], _sel = 0, _prevFoco = null, _todos = [];
+  // ── On screen ──────────────────────────────────────────────────────
+  let _el = null, _input = null, _lista = null, _filas = [], _sel = 0, _foco = null, _todos = [], _soloArchivos = false;
 
-  function _filasArchivos(q, max = 40) {
-    const F = global.JarvisAbrirRapido;
-    if (!_archivos || !F) return [];
-    const res = q ? F.filtrar(q, _archivos, max) : _archivos.slice(0, 40).map((a) => Object.assign({}, a, { posiciones: [] }));
-    return res.map((a) => ({
-      grupo: 'Archivos', titulo: a.name, meta: a.path === a.name ? '' : a.path.slice(0, -a.name.length - 1), icono: ico('file'), score: 1, pos: [],
-      accion: () => { cerrar(); global.JarvisAbrirArchivo?.(a.path); },
-    }));
+  function _buscar(q) {
+    if (_soloArchivos) return _filasArchivos(q, 40);
+    const nq = normalizar(q);
+    const filas = rankear(_todos, q);
+    if (nq.length > 1) filas.push(..._filasArchivos(q, 200).filter((f) => normalizar(f.titulo).includes(nq)).slice(0, 5));
+    if (nq && global.JarvisShell?.proyecto?.() != null && (!filas.length || esPedido(q))) {
+      filas.push({ grupo: '', titulo: t('Pedírselo a una terminal nueva'), meta: q, icono: ico('plus'), score: 1, pos: [], accion: () => global.JarvisNuevoAgente({ tarea: q }) });
+    }
+    return filas;
   }
 
   function _pintar() {
-    if (!_lista) return;
-    const q = _input.value;
-    const qa = consultaArchivos(q);
-    // Without «/», the files whose NAME has what you typed come along too.
-    const nq = normalizar(q).trim();
-    const filas = qa !== null ? _filasArchivos(qa) : rankear(_todos, q)
-      .concat(nq.length > 1 ? _filasArchivos(q.trim(), 200).filter((f) => normalizar(f.titulo).includes(nq)).slice(0, 5) : []);
-    _filas = filas;
-    if (_sel >= filas.length) _sel = 0;
-    if (!filas.length) {
-      const msg = qa !== null
-        ? (_archivos ? t('Sin archivos para «{x}»').replace('{x}', qa) : t('Cargando…'))
-        : t('Sin resultados para «{x}»').replace('{x}', q.trim());
-      _lista.innerHTML = `<div class="pal-vacio" data-i18n-skip>${esc(msg)}</div>`;
+    if (!_el) return;
+    const q = _input.value.trim();
+    const grupos = agrupar(_buscar(q), GRUPOS);
+    _filas = grupos.flatMap((g) => g.items);              // ↑ ↓ follow the screen
+    if (_sel >= _filas.length) _sel = 0;
+    if (!_filas.length) {
+      const nada = _soloArchivos && !_archivos ? t('Cargando…') : t('Sin resultados para «{x}»').replace('{x}', () => q);
+      _lista.innerHTML = `<div class="pal-vacio">${esc(nada)}</div>`;
+      _input.removeAttribute('aria-activedescendant');
       return;
     }
     let i = 0;
-    _lista.innerHTML = agrupar(filas, GRUPOS).map((g) => `<div class="pal-group">${esc(t(g.grupo))}</div>` + g.items.map((f) => {
+    _lista.innerHTML = grupos.map((g) => (g.grupo ? `<div class="pal-group">${esc(t(g.grupo))}</div>` : '') + g.items.map((f) => {
       const k = i++;
-      return `<button class="pal-row" type="button" role="option" data-i="${k}" aria-selected="${k === _sel}" tabindex="-1">
-        <span class="pal-ic">${f.icono || ''}</span>
-        <span class="pal-t" data-i18n-skip>${resaltar(f.titulo, f.pos)}</span>
-        ${f.meta ? `<span class="pal-m" data-i18n-skip>${esc(f.meta)}</span>` : ''}
-        ${f.kbd ? `<span class="kbd" data-i18n-skip>${esc(f.kbd)}</span>` : ''}
+      return `<button class="pal-row" type="button" role="option" id="pal-${k}" data-i="${k}" aria-selected="${k === _sel}" tabindex="-1">
+        <span class="pal-ic">${f.icono || ''}</span><span class="pal-t">${resaltar(f.titulo, f.pos)}</span>
+        <span class="pal-m">${esc(f.meta || '')}</span>${f.marca ? `<span class="pal-marca" data-estado="${f.estado}">${esc(f.marca)}</span>` : ''}${f.kbd ? `<span class="kbd">${esc(global.ui.kbd(f.kbd))}</span>` : ''}
       </button>`;
     }).join('')).join('');
-    // agrupar() may reorder groups: rebuild _filas in DOM order so ↑/↓ follow the screen
-    const orden = [];
-    agrupar(filas, GRUPOS).forEach((g) => orden.push(...g.items));
-    _filas = orden;
-    _lista.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    _seleccionar(_sel);
   }
-
   function _seleccionar(i) {
     _sel = i;
     _lista.querySelectorAll('.pal-row').forEach((r) => r.setAttribute('aria-selected', String(+r.dataset.i === i)));
     _lista.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    _input.setAttribute('aria-activedescendant', `pal-${i}`);
+  }
+  function _elegir(i) {
+    const f = _filas[i];
+    if (!f) return;
+    cerrar();
+    f.accion();
   }
 
-  function abrir(inicial) {
-    if (_scrim) { if (inicial != null) { _input.value = inicial; _sel = 0; _pintar(); } _input.focus(); return; }
-    _prevFoco = document.activeElement;
-    _todos = _items();
-    _scrim = document.createElement('div');
-    _scrim.className = 'pal-scrim';
-    _scrim.innerHTML = `<div class="pal" role="dialog" aria-modal="true" aria-label="${esc(t('Buscar'))}">
-        <div class="pal-in">${SVG.search}<input type="text" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true"
-          placeholder="${esc(t('Buscá o escribí qué querés hacer…'))}"></div>
-        <div class="pal-list" role="listbox"></div>
-        <div class="pal-foot"><span><span class="kbd">↑↓</span>${esc(t('navegar'))}</span><span><span class="kbd">↵</span>${esc(t('abrir'))}</span><span><span class="kbd">/</span>${esc(t('solo archivos'))}</span><span><span class="kbd">Esc</span>${esc(t('cerrar'))}</span></div>
-      </div>`;
-    document.body.appendChild(_scrim);
-    _input = _scrim.querySelector('input');
-    _lista = _scrim.querySelector('.pal-list');
-    _input.value = inicial || '';
+  /** Over the field of the title bar, centred on it and inside the window. */
+  function _ubicar() {
+    const campo = document.getElementById('jw-buscar')?.getBoundingClientRect(), caja = _el.querySelector('.pal');
+    const z = global.JarvisEscala?.zoom?.() || 1, ancho = innerWidth / z, w = caja.offsetWidth;
+    const centro = campo ? (campo.left + campo.width / 2) / z : ancho / 2;
+    caja.style.left = `${Math.max(8, Math.min(centro - w / 2, ancho - w - 8))}px`;
+  }
+
+  function _modo(archivos) {
+    _soloArchivos = archivos;
+    _input.placeholder = t(archivos ? 'Nombre del archivo…' : 'Buscá o escribí qué querés hacer…');
     _sel = 0;
+    if (archivos) _leerArchivos().then(_pintar);
+  }
+
+  function abrir({ archivos = false } = {}) {
+    if (_el) { _input.value = ''; _modo(archivos); _pintar(); _input.focus(); return; }
+    _foco = document.activeElement;
+    _todos = _items();
+    _el = document.createElement('div');
+    _el.className = 'pal-scrim';
+    _el.dataset.i18nSkip = '';
+    _el.innerHTML = `<div class="pal" role="dialog" aria-modal="true" aria-label="${esc(t('Buscar'))}">
+        <div class="pal-in">${ico('search')}<input type="text" spellcheck="false" autocomplete="off" role="combobox" aria-expanded="true" aria-controls="pal-lista"></div>
+        <div class="pal-list" id="pal-lista" role="listbox"></div></div>`;
+    document.body.appendChild(_el);
+    _input = _el.querySelector('input');
+    _lista = _el.querySelector('.pal-list');
     _input.addEventListener('input', () => {
+      if (!_soloArchivos && _input.value === '/') { _input.value = ''; _modo(true); }
       _sel = 0;
-      if (_input.value.trim().length > 1 || consultaArchivos(_input.value) !== null) _cargarArchivos().then((f) => { if (_scrim && f.length) _pintar(); });
+      if (_input.value.trim().length > 1) _leerArchivos().then(_pintar);
       _pintar();
     });
     _input.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); _seleccionar(mover(_sel, e.key === 'ArrowDown' ? 1 : -1, _filas.length)); return; }
-      if (e.key === 'Enter') { e.preventDefault(); _filas[_sel]?.accion?.(); return; }
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (_filas.length) _seleccionar(mover(_sel, e.key === 'ArrowDown' ? 1 : -1, _filas.length)); }
+      else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); _elegir(_sel); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); }
+      else if (e.key === 'Backspace' && _soloArchivos && !_input.value) { _modo(false); _pintar(); }
+      else if (e.key === 'Tab') e.preventDefault();
     });
-    _lista.addEventListener('mousemove', (e) => {
-      const r = e.target.closest('.pal-row');
-      if (r && +r.dataset.i !== _sel) _seleccionar(+r.dataset.i);
-    });
-    _lista.addEventListener('click', (e) => {
-      const r = e.target.closest('.pal-row');
-      if (r) _filas[+r.dataset.i]?.accion?.();
-    });
-    _scrim.addEventListener('pointerdown', (e) => { if (e.target === _scrim) cerrar(); });
-    if (consultaArchivos(_input.value) !== null) _cargarArchivos().then(() => { if (_scrim) _pintar(); });
+    _lista.addEventListener('mousemove', (e) => { const r = e.target.closest('.pal-row'); if (r && +r.dataset.i !== _sel) _seleccionar(+r.dataset.i); });
+    _lista.addEventListener('click', (e) => { const r = e.target.closest('.pal-row'); if (r) _elegir(+r.dataset.i); });
+    _el.addEventListener('pointerdown', (e) => { if (e.target === _el) { e.preventDefault(); cerrar(); } });
+    global.addEventListener('resize', _ubicar);
+    _modo(archivos);
+    _ubicar();
     _pintar();
     _input.focus();
-    _input.setSelectionRange(_input.value.length, _input.value.length);
   }
 
   function cerrar() {
-    if (!_scrim) return;
-    _scrim.remove();
-    _scrim = _input = _lista = null;
-    _filas = []; _todos = [];
-    _archivos = null;   // the tree changes: re-read on the next «/»
-    const f = _prevFoco; _prevFoco = null;
-    try { if (f && f.isConnected) f.focus({ preventScroll: true }); } catch (_) { /* foco perdido */ }
+    if (!_el) return;
+    global.removeEventListener('resize', _ubicar);
+    _el.remove();
+    _el = _input = _lista = _archivos = null;
+    _filas = _todos = [];
+    if (_foco?.isConnected) _foco.focus({ preventScroll: true });
+    _foco = null;
   }
 
-  global.JarvisPaleta = { _pure: pure, abrir, cerrar, abierta: () => !!_scrim };
+  global.JarvisPaleta = { _pure: pure, abrir, cerrar, abierta: () => !!_el };
 })(typeof window !== 'undefined' ? window : globalThis);

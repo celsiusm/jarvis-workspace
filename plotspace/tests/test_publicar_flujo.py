@@ -254,15 +254,6 @@ def test_sin_git(tmp_path, monkeypatch):
     assert r['ok'] and r['estado']['git'] and r['estado']['n'] == 0
 
 
-def test_una_carpeta_dentro_de_otro_repo_no_se_toca(a):
-    os.makedirs(os.path.join(a.m.d, 'web'))
-    a.m.d = os.path.join(a.m.d, 'web')
-    b = Api(a.m)
-    e = b.estado()
-    assert (e['git'], e['nuevo']) == (False, False)
-    assert b.post('/publicar/iniciar')['error']['codigo'] == 'anidado'
-
-
 def test_enlazar_un_repo_que_ya_existe(tmp_path, monkeypatch):
     a = Api(Mundo(tmp_path, monkeypatch, con_origin=False))
     for malo in ('file:///etc', '--upload-pack=x', 'https://u:clave@github.com/a/b', ''):
@@ -291,14 +282,24 @@ def test_ciclo_del_pr_checks_mezclar_traer(a):
     assert r['ok'], r
     assert m.llamadas('pr merge')[0]['args'] == ['pr', 'merge', '12', '-R', 'acme/tienda', '--merge', '--match-head-commit', 'a' * 40]
     e = r['estado']
-    assert e['prs'] == [] and e['mezclado']['numero'] == 12 and e['traer'] == 2
     assert git(m.origin, 'for-each-ref', 'refs/heads/agrega-carrito') == '', 'the side branch is gone from GitHub'
-    r = a.post('/publicar/traer')
-    assert r['ok'], r
+    assert r['traidos'] is not None and e['prs'] == [], 'it came back by itself: nothing would be overwritten'
     assert m.git('status', '--porcelain') == ' M index.html\n' and m.leer('index.html') == 'de otro, a medias\n'
-    e = a.estado()
     assert (e['traer'], e['subir'], e['mezclado'], F.registro(a.pid)) == (0, 0, None, [])
     assert m.git('for-each-ref', '--format=%(refname:short)', 'refs/heads') == 'main\n'
+
+
+def test_mezclar_no_pisa_lo_que_esta_a_medias(a):
+    m = a.m
+    m.escribir('app.js', 'uno\ndos\ntres\ncarrito\n')
+    a.publicar(destino='pr', archivos=['app.js'], mensaje='feat: agrega carrito')
+    m.guion(pr_view={'out': pr_json(checks=[dict(CHECK_MAL, conclusion='SUCCESS')])})
+    sha = a.get('/publicar/pr/12')['pr']['sha']
+    m.commit_en_origin(None, merge='agrega-carrito')
+    m.escribir('app.js', 'otra cosa, a medias\n')
+    r = a.post('/publicar/pr/12/mezclar', sha=sha)
+    assert r['ok'] and r['traidos'] is None, r
+    assert m.leer('app.js') == 'otra cosa, a medias\n' and r['estado']['mezclado']['numero'] == 12 and r['estado']['traer'] == 2
 
 
 def test_mezclado_el_pr_de_tu_rama_te_deja_en_main(a):
@@ -435,24 +436,28 @@ def test_versiones_invalidas(a):
 
 # ─── Suggesting the message ──────────────────────────────────────────────────
 
-def test_sugerir_con_y_sin_ia(a, monkeypatch):
-    from plotspace.core import agentes, agentes_motores
+def test_sugerir_con_claude(a, monkeypatch):
+    from plotspace.core import agentes
     a.m.escribir('app.js', 'uno\ndos\ntres\ncarrito\n')
     git_estado.invalidar()
-    monkeypatch.setattr(agentes_motores, 'instalado', lambda cli: False)
-    r = a.post('/publicar/sugerir', archivos=['app.js'])
-    assert r == {'ok': True, 'mensaje': 'chore: actualiza app.js', 'ia': False}
     pedidos = []
 
     async def breve(agente, sistema, prompt, timeout=0):
         pedidos.append(prompt)
         return {'ok': len(pedidos) == 1, 'texto': 'feat: agrega el carrito', 'error': 'límite'}
-    monkeypatch.setattr(agentes_motores, 'instalado', lambda cli: True)
     monkeypatch.setattr(agentes, 'consulta_breve', breve)
-    assert a.post('/publicar/sugerir', archivos=['app.js']) == {'ok': True, 'mensaje': 'feat: agrega el carrito', 'ia': True}
+    assert a.post('/publicar/sugerir', archivos=['app.js']) == {'ok': True, 'mensaje': 'feat: agrega el carrito'}
     assert '+carrito' in pedidos[0]
-    assert a.post('/publicar/sugerir', archivos=['app.js'])['ia'] is False, 'out of quota: the plain one'
-    assert a.post('/publicar/sugerir', archivos=[])['ok'] is False
+    assert a.post('/publicar/sugerir', archivos=['app.js'])['error']['codigo'] == 'sin_ia', 'out of quota: said, and the message stays'
+    assert a.post('/publicar/sugerir', archivos=[])['ok'] is False and len(pedidos) == 2
+
+
+def test_preparar_dice_como_escribe_los_mensajes_el_proyecto(a):
+    for asuntos, espera in ((['feat: agrega la tienda', 'fix: el precio no se corta'], {'es': True, 'tipos': True}),
+                            ([f'Add part {i}' for i in range(8)], {'es': False, 'tipos': False})):
+        for x in asuntos:
+            a.m.git('commit', '-q', '--allow-empty', '-m', x)
+        assert a.get('/publicar/preparar')['mensajes'] == espera
 
 
 def test_un_gh_viejo_sin_esos_comandos(a):
@@ -488,3 +493,15 @@ def test_url_de_pr_por_host():
     assert github.url_nuevo_pr(r, 'main', 'x', 't') == ('https://gitlab.com/g/b/-/merge_requests/new?merge_request%5Bsource_branch%5D=x'
                                                        '&merge_request%5Btarget_branch%5D=main&merge_request%5Btitle%5D=t')
     assert github.url_nuevo_pr(github.analizar_remoto('git@git.empresa.com:a/b.git'), 'main', 'x') == ''
+
+
+def test_lo_que_se_le_pide_a_un_agente_no_se_salta_la_revision():
+    """The person reviews in Changes and publishes: a comment or a failing check don't
+    end in a commit of the agent's. A merge does: the person asked for it."""
+    from plotspace.core import pedir_agente as A
+    t = A.prompt_comentarios([{'path': 'a.js', 'linea': 3, 'texto': 'x', 'comentario': 'Renombralo'}])
+    assert 'uncommitted' in t and 'then commit' not in t
+    pr = {'numero': 3, 'rama': 'r', 'base': 'main'}
+    for en_base in (True, False):
+        assert 'Do not commit, push or switch branches' in A.prompt_check(pr, {'nombre': 'test'}, '', en_base)
+    assert 'the merge is committed' in A.prompt_conflicto('origin/main', ['a.js'])

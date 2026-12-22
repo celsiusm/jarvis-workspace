@@ -1,10 +1,14 @@
 'use strict';
-// Pure logic of the terminal mosaic + its DOM engine against a tiny fake grid.
+// Where each terminal goes: the pure part, and the engine against a tiny fake grid.
 //   node frontend/sections/terminals/__tests__/terminal-layout.test.js
 const assert = require('assert');
 const L = require('../terminal-layout.js');
 const solapan = (a, b, eps = 0.003) => a.x < b.x + b.w - eps && b.x < a.x + a.w - eps && a.y < b.y + b.h - eps && b.y < a.y + a.h - eps;
-const filasDe = (f) => L.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y || a.x - b.x));
+const filasDe = (f) => {
+  const m = new Map();
+  for (const r of Object.values(f)) { const k = Math.round(r.y * 1000); m.set(k, (m.get(k) || 0) + 1); }
+  return [...m.entries()].sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+};
 
 // ══ The automatic arrangement: as few rows as it takes to READ every card ═════
 {
@@ -22,17 +26,60 @@ const filasDe = (f) => L.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y |
   assert.ok(Math.abs(Object.values(t).reduce((s, r) => s + r.w * r.h, 0) - 1) < 1e-6);
 }
 
-// ══ Even grid or walls somebody moved? (layouts saved before `propio` existed) ═
+// ══ Every arrangement is a full tiling, in reading order ══════════════════════
+for (let n = 1; n <= 12; n++) for (const d of [{ k: 'main' }, ...[1, 2, 3, 4, 20].flatMap((r) => [{ k: 'rows', r }, { k: 'rows', r, heavy: 'bottom' }])]) {
+  const c = L.distCells(d, n), que = `${JSON.stringify(d)} × ${n}`;
+  assert.strictEqual(c.length, n, que);
+  assert.ok(Math.abs(c.reduce((s, r) => s + r.w * r.h, 0) - 1) < 1e-6, `${que}: covers it all`);
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) assert.ok(!solapan(c[i], c[j]), `${que}: ${i} over ${j}`);
+}
 {
-  assert.ok(L.esParejo(L.cellsToFree(L.balancedRowsCells(5, 2), ['a', 'b', 'c', 'd', 'e'])));
-  assert.ok(!L.esParejo({ a: { x: 0, y: 0, w: 0.7, h: 1 }, b: { x: 0.7, y: 0, w: 0.3, h: 1 } }));
-  assert.ok(!L.esParejo({ a: { x: 0, y: 0, w: 1, h: 0.7 }, b: { x: 0, y: 0.7, w: 1, h: 0.3 } }));
-  assert.ok(L.esParejo({}));
+  assert.strictEqual(L.distCells(null, 5), null, 'automatic decides by size, not by family');
+  assert.deepStrictEqual(filasDe(L.filas(8, 3)), [3, 3, 2]);
+  assert.deepStrictEqual(filasDe(L.filas(8, 3, 'bottom')), [2, 3, 3]);
+  assert.deepStrictEqual(filasDe(L.filas(3, 9)), [1, 1, 1]);
+  assert.ok(L.distCells({ k: 'main' }, 5)[0].h === 1 && L.distCells({ k: 'main' }, 6)[0].h === 0.5, 'six: no giant one with slivers beside it');
+}
+
+// ══ Order ═════════════════════════════════════════════════════════════════════
+{
   assert.deepStrictEqual(L.ordenDe({ c: { x: 0, y: 0.5 }, b: { x: 0.5, y: 0 }, a: { x: 0, y: 0 } }), ['a', 'b', 'c']);
   assert.strictEqual(L.vecina(['a', 'b', 'c'], 'c', 1), 'a');
   assert.strictEqual(L.vecina(['a', 'b', 'c'], 'a', -1), 'c');
   assert.strictEqual(L.vecina(['a', 'b'], 'zz', 1), 'a');
   assert.strictEqual(L.vecina([], 'a', 1), null);
+  assert.deepStrictEqual(L.mover(['a', 'b', 'c'], 'a', 2), ['b', 'c', 'a']);
+  assert.deepStrictEqual(L.mover(['a', 'b', 'c'], 'c', 0), ['c', 'a', 'b']);
+  assert.deepStrictEqual(L.mover(['a', 'b', 'c'], 'b', 99), ['a', 'c', 'b']);
+}
+
+// ══ «Acomodar…»: only what can be used, and never the same thing twice ════════
+{
+  const op = (n, W, H) => L.acomodos(n, W, H).map((a) => a.label);
+  assert.deepStrictEqual(op(1, 1200, 800), []);
+  assert.deepStrictEqual(op(2, 1200, 800), ['Automático', 'Una debajo de la otra'], 'side by side IS the automatic one');
+  assert.deepStrictEqual(op(2, 500, 800), ['Automático', 'Una al lado de la otra']);
+  assert.deepStrictEqual(op(4, 1190, 850), ['Automático', 'Una al lado de la otra', 'Una debajo de la otra', 'Una grande y las demás al lado']);
+  assert.ok(!op(6, 1190, 850).includes('Una al lado de la otra'), 'six columns of 190 px are of no use to anybody');
+  assert.ok(op(6, 1190, 850).includes('En tres filas'));
+  assert.deepStrictEqual(op(3, 300, 300), ['Automático']);
+}
+
+// ══ Px: flush tiles, one line, whole device pixels at any zoom ════════════════
+{
+  const casos = [[1, 1], [0.8, 1], [1.25, 1], [1.1, 1], [1, 2], [0.9, 1.5]];
+  for (const [zoom, dpr] of casos) for (const [W, H] of [[1192, 862], [1187, 733], [1003, 699]]) {
+    const paso = 1 / (zoom * dpr), entero = (v) => Math.abs(v / paso - Math.round(v / paso)) < 1e-6;
+    const r = L.rectsPx(L.cellsToFree(L.filas(7, 2), ['a', 'b', 'c', 'd', 'e', 'f', 'g']), W, H, 1, paso);
+    assert.ok(r.a.x === 0 && r.a.y === 0, 'no line at the outer edge');
+    assert.ok(Math.abs(r.d.x + r.d.w - W) < 1e-9 && Math.abs(r.g.y + r.g.h - H) < 1e-9);
+    const linea = r.b.x - (r.a.x + r.a.w), abajo = r.e.y - (r.a.y + r.a.h);
+    for (const l of [linea, abajo, r.c.x - (r.b.x + r.b.w), r.g.x - (r.f.x + r.f.w)]) {
+      assert.ok(l > 0 && entero(l), `line of ${l / paso} device px at ${zoom}×${dpr}`);
+      assert.ok(Math.abs(l - linea) < 1e-6, 'they are all the same');
+    }
+    for (const k of 'bcefg') assert.ok(entero(r[k].x) && entero(r[k].y), 'tiles start on a pixel');
+  }
 }
 
 // ══ The engine: who decides the arrangement ═══════════════════════════════════
@@ -60,13 +107,13 @@ const filasDe = (f) => L.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y |
   // automatic: reacts to the size of the grid, both ways, and keeps the order
   TL.init(1, grid);
   ['7', '8', '9'].forEach(pone);
-  assert.deepStrictEqual([ancho('7'), ancho('8'), ancho('9')], [392, 392, 392]);
+  assert.deepStrictEqual([ancho('7'), ancho('8'), ancho('9')], [400, 399, 399]);
   grid.clientWidth = 790; TL.render();
-  assert.deepStrictEqual([ancho('7'), ancho('8'), ancho('9')], [387, 387, 782]);
+  assert.deepStrictEqual([ancho('7'), ancho('8'), ancho('9')], [395, 394, 790]);
   grid.clientWidth = 1200; TL.render();
-  assert.strictEqual(ancho('9'), 392);
+  assert.strictEqual(ancho('9'), 399);
   TL.remove('8');
-  assert.deepStrictEqual([ancho('7'), ancho('9')], [592, 592]);
+  assert.deepStrictEqual([ancho('7'), ancho('9')], [600, 599]);
   assert.deepStrictEqual([leer(1).dist, leer(1).propio], [null, false]);
 
   // a drag of the dock's splitter only paints; the refit comes once, at the end
@@ -77,28 +124,44 @@ const filasDe = (f) => L.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y |
   TL.setInteracting(false); TL.relayoutAll(); await sleep(100);
   assert.deepStrictEqual(refits, [7, 9]);
 
-  // Foco: one card fills the grid, the others are hidden and nobody refits them
+  // «Deshacer»: a closed one comes back to its place, not to the end
+  TL.add('8');
+  assert.deepStrictEqual(TL.orden(), ['7', '8', '9']);
+  TL.remove('7'); pone('10'); TL.add('7');
+  assert.deepStrictEqual(TL.orden(), ['7', '8', '9', '10'], 'also when somebody came meanwhile');
+  TL.mover('10', 1);
+  assert.deepStrictEqual(TL.orden(), ['7', '10', '8', '9']);
+  assert.ok(cards['terminal-card-10'].style.left === '601px' && cards['terminal-card-10'].style.top === '0px', 'the tab moved, and its tile with it');
+  assert.deepStrictEqual(TL.acomodos().filter((a) => a.actual).map((a) => a.label), ['Automático']);
+  TL.acomodos().find((a) => a.label === 'Una al lado de la otra').aplicar();
+  assert.deepStrictEqual([leer(1).dist, ancho('9')], [{ k: 'rows', r: 1 }, 299]);
+  assert.deepStrictEqual(TL.acomodos().filter((a) => a.actual).map((a) => a.label), ['Una al lado de la otra']);
+  TL.acomodos()[0].aplicar();
+  TL.remove('10'); TL.remove('8');
+  await sleep(300);
+
+  // «Una»: one card fills the grid, the others are hidden and nobody refits them
   refits = [];
   TL.maximize('9');
-  assert.ok(visible('9') && !visible('7') && ancho('9') === 1200 && TL.maximizada() === '9');
+  assert.ok(visible('9') && !visible('7') && ancho('9') === 1200 && grid.classList.contains('en-una'));
   await sleep(300);
   assert.deepStrictEqual([...new Set(refits)], [9]);
   TL.maximize('7');
   assert.ok(visible('7') && !visible('9'));
   TL.restore();
-  assert.ok(visible('7') && visible('9') && ancho('7') === 592);
+  assert.ok(visible('7') && visible('9') && ancho('7') === 600 && !grid.classList.contains('en-una'));
 
   // the person's walls survive a small window (only a temporary arrangement shows)
-  guardado['jarvis.terminals.layout.2'] = JSON.stringify({ v: 4, dist: null,
+  guardado['jarvis.terminals.layout.2'] = JSON.stringify({ v: 4, dist: null, propio: true,
     free: { a: { x: 0, y: 0, w: 0.75, h: 1 }, b: { x: 0.75, y: 0, w: 0.25, h: 1 } } });
   TL.init(2, grid);
   pone('b'); pone('a');                                    // they arrive in any order
   assert.deepStrictEqual(TL.orden(), ['a', 'b']);
-  assert.deepStrictEqual([ancho('a'), ancho('b')], [892, 292], '75/25 as saved: 292 px is thin but it is their choice');
+  assert.deepStrictEqual([ancho('a'), ancho('b')], [900, 299], '75/25 as saved: 299 px is thin but it is their choice');
   grid.clientWidth = 600; TL.render();
-  assert.deepStrictEqual([ancho('a'), ancho('b')], [292, 292], '142 px is unusable: temporary');
+  assert.deepStrictEqual([ancho('a'), ancho('b')], [300, 299], '149 px is unusable: temporary');
   grid.clientWidth = 1200; TL.render();
-  assert.deepStrictEqual([ancho('a'), ancho('b')], [892, 292], 'and theirs is back');
+  assert.deepStrictEqual([ancho('a'), ancho('b')], [900, 299], 'and theirs is back');
   // a chosen distribution is re-applied when a terminal arrives
   guardado['jarvis.terminals.layout.3'] = JSON.stringify({ v: 4, dist: { k: 'rows', r: 2 }, propio: false, free: {} });
   TL.init(3, grid);
@@ -106,13 +169,12 @@ const filasDe = (f) => L.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y |
   assert.deepStrictEqual(filasDe(leer(3).free), [2, 1]);
   // a saved rect of a dead terminal doesn't leave a hole
   guardado['jarvis.terminals.layout.4'] = JSON.stringify({ v: 4, dist: { k: 'rows', r: 1 }, propio: false,
-    free: L.cellsToFree(L.balancedRowsCells(3, 1), ['x', 'muerta', 'z']) });
+    free: L.cellsToFree(L.filas(3, 1), ['x', 'muerta', 'z']) });
   TL.init(4, grid);
   pone('x'); pone('z');
   await sleep(1600);
-  assert.deepStrictEqual([ancho('x'), ancho('z')], [592, 592]);
-  TL.init(4, grid); clearTimeout();
-  console.log('OK engine (automatic · foco · person\'s choice)');
+  assert.deepStrictEqual([ancho('x'), ancho('z')], [600, 599]);
+  console.log('OK engine (automatic · undo · order · one · the person\'s choice)');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
 
@@ -288,45 +350,6 @@ const filasDe = (f) => L.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y |
   console.log('OK deriveWallsF/moverParedF (paredes acopladas)');
 }
 
-// ══ bordesF: qué borde/esquina de qué card controla qué pared (las agarraderas
-// viven EN la terminal — las barritas del gutter se fueron, pedido 2026-07-03) ═
-{
-  const P = L;
-  // 3 columnas: 2 paredes verticales → a{der}, b{izq,der}, c{izq}; sin esquinas.
-  const cols = { a: { x: 0, y: 0, w: 1 / 3, h: 1 }, b: { x: 1 / 3, y: 0, w: 1 / 3, h: 1 }, c: { x: 2 / 3, y: 0, w: 1 / 3, h: 1 } };
-  const wc = P.deriveWallsF(cols);
-  const bc = P.bordesF(wc);
-  const lados = id => bc.bordes.filter(b => b.id === id).map(b => b.lado).sort();
-  assert.deepStrictEqual(lados('a'), ['der']);
-  assert.deepStrictEqual(lados('b'), ['der', 'izq']);
-  assert.deepStrictEqual(lados('c'), ['izq']);
-  assert.deepStrictEqual(bc.esquinas, [], 'sin paredes h no hay esquinas');
-
-  // 2 arriba + 1 abajo full: los de arriba tienen 'aba' (la pared h) y el de
-  // abajo 'arr'; esquinas sw/se en las cards de arriba que tienen ambas paredes.
-  const dos = {
-    a: { x: 0, y: 0, w: 0.5, h: 0.5 }, b: { x: 0.5, y: 0, w: 0.5, h: 0.5 },
-    c: { x: 0, y: 0.5, w: 1, h: 0.5 },
-  };
-  const wd = P.deriveWallsF(dos);
-  const bd = P.bordesF(wd);
-  const lados2 = id => bd.bordes.filter(b => b.id === id).map(b => b.lado).sort();
-  assert.deepStrictEqual(lados2('a'), ['aba', 'der']);
-  assert.deepStrictEqual(lados2('b'), ['aba', 'izq']);
-  assert.deepStrictEqual(lados2('c'), ['arr']);
-  const esq = bd.esquinas.map(q => q.id + ':' + q.esquina).sort();
-  assert.deepStrictEqual(esq, ['a:se', 'b:sw'], 'esquinas inferiores donde confluyen ambas paredes');
-  for (const q of bd.esquinas) {
-    assert.strictEqual(wd[q.wallV].type, 'v', 'wallV es vertical');
-    assert.strictEqual(wd[q.wallH].type, 'h', 'wallH es horizontal');
-  }
-
-  // Vacío → sin nada.
-  assert.deepStrictEqual(P.bordesF([]), { bordes: [], esquinas: [] });
-
-  console.log('OK bordesF (agarraderas en la card)');
-}
-
 // ══ podarFreeF: limpiar posiciones de terminales muertas SIN tocar las que
 // están esperando su add() (carga de proyecto) — el bug de "cambio de posición,
 // navego a otro proyecto, vuelvo y se perdió" salía de podar de más. ═════════
@@ -357,8 +380,10 @@ const filasDe = (f) => L.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y |
 // en más filas (mismo orden de lectura); el guardado vuelve solo al haber lugar.
 {
   const P = L;
-  const nueve = P.applyPreset(P.snapPresets(9).find(p => p.key === '6-3').cells, ['1', '2', '3', '4', '5', '6', '7', '8', '9'], '1', 0);
-  const filas = (f) => P.rowCountsOf(Object.values(f).sort((a, b) => a.y - b.y || a.x - b.x));
+  const nueve = {};
+  for (let i = 0; i < 6; i++) nueve[String(i + 1)] = { x: i / 6, y: 0, w: 1 / 6, h: 0.5 };
+  for (let i = 0; i < 3; i++) nueve[String(i + 7)] = { x: i / 3, y: 0.5, w: 1 / 3, h: 0.5 };
+  const filas = filasDe;
   // Con lugar (1190 px): el arreglo de la persona queda tal cual.
   assert.strictEqual(P.ajusteEstrecho(nueve, 1190, 857, 6), null, 'con lugar no se toca');
   // Sin lugar (466 px, editor abierto): menos columnas, todas >= el piso de ancho.

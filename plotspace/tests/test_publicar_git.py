@@ -348,11 +348,7 @@ def test_cambiar_version_conserva_el_formato_y_solo_la_propia():
     assert P.cambiar_version('pyproject.toml', toml, '1.2.0', '1.3.0') == toml[:-7] + '1.3.0"\n'
 
 
-def test_mensaje_de_archivos_y_rama():
-    f = lambda p, e='M': {'path': p, 'estado': e}
-    assert P.mensaje_de_archivos([f('src/app.js'), f('a.css')], True) == 'chore: actualiza app.js y a.css'
-    assert P.mensaje_de_archivos([f('README.md')], False) == 'docs: update README.md'
-    assert P.mensaje_de_archivos([f('tests/a.test.js', 'A')], True) == 'test: agrega a.test.js'
+def test_nombre_de_la_rama():
     assert P.slug_rama('feat(tienda): Agregá el botón «Pagar»!\n\ncuerpo') == 'agrega-boton-pagar'
     assert P.slug_rama('🎉') == 'cambios'
     assert P.slug_rama('the of') == 'the-of' and P.slug_rama('x' * 90) == 'x' * 36

@@ -42,8 +42,7 @@ def client():
     return TestClient(app)
 
 
-@pytest.mark.parametrize('ruta', ['/api/orchestrator/chat', '/api/orchestrator/chat-stream'])
-def test_sin_cli_devuelve_409_no_cli_y_jamas_pide_key(client, monkeypatch, ruta):
+def test_sin_cli_devuelve_409_no_cli_y_jamas_pide_key(client, monkeypatch):
     fresh_db()
     pid = _crear_proyecto()
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -51,7 +50,7 @@ def test_sin_cli_devuelve_409_no_cli_y_jamas_pide_key(client, monkeypatch, ruta)
     # jamás spawnea un CLI real). El guard corre ANTES de armar el SSE.
     monkeypatch.setattr(shutil, 'which', lambda _: None)
 
-    r = client.post(ruta, json={"project_id": pid, "message": "hola"})
+    r = client.post("/api/orchestrator/chat-stream", json={"project_id": pid, "message": "hola"})
 
     assert r.status_code == 409, "sin CLI NO debe ser un 500 crudo"
     assert r.json()["detail"]["error"] == "no_cli"
@@ -61,7 +60,7 @@ def test_sin_cli_devuelve_409_no_cli_y_jamas_pide_key(client, monkeypatch, ruta)
 def test_chat_proyecto_inexistente_sigue_404(client):
     # El 404 de proyecto inexistente se evalúa ANTES del guard del CLI.
     fresh_db()
-    r = client.post("/api/orchestrator/chat", json={"project_id": 99999, "message": "hola"})
+    r = client.post("/api/orchestrator/chat-stream", json={"project_id": 99999, "message": "hola"})
     assert r.status_code == 404
 
 

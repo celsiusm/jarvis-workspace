@@ -1,6 +1,6 @@
-// JARVIS — the pull request panel: popover of the bar's «PR 12» chip, and the top of
-// the «Cambios» tab. Title, checks, conversation, «Mezclar» (only when GitHub would
-// accept it, with the reason when not), «Que lo arregle un agente» on a failing check.
+// JARVIS — the pull request panel: popover of the bar's «PR 12» chip. Title, checks,
+// conversation, «Mezclar» (only when GitHub would accept it, with the reason when not),
+// «Que lo arregle una IA» on a failing check.
 (function (global) {
   'use strict';
   const J = global.JarvisPublicar;
@@ -26,12 +26,12 @@
       <span class="pbp-cn" data-i18n-skip>${esc(c.nombre)}</span>
       <span class="pbp-ct">${esc([est, P.duracion(c.segundos)].filter(Boolean).join(' · '))}</span>
       ${c.url ? `<button type="button" class="btn-icon btn-icon--sm" data-abrir="${esc(c.url)}" data-tip="${esc(T('Ver en GitHub'))}" aria-label="${esc(T('Ver en GitHub'))}">${ico('external-link', 14)}</button>` : ''}
-      ${c.estado === 'fallo' ? `<button type="button" class="btn btn--sm pbp-arreglar" data-arreglar="${esc(c.id)}">${esc(T('Que lo arregle un agente'))}</button>` : ''}
+      ${c.estado === 'fallo' ? `<button type="button" class="btn btn--sm pbp-arreglar" data-arreglar="${esc(c.id)}">${esc(T('Que lo arregle una IA'))}</button>` : ''}
     </div>`;
   }
 
   /** The panel's HTML for one PR (merged ones offer «Traer lo mezclado»). */
-  function html(pr, abiertos, azul) {
+  function html(pr, abiertos) {
     const mezclado = pr.estado === 'MERGED';
     const checks = pr.checks || [];
     const bien = checks.filter((c) => c.estado === 'ok' || c.estado === 'omitido');
@@ -48,19 +48,18 @@
       ${mezclado ? '' : `<div class="pbp-checks">${otros.map(_checkHtml).join('')}${
         verBien ? bien.map(_checkHtml).join('')
           : bien.length ? `<button type="button" class="pbp-bien" data-bien>${LUZ.ok()}${esc(bien.length === 1 ? T('1 check bien') : T('{n} checks bien', { n: bien.length }))}</button>` : ''}${
-        checks.length ? '' : `<p class="pbp-nada">${esc(T('Este repositorio no corre checks en los pull requests.'))}</p>`}</div>`}
+        checks.length ? '' : `<p class="pbp-nada">${esc(pr.checks ? T('Este repositorio no corre checks en los pull requests.') : pr._falla ? T('No se pudo leer cómo está: {m}', { m: pr._falla }) : T('Mirando cómo está…'))}</p>`}</div>`}
       <footer class="pbp-f">${mezclado
-        ? `<span class="pbp-ok">${LUZ.ok()}${esc(T('Mezclado en {b}', { b: pr.base }))}</span><button type="button" class="btn btn--sm${azul ? ' btn--primary' : ''}" data-traer>${esc(T('Traer lo mezclado'))}</button>`
-        : `${pr.por_que ? `<span class="pbp-pq">${esc(pr.por_que)}</span>` : ''}<button type="button" class="btn btn--sm ${azul && pr.mezclable && ['ok', 'sin'].includes(pr.resumen) ? 'btn--primary' : ''}" data-mezclar ${pr.mezclable ? '' : 'disabled'}>${esc(T('Mezclar'))}</button>`}
+        ? `<span class="pbp-ok">${LUZ.ok()}${esc(T('Mezclado en {b}', { b: pr.base }))}</span><button type="button" class="btn btn--sm btn--primary" data-traer>${esc(T('Traer lo mezclado'))}</button>`
+        : `${pr.por_que ? `<span class="pbp-pq">${esc(pr.por_que)}</span>` : ''}<button type="button" class="btn btn--sm${pr.mezclable && ['ok', 'sin'].includes(pr.resumen) ? ' btn--primary' : ''}" data-mezclar ${pr.mezclable ? '' : 'disabled'}>${esc(T('Mezclar'))}</button>`}
       </footer></article>`;
   }
 
-  /** Paint every PR of the current work into `cont` and wire it once. `azul`: its
-   *  button may be the view's primary one (nothing else is). */
-  function pintar(cont, azul = true) {
+  /** Paint every PR of the current work into `cont` and wire it once. */
+  function pintar(cont) {
     const e = J.estado() || {};
     const prs = [...(e.mezclado ? [e.mezclado] : []), ...(e.prs || [])];
-    const nuevo = prs.map((p) => html(p, cont._bien === p.numero, azul)).join('');
+    const nuevo = prs.map((p) => html(p, cont._bien === p.numero)).join('');
     if (cont._html !== nuevo) { cont._html = nuevo; cont.innerHTML = nuevo; }
     if (!cont._cableado) { cont._cableado = true; cont.addEventListener('click', _click); }
     return prs.length;
@@ -74,7 +73,7 @@
     const num = Number(art.dataset.pr);
     const pr = [J.estado()?.mezclado, ...(J.estado()?.prs || [])].find((p) => p && p.numero === num);
     if (b.dataset.abrir) { if (/^https:\/\//.test(b.dataset.abrir)) global.open(b.dataset.abrir, '_blank', 'noopener'); return; }
-    if ('bien' in b.dataset) { cont._bien = num; cont._azul = !!cont.closest('.pbp-pop'); pintar(cont, cont._azul); return; }
+    if ('bien' in b.dataset) { cont._bien = num; pintar(cont); return; }
     if ('traer' in b.dataset) { await J.traer(b); return; }
     if ('refrescar' in b.dataset) {
       b.setAttribute('aria-busy', 'true');
@@ -88,21 +87,23 @@
   }
 
   async function _mezclar(pr, b) {
+    const pid = J.pid();
     const aviso = pr.resumen === 'fallo' ? T('Ojo: hay un check que falla.') + ' ' : pr.resumen === 'corriendo' ? T('Ojo: los checks todavía no terminaron.') + ' ' : '';
     const ok = await global.confirmar(aviso + (pr.propia
       ? T('Sus cambios pasan a {b} en GitHub y la rama {r} se borra.', { b: pr.base, r: pr.rama })
       : T('Sus cambios pasan a {b} en GitHub.', { b: pr.base })),
     { titulo: T('¿Mezclar el PR {n}?', { n: pr.numero }), confirmText: T('Mezclar'), cancelText: T('Cancelar') });
-    if (!ok) return;
+    if (!ok || pid !== J.pid()) return;
     b.setAttribute('aria-busy', 'true');
     try {
-      const d = await api(`/pr/${pr.numero}/mezclar`, { sha: pr.sha });
+      const d = await api(`/pr/${pr.numero}/mezclar`, { sha: pr.sha }, pid);
       if (d.ok) {
-        J.poner(d.estado);
-        global.toast(T('PR {n} mezclado', { n: pr.numero }), 'success');
+        J.poner(d.estado, pid);
+        if (d.traidos == null) global.toast(T('PR {n} mezclado. Para traerlo, primero guardá lo que tenés a medias.', { n: pr.numero }), 'success', 9000);
+        else global.toast(T('PR {n} mezclado: ya lo tenés acá', { n: pr.numero }), 'success');
       } else {
         global.JarvisPublicarDialogo?.traba?.(d.error, T('No se mezcló'));
-        J.verPr(pr.numero);
+        if (pid === J.pid()) J.verPr(pr.numero);
       }
     } catch (e) { global.toast(String(e.message || e), 'error'); }
     b.removeAttribute('aria-busy');
@@ -110,16 +111,14 @@
 
   // ── Handing something to an agent ───────────────────────────────────
   const SHELLS = new Set(['manual', 'shell', 'bash', 'zsh', '']);
-  /** The project's live agents, from the sidebar's own poll. */
+  /** This project's terminals with an AI, from the one source of states. */
   function agentes() {
-    const todos = global.JarvisSidebar?.agentes?.() || [];
-    return todos.filter((a) => String(a.project_id) === String(J.pid()) && !SHELLS.has(a.tipo_ia || ''));
+    return (global.JarvisEstados?.filas?.() || []).filter((a) => String(a.project_id) === String(J.pid()) && !a.cerrada && !a.servicio && !SHELLS.has(a.tipo_ia || ''));
   }
-  function _nota(a) {
-    return a.estado === 'trabajando' ? T('trabajando') : a.estado === 'esperando' ? T('te espera') : a.estado === 'caido' ? T('caído') : '';
-  }
+  const _nota = (a) => ({ trabajando: T('trabajando'), espera: T('Te espera'), error: T('Error') }[a.marca] || '');
   /** Menu: a live terminal, or a new agent. cb({terminal_id}|{cli}). */
-  function _elegirAgente(ancla, cb, o = {}) {
+  function _elegirAgente(ancla, cbElegido, o = {}) {
+    const pid = J.pid(), cb = (x) => { if (pid === J.pid()) cbElegido(x); };      // the project changed under the menu
     const vivos = agentes();
     const clis = (global.JarvisClisEstado?.clis || []).filter((c) => c.instalado && c.id !== 'cursor' && c.id !== 'pi');
     const items = [];
@@ -129,10 +128,10 @@
     }
     if (o.nuevo !== false && clis.length) {
       if (items.length) items.push('-');
-      items.push({ group: T('Un agente nuevo') });
+      items.push({ group: T('Una terminal nueva') });
       for (const c of clis) items.push({ label: c.nombre, icon: global.cliLogo(c.id, 16), onSelect: () => cb({ cli: c.id, nombre: c.nombre }) });
     }
-    if (!items.length) { global.toast(T('No hay ningún agente abierto en este proyecto'), 'info'); return; }
+    if (!items.length) { global.toast(T('No hay ninguna IA abierta en este proyecto'), 'info'); return; }
     global.ui.menu(ancla, items, { alinear: 'end' });
   }
   async function _pedir(cuerpo) {
@@ -161,5 +160,5 @@
     if (pr) J.verPr(pr.numero).then(() => _pop.reubicar?.());
   }
 
-  global.JarvisPublicarPr = { popover, pintar, agentes, elegirAgente: _elegirAgente, pedir: _pedir };
+  global.JarvisPublicarPr = { popover, agentes, elegirAgente: _elegirAgente, pedir: _pedir };
 })(window);

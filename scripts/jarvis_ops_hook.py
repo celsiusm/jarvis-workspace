@@ -286,16 +286,42 @@ def _denegar(motivo):
     sys.stdout.write("\n")
 
 
-# ─── Destructive-git guard (PreToolUse on Bash) ───────────────────────────────
-# In a tree several agents share, these commands sweep away or swallow
-# EVERYONE's uncommitted work. Checked locally (no server call, ~0 ms extra) and
-# denied with a reason that tells the agent what to do instead. The USER's own
-# shell is never affected (hooks only run on the agent's tool calls).
-# JARVIS_GIT_GUARD=off in the terminal's environment turns it off.
+# ─── Git guard (PreToolUse on Bash) ───────────────────────────────────────────
+# In a folder several agents share, these commands take away, overwrite or move
+# everybody's work, not only the caller's. The command line is read here (no server
+# call); only when it would be refused is Jarvis asked who else is in: an agent on
+# its own is never stopped. The person's own shell is never affected (hooks only run
+# on the agent's tool calls). JARVIS_GIT_GUARD=off turns it off.
 
-_SEPARADORES = re.compile(r'&&|\|\||;|\||\n')
+_HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2(?=\s|$)", re.DOTALL)
 _PREFIJOS = {'sudo', 'command', 'exec', 'time', 'nice', 'env', 'nohup'}
-_HAZ = "Commit only your own files: `.jarvis/jv commit -m \"...\"` or `git add <your files> && git commit -m \"...\"`."
+_JV = '.jarvis/jv'
+_AJENO = 'Other agents are editing files in this same folder: '
+_VER = 'To see how a file was, `git show HEAD:<path>`; to undo your own edit, edit the file back.'
+_QUEDATE = ('Stay on this branch: the person can publish your changes as a branch or a pull request '
+            'from Jarvis.')
+_COMMIT = f'If you were asked to commit, `{_JV} commit -m "…"` takes only your changes.'
+
+
+def _segmentos(comando):
+    """The simple commands of a shell line. What is inside quotes or a heredoc (a
+    commit message, a file being written) is text, not a command."""
+    partes, actual, comilla, escape = [], '', '', False
+    for ch in _HEREDOC.sub(r'\3', comando or ''):
+        if escape:
+            escape = False
+        elif ch == '\\' and comilla != "'":
+            escape = True
+        elif comilla:
+            comilla = '' if ch == comilla else comilla
+        elif ch in '"\'':
+            comilla = ch
+        elif ch in ';&|\n':
+            partes.append(actual)
+            actual = ''
+            continue
+        actual += ch
+    return partes + [actual]
 
 
 def _tokens(segmento):
@@ -341,43 +367,118 @@ def _flags_cortas(args):
     return letras
 
 
-def motivo_git_destructivo(comando, cwd=None):
-    """Reason to deny `comando` (a Bash command line), or None if it's fine."""
-    for segmento in _SEPARADORES.split(comando or ''):
-        partes = _args_de_git(_tokens(segmento.strip()))
+def motivos_git(comando, cwd=None):
+    """[(reason to refuse, folder it acts on)] of a shell line, [] if it's fine. The
+    reason says what to do instead: it is all the agent reads."""
+    donde, out = cwd or '.', []
+    for segmento in _segmentos(comando):
+        tokens = _tokens(segmento.strip().lstrip('({ ').rstrip(')} '))
+        if len(tokens) > 1 and tokens[0] in ('cd', 'pushd'):
+            donde = os.path.join(donde, os.path.expanduser(tokens[1]))
+            continue
+        partes = _args_de_git(tokens)
         if not partes:
             continue
         sub, args, dir_c = partes
-        base = os.path.join(cwd or '.', dir_c) if dir_c else (cwd or '.')
-        largas = {a for a in args if a.startswith('--')}
-        cortas = _flags_cortas(args)
-        posicionales = [a for a in args if not a.startswith('-')]
-        if sub == 'stash' and not (posicionales and posicionales[0] in ('list', 'show')):
-            return ("Jarvis blocked `git stash`: in this tree several agents share, it takes away "
-                    "everyone's uncommitted work, not only yours. " + _HAZ)
-        if sub == 'reset' and largas & {'--hard', '--merge', '--keep'}:
-            return ("Jarvis blocked `git reset --hard`: it wipes every agent's uncommitted changes "
-                    "in this shared tree. To undo YOUR edits, revert your own files explicitly; "
-                    "if you really need a hard reset, ask the user.")
-        if sub == 'clean' and ('f' in cortas or '--force' in largas):
-            return ("Jarvis blocked `git clean -f`: it deletes untracked files of every agent in this "
-                    "shared tree. Delete only the files you created, by name.")
-        if sub in ('checkout', 'switch'):
-            if largas & {'--force', '--discard-changes'} or 'f' in cortas or '--' in args or '.' in posicionales \
-                    or any(os.path.exists(os.path.join(base, a)) for a in posicionales if sub == 'checkout'):
-                return ("Jarvis blocked this `git " + sub + "`: it overwrites uncommitted changes in this "
-                        "shared tree (maybe another agent's). To see a file as in HEAD use "
-                        "`git show HEAD:<path>`; to undo YOUR edit, edit the file back.")
-        if sub == 'restore' and not ({'--staged', '-S'} & set(args) and not ({'--worktree', '-W'} & set(args))):
-            return ("Jarvis blocked `git restore` on the working tree: it discards uncommitted changes, "
-                    "maybe another agent's in the same file. `git restore --staged <path>` (unstage) is fine.")
-        if sub == 'add' and (largas & {'--all', '--update'} or cortas & {'A', 'u'}
-                             or any(a in ('.', ':/', '*') for a in posicionales)):
-            return ("Jarvis blocked `git add -A` / `git add .`: it stages other agents' half-done work "
-                    "too. " + _HAZ)
-        if sub == 'commit' and ('--all' in largas or 'a' in cortas):
-            return ("Jarvis blocked `git commit -a`: it commits other agents' half-done work too. " + _HAZ)
+        base = os.path.join(donde, dir_c) if dir_c else donde
+        motivo = _motivo_de(sub, args, base)
+        if motivo:
+            out.append((_AJENO + motivo, base))
+    return out
+
+
+def _motivo_de(sub, args, base):
+    largas = {a.split('=', 1)[0] for a in args if a.startswith('--')}
+    cortas = _flags_cortas(args)
+    posicionales = [a for a in args if not a.startswith('-')]
+    if sub == 'stash' and posicionales[:1] not in (['list'], ['show']):
+        return f'`git stash` would take their uncommitted work away too. Leave your changes as they are. {_VER}'
+    if sub == 'reset' and largas & {'--hard', '--merge', '--keep'}:
+        return f'`git reset --hard` would erase their uncommitted work too. {_VER}'
+    if sub == 'clean' and ('f' in cortas or '--force' in largas) and not ('n' in cortas or '--dry-run' in largas):
+        return '`git clean -f` would delete their new files too. Delete only the ones you created, by name.'
+    if sub == 'checkout' and (largas & {'--force', '--ours', '--theirs'} or 'f' in cortas or '--' in args
+                              or '.' in posicionales
+                              or any(os.path.exists(os.path.join(base, a)) for a in posicionales)
+                              and not (cortas & {'b', 'B'} or '--orphan' in largas)):
+        return f'`git checkout` on files would overwrite uncommitted changes, maybe theirs. {_VER}'
+    if sub == 'restore' and not ({'--staged', '-S'} & set(args) and not ({'--worktree', '-W'} & set(args))):
+        return f'`git restore` would overwrite uncommitted changes, maybe theirs. {_VER}'
+    if sub in ('checkout', 'switch') and (args and args != ['--help']):
+        return f'`git {sub}` would change the branch under all of them. {_QUEDATE}'
+    if sub == 'rebase' and not largas & {'--abort', '--continue', '--skip', '--quit', '--show-current-patch'}:
+        return f'`git rebase` would rewrite the files under all of them. {_QUEDATE}'
+    if sub == 'pull' and (largas & {'--rebase', '--autostash'} or 'r' in cortas) and 'false' not in _valor(args, '--rebase'):
+        return ('`git pull --rebase` would rewrite the files under all of them. '
+                'Use `git pull --ff-only`, or tell the person what blocks it.')
+    if sub == 'add' and (largas & {'--all', '--update'} or cortas & {'A', 'u'}
+                         or any(a in ('.', ':/', '*') for a in posicionales)):
+        return f'this would stage their half-done work too. {_COMMIT}'
+    if sub == 'commit' and ('--all' in largas or 'a' in cortas):
+        return f'`git commit -a` would commit their half-done work too. {_COMMIT}'
     return None
+
+
+def _valor(args, opcion):
+    return next((a.split('=', 1)[1] for a in args if a.startswith(opcion + '=')), '')
+
+
+def _copia_de_trabajo(carpeta):
+    """Root of the working copy `carpeta` is in ('' = none). A folder the same command
+    is about to create counts as the closest one that exists."""
+    import subprocess
+    carpeta = os.path.abspath(carpeta)
+    while not os.path.isdir(carpeta) and os.path.dirname(carpeta) != carpeta:
+        carpeta = os.path.dirname(carpeta)
+    try:
+        r = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=carpeta,
+                           capture_output=True, text=True, timeout=2)
+        return os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ''
+    except Exception:
+        return ''
+
+
+def _otros_en_live(carpeta, tid):
+    """The same answer from `.jarvis/LIVE.md`, for the moments the server is restarting."""
+    d = os.path.abspath(carpeta or '.')
+    while not os.path.isfile(os.path.join(d, '.jarvis', 'LIVE.md')):
+        if os.path.dirname(d) == d:
+            return 0, ''
+        d = os.path.dirname(d)
+    try:
+        with open(os.path.join(d, '.jarvis', 'LIVE.md'), encoding='utf-8') as f:
+            filas = re.findall(r'^## .+ \((\S+), terminal (\d+)\)(.*)$', f.read(), re.M)
+    except OSError:
+        return 0, ''
+    return sum(1 for tipo, otro, estado in filas
+               if otro != str(tid) and tipo != 'manual' and '💀' not in estado), d
+
+
+def otros_agentes(tid, cwd=None):
+    """(how many other agents work in this project, its folder)."""
+    try:
+        r = _http_get(os.environ.get("JARVIS_PORT", "3000"), f"/api/swarm/presentes/{tid}", TIMEOUT_CHECK_S)
+        return len(r["otros"]), str(r.get("ruta") or "")
+    except Exception:
+        return _otros_en_live(cwd, tid)
+
+
+def frenar_git(comando, cwd, tid):
+    """The reason to refuse this shell command in this project right now, or None."""
+    vistos = motivos_git(comando, cwd)
+    if not vistos:
+        return None
+    otros, ruta = otros_agentes(tid, cwd)
+    if not otros:
+        return None
+    # Another repository (a clone in /tmp, a worktree of its own) is nobody else's.
+    aca = _copia_de_trabajo(ruta) if ruta else ''
+    motivo = next((m for m, base in vistos if not ruta or _copia_de_trabajo(base) == aca), None)
+    if motivo and ruta:
+        jv = os.path.join(ruta, '.jarvis', 'jv')
+        corto = os.path.relpath(jv, cwd or ruta)
+        motivo = motivo.replace(f'`{_JV} ', f'`{shlex.quote(min(corto, jv, key=len))} ')
+    return motivo
 
 
 def tid_de_jarvis():
@@ -401,6 +502,13 @@ def tid_de_jarvis():
         return None
     m = re.match(r"jarvis_(\d+)$", (r.stdout or "").strip())
     return m.group(1) if m else None
+
+
+def sesion_de_script():
+    """Is this a `claude -p` that the agent of the terminal ran? It inherits the pane's
+    marks and fires the same hooks, but it is neither the conversation of the terminal
+    nor its turn."""
+    return (os.environ.get("CLAUDE_CODE_ENTRYPOINT") or "").startswith("sdk")
 
 
 def main():
@@ -431,6 +539,8 @@ def main():
         "prompt_hook": not es_agy,
     }
     evento = payload.get("hook_event_name") or ""
+    if evento in ("Stop", "AfterAgent", "UserPromptSubmit") and sesion_de_script():
+        return
 
     if es_agy:
         # Antigravity: its PostToolUse brings neither tool nor path, so the ONLY
@@ -478,10 +588,10 @@ def main():
         return
 
     if evento == "PreToolUse" and tool_name == "Bash":
-        # Local check only: never a server round-trip on every shell command.
+        # Never a server round-trip on every shell command: see frenar_git.
         if (os.environ.get("JARVIS_GIT_GUARD") or "").lower() != "off":
             cmd = (tool_input or {}).get("command") if isinstance(tool_input, dict) else None
-            motivo = motivo_git_destructivo(cmd or "", payload.get("cwd"))
+            motivo = frenar_git(cmd or "", payload.get("cwd"), tid)
             if motivo:
                 _denegar(motivo)
         return

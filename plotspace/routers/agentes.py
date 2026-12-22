@@ -1,12 +1,12 @@
-"""JARVIS — API de los Agentes persistentes (`/api/bots`, `/ws/bots/{id}/pantalla`).
+"""JARVIS — API of the persistent Agents (`/api/bots`, `/ws/bots/{id}/pantalla`).
 
-La sección «Agentes» (frontend/sections/agentes/) habla sólo con este router:
-  · CRUD del agente (identidad, instrucciones, modelo, carpeta, permisos)
-  · la conversación: enviar, parar, cola (quitar · enviar ya), aprobar
-  · la computadora: estado, tomar/devolver el control, vista en vivo por WS
-  · el puente MCP de cada agente (`/mcp/herramientas`, `/mcp/llamar`), con
-    token propio por agente — es lo único que el CLI headless puede tocar.
-El motor (colas, turnos, aprobaciones) vive en core/agentes.py.
+What the «Agentes» section (frontend/sections/agentes/) talks to:
+  · the agent: identity, instructions, model, folder, permissions
+  · the conversation: send, stop, queue (remove · send now), approve
+  · the computer: state, take/return control, live view by WS
+  · each agent's MCP bridge (`/mcp/herramientas`, `/mcp/llamar`), with a token per agent: the only thing the
+    headless CLI can touch.
+The engine (queues, turns, approvals) lives in core/agentes.py.
 """
 import asyncio
 
@@ -48,22 +48,17 @@ def _vivo(a: dict) -> dict:
 
 @router.get('/api/bots/opciones')
 async def opciones():
-    return {'colores': list(A.COLORES), 'formas': list(A.FORMAS), 'modelos': M.MODELOS_CLAUDE,
-            'clis': list(A.CLIS),
-            'motores': [{'id': c, 'nombre': M.NOMBRES[c], 'instalado': M.instalado(c)} for c in M.MOTORES],
-            'carpeta_base': A.CARPETA_BASE,
-            'categorias': list(A.F.CATEGORIAS), 'permisos_defecto': A.F.PERMISOS_DEFECTO,
-            'aislamiento': await asyncio.to_thread(A.I.estado)}
+    return {'aislamiento': await asyncio.to_thread(A.I.estado)}
 
 
 @router.get('/api/bots/modelos/todos')
 async def modelos_todos(refrescar: bool = False):
-    """Lo que la persona puede elegir, agrupado por compañía (suscripción de Claude +
-    todo lo que OpenCode ve con lo conectado), cada grupo con su motor."""
+    """What the person can choose, by company (the Claude subscription + all that OpenCode sees with what is
+    connected), each group with its engine."""
     return await asyncio.to_thread(M.modelos_agrupados, refrescar)
 
 
-# ─── Compañías de modelos (⚙ → Modelos) ───────────────────────────────────────
+# ─── Model companies (Ajustes → Cuentas y modelos) ────────────────────────────────────────────
 
 @router.get('/api/bots/proveedores')
 async def proveedores(detectar: bool = False):
@@ -76,7 +71,7 @@ async def proveedores(detectar: bool = False):
 
 @router.post('/api/bots/proveedores', status_code=201)
 async def proveedor_propio(datos: dict = Body(...)):
-    """Un servicio compatible con OpenAI que no está en la lista."""
+    """An OpenAI-compatible service that isn't in the list."""
     pid = PV.slug_propio(datos.get('nombre'))
     try:
         return await asyncio.to_thread(PV.guardar, pid, datos)
@@ -167,8 +162,8 @@ async def borrar(aid: int):
 
 @router.delete('/api/bots/{aid}/chat')
 async def borrar_chat(aid: int):
-    """«Borrar el chat»: la conversación y la sesión del CLI empiezan de cero
-    (la memoria y la identidad quedan)."""
+    """«Borrar la conversación»: the chat and the CLI's session start from zero (its memory and identity
+    stay)."""
     _agente(aid)
     await motor.parar(aid, esperar=True)      # el turno cortado guarda ANTES de borrar
     conn = A.get_db()
@@ -245,19 +240,19 @@ async def memoria_borrar(aid: int, mid: str):
     return {'memoria': A.memoria(aid)}
 
 
-# ─── La computadora ───────────────────────────────────────────────────────────
+# ─── The computer ─────────────────────────────────────────────────────────────
 
 @router.get('/api/bots/{aid}/computadora')
 async def computadora(aid: int):
-    """Si está prendida, dónde está su navegador, quién tiene el control y qué le falta
-    a esta máquina (core/agentes_computadora.info_agente)."""
+    """Is it on, where its browser is, who has the control and what this machine lacks
+    (core/agentes_computadora.info_agente)."""
     from plotspace.core.agentes_computadora import info_agente
     return await info_agente(_agente(aid))
 
 
 @router.post('/api/bots/{aid}/control')
 async def control(aid: int, datos: dict = Body(...)):
-    """Tomar/devolver el control de su computadora (una sola: navegador y programas)."""
+    """Take/return the control of its computer (only one: browser and programs)."""
     _agente(aid)
     return {'quien': await _control(aid, datos.get('accion') == 'tomar')}
 
@@ -269,7 +264,7 @@ async def _control(aid: int, tomar: bool) -> str:
     else:
         nav = computadoras.navs.get(aid)
         if nav:
-            await nav.devolver()             # el agente sigue en la pestaña que quedó a la vista
+            await nav.devolver()  # the agent goes on in the tab that was left in sight
         else:
             ctl.devolver()
     await broadcaster.broadcast_global({'type': 'agente_control', 'agente_id': aid, 'quien': ctl.quien,
@@ -303,11 +298,10 @@ async def computadora_accion(aid: int, datos: dict = Body(...)):
 
 @router.websocket('/ws/bots/{aid}/pantalla')
 async def ws_pantalla(websocket: WebSocket, aid: int):
-    """La computadora del agente en vivo (la prende si dormía). Baja: estado en JSON
-    (`control`, `estado`, `nav`, `pestanas`, `dialogo`, `necesita`, `portapapeles`, `err`)
-    e imagen en binario (agentes_vista.cabecera + JPEG de lo que cambió). Sube: `ok` por
-    cada imagen, `tomar`/`devolver` y, con el control, mouse · wheel · key · texto ·
-    pegar · copiar."""
+    """The agent's computer, live (turned on if it slept). Down: state as JSON (`control`, `estado`, `nav`,
+    `pestanas`, `dialogo`, `necesita`, `portapapeles`, `err`) and image as binary (agentes_vista.cabecera +
+    JPEG of what changed). Up: `ok` for each image, `tomar`/`devolver` and, with the control, mouse · wheel
+    · key · texto · pegar · copiar."""
     ok, codigo = jarvis_auth.ws_permitido(websocket)
     if not ok:
         await websocket.close(code=codigo)
@@ -363,14 +357,14 @@ async def ws_pantalla(websocket: WebSocket, aid: int):
 
 
 async def _devolver_si_nadie(aid: int, espera: float = 20):
-    """Cerró la pestaña con el control tomado: el agente no se queda esperando. (Recargar
-    la página vuelve antes y lo conserva.)"""
+    """They closed the tab with the control taken: the agent doesn't stay waiting. (Reloading the page comes
+    back first and keeps it.)"""
     await asyncio.sleep(espera)
     if not VI.de(aid)[0].espectadores and VI.de(aid)[1].quien == 'persona':
         await _control(aid, False)
 
 
-# ─── Puente MCP (lo llama el CLI del agente) ──────────────────────────────────
+# ─── MCP bridge (the agent's CLI calls it) ────────────────────────────────────
 
 def _token_ok(aid: int, request: Request):
     if not motor.token_valido(aid, request.headers.get('x-jarvis-agente')):
@@ -390,9 +384,11 @@ async def mcp_llamar(aid: int, request: Request, datos: dict = Body(...)):
 
 
 async def al_arrancar():
-    """Lo que un Jarvis que murió dejó prendido (escritorios, navegadores) se apaga."""
+    """What a dead Jarvis left on (desktops, browsers) is turned off."""
     from plotspace.core.agentes_escritorio import limpiar_restos
     n = await asyncio.to_thread(limpiar_restos) + await asyncio.to_thread(A.cortar_turnos_huerfanos)
+    from plotspace.core.agentes_computadora import cerrar_avisos_viejos
+    await asyncio.to_thread(cerrar_avisos_viejos)
     if n:
         print(f'[agentes] cerré {n} procesos que habían quedado de antes')
 

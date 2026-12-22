@@ -131,6 +131,6 @@ def test_tarea_del_agente_usa_su_terminal_y_refuerza_ownership():
                              ["plotspace/routers/orchestrator.py"], 42)
 
     assert "Goal: fix the bug." in txt
-    assert "Your files (exclusive" in txt
+    assert "Your files: " in txt and "jv claim" in txt
     assert "plotspace/routers/orchestrator.py" in txt
-    assert "terminal_42.json" in txt
+    assert ".jarvis/jv done" in txt

@@ -19,7 +19,14 @@ PATCH = ('{"type":"event_msg","timestamp":"2026-06-22T04:23:53Z","payload":'
 
 
 def test_session_meta_extrae_id_y_cwd():
-    assert cr.session_meta(cr.parse_linea(META)) == {'id': 'abc-uuid', 'cwd': '/home/user/jarvis'}
+    m = cr.session_meta(cr.parse_linea(META))
+    assert (m['id'], m['cwd'], m['origen'], m['inicio']) == ('abc-uuid', '/home/user/jarvis', None, 0.0)
+
+
+def test_session_meta_dice_quien_la_corre_y_desde_cuando():
+    m = cr.session_meta({'type': 'session_meta', 'payload': {'id': 'u', 'cwd': '/p', 'source': 'exec', 'timestamp': '1970-01-01T00:01:00.5Z'}})
+    assert (m['origen'], m['inicio']) == ('exec', 60.5)
+    assert cr.session_meta({'type': 'session_meta', 'payload': {'id': 'u', 'cwd': '/p', 'source': {'subagent': 'review'}}})['origen'] is None
 
 
 def test_una_linea_de_patch_no_es_session_meta():
@@ -35,6 +42,19 @@ def test_patch_apply_fallido_no_da_changes():
     """Una edición que falló no cambió nada: no se registra."""
     fail = PATCH.replace('"success":true', '"success":false')
     assert cr.patch_changes(cr.parse_linea(fail)) is None
+
+
+def test_la_forma_nueva_de_una_edicion():
+    fila = {'type': 'event_msg', 'payload': {'type': 'item_completed', 'item': {'type': 'FileChange', 'status': 'completed', 'changes': {
+        '/p/app.js': {'type': 'update', 'unified_diff': '@@ -1 +1 @@\n-a\n+b\n', 'move_path': None},
+        '/p/nuevo.js': {'type': 'add', 'content': 'x\n'},
+        '/p/viejo.js': {'type': 'delete', 'content': 'z\n'},
+        '/p/de.js': {'type': 'update', 'unified_diff': '@@ -1 +1 @@\n-a\n+b\n', 'move_path': '/p/a.js'}}}}}
+    ops = {o['path']: (o['antes'], o['despues'], o['sobrescritura']) for o in cr.changes_a_ops(cr.patch_changes(fila))}
+    assert ops == {'/p/app.js': ('a', 'b', False), '/p/nuevo.js': ('', 'x\n', True), '/p/viejo.js': ('z\n', '', False),
+                   '/p/de.js': ('a', 'b', False), '/p/a.js': ('', 'b', False)}
+    fila['payload']['item']['status'] = 'failed'
+    assert cr.patch_changes(fila) is None
 
 
 def test_una_linea_que_no_es_patch_no_da_changes():

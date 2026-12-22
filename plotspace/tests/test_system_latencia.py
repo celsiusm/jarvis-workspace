@@ -145,7 +145,7 @@ def test_snapshot_incluye_proxima_bajo_el_mismo_cache(monkeypatch):
     # the owner's box, the only one where a bump is announced.)
     monkeypatch.setenv('AUTO_PUSH', 'on')
     monkeypatch.setattr(system, '_estado_git', lambda: (True, 'Hay una nueva versión', []))
-    monkeypatch.setattr(system, '_commits_con_archivos', lambda: [{'subject': 'fix: x', 'files': []}])
+    monkeypatch.setattr(system, '_commits_nuevos', lambda: ['fix: x'])
     monkeypatch.setattr(system, '_VERSION_BOOT', '1.5.1')
     _reset_cache()
     estado, proxima = system._snapshot_git()

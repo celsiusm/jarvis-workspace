@@ -36,6 +36,13 @@ def test_prompt_suggestions_escape_hatch(monkeypatch):
     assert 'CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION' not in env
 
 
+def test_the_git_guard_switch_reaches_the_terminal(monkeypatch):
+    monkeypatch.setenv('JARVIS_GIT_GUARD', 'off')
+    assert _env_sesion()['JARVIS_GIT_GUARD'] == 'off'
+    monkeypatch.delenv('JARVIS_GIT_GUARD')
+    assert 'JARVIS_GIT_GUARD' not in _env_sesion()
+
+
 def test_claude_fullscreen_por_default(monkeypatch):
     """Claude Code nace en FULLSCREEN (CLAUDE_CODE_NO_FLICKER=1, v2.1.89+):
     el transcript vive contenido en alt-screen y NADA cae al scrollback — mata
@@ -205,3 +212,9 @@ def test_el_pane_lleva_su_terminal_id():
     reinicio (pasa por el mismo _crear_sesion_tmux)."""
     ns = _new_session_con_global('PATH=/usr/bin\n')
     assert ns[ns.index('JARVIS_TERMINAL_ID=999') - 1] == '-e', ns
+
+
+def test_las_claves_de_jarvis_no_llegan_a_las_terminales(monkeypatch):
+    for var in ('GROQ_API_KEY', 'JARVIS_TOKEN', 'ANTHROPIC_API_KEY'):
+        monkeypatch.setenv(var, 'de-jarvis')
+        assert var in _VARS_FUERA_DEL_PANE and var not in _env_terminal()

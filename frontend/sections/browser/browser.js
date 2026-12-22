@@ -1,12 +1,14 @@
 'use strict';
-// JARVIS — «Navegador» (dock tab): one page at a time, with tabs only when there are
+// JARVIS — «Navegador» (panel tab): one page at a time, with tabs only when there are
 // two or more. The page runs in a Chromium on the server (core/remote_browser.py,
 // WS /ws/browser/{sid}: frames in, input out), so any site loads.
 //
 // Its start page is the project: what is running (one click opens it) or the button
-// that runs it. A page that doesn't open says why and what to do. «Mandar al agente»
-// pastes a screenshot + the address + the console errors into a terminal's prompt,
-// without sending. The running servers come from sections/servicios (`jw-servicios`).
+// that runs it, the same thing «Ejecutar» does (sections/servicios). When the server of
+// a page stops, the page says so instead of leaving its last picture, and it comes back
+// by itself when the server does. The open pages are remembered per project.
+// «Mandar captura» leaves a screenshot, the address and the console errors in a
+// terminal's prompt, without sending.
 //
 // window.WebPreview = { init, setUrl, getUrl, openTab, abrirLink, refresh,
 //   refrescarSiExiste, activarSiExiste, openExternal, onProjectChanged, _pure }
@@ -36,6 +38,30 @@
   function urlCorta(url) { return String(url || '').replace(/^http:\/\//i, '').replace(/^([^/]+)\/$/, '$1'); }
   function hostDe(url) { try { return new URL(url).host.replace(/^www\./, ''); } catch { return ''; } }
   const mismoSitio = (a, b) => !!hostDe(a) && hostDe(normalizarUrl(a)) === hostDe(normalizarUrl(b));
+  const esPortada = (url) => { try { const u = new URL(url); return u.pathname === '/' && !u.search && !u.hash; } catch { return false; } };
+
+  /** The server of a page, from the list of «Ejecutar». `antes` = the one it had while it
+   *  ran, null = none was seen yet. → null (nothing to say) or {estado, s, url}: corriendo ·
+   *  mudado (the same one, now at `url`) · arrancando · caido · parado. */
+  function servidorDe(url, antes, lista) {
+    const l = lista || [], vivo = l.find((s) => s.url && s.estado === 'corriendo' && mismoSitio(s.url, url));
+    if (vivo) return { estado: 'corriendo', s: vivo };
+    if (!antes) return null;
+    const s = l.find((x) => x.id === antes.id) || l.find((x) => antes.comando && x.comando === antes.comando && (x.carpeta || '') === (antes.carpeta || ''));
+    if (!s) return { estado: 'parado', s: antes };
+    if (s.estado === 'corriendo' && s.url) {
+      const u = new URL(url), n = new URL(s.url);
+      return { estado: 'mudado', s, url: n.origin + u.pathname + u.search + u.hash };
+    }
+    return { estado: s.estado === 'caido' ? 'caido' : s.estado === 'terminado' ? 'parado' : 'arrancando', s };
+  }
+  /** What was kept for a project: {urls, i}, without anything that isn't a web address. */
+  function paginasGuardadas(texto, tope = 5) {
+    let g = null;
+    try { g = JSON.parse(texto); } catch { /* nothing kept */ }
+    const urls = (Array.isArray(g?.urls) ? g.urls : []).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u) && normalizarUrl(u)).slice(0, tope);
+    return { urls, i: Math.min(Math.max(0, g?.i | 0), Math.max(0, urls.length - 1)) };
+  }
 
   const MEDIDAS = { ajustar: null, escritorio: [1280, 800], tablet: [768, 1024], celular: [390, 844] };
   const medidaValida = (m) => (Object.prototype.hasOwnProperty.call(MEDIDAS, m) ? m : 'ajustar');
@@ -70,7 +96,7 @@
   }
 
   /** The line pasted next to the screenshot. */
-  function textoParaAgente({ url, ancho, alto, errores }, t) {
+  function textoDeCaptura({ url, ancho, alto, errores }, t) {
     const tr = t || ((s) => s);
     const es = (errores || []).slice(0, 5).map((e) => String(e).replace(/\s+/g, ' ').trim()).filter(Boolean);
     return tr('Así se ve {u} ({w}×{a}).').replace('{u}', () => url).replace('{w}', ancho).replace('{a}', alto)
@@ -92,7 +118,7 @@
   }
 
   const _pure = { normalizarUrl, interpretarEntrada, urlCorta, hostDe, mismoSitio, MEDIDAS, medidaValida, medidaPagina,
-    explicarError, textoParaAgente, sugerencias };
+    explicarError, textoDeCaptura, sugerencias, servidorDe, paginasGuardadas };
   root.WebPreview = { _pure };
   if (typeof module !== 'undefined' && module.exports) module.exports = _pure;
   if (typeof document === 'undefined') return;
@@ -100,19 +126,18 @@
   // ── State ──────────────────────────────────────────────────────────
   const MAX_TABS = 5;                    // each one is a live page on the server
   const LS_MEDIDA = 'jarvis.browser.medida', LS_RECIENTES = 'jarvis.browser.recientes';
+  const K_PAGINAS = () => `jarvis.browser.paginas.${_pid}`;
   const t = (s) => (root.JarvisI18n?.t ? root.JarvisI18n.t(s) : s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ic = (n, s = 14) => root.icon(n, s);
   const svg = (d, s = 14) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const IC_MEDIDA = { ajustar: ic('monitor'), escritorio: ic('monitor'),
-    tablet: svg('<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M11 18.5h2"/>'), celular: ic('phone') };
   const NOMBRE_MEDIDA = { ajustar: 'Ajustar al panel', escritorio: 'Escritorio', tablet: 'Tablet', celular: 'Celular' };
   const S = () => root.JarvisServicios;
   const _corriendo = () => (S()?.lista?.() || []).filter((s) => s.url && s.estado === 'corriendo');
 
   let _cont = null, _cuerpo = null, _input = null, _pid = null, _pendiente = null;
   let _tabs = [], _activaId = null, _sigId = 1, _medida = 'ajustar';
-  let _visible = false, _tResize = 0, _sug = null, _alCorrer = false;
+  let _visible = false, _tResize = 0, _sug = null;
   const _activa = () => _tabs.find((x) => x.id === _activaId) || null;
   const $ = (s) => _cont && _cont.querySelector(s);
 
@@ -122,10 +147,10 @@
     if (!_cont) return;
     try { _medida = medidaValida(localStorage.getItem(LS_MEDIDA)); } catch { /* no storage */ }
     _montar();
-    _nuevaTab();
+    _restaurar();
     root.addEventListener('jarvis:lang', () => { const a = _input.value; _montar(); _tabs.forEach((x) => _cuerpo.appendChild(x.el)); _tabs.forEach(_pintarPagina); _pintar(); _input.value = a; });
     root.addEventListener('jw-servicios', _alCambiarServicios);
-    if (_pendiente) { const u = _pendiente; _pendiente = null; setUrl(u); }
+    if (_pendiente) { const u = _pendiente; _pendiente = null; abrirLink(u); }
   }
 
   function _montar() {
@@ -135,34 +160,19 @@
         <div class="br-tabs" id="br-tabs" role="tablist" aria-label="${esc(t('Pestañas'))}" hidden></div>
         <div class="br-barra">
           ${b('br-atras', svg('<path d="m14.5 6-6 6 6 6"/>'), 'Atrás')}
-          ${b('br-adelante', svg('<path d="m9.5 6 6 6-6 6"/>'), 'Adelante')}
           ${b('br-recargar', ic('refresh'), 'Recargar')}
           <input class="input input--sm br-url" id="br-url" type="text" spellcheck="false" autocomplete="off"
                  placeholder="${esc(t('Dirección o búsqueda'))}" aria-label="${esc(t('Dirección'))}">
-          ${b('br-agente', `${ic('send')}<span class="dot dot--err" id="br-errores" hidden></span>`, 'Mandar al agente')}
-          ${b('br-medida', IC_MEDIDA[_medida], 'Tamaño de pantalla', ' aria-haspopup="menu"')}
-          ${b('br-externo', ic('external-link'), 'Abrir en tu navegador')}
+          ${b('br-captura', `${ic('camera')}<span class="dot dot--err" id="br-errores" hidden></span>`, 'Mandar captura a una terminal', ' aria-haspopup="menu"')}
           ${b('br-mas', ic('dots-h'), 'Más acciones', ' aria-haspopup="menu"')}
         </div>
         <div class="br-cuerpo" id="br-cuerpo"></div>
       </div>`;
     _cuerpo = $('#br-cuerpo'); _input = $('#br-url');
     $('#br-atras').addEventListener('click', () => _enviar(_activa(), { t: 'back' }));
-    $('#br-adelante').addEventListener('click', () => _enviar(_activa(), { t: 'fwd' }));
     $('#br-recargar').addEventListener('click', refresh);
-    $('#br-agente').addEventListener('click', (e) => _menuAgente(e.currentTarget, e.detail === 0));
-    $('#br-medida').addEventListener('click', (e) => root.ui.menu(e.currentTarget, Object.keys(MEDIDAS).map((m) => ({
-      label: t(NOMBRE_MEDIDA[m]), hint: MEDIDAS[m] ? MEDIDAS[m].join(' × ') : '', checked: m === _medida, onSelect: () => _elegirMedida(m),
-    })), { lado: 'bottom', alinear: 'end', teclado: e.detail === 0 }));
-    $('#br-externo').addEventListener('click', openExternal);
-    $('#br-mas').addEventListener('click', (e) => {
-      const url = getUrl();
-      root.ui.menu(e.currentTarget, [
-        { label: t('Nueva pestaña'), icon: 'plus', disabled: _tabs.length >= MAX_TABS, onSelect: () => openTab() },
-        { label: t('Abrir en tu navegador'), icon: 'external-link', disabled: !url, onSelect: openExternal },
-        { label: t('Copiar dirección'), icon: 'copy', disabled: !url, onSelect: () => navigator.clipboard?.writeText(url).then(() => root.toast?.(t('Copiado'), 'success', 1400), () => {}) },
-      ], { lado: 'bottom', alinear: 'end', teclado: e.detail === 0 });
-    });
+    $('#br-captura').addEventListener('click', (e) => _menuCaptura(e.currentTarget, e.detail === 0));
+    $('#br-mas').addEventListener('click', (e) => _menuMas(e.currentTarget, e.detail === 0));
     _input.addEventListener('keydown', _teclaDireccion);
     _input.addEventListener('input', () => _sugerir(_input.value));
     _input.addEventListener('focus', () => { _input.value = _activa()?.url || ''; _input.select(); _sugerir(''); });
@@ -178,14 +188,15 @@
     // Size of the panel → size of the page; a panel nobody sees doesn't stream.
     new ResizeObserver(() => {
       const v = _cuerpo.clientWidth > 0;
-      if (v !== _visible) { _visible = v; _tabs.forEach(_pausar); }
+      if (v !== _visible) { _visible = v; _tabs.forEach(_pausar); _despertar(); }
       if (v) { clearTimeout(_tResize); _encuadrar(_activa()); _tResize = setTimeout(_avisarMedida, 180); }
     }).observe(_cuerpo);
   }
 
   // ── Tabs ───────────────────────────────────────────────────────────
-  function _nuevaTab() {
-    const tab = { id: _sigId++, url: null, titulo: '', ws: null, listo: false, cargando: false, error: null, consola: 0, atras: false, adelante: false };
+  function _nuevaTab(url = null) {
+    const tab = { id: _sigId++, url, titulo: '', ws: null, listo: false, cargando: false, error: null, consola: 0, atras: false, adelante: false,
+      serv: null, parado: null };                             // its server while it ran · why it isn't there
     const el = tab.el = document.createElement('div');
     el.className = 'br-pagina';
     el.tabIndex = 0;
@@ -222,8 +233,32 @@
     tab.panel.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) _accion(tab, b); });
     _tabs.push(tab);
     _cuerpo.appendChild(el);
-    _activar(tab.id);
     return tab;
+  }
+
+  /** The pages this project had open. Each one loads when it is looked at. */
+  function _restaurar() {
+    let g = null;
+    try { g = localStorage.getItem(K_PAGINAS()); } catch { /* no storage */ }
+    const { urls, i } = paginasGuardadas(_pid ? g : null, MAX_TABS);
+    (urls.length ? urls : [null]).forEach((u) => _nuevaTab(u));
+    _activar(_tabs[i].id);
+  }
+  function _guardar() {
+    if (!_pid) return;
+    const con = _tabs.filter((x) => x.url);
+    try {
+      if (con.length) localStorage.setItem(K_PAGINAS(), JSON.stringify({ urls: con.map((x) => x.url), i: Math.max(0, con.indexOf(_activa())) }));
+      else localStorage.removeItem(K_PAGINAS());
+    } catch { /* no storage */ }
+  }
+  /** A remembered page connects the first time somebody looks at it. */
+  function _despertar() {
+    const x = _activa();
+    if (!_visible || !x?.url || x.ws || x.error || x.parado) return;
+    x.cargando = true;
+    _conectar(x, x.url);
+    _pintarBarra();
   }
 
   function _activar(id) {
@@ -232,6 +267,7 @@
     _pintarPagina(_activa());
     _encuadrar(_activa());
     _avisarMedida();
+    _despertar();
     _pintar();
   }
 
@@ -241,12 +277,17 @@
     const [tab] = _tabs.splice(i, 1);
     _colgar(tab);
     tab.el.remove();
-    if (!_tabs.length) _nuevaTab();
+    if (!_tabs.length) _activar(_nuevaTab().id);
     else if (_activaId === id) _activar(_tabs[Math.min(i, _tabs.length - 1)].id);
     else _pintar();
   }
 
-  function _pintar() { _pintarTabs(); _pintarBarra(); }
+  function _pintar() {
+    _pintarTabs();
+    _pintarBarra();
+    _guardar();
+    root.JarvisDock?.pedirLugar?.('pagina', _tabs.some((x) => x.url), _pid);
+  }
 
   function _pintarTabs() {
     const el = $('#br-tabs');
@@ -263,33 +304,52 @@
     if (!x) return;
     if (document.activeElement !== _input) _input.value = urlCorta(x.url);
     $('#br-atras').disabled = !x.atras;
-    $('#br-adelante').disabled = !x.adelante;
     const r = $('#br-recargar');
-    r.disabled = $('#br-externo').disabled = !x.url;
+    r.disabled = !x.url;
     r.innerHTML = x.cargando ? '<span class="spinner"></span>' : ic('refresh');
-    const a = $('#br-agente');
-    a.disabled = !x.listo || !!x.error;
+    const c = $('#br-captura');
+    c.disabled = !_viva(x);
     $('#br-errores').hidden = !x.consola;
-    a.dataset.tip = x.consola ? t('Mandar al agente (la página tiene {n} errores)').replace('{n}', x.consola) : t('Mandar al agente');
-    const m = $('#br-medida');
-    m.innerHTML = IC_MEDIDA[_medida];
-    m.setAttribute('aria-pressed', String(_medida !== 'ajustar'));
+    c.dataset.tip = x.consola ? t('Mandar captura a una terminal (la página tiene {n} errores)').replace('{n}', x.consola) : t('Mandar captura a una terminal');
   }
 
-  // ── The page: the live frame, or a panel (start · opening · error) ──
+  function _menuMas(ancla, teclado) {
+    const x = _activa(), url = x.url;
+    root.ui.menu(ancla, [
+      { label: t('Adelante'), icon: svg('<path d="m9.5 6 6 6-6 6"/>'), disabled: !x.adelante, onSelect: () => _enviar(x, { t: 'fwd' }) },
+      { label: t('Nueva pestaña'), icon: 'plus', disabled: _tabs.length >= MAX_TABS, onSelect: () => openTab() },
+      { label: t('Abrir en tu navegador'), icon: 'external-link', disabled: !url, onSelect: openExternal },
+      { label: t('Copiar dirección'), icon: 'copy', disabled: !url, onSelect: () => navigator.clipboard?.writeText(url).then(() => root.toast?.(t('Copiado'), 'success', 1400), () => {}) },
+      { label: t('Cerrar la página'), icon: 'x', disabled: !url, onSelect: () => _cerrarTab(x.id) },
+      { group: t('Tamaño de pantalla') },
+      ...Object.keys(MEDIDAS).map((m) => ({ label: t(NOMBRE_MEDIDA[m]), hint: MEDIDAS[m] ? MEDIDAS[m].join(' × ') : '', checked: m === _medida, onSelect: () => _elegirMedida(m) })),
+    ], { lado: 'bottom', alinear: 'end', teclado });
+  }
+
+  // ── The page: the live frame, or a panel (start · opening · stopped · error) ──
+  const _viva = (tab) => tab.listo && !tab.error && !tab.parado;
   function _pintarPagina(tab) {
     if (!tab) return;
-    const viva = tab.listo && !tab.error;
+    const viva = _viva(tab);
     tab.marco.hidden = !viva;
     tab.panel.hidden = viva;
     if (viva) return;
-    tab.panel.innerHTML = tab.error ? _htmlError(tab)
-      : tab.url ? `<div class="br-abriendo"><span class="spinner"></span><span>${esc(t('Abriendo {u}…').replace('{u}', () => urlCorta(tab.url)))}</span></div>` : _htmlInicio();
+    tab.panel.innerHTML = tab.error ? _htmlError(tab) : tab.parado ? _htmlParado(tab)
+      : tab.url ? _htmlEspera(t('Abriendo {u}…').replace('{u}', () => urlCorta(tab.url))) : _htmlInicio();
   }
+
+  const _htmlEspera = (texto) => `<div class="br-abriendo"><span class="spinner"></span><span>${esc(texto)}</span></div>`;
+  const _boton = (act, texto, clase = 'btn--ghost', icono = '') => `<button class="btn ${clase}" type="button" data-act="${act}">${icono ? ic(icono) : ''}${esc(t(texto))}</button>`;
+  const _vacio = (icono, titulo, texto, botones, cmd) => `<div class="empty-state">${ic(icono, 24)}
+        <p class="empty-state__title">${esc(titulo)}</p>
+        ${texto ? `<p class="empty-state__desc">${esc(texto)}</p>` : ''}
+        <div class="br-acc">${botones.join('')}</div>
+        ${cmd ? `<code class="br-cmd">${esc(cmd)}</code>` : ''}</div>`;
+  /** The button that runs the project says what it is going to do. */
+  const _nombreEjecutar = () => (S()?.principal?.() ? 'Ejecutar el proyecto' : S()?.comandos?.().length ? 'Elegir cómo ejecutarlo' : 'Escribir el comando');
 
   function _htmlInicio() {
     const serv = (S()?.lista?.() || []).filter((s) => s.url || s.clase === 'servicio');
-    const cmds = S()?.comandos?.() || [];
     if (serv.length) {
       return `<div class="br-inicio"><h2>${esc(t('Tu proyecto'))}</h2>${serv.map((s) => {
         const anda = s.estado === 'corriendo' && s.url, cae = s.estado === 'caido' || s.estado === 'terminado';
@@ -300,51 +360,74 @@
       }).join('')}</div>`;
     }
     if (!S()?.listo?.()) return '';
-    return `<div class="empty-state">${ic('globe', 24)}
-        <p class="empty-state__title">${esc(cmds.length ? t('Tu proyecto no está corriendo') : t('Acá ves tu proyecto funcionando'))}</p>
-        <p class="empty-state__desc">${esc(cmds.length ? t('Ejecutalo y se abre acá.') : t('No encontré cómo se ejecuta. Escribí el comando una vez y queda guardado.'))}</p>
-        <div class="br-acc">${cmds.length ? `<button class="btn btn--primary" type="button" data-act="ejecutar">${ic('play')}${esc(t('Ejecutar el proyecto'))}</button>
-          <button class="btn btn--ghost" type="button" data-act="otro">${esc(t('Otro comando…'))}</button>` : `<button class="btn btn--primary" type="button" data-act="otro">${esc(t('Escribir el comando'))}</button>`}</div>
-        ${cmds.length ? `<code class="br-cmd">${esc(cmds[0].comando)}</code>` : ''}</div>`;
+    const c = S().principal?.(), hay = S().comandos().length > 0;
+    return _vacio('globe', hay ? t('Tu proyecto no está corriendo') : t('Acá ves tu proyecto funcionando'),
+      hay ? t('Ejecutalo y se abre acá.') : t('No encontré cómo se ejecuta. Escribí el comando una vez y queda guardado.'),
+      [_boton('ejecutar', _nombreEjecutar(), 'btn--primary', hay ? 'play' : '')], c?.comando);
+  }
+
+  /** The server of this page isn't there any more: its last picture would lie. */
+  function _htmlParado({ parado: { estado, s }, url }) {
+    if (estado === 'arrancando') return _htmlEspera(t('{n} está arrancando…').replace('{n}', () => s.nombre));
+    const cayo = estado === 'caido';
+    return _vacio(cayo ? 'alert' : 'unplug', cayo ? t('{n} se cayó').replace('{n}', () => s.nombre) : t('{h} dejó de funcionar').replace('{h}', () => hostDe(url)),
+      cayo ? s.error : t('El servidor de esta página se detuvo. Cuando vuelva, la página se abre sola.'),
+      [_boton('revivir', s.comando ? 'Volver a ejecutar' : _nombreEjecutar(), 'btn--primary', 'play'),
+        cayo && s.terminal_id ? _boton('registro', 'Ver registro') : s.clase === 'puerto' && s.terminal_id ? _boton('terminal', 'Ver terminal') : '']);
   }
 
   function _htmlError(tab) {
     const e = tab.error, x = explicarError(e.codigo, e.url || tab.url, t);
-    const NOMBRES = { reintentar: 'Reintentar', externo: 'Abrir en tu navegador', direccion: 'Corregir la dirección', instalar: 'Instalar' };
-    const hayCmd = (S()?.comandos?.() || []).length > 0, otro = e.codigo === 'nadie' && _corriendo()[0];
+    const NOMBRES = { reintentar: 'Reintentar', externo: 'Abrir en tu navegador', direccion: 'Corregir la dirección', instalar: 'Instalar', ejecutar: _nombreEjecutar() };
+    const otro = e.codigo === 'nadie' && _corriendo()[0];
     if (otro) x.texto = t('Lo que está corriendo es {u}.').replace('{u}', () => urlCorta(otro.url));
-    return `<div class="empty-state">${ic(e.codigo === 'nadie' ? 'unplug' : 'alert', 24)}
-        <p class="empty-state__title">${esc(x.titulo)}</p>
-        ${x.texto ? `<p class="empty-state__desc">${esc(x.texto)}</p>` : ''}
-        <div class="br-acc">${x.acciones.map((a, i) => `<button class="btn${i ? ' btn--ghost' : ' btn--primary'}" type="button" data-act="${a}">${esc(a !== 'ejecutar' ? t(NOMBRES[a]) : otro ? `${t('Abrir')} ${urlCorta(otro.url)}` : t(hayCmd ? 'Ejecutar el proyecto' : 'Escribir el comando'))}</button>`).join('')}</div>
-        ${e.comando ? `<code class="br-cmd">${esc(e.comando)}</code>` : e.codigo === 'otro' && e.msg ? `<code class="br-cmd">${esc(e.msg)}</code>` : ''}</div>`;
+    return _vacio(e.codigo === 'nadie' ? 'unplug' : 'alert', x.titulo, x.texto,
+      x.acciones.map((a, i) => (a === 'ejecutar' && otro ? `<button class="btn btn--primary" type="button" data-act="servidor" data-url="${esc(otro.url)}">${esc(`${t('Abrir')} ${urlCorta(otro.url)}`)}</button>`
+        : _boton(a, NOMBRES[a], i ? 'btn--ghost' : 'btn--primary'))), e.comando || (e.codigo === 'otro' ? e.msg : ''));
   }
 
   function _accion(tab, b) {
-    const act = b.dataset.act;
+    const act = b.dataset.act, s = tab.parado?.s;
+    const correr = (promesa) => { b.disabled = true; Promise.resolve(promesa).then((ok) => { if (!ok && b.isConnected) b.disabled = false; }); };
     if (act === 'servidor') setUrl(b.dataset.url);
-    else if (act === 'registro') S()?.abrir?.({ registro: b.dataset.tid });
-    else if (act === 'otro') { _alCorrer = true; S()?.abrir?.({ escribir: true }); }
-    else if (act === 'ejecutar' && _corriendo().length) setUrl(_corriendo()[0].url);
-    else if (act === 'ejecutar') {
-      const c = (S()?.comandos?.() || [])[0];
-      _alCorrer = true;                                   // you asked to see it: it opens by itself
-      if (c) { b.disabled = true; S().ejecutar(c).then((ok) => { if (!ok) _pintarPagina(tab); }); } else S()?.abrir?.({ escribir: true });
-    } else if (act === 'reintentar') refresh();
+    else if (act === 'registro') S()?.abrir?.({ registro: b.dataset.tid || s?.terminal_id });
+    else if (act === 'terminal') root.JarvisIrATerminal?.(null, s.terminal_id);
+    else if (act === 'revivir' && s.comando) correr(S().ejecutar({ comando: s.comando, carpeta: s.carpeta, etiqueta: s.nombre }));
+    else if (act === 'ejecutar' || act === 'revivir') { if (S()?.principal?.()) correr(S().ejecutarPrincipal()); else S()?.abrir?.(); }
+    else if (act === 'reintentar') refresh();
     else if (act === 'externo') openExternal();
     else if (act === 'direccion') _input.focus();
     else if (act === 'instalar') root.JarvisCrearTerminal?.('manual', tab.error.comando).then(() => root.toast?.(t('El comando ya está escrito: apretá Enter. Cuando termine, tocá «Reintentar».'), 'info', 9000));
   }
 
-  /** What the project runs changed (sections/servicios). */
+  /** What the project runs changed (sections/servicios): each page looks at its server. */
   function _alCambiarServicios() {
+    _tabs.forEach(_mirarServidor);
     const x = _activa();
-    if (!x) return;
-    if (_alCorrer && (!x.url || x.error)) {
-      const s = _corriendo()[0];
-      if (s) { _alCorrer = false; setUrl(s.url); return; }
+    if (x && (!x.url || x.error?.codigo === 'nadie')) _pintarPagina(x);
+  }
+  function _mirarServidor(tab) {
+    if (!tab.url) return;
+    const v = servidorDe(tab.url, tab.serv, S()?.lista?.());
+    if (!v) return;
+    if (v.estado === 'corriendo' || v.estado === 'mudado') {
+      if (v.s.comando || !tab.serv?.comando) tab.serv = v.s;  // a port on its way out doesn't know its command
+      if (v.estado === 'mudado') tab.url = v.url;
+      if (v.estado === 'mudado' || tab.parado || ['nadie', 'cortada'].includes(tab.error?.codigo)) _volver(tab);
+      return;
     }
-    if (!x.url) _pintarPagina(x);
+    if (tab.error) return;                                    // it already says something
+    tab.parado = v;
+    tab.cargando = false;
+    _pintarPagina(tab);
+    if (tab.id === _activaId) _pintarBarra();
+  }
+  /** Its server is back: from the start, unless nobody is looking (then, when they look). */
+  function _volver(tab) {
+    _colgar(tab);
+    Object.assign(tab, { parado: null, error: null, listo: false, consola: 0, atras: false, adelante: false });
+    _pintarPagina(tab);
+    if (tab.id === _activaId) { _despertar(); _pintar(); }
   }
 
   // ── The session of a tab ───────────────────────────────────────────
@@ -397,7 +480,7 @@
   }
 
   function _fallar(tab, m) {
-    Object.assign(tab, { error: m, cargando: false, consola: 0 });
+    Object.assign(tab, { error: m, parado: null, cargando: false, consola: 0 });
     tab.foto?.(null);
     _pintarPagina(tab);
     if (tab.id === _activaId) _pintarBarra();
@@ -407,8 +490,11 @@
     if (m.t === 'frame') { tab.img.src = `data:image/jpeg;base64,${m.data}`; return; }
     if (m.t === 'nav') {
       if (m.url === 'about:blank') return;
-      const nueva = !tab.listo || tab.error;
-      Object.assign(tab, { url: m.url, titulo: m.titulo || '', listo: true, cargando: false, error: null, atras: !!m.atras, adelante: !!m.adelante });
+      const nueva = !_viva(tab);
+      if (!mismoSitio(tab.url, m.url)) tab.serv = null;
+      Object.assign(tab, { url: m.url, titulo: m.titulo || '', listo: true, cargando: false, error: null, parado: null, atras: !!m.atras, adelante: !!m.adelante });
+      const v = servidorDe(m.url, null, S()?.lista?.());        // it answers: a stale list can't say it stopped
+      if (v) tab.serv = v.s;
       _recordar(m.url);
       if (nueva) _pintarPagina(tab);
       _pintar();
@@ -418,15 +504,14 @@
     else if (m.t === 'err') _fallar(tab, m);
   }
 
-  // ── «Mandar al agente» ─────────────────────────────────────────────
-  function _menuAgente(ancla, teclado) {
-    const JT = root.JarvisTarjetas;
-    const ias = [...document.querySelectorAll('.terminal-card')].map((c) => c.id.replace('terminal-card-', ''))
-      .map((id) => ({ id, v: JT?.vista?.(id) })).filter((x) => x.v && x.v.tipo !== 'manual');
+  // ── «Mandar captura» ───────────────────────────────────────────────
+  function _menuCaptura(ancla, teclado) {
+    const ias = (root.JarvisEstados?.filas?.() || []).filter((x) => String(x.project_id) === String(_pid) && !x.cerrada && !x.servicio && !x.segundo_plano
+      && x.tipo_ia && x.tipo_ia !== 'manual');
     root.ui.menu(ancla, [
-      { group: t('Pegar una captura en…') },
-      ...ias.map(({ id, v }) => ({ label: v.nombre, icon: root.cliLogo(v.tipo, 16), hint: v.estado === 'espera' ? t('Espera una respuesta tuya') : '',
-        disabled: v.estado === 'espera', onSelect: () => _mandar(id) })),
+      { group: t('Mandar una captura a…') },
+      ...ias.map((x) => ({ label: x.nombre, icon: root.cliLogo(x.tipo_ia, 16), hint: x.marca === 'espera' ? t('Te espera') : '',
+        disabled: x.marca === 'espera', onSelect: () => _mandar(x) })),      // its keys would answer the question on screen
       { label: t('Nueva terminal…'), icon: 'plus', onSelect: () => _mandar(null) },
     ], { lado: 'bottom', alinear: 'end', teclado });
   }
@@ -440,23 +525,36 @@
     });
   }
 
-  /** Screenshot + address + console errors in the prompt of terminal `id` (null = a
-   *  new one, with the task to write). Never presses Enter. */
-  async function _mandar(id) {
-    const tab = _activa();
-    const m = await _sacarFoto(tab);
+  /** Screenshot + address + console errors in the prompt of a terminal (null = a new one,
+   *  with the task to write). It is never sent. */
+  async function _mandar(fila) {
+    const m = await _sacarFoto(_activa()), id = fila?.id;
     if (!m) { root.toast?.(t('No se pudo sacar la captura. Recargá la página y probá de nuevo.'), 'error'); return; }
     try {
-      const bin = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
-      const ruta = await root.subirImagenTerminal(new Blob([bin], { type: 'image/png' }), id || 0, 'captura.png');
-      const texto = textoParaAgente(m, t);
-      if (!id) { root.JarvisNuevoAgente?.({ tarea: `\n\n${ruta}\n${texto.trim()}` }); return; }
-      if (!root.pegarEnTerminal(id, ruta)) throw new Error(t('La terminal está reconectando'));
-      await new Promise((r) => setTimeout(r, 200));           // the CLI turns the path into an attached image
-      root.pegarEnTerminal(id, texto);
+      const foto = new File([Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0))], 'captura.png', { type: 'image/png' });
+      const texto = textoDeCaptura(m, t);
+      if (!id) { root.JarvisNuevoAgente?.({ tarea: `\n\n${await root.subirImagenTerminal(foto, 0, foto.name)}\n${texto.trim()}` }); return; }
       await root.JarvisIrATerminal?.(null, id);
-      root.toast?.(t('Pegado en {n}. Escribí qué querés y apretá Enter.').replace('{n}', () => root.JarvisTarjetas.nombre(id)), 'success', 5000);
+      if (!_alChat(id, foto, texto)) {
+        const ruta = await root.subirImagenTerminal(foto, id, foto.name);
+        if (!root.pegarEnTerminal(id, ruta)) throw new Error(t('La terminal está reconectando'));
+        await new Promise((r) => setTimeout(r, 200));         // the CLI turns the path into an attached image
+        root.pegarEnTerminal(id, texto);
+      }
+      root.toast?.(t('La captura está en {n}. Escribí qué querés y mandalo.').replace('{n}', () => fila.nombre), 'success', 5000);
     } catch (e) { root.toast?.(e.message, 'error'); }
+  }
+  /** A terminal shown as a Chat takes it like a file the person drops on its composer. */
+  function _alChat(id, foto, texto) {
+    const chat = document.getElementById(`term-chat-${id}`), caja = chat && !chat.hidden && chat.querySelector('.cmp'), ta = caja?.querySelector('textarea');
+    if (!ta) return false;
+    const dt = new DataTransfer();
+    dt.items.add(foto);
+    caja.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    document.execCommand('insertText', false, `${/\S$/.test(ta.value) ? ' ' : ''}${texto}`);
+    return true;
   }
 
   // ── Address field ──────────────────────────────────────────────────
@@ -512,8 +610,8 @@
     if (!u) return;
     if (!_cont) { _pendiente = u; return; }
     const tab = _activa();
-    const viva = tab.listo && !tab.error && tab.ws;
-    Object.assign(tab, { url: u, cargando: true, error: null, consola: 0 });
+    const viva = _viva(tab) && tab.ws;
+    Object.assign(tab, { url: u, cargando: true, error: null, parado: null, serv: null, consola: 0 });
     if (viva) _enviar(tab, { t: 'nav', url: u });
     else { tab.titulo = ''; _conectar(tab, u); _pintarPagina(tab); }
     _pintar();
@@ -524,29 +622,33 @@
     const libre = _tabs.find((x) => !x.url);                  // an empty one is already there
     if (libre) _activar(libre.id);
     else if (_tabs.length >= MAX_TABS) { root.toast?.(t('Hasta {n} pestañas a la vez. Cerrá alguna.').replace('{n}', MAX_TABS), 'warning'); return; }
-    else _nuevaTab();
+    else _activar(_nuevaTab().id);
     if (url) setUrl(url); else _input.focus();
   }
-  /** A link from a terminal or a server's «Abrir»: its own tab if it is already open. */
+  /** A link from a terminal or a server's «Abrir»: its own tab if it is already open. Asking
+   *  for a site's front page doesn't lose where you were in it. */
   function abrirLink(url) {
     if (!_cont) { _pendiente = url; return; }
-    const ya = _tabs.find((x) => x.url && urlCorta(x.url) === urlCorta(normalizarUrl(url)));
-    if (ya) { _activar(ya.id); if (ya.error) refresh(); } else setUrl(url);
+    const u = normalizarUrl(url);
+    const ya = _tabs.find((x) => x.url && urlCorta(x.url) === urlCorta(u)) || (esPortada(u) && _tabs.find((x) => x.url && mismoSitio(x.url, u)));
+    if (!ya) { setUrl(url); return; }
+    _activar(ya.id);
+    if (ya.error) refresh();
   }
   function _recargar(tab) {
     if (!tab?.url) return;
-    if (tab.error || !tab.ws) {                               // back from an error: a clean start
-      Object.assign(tab, { error: null, cargando: true, listo: false });
+    if (!_viva(tab) || !tab.ws) {                             // nothing alive to reload: a clean start
+      Object.assign(tab, { error: null, parado: null, cargando: true, listo: false });
       _conectar(tab, tab.url);
       _pintarPagina(tab);
     } else { tab.cargando = true; _enviar(tab, { t: 'reload' }); }
     if (tab.id === _activaId) _pintarBarra();
   }
   function refresh() { _recargar(_activa()); }
-  /** An agent restarted its server: whoever is looking at it sees the change. */
+  /** Its server started again: whoever is looking at it sees the change. */
   function refrescarSiExiste(url) {
     const suyas = _tabs.filter((x) => x.url && mismoSitio(x.url, url));
-    suyas.forEach(_recargar);
+    suyas.forEach((x) => (_viva(x) ? _recargar(x) : _volver(x)));
     return suyas.length > 0;
   }
   function activarSiExiste(url) {
@@ -557,12 +659,12 @@
   function openExternal() { const u = getUrl(); if (u) root.open(u, '_blank', 'noopener'); }
   function onProjectChanged(pid) {
     if (String(pid) === String(_pid)) return;
-    _pid = pid; _alCorrer = false; _pendiente = null;
+    _pid = pid; _pendiente = null;
     if (!_cont) return;
     _cerrarSug();
     _tabs.forEach((x) => { _colgar(x); x.el.remove(); });
     _tabs = [];
-    _nuevaTab();
+    _restaurar();
   }
 
   Object.assign(root.WebPreview, { init, setUrl, getUrl, openTab, abrirLink, refresh, refrescarSiExiste, activarSiExiste, openExternal, onProjectChanged });

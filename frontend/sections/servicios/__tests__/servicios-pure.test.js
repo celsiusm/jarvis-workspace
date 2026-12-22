@@ -4,23 +4,22 @@ const P = require('../servicios-pure.js');
 
 const s = (o) => Object.assign({ id: 't1', clase: 'servicio', nombre: 'Servidor de desarrollo', estado: 'corriendo', puerto: null, url: null }, o);
 
-// ── the chip ──
-assert.strictEqual(P.resumenChip([]), null, 'nothing runs → «Ejecutar»');
-assert.strictEqual(P.resumenChip([s({ estado: 'terminado' })]), null, 'a finished one is not running');
-assert.deepStrictEqual(P.resumenChip([s({ puerto: 5173 })]), { tono: 'run', girando: false, texto: ':5173' });
-assert.strictEqual(P.resumenChip([s({ estado: 'arrancando' })]).girando, true);
-// one is up, another one is still starting: the one that can be opened speaks
-assert.strictEqual(P.resumenChip([s({ estado: 'arrancando' }), s({ puerto: 8000 })]).texto, ':8000 +1');
-assert.strictEqual(P.resumenChip([s({})]).texto, 'Servidor de desarrollo', 'a worker has no port');
-assert.deepStrictEqual(P.resumenChip([s({ puerto: 5173 }), s({ nombre: 'api', estado: 'caido' })]),
-  { tono: 'err', girando: false, texto: 'api se cayó' }, 'a crash beats everything');
-assert.strictEqual(P.resumenChip([s({ clase: 'terminal' })]).texto, '1 en segundo plano');
-assert.strictEqual(P.resumenChip([s({ clase: 'terminal' }), s({ puerto: 3001 })]).texto, ':3001', 'agents in the background are not servers');
+// ── the button keeps its name ──
+const b = (...x) => { const r = P.boton(x); return [r.estado, r.texto]; };
+assert.deepStrictEqual(b(), ['', 'Ejecutar']);
+assert.deepStrictEqual(b(s({ estado: 'terminado' })), ['', 'Ejecutar'], 'a finished one is not running');
+assert.deepStrictEqual(b(s({ puerto: 5173, url: 'u' })), ['corriendo', 'Ejecutando']);
+assert.deepStrictEqual(b(s({ estado: 'arrancando' })), ['arrancando', 'Ejecutando']);
+assert.deepStrictEqual(b(s({ estado: 'arrancando' }), s({ puerto: 8000, url: 'u' })), ['corriendo', 'Ejecutando']);
+assert.deepStrictEqual(b(s({ puerto: 5173, url: 'u' }), s({ nombre: 'api', estado: 'caido' })), ['corriendo', 'Ejecutando'], 'a crash does not hide the one that works');
+assert.deepStrictEqual(b(s({ estado: 'caido', error: 'El puerto 5500 está ocupado' })), ['caido', 'Se cayó']);
+assert.strictEqual(P.boton([s({ estado: 'caido', error: 'x' })]).tip, 'x');
+assert.strictEqual(P.boton([s({ puerto: 5173, url: 'u' }), s({ nombre: 'cola' })]).tip, 'Servidor de desarrollo · localhost:5173\ncola · Corriendo');
 
 // ── rows ──
-assert.strictEqual(P.textoEstado(s({ puerto: 5173 })), 'Corriendo en :5173');
-assert.strictEqual(P.textoEstado(s({ estado: 'caido', codigo: 1 })), 'Se cayó (código 1)');
-assert.deepStrictEqual(P.ordenar([s({ id: 'a' }), s({ id: 'b', clase: 'terminal' }), s({ id: 'c', estado: 'caido' }), s({ id: 'd' })])
+assert.strictEqual(P.textoEstado(s({ puerto: 5173 })), 'localhost:5173');
+assert.strictEqual(P.textoEstado(s({ estado: 'caido', codigo: 1 })), 'Se cayó');
+assert.deepStrictEqual(P.ordenar([s({ id: 'a' }), s({ id: 'b', estado: 'terminado' }), s({ id: 'c', estado: 'caido' }), s({ id: 'd' })])
   .map((x) => x.id), ['c', 'a', 'd', 'b']);
 assert.deepStrictEqual(P.abribles([s({ url: 'http://localhost:1', puerto: 1 }), s({ url: 'x', estado: 'caido' }), s({})]).length, 1);
 

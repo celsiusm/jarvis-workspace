@@ -152,7 +152,7 @@ class FakeIMAP:
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from plotspace.core import actividad, datadir, idioma_ui
+    from plotspace.core import datadir, idioma_ui
     fake = tmp_path / 'claude-fake'
     fake.write_text(FAKE_CLI.format(py=sys.executable))
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
@@ -171,14 +171,12 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(CO, '_sesiones', {})
     buzon = Buzon()
     monkeypatch.setattr(CO, '_abrir_imap', lambda servidor, puerto, seguridad, timeout: FakeIMAP(buzon))
-    actividad.reset()
     eventos = []
 
     async def emitir(d):
         eventos.append(d)
     A.motor.emitir = emitir
     yield {'tmp': tmp_path, 'buzon': buzon, 'eventos': eventos, 'log': tmp_path / 'llamadas.jsonl'}
-    actividad.reset()
 
 
 def _conexion(**kw):
@@ -336,6 +334,7 @@ def test_avisar_sin_modelo_sin_inundar_y_sin_marcar_leido(entorno):
         c = _conexion()
         r, _ = R.crear(a['id'], {'nombre': 'Correo', 'disparador': 'correo', 'config': {'conexion_id': c['id']}})
         assert r['accion'] == 'avisar' and R.dto(r)['cuando'] == 'Correos nuevos en ana@gmail.com'
+        assert V.cuando({**r, 'config': {**r['config'], 'solo_de': ['@cliente.com']}}) == 'Correos de @cliente.com en ana@gmail.com'
         await V.tick()
         assert A.mensajes(a['id']) == []                    # primera revisión: la base
         assert CO.obtener_conexion(c['id'])['cursor'] == {'uidvalidity': '1000', 'ultimo_uid': 1}
@@ -365,8 +364,6 @@ def test_avisar_sin_modelo_sin_inundar_y_sin_marcar_leido(entorno):
     assert all(cm[0] != 'STORE' for cm in cmds)
     assert all('PEEK' in cm[3] for cm in cmds if cm[:2] == ('UID', 'FETCH'))
     assert sum(1 for cm in cmds if cm[0] == 'LOGIN') == 1             # UNA sesión persistente
-    from plotspace.core import actividad
-    assert [x['tipo'] for x in actividad.linea_de_tiempo(10)] == ['correo']
     assert len(V.hallazgos(rid=r['id'])) == 1
 
 
@@ -605,3 +602,13 @@ def _llamadas(entorno):
 
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-q']))
+
+
+def test_la_direccion_se_completa_sola(entorno):
+    cfg = V.validar_config('pagina', {'url': ' tienda.com/producto '})
+    assert cfg['url'] == 'https://tienda.com/producto'
+    assert V.validar_config('pagina', {'url': 'http://tienda.com'})['url'] == 'http://tienda.com'
+    for mala, dice in (('localhost:5500', 'públicas'), ('http://192.168.1.4/', 'públicas'), ('hola que tal', 'dirección'),
+                       ('', 'dirección'), ('tienda', 'dirección'), ('javascript:alert(1)', 'dirección')):
+        with pytest.raises(ValueError, match=dice):
+            V.validar_config('pagina', {'url': mala})

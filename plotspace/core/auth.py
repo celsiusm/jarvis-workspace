@@ -1,16 +1,18 @@
-# JARVIS — candado de acceso: Host / Origin (anti DNS-rebinding y CSWSH) y,
-# cuando el server escucha en la RED, un token.
+# Who gets in: Host / Origin checks (DNS rebinding, cross-site WebSockets) and the
+# access token.
 #
-# En la PC propia (127.0.0.1, el default) no hay login: abrís localhost:3000 y
-# entrás. Si Jarvis escucha en la red (Docker, Unraid, `--host 0.0.0.0` para el
-# celular), quien entra desde OTRA máquina necesita el token: Jarvis tiene
-# terminales, y sin esto cualquiera de esa red llegaba a una. Lo que corre en la
-# misma máquina (hooks de los agentes, el navegador local) no lo necesita.
-# JARVIS_TOKEN=off lo apaga; JARVIS_TOKEN=<valor> fija uno propio.
+# This machine's own browser (loopback, asking for `localhost`) walks in: there is
+# no login at home. Anyone else needs the token, because Jarvis has terminals:
+# another device when it listens on the network, and whatever arrives through a
+# tunnel or a reverse proxy — those come from loopback too, so the bind address and
+# the peer say nothing about them; their headers and the Host do.
+# JARVIS_TOKEN=<value> pins the token; `off` frees the devices of your own network,
+# never the internet.
 
 import hmac
-import os
+import html
 import ipaddress
+import os
 import secrets
 from urllib.parse import urlsplit
 
@@ -98,6 +100,8 @@ _REDES_LOCALES = tuple(ipaddress.ip_network(r) for r in (
     '127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.0/16',
     '::1/128', 'fc00::/7', 'fe80::/10',
 ))
+# The addresses a home VPN gives to your own devices.
+_REDES_PROPIAS = _REDES_LOCALES + (ipaddress.ip_network('100.64.0.0/10'),)
 
 
 def origen_permitido(origin_header: str | None, extra=(), host: str | None = None,
@@ -175,14 +179,20 @@ def host_de_escucha() -> str:
     return host_puerto_actuales()[0]
 
 
-def _es_loopback(host: str) -> bool:
-    h = (host or '').strip().strip('[]').lower()
-    if h in _HOSTS_LOOPBACK:
-        return True
+def _ip(host):
+    """The IP literal in `host` (an IPv4 inside an IPv6 comes out as IPv4), or None."""
     try:
-        return ipaddress.ip_address(h).is_loopback
+        ip = ipaddress.ip_address((host or '').strip().strip('[]'))
     except ValueError:
-        return False
+        return None
+    return getattr(ip, 'ipv4_mapped', None) or ip
+
+
+def _es_loopback(host: str) -> bool:
+    if (host or '').strip().lower() in _HOSTS_LOOPBACK:
+        return True
+    ip = _ip(host)
+    return ip is not None and ip.is_loopback
 
 
 def _modo_token() -> str:
@@ -196,8 +206,9 @@ def _modo_token() -> str:
 
 
 def token_requerido() -> bool:
-    """¿Se exige token a quien entra desde otra máquina? auto = solo si el
-    server escucha en la red (no en loopback)."""
+    """Do other devices reach this server directly, so they need the token? True
+    when it listens on the network or a token was pinned. A tunnel is a different
+    question: `necesita_token`."""
     modo = _modo_token()
     if modo == 'off':
         return False
@@ -205,8 +216,7 @@ def token_requerido() -> bool:
         return True
     if not _es_loopback(host_de_escucha()):
         return True
-    # Configuración ambigua (dos --host, UVICORN_HOST…): falla cerrado. Ver
-    # escucha.hosts_posibles — a loopback nunca se le pide token igual.
+    # Ambiguous configuration (two --host, UVICORN_HOST…): fail closed.
     try:
         from plotspace.core.escucha import hosts_posibles
         return any(not _es_loopback(h) for h in hosts_posibles())
@@ -255,16 +265,81 @@ def token_valido(candidato) -> bool:
     return hmac.compare_digest(str(candidato).encode(), token_actual().encode())
 
 
-_CABECERAS_PROXY = ('x-forwarded-for', 'forwarded', 'x-real-ip')
+# What tunnels and reverse proxies add. The person's browser never sends these.
+_CABECERAS_PROXY = frozenset((
+    'forwarded', 'via', 'x-real-ip', 'true-client-ip', 'x-client-ip', 'x-cluster-client-ip',
+    'fastly-client-ip', 'fly-client-ip', 'cdn-loop', 'x-proxyuser-ip',
+))
+_PREFIJOS_PROXY = ('x-forwarded', 'x-original-', 'x-envoy-', 'cf-', 'tailscale-', 'ngrok-')
 
 
-def cliente_local(client_host, headers) -> bool:
-    """La request viene de ESTA máquina (loopback) y no a través de un proxy.
-    Dentro de Docker el navegador del usuario llega desde el gateway del bridge
-    (172.17.0.1) → NO es local; los hooks de los agentes llegan por 127.0.0.1."""
-    if any(headers.get(k) for k in _CABECERAS_PROXY):
+def por_proxy(headers, version='1.1') -> bool:
+    """Did the request pass through a tunnel or a reverse proxy? HTTP/1.0 counts: no
+    browser speaks it, and it is what nginx sends when it is left as it comes."""
+    if version == '1.0':
+        return True
+    return any(k in _CABECERAS_PROXY or k.startswith(_PREFIJOS_PROXY)
+               for k in (str(c).lower() for c in headers.keys()))
+
+
+def _host_de_esta_maquina(headers) -> bool:
+    """The Host is `localhost` or a loopback address (0.0.0.0 reaches loopback too)."""
+    if not headers.get('host'):
+        return True      # not a browser: nothing to rebind
+    nombre = _hostname_de(headers.get('host'))
+    ip = _ip(nombre)
+    return nombre in _HOSTS_SEGUROS or (
+        ip is not None and (ip.is_loopback or ip.is_unspecified))
+
+
+def cliente_local(client_host, headers, version='1.1') -> bool:
+    """The request comes straight from THIS machine: loopback peer, no proxy on the
+    way and a Host that is this machine. Inside Docker the person's browser arrives
+    from the bridge's gateway (not local); the agents' hooks, from 127.0.0.1."""
+    return (_es_loopback(client_host or '') and not por_proxy(headers, version)
+            and _host_de_esta_maquina(headers) and not _origen_extra(headers))
+
+
+def _origen_extra(headers) -> bool:
+    """The page was served by one of the extra hosts: a proxy that rewrites the Host
+    and adds no header still lets the browser's Origin through."""
+    nombre = _hostname_de(headers.get('origin') or '')
+    return bool(nombre) and nombre in hosts_extra()
+
+
+def _de_la_red_propia(client_host, headers, version='1.1') -> bool:
+    """A device of the person's own network talking to Jarvis directly, by a private
+    address or by a LAN name they allowed (`tower`, `jarvis.lan`)."""
+    def propia(ip):
+        return any(ip in red for red in _REDES_PROPIAS if ip.version == red.version)
+    if por_proxy(headers, version):
         return False
-    return _es_loopback(client_host or '')
+    cliente = _ip(client_host)
+    if cliente is not None and not propia(cliente):
+        return False
+    if _host_de_esta_maquina(headers):
+        return not _origen_extra(headers)
+    nombre = _hostname_de(headers.get('host') or '')
+    ip = _ip(nombre)
+    if ip is not None:
+        return propia(ip)
+    return nombre in hosts_extra() and ('.' not in nombre or nombre.endswith(_SUFIJOS_LAN))
+
+
+_SUFIJOS_LAN = ('.local', '.lan', '.home', '.internal', '.localdomain', '.home.arpa')
+
+
+def necesita_token(client_host, headers, version='1.1') -> bool:
+    """Must this request bring the token?"""
+    if cliente_local(client_host, headers, version):
+        return False
+    if _modo_token() == 'off':
+        return not _de_la_red_propia(client_host, headers, version)
+    if token_requerido():
+        return True
+    # Bound to loopback: the peer is always this machine, so what tells a stranger
+    # apart is the proxy in between and the Host they asked for.
+    return por_proxy(headers, version) or not _host_de_esta_maquina(headers) or _origen_extra(headers)
 
 
 def token_de_request(headers, cookies, query) -> str:
@@ -278,10 +353,10 @@ def token_de_request(headers, cookies, query) -> str:
     return t or cookies.get(TOKEN_COOKIE) or ''
 
 
-def acceso_por_token(client_host, headers, cookies, query):
-    """(permitido, con_token) para una request que NO es de una ruta exenta.
-    con_token=True → vino con un token válido (el Host puede ser un nombre)."""
-    if not token_requerido() or cliente_local(client_host, headers):
+def acceso_por_token(client_host, headers, cookies, query, version='1.1'):
+    """(allowed, with_token) for a request to a path that is not exempt.
+    with_token=True → it brought a valid token, so its Host may be any name."""
+    if not necesita_token(client_host, headers, version):
         return True, False
     if token_valido(token_de_request(headers, cookies, query)):
         return True, True
@@ -289,8 +364,8 @@ def acceso_por_token(client_host, headers, cookies, query):
 
 
 def ws_permitido(websocket) -> tuple:
-    """(ok, codigo_de_cierre) para un upgrade WebSocket: token (si hace falta)
-    + Origin del mismo origen. El middleware http NO corre para websockets."""
+    """(ok, close code) for a WebSocket upgrade: the token when it is needed, and an
+    Origin that is ours. The HTTP middleware does not run for WebSockets."""
     client = websocket.client.host if websocket.client else ''
     ok, con_token = acceso_por_token(client, websocket.headers, websocket.cookies,
                                      websocket.query_params)
@@ -302,33 +377,60 @@ def ws_permitido(websocket) -> tuple:
     return True, None
 
 
-def pagina_login_html() -> str:
-    """Página mínima para pegar el token. Usa los tokens de color del tema
-    (/static es público: el código del front no es secreto)."""
-    return """<!doctype html><html lang="es"><head><meta charset="utf-8">
+RUTA_ACCESO = '/acceso'
+
+
+def destino_seguro(ir) -> str:
+    """Where to go after typing the token: a path of ours, never another site."""
+    ir = str(ir or '')
+    if (not ir.startswith('/') or ir.startswith('//') or '\\' in ir
+            or any(ord(c) < 33 or ord(c) == 127 for c in ir)):
+        return '/'
+    return ir
+
+
+def pagina_login_html(ir: str = '/', error: bool = False) -> str:
+    """The page where a person types the token. It only uses /static, which is public
+    (the frontend's code is no secret)."""
+    from plotspace.core.idioma_ui import L, actual
+    token_actual()   # the page says which file holds it: make sure it is there
+    aviso = f'<p class="error" role="alert">{L("Ese token no es. Fijate y probá de nuevo.", "That token is not right. Check it and try again.")}</p>' if error else ''
+    return f"""<!doctype html><html lang="{actual()}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Jarvis</title>
 <link rel="stylesheet" href="/static/shared/tokens.css">
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--ob-bg-0);
-color:var(--ob-fg-0);font:15px/1.5 var(--font-ui)}main{width:min(420px,90vw)}h1{font-size:20px;margin:0 0 6px}
-p{color:var(--ob-fg-2);margin:0 0 18px}input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;
-border:1px solid var(--ob-line-2);background:var(--ob-bg-1);color:inherit;font:inherit}
-button{margin-top:10px;width:100%;padding:10px;border:0;border-radius:8px;background:var(--ob-accent);
-color:var(--ob-on-accent);font:600 15px var(--font-ui);cursor:pointer}small{display:block;margin-top:14px;color:var(--ob-fg-2)}</style>
-</head><body><main><h1>Jarvis está protegido</h1>
-<p>Estás entrando desde otra máquina. Pegá el token de acceso.<br>
-<span lang="en">Jarvis is protected: paste the access token.</span></p>
-<form method="get"><input name="token" autocomplete="off" autofocus placeholder="token" aria-label="token">
-<button type="submit">Entrar</button></form>
-<small>El link con el token aparece en los logs al arrancar (<code>docker logs</code>)
-y está guardado en <code>data/acceso-token</code>.</small></main></body></html>"""
+<style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--chrome);
+color:var(--text);font:var(--text-md)/var(--leading-md) var(--font-ui)}}main{{width:min(360px,90vw)}}
+h1{{font-size:var(--text-lg);line-height:var(--leading-lg);margin:0 0 8px}}p{{color:var(--muted);margin:0 0 20px}}
+label{{display:block;margin:0 0 6px;font-weight:600}}input,button{{width:100%;box-sizing:border-box;height:var(--h-lg);
+border-radius:var(--radius-sm);font:inherit}}input{{padding:0 10px;border:1px solid var(--control);background:var(--field);
+color:inherit}}input:focus{{outline:none;border-color:var(--accent-line)}}button{{margin-top:12px;border:0;
+background:var(--accent);color:var(--on-accent);font-weight:600;cursor:pointer}}button:hover{{background:var(--accent-hover)}}
+button:focus-visible{{outline:2px solid var(--accent-line);outline-offset:2px}}.error{{color:var(--err);margin:8px 0 0}}
+small{{display:block;margin-top:16px;font-size:var(--text-sm);line-height:var(--leading-sm);color:var(--muted)}}</style>
+<script src="/static/shared/themes.js"></script><script>window.JarvisThemes?.init?.()</script>
+</head><body><main><h1>{L("Escribí el token de acceso", "Type the access token")}</h1>
+<p>{L("Entrás desde afuera de la computadora donde corre Jarvis. Es una sola vez por navegador.",
+      "You are coming in from outside the computer that runs Jarvis. Once per browser is enough.")}</p>
+<form method="post" action="{RUTA_ACCESO}"><input type="hidden" name="ir" value="{html.escape(destino_seguro(ir))}">
+<label for="token">Token</label>
+<input id="token" name="token" type="password" autocomplete="current-password" autofocus required>
+{aviso}<button type="submit">{L("Entrar", "Enter")}</button></form>
+<small>{L("Está en la computadora de Jarvis, en el archivo", "It is on the computer that runs Jarvis, in the file")}
+<code>data/acceso-token</code>{L(". Con Docker, también en los registros del contenedor.", ". With Docker, also in the container's log.")}</small>
+</main></body></html>"""
 
 
 def imprimir_banner():
-    """Arranque: una línea (el dibujo de caja viejo tumba cp1252). Si el server
-    escucha en la red, también el link con el token."""
+    """Start-up lines: where to open Jarvis and, when somebody else can reach it, the
+    link with the token. Plain ASCII drawing: a cp1252 console breaks on anything else."""
     from plotspace.core.escucha import host_puerto_actuales
     host, port = host_puerto_actuales()
     print(f'[jarvis] listo — abrí http://127.0.0.1:{port}')
     if token_requerido():
         print(f'[jarvis] escuchando en la red ({host}): desde otra máquina se entra con token.')
         print(f'[jarvis] abrí  http://<ip-de-este-equipo>:{port}/?token={token_actual()}')
+    elif hosts_extra():
+        print(f'[jarvis] por {", ".join(hosts_extra())} se entra con el token: {token_actual()}')
+    modo = _modo_token()
+    if modo not in ('auto', 'off') and len(modo) < 16:
+        print('[jarvis] JARVIS_TOKEN es corto: quien llegue a esta página lo puede adivinar. Usá 16 caracteres o más.')

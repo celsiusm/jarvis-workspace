@@ -1,24 +1,12 @@
 'use strict';
-// Detección del bloque de input (lo que el usuario está tipeando) en el buffer
-// de una terminal, para el gesto Ctrl+A → seleccionar input → copiar/borrar.
-// Lógica PURA (sin xterm ni DOM) para poder testearla en node, igual que
-// terminal-layout.js. La consume terminal.js (_armarSeleccionInput).
-//
-// Modelo de entrada:
-//   lineas    = [{ text, isWrapped }]  filas del buffer en orden (ventana)
-//   cursorRow = índice (dentro de lineas) de la fila donde está el cursor
-//   tipo      = tipo de terminal ('manual' = bash; resto = TUIs de agente)
-//
-// El cursor SIEMPRE vive dentro del input (la TUI lo posiciona ahí), así que
-// el bloque se ancla buscando desde el cursor: hacia arriba hasta el glifo de
-// prompt (❯ Claude, › Codex, > Gemini/Qwen) y hacia abajo por continuaciones.
-
-// Glifo de prompt al inicio de la fila (con o sin texto después)
+// JARVIS — window.TerminalInputBlock: what you have written at the prompt, found in the rows of the screen
+// (Ctrl+A in terminal-teclas.js). Pure.
+//   lineas = [{text, isWrapped}] · cursorRow = the row of the cursor · tipo = 'manual' for a shell
+// The cursor is always inside the prompt, so it is looked for from there: up to its sign (❯ › >), down
+// while the lines go on.
 const PROMPT_RE = /^\s*[❯›>](?:\s|$)/;
-// Filas de marco/separador de las TUIs (bordes de caja, separadores).
-// Incluye ┃ (U+2503, borde izquierdo de OpenCode) además del │ fino (U+2502).
+// The frame of a CLI (┃ is the left edge of OpenCode)
 const BORDE_RE = /^\s*[─╭╰│╮╯═┃]/;
-// Tope de filas a escanear hacia arriba buscando el ancla del prompt
 const MAX_SCAN = 40;
 
 function detectarBloqueInput(lineas, cursorRow, tipo) {
@@ -26,29 +14,22 @@ function detectarBloqueInput(lineas, cursorRow, tipo) {
   const last = lineas.length - 1;
   const cur = Math.max(0, Math.min(cursorRow, last));
 
-  // 1) Subir a través de filas envueltas (línea lógica larga que wrapeó).
   let start = cur;
   while (start > 0 && lineas[start].isWrapped) start--;
 
   if (tipo === 'manual') {
-    // bash: la línea lógica del cursor, incluyendo sus wraps hacia abajo.
     let end = cur;
     while (end < last && lineas[end + 1].isWrapped) end++;
     return { start, end };
   }
 
-  // 2) TUIs: subir hasta la fila ancla con glifo de prompt. Un borde de caja
-  //    en el camino significa que nos fuimos del bloque de input: fallback a
-  //    lo que ya teníamos (la línea lógica del cursor).
+  // Up to the row with the sign. A frame on the way = we left the prompt.
   if (!PROMPT_RE.test(lineas[start].text)) {
     for (let r = start - 1, n = 0; r >= 0 && n < MAX_SCAN; r--, n++) {
       const t = lineas[r].text;
       if (BORDE_RE.test(t)) break;
       if (PROMPT_RE.test(t)) {
-        // Anti falso-ancla: el output del agente puede tener líneas que
-        // empiezan con > (citas markdown). Solo aceptamos el ancla si TODAS
-        // las filas entre ella y el punto de partida parecen continuación
-        // de input (wrap o sangría de 2) — en el input real siempre lo son.
+        // An agent quotes with «>» too: it is the prompt only if every row down to here is its continuation.
         let contiguo = true;
         for (let k = r + 1; k <= start; k++) {
           if (!(lineas[k].isWrapped || /^\s{2}\S/.test(lineas[k].text))) { contiguo = false; break; }
@@ -59,9 +40,7 @@ function detectarBloqueInput(lineas, cursorRow, tipo) {
     }
   }
 
-  // 3) Bajar por continuaciones del input: filas envueltas (wrap) o líneas
-  //    nuevas del multilínea (sangría de 2 espacios en Claude Code). Un borde
-  //    o una fila no-continuación cortan el bloque.
+  // Down: wrapped rows, and the new lines of the same message (two spaces in Claude Code).
   let end = cur;
   for (let r = cur + 1; r <= last; r++) {
     const t = lineas[r].text;
@@ -72,9 +51,7 @@ function detectarBloqueInput(lineas, cursorRow, tipo) {
   return { start, end };
 }
 
-// Extrae el texto "limpio" del bloque para copiar: pela el glifo de prompt
-// (TUI) o el prompt de bash (heurístico hasta '$ '/'# '), quita la sangría de
-// continuación, y une: filas wrapeadas sin salto, líneas lógicas con \n.
+/** Its text, without the sign, the indentation nor the cuts of the screen. */
 function extraerTextoInput(lineas, bloque, tipo) {
   if (!bloque) return '';
   const partes = [];

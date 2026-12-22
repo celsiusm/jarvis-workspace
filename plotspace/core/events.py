@@ -16,8 +16,7 @@ class EventBroadcaster:
     def escuchar(self, cb):
         """Registra un listener interno: async def cb(data: dict).
         Recibe TODOS los eventos (broadcast y broadcast_global) exactamente
-        una vez, incluso sin ningún WS conectado. Para módulos backend
-        (gateway Telegram, futuro daemon proactivo)."""
+        una vez, incluso sin ningún WS conectado. Para módulos backend."""
         self._listeners.append(cb)
 
     async def _send_to_project(self, project_id: int, data: dict):

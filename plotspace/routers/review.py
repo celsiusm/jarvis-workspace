@@ -12,7 +12,7 @@ import re
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from plotspace.core import git_estado
+from plotspace.core import escritura, git_estado
 from plotspace.core import git_repo
 from plotspace.core import publicar as P
 from plotspace.core.database import get_db
@@ -52,17 +52,15 @@ def _repo_o_400(cwd: str) -> None:
         raise HTTPException(status_code=400, detail=L("El proyecto no es un repo git", "The project is not a git repository"))
 
 
-# ─── Atribución archivo→agente (lógica PURA, testeable sin git/DB) ────────────
+# ─── Whose file is it (pure: no git, no DB) ───────────────────────────────────
 
 # A CLI prints './a.py' and git says 'a.py': one key for both.
 _norm_path = P.norm
 
 
 def duenos_desde_snapshot(snap: dict) -> list:
-    """snapshot de agent_live → [{'terminal_id','nombre','archivos':[path,...]}]
-    con SOLO los archivos de los que el agente es DUEÑO (no los que solo leyó).
-    Esa es la fuente de atribución: el dueño de un archivo es quien lo escribió
-    primero (ver plotspace/core/agent_live.py)."""
+    """agent_live snapshot → [{'terminal_id','nombre','archivos':[path,...]}] with
+    only the files each terminal OWNS (whoever wrote them first), not what it read."""
     out = []
     for a in snap.get('agentes', []):
         archivos = [f['path'] for f in a.get('archivos', []) if f.get('dueno')]
@@ -72,19 +70,13 @@ def duenos_desde_snapshot(snap: dict) -> list:
 
 
 def atribuir_cambios(archivos_cambiados: list, duenos: list) -> dict:
-    """Agrupa los archivos cambiados del working tree por agente dueño.
+    """Changed files grouped by the terminal that owns each one.
 
-    archivos_cambiados: [{'path':..., 'status':..., 'diff':...}] (dicts opacos;
-        se agrupan por 'path' y se preservan tal cual — el 'diff' viaja adentro).
-    duenos: [{'terminal_id':N, 'nombre':str, 'archivos':[path,...]}] — el dueño
-        de cada archivo según el snapshot de agent_live.
-
-    Devuelve {'agentes':[{'terminal_id','nombre','archivos':[...]}], 'sin_atribuir':[...]}.
-    - Solo aparecen agentes con ≥1 archivo realmente cambiado.
-    - Los agentes salen en el orden de `duenos`; sus archivos, en el orden de
-      aparición en `archivos_cambiados`.
-    - Un archivo cambiado sin dueño vigente va a 'sin_atribuir'."""
-    indice = {}  # path normalizado → terminal_id (primer dueño gana)
+    archivos_cambiados: opaque dicts, grouped by 'path' and kept as they are.
+    duenos: [{'terminal_id','nombre','archivos':[path,...]}].
+    → {'agentes': [{'terminal_id','nombre','archivos'}] in the order of `duenos`,
+       only those with a changed file, 'sin_atribuir': the rest}."""
+    indice = {}  # normalized path → terminal_id (the first owner wins)
     for d in duenos:
         for path in d.get('archivos', []):
             indice.setdefault(_norm_path(path), d['terminal_id'])
@@ -113,12 +105,9 @@ def atribuir_cambios(archivos_cambiados: list, duenos: list) -> dict:
 
 
 def sumar_autoria(vivos: list, autores: dict, activas: dict = None) -> list:
-    """Dueños vivos (agent_live) + la autoría DURABLE (core/autoria) de los
-    archivos que hoy no tienen dueño vigente. Puro. Los vivos van primero
-    (atribuir_cambios: el primer dueño gana); un autor que no está entre los
-    vivos (su propiedad venció o el server se reinició — el libro de la
-    provenance vive en memoria) recupera su grupo. `activas` = {tid: nombre}:
-    como duenos_con_libro, solo terminales que siguen activas."""
+    """Pure. Live owners + the durable authorship (core/autoria) of the files nobody
+    owns now: ownership expires and the live book is lost on a restart. Live ones
+    go first (the first owner wins). `activas` = {tid: name}: only those terminals."""
     out = [{'terminal_id': d['terminal_id'], 'nombre': d['nombre'],
             'archivos': list(d.get('archivos') or [])} for d in vivos]
     por_tid = {d['terminal_id']: d for d in out}
@@ -137,7 +126,7 @@ def sumar_autoria(vivos: list, autores: dict, activas: dict = None) -> list:
 
 
 def duenos_con_libro(vivos: list, libro: list, activas: dict) -> list:
-    """PURA. Live owners (agent_live) + the FIRST writer of every other file in
+    """Pure. Live owners (agent_live) + the FIRST writer of every other file in
     the provenance ledger, as long as that terminal is still active.
 
     Live ownership is the anti-collision lock and expires 10 min after the last
@@ -164,11 +153,8 @@ def duenos_con_libro(vivos: list, libro: list, activas: dict) -> list:
 
 
 def _duenos_para(project_id: int) -> list:
-    """Mapeo dueño→archivos del proyecto: el estado VIVO de agent_live, el libro
-    de la provenance para lo que ya venció (duenos_con_libro) y la autoría
-    durable de core/autoria para lo que el libro no sabe (el libro vive en
-    memoria: tras un reinicio, o un corte sin shutdown, queda vacío).
-    Aislado en una función para poder mockearlo en los tests (seam)."""
+    """Who owns which files: live ownership, then the ledger for what expired, then the
+    durable authorship for what the ledger lost in a restart."""
     from plotspace.core import agent_live, autoria, provenance
     rows = agent_live._rows_de(project_id)
     snap = agent_live.snapshot(project_id, rows)
@@ -182,10 +168,9 @@ def _duenos_para(project_id: int) -> list:
 
 
 def _path_relativo_seguro(base: str, rel: str):
-    """Anti-traversal: devuelve el path relativo LIMPIO si cae dentro del
-    proyecto (léxico + symlinks), o None. Reusa el patrón de projects_files._safe_join."""
+    """The clean relative path if it stays inside the project (links included), or None."""
     rel = (rel or '').replace('\\', '/').lstrip('/')
-    if not rel:
+    if not rel or '\0' in rel:
         return None
     full = os.path.normpath(os.path.join(base, rel))
     base_norm = os.path.normpath(base)
@@ -196,7 +181,6 @@ def _path_relativo_seguro(base: str, rel: str):
     if real_full != real_base and not real_full.startswith(real_base + os.sep):
         return None
     return os.path.relpath(full, base_norm)
-
 
 
 # ─── The list ─────────────────────────────────────────────────────────────────
@@ -243,7 +227,7 @@ def _lineas_de(cwd: str, rel: str):
 def _numstat(cwd: str) -> dict:
     """{path: (added, removed)} of the tracked changes; (None, None) = binary. A
     rename (`-z`: «+ − ∅ old new») counts under its new path."""
-    _, txt = _git(cwd, 'diff', 'HEAD', '-M', '--numstat', '-z')
+    _, txt = _git(cwd, 'diff', 'HEAD', '-M', '--relative', '--numstat', '-z')
     regs, out, i = txt.split('\0'), {}, 0
     while i < len(regs):
         p = regs[i].split('\t', 2)
@@ -263,7 +247,7 @@ def listar(project_id: int, cwd: str) -> dict:
     open PR of ours whose content they already are ({pr, rama}), and 'gen' (tool
     output). n/mas/menos count what is still to publish."""
     from plotspace.core import autoria, publicar_flujo
-    rc, filas = git_estado.cambios(cwd) if os.path.exists(os.path.join(cwd, '.git')) else (1, [])
+    rc, filas = P.cambios(cwd) if git_repo.es_repo(cwd) else (1, [])
     if rc != 0:
         return {'git': False, 'grupos': [], 'n': 0, 'mas': 0, 'menos': 0}
     # Authorship of what is no longer changed goes away — only with git answering
@@ -318,13 +302,6 @@ def listar(project_id: int, cwd: str) -> dict:
             'menos': sum(a['menos'] or 0 for a in vivos)}
 
 
-def autores_de(project_id: int, rels: list) -> list:
-    """[(terminal id, name)] of the agents that wrote any of those files."""
-    quiero = {P.norm(r) for r in rels}
-    return [(d['terminal_id'], d['nombre']) for d in _duenos_para(project_id)
-            if any(P.norm(p) in quiero for p in d['archivos'])]
-
-
 @router.get("/projects/{project_id}/review")
 def ver_cambios(project_id: int):
     cwd = _ruta_proyecto(project_id)
@@ -332,7 +309,7 @@ def ver_cambios(project_id: int):
     if d['git']:
         from plotspace.core import publicar_flujo
         r = publicar_flujo.refs(cwd)
-        d.update(rama=r['rama'], base=r['base'], ultimo=r['ultimo'])
+        d.update(rama=r['rama'], base=r['base'], descarte=_descarte(cwd, project_id))
     return d
 
 
@@ -343,14 +320,14 @@ def ver_diff(project_id: int, path: str = Query(...)):
     cwd = _ruta_proyecto(project_id)
     rel = _path_relativo_seguro(cwd, path)
     if rel is None:
-        raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
+        raise HTTPException(status_code=400, detail=L('Esa ruta está fuera del proyecto', 'That path is outside the project'))
     from plotspace.routers.projects_files import _es_servible
     if not _es_servible(os.path.join(cwd, rel)) or P.nombre_secreto(rel):
         return {'path': rel, 'diff': '', 'protegido': True}
     _repo_o_400(cwd)
-    base = ('diff', '--no-color', '--no-ext-diff')
+    base = ('diff', '--no-color', '--no-ext-diff', '--relative')
     fila = next((f for f in git_estado.cambios(cwd)[1] if f['path'] == rel), {})
-    if _git(cwd, 'cat-file', '-e', f'HEAD:{rel}')[0] == 0 or fila.get('origen'):
+    if _git(cwd, 'cat-file', '-e', f'HEAD:./{rel}')[0] == 0 or fila.get('origen'):
         _, diff = _git(cwd, *base, '-M', 'HEAD', '--', *[p for p in (fila.get('origen'), rel) if p])
     else:
         _, diff = _git(cwd, *base, '--no-index', '--', '/dev/null', rel)
@@ -381,17 +358,16 @@ async def comentar(project_id: int, body: dict = Body(default=None)):
 # ─── Discard (with undo) ─────────────────────────────────────────────────────
 
 def _rels_seguros(cwd: str, archivos) -> list:
-    """Valida la lista de paths del body: no vacía y todos DENTRO del proyecto.
-    Un rename del porcelain llega como 'viejo -> nuevo': se expande a los dos."""
+    """The paths of the body, all inside the project. A rename ('old -> new') is both."""
     if not isinstance(archivos, list) or not archivos:
-        raise HTTPException(status_code=400, detail="Faltan archivos")
+        raise HTTPException(status_code=400, detail=L('Faltan los archivos', 'The files are missing'))
     rels = []
     for raw in archivos:
         for parte in str(raw).split(' -> '):
             rel = _path_relativo_seguro(cwd, parte)
             if rel is None:
                 raise HTTPException(status_code=400,
-                                    detail=f"Ruta fuera del proyecto: {raw}")
+                                    detail=L(f'Esa ruta está fuera del proyecto: {raw}', f'That path is outside the project: {raw}'))
             if rel not in rels:
                 rels.append(rel)
     return rels
@@ -422,102 +398,116 @@ def ignorar(project_id: int, body: dict = Body(default=None)):
     if os.path.islink(ruta):
         raise HTTPException(status_code=400, detail=".gitignore")
     try:
-        with open(ruta, encoding='utf-8', newline='') as f:
-            texto = f.read()
+        with open(ruta, 'rb') as f:
+            antes = f.read()
     except FileNotFoundError:
-        texto = ''
+        antes = b''
     patron = '/' + re.sub(r'([\\*?\[\]#! ])', r'\\\1', rel)
-    with open(ruta, 'w', encoding='utf-8', newline='') as f:
-        f.write(texto + ('' if not texto or texto.endswith('\n') else '\n') + patron + '\n')
+    escritura.escribir_atomico(ruta, antes + (b'' if not antes or antes.endswith(b'\n') else b'\n') + os.fsencode(patron) + b'\n')
     git_estado.invalidar(cwd)
     return {"ok": True}
 
 
+def _autores_de(project_id: int, rels: list) -> dict:
+    """{path: {tid, nombre}} of what is about to be discarded."""
+    out = {}
+    for d in _duenos_para(project_id):
+        for p in d['archivos']:
+            if any(p == r.rstrip('/') or p.startswith(r.rstrip('/') + '/') for r in rels):
+                out.setdefault(p, {'tid': d['terminal_id'], 'nombre': d['nombre']})
+    return out
+
+
 @router.post("/projects/{project_id}/review/revert")
 def revertir_archivos(project_id: int, body: dict = Body(default=None)):
-    """Descarta los cambios de SOLO los archivos indicados y los deja como en
-    HEAD. Tracked: `git restore --source=HEAD --staged --worktree` (un archivo
-    agregado al índice que no está en HEAD se borra). Untracked: `git clean -fd`
-    acotado a esos paths (nunca toca ignorados ni tracked).
-
-    ANTES de tocar nada saca una foto del árbol sucio (refs/jarvis/wip/<ts>,
-    índice temporal: no toca el de los agentes) y la devuelve en `respaldo`:
-    /review/deshacer restaura desde ahí. Si la foto no sale, NO se descarta
-    nada (antes era irreversible y podía llevarse trabajo de otro agente)."""
-    body = body or {}
+    """Discard the changes of ONLY those files: as in HEAD, and the new ones go away.
+    A copy is saved first (core/descartes); without it nothing is discarded.
+    → {ok, descarte: {id, ts, n, archivo}}."""
     cwd = _ruta_proyecto(project_id)
-
     _repo_o_400(cwd)
-    rels = _rels_seguros(cwd, body.get('archivos'))
+    rels = _rels_seguros(cwd, (body or {}).get('archivos'))
 
-    from plotspace.core import wip_snapshots
-    respaldo = wip_snapshots.snapshot_wip(cwd)
-    if not respaldo and wip_snapshots.ultimo_fallo():
+    from plotspace.core import descartes
+    try:
+        if not descartes.guardar(cwd, project_id, rels, _autores_de(project_id, rels)):
+            return {"ok": False, "error": L("Esos archivos ya no tienen cambios", "Those files have no changes any more")}
+    except descartes.SinCopia as e:
         return {"ok": False,
                 "error": L("No pude guardar una copia antes de descartar, así que no descarté nada: ",
-                           "I couldn't save a copy before discarding, so I discarded nothing: ")
-                         + wip_snapshots.ultimo_fallo()}
+                           "I couldn't save a copy before discarding, so I discarded nothing: ") + str(e)}
 
     nuevos = _untracked(cwd)
     limpiar = [r for r in rels if r.rstrip('/') in nuevos]
     restaurar = [r for r in rels if r.rstrip('/') not in nuevos]
-
-    if restaurar:
-        rc, out, err = _git_full(cwd, 'restore', '--source=HEAD', '--staged',
-                                 '--worktree', '--', *restaurar)
-        if rc != 0:
-            return {"ok": False, "error": git_repo.error_git(out, err, "git restore falló")}
+    rc, out, err = 0, '', ''
+    if restaurar and git_repo.sha(cwd, 'HEAD'):
+        rc, out, err = _git_full(cwd, 'restore', '--source=HEAD', '--staged', '--worktree', '--', *restaurar)
+    elif restaurar:                            # nothing was ever saved: «as it was» is not being there
+        rc, out, err = _git_full(cwd, 'rm', '-r', '-q', '-f', '--', *restaurar)
+    if rc != 0:
+        return {"ok": False, "error": git_repo.error_git(out, err, "git restore")}
     if limpiar:
         rc, out, err = _git_full(cwd, 'clean', '-f', '-d', '-q', '--', *limpiar)
         if rc != 0:
-            return {"ok": False, "error": git_repo.error_git(out, err, "git clean falló")}
+            return {"ok": False, "error": git_repo.error_git(out, err, "git clean")}
+    return {"ok": True, "descarte": _descarte(cwd, project_id)}
 
-    return {"ok": True, "revertidos": restaurar, "borrados": limpiar, "respaldo": respaldo}
+
+def _descarte(cwd: str, project_id: int):
+    """The last discard that can be undone, for the line at the top of the list."""
+    from plotspace.core import descartes
+    d = descartes.ultimo(cwd, project_id)
+    return {'id': d['id'], 'ts': d['ts'], 'n': len(d['archivos']), 'archivo': d['archivos'][0]} if d else None
 
 
-_RE_RESPALDO = re.compile(r'^refs/jarvis/wip/\d{8}-\d{6}$')
+def _descarte_o_404(cwd: str, project_id: int, body: dict) -> dict:
+    from plotspace.core import descartes
+    d = descartes.buscar(cwd, project_id, str((body or {}).get('id') or ''))
+    if not d:
+        raise HTTPException(status_code=404, detail=L("Esa copia ya no está", "That copy is gone"))
+    return d
 
 
 @router.post("/projects/{project_id}/review/deshacer")
 def deshacer_descarte(project_id: int, body: dict = Body(default=None)):
-    """Deshace un "Descartar": restaura los archivos indicados desde la foto que
-    sacó /review/revert (`respaldo`). Solo acepta refs de Jarvis
-    (refs/jarvis/wip/<ts>) y paths dentro del proyecto. Los archivos que no
-    estaban en la foto se dejan como están."""
-    body = body or {}
+    """Undo a discard. body: {id, igual?}. If somebody changed one of those files since,
+    nothing is touched and `pisaria` names them; `igual` goes ahead (with a copy)."""
+    from plotspace.core import descartes, wip_snapshots
     cwd = _ruta_proyecto(project_id)
-    respaldo = str(body.get('respaldo') or '')
-    if not _RE_RESPALDO.match(respaldo):
-        raise HTTPException(status_code=400, detail="Respaldo inválido")
-    rc, _ = _git(cwd, 'rev-parse', '--verify', '--quiet', respaldo + '^{commit}')
-    if rc != 0:
-        raise HTTPException(status_code=400, detail="Ese respaldo ya no existe")
-    rels = _rels_seguros(cwd, body.get('archivos'))
-    # Solo lo que la foto tiene (un path ausente haría fallar el restore entero).
-    rc, listado = _git(cwd, '-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only',
-                       respaldo, '--', *rels)
-    presentes = {l.strip() for l in listado.splitlines() if l.strip()}
-    restaurar = [r for r in rels
-                 if any(p == r.rstrip('/') or p.startswith(r.rstrip('/') + '/') for p in presentes)]
-    if restaurar:
-        rc, out, err = _git_full(cwd, 'restore', f'--source={respaldo}', '--worktree', '--', *restaurar)
-        if rc != 0:
-            return {"ok": False, "error": git_repo.error_git(out, err, "git restore falló")}
-    return {"ok": True, "restaurados": restaurar}
+    d = _descarte_o_404(cwd, project_id, body)
+    pisaria = descartes.cambiados_despues(cwd, d)
+    if pisaria and (body or {}).get('igual') is not True:
+        return {"ok": False, "pisaria": pisaria}
+    if pisaria and not wip_snapshots.snapshot_wip(cwd):
+        return {"ok": False, "error": L("No pude guardar una copia de lo que hay ahora, así que no toqué nada: ",
+                                        "I couldn't save a copy of what is there now, so I touched nothing: ") + wip_snapshots.ultimo_fallo()}
+    try:
+        return {"ok": True, "restaurados": descartes.restaurar(cwd, project_id, d)}
+    except (RuntimeError, OSError) as e:
+        return {"ok": False, "error": str(e)}
 
 
-# ─── Editor: gutter de cambios + blame por línea ─────────────────────────────
+@router.post("/projects/{project_id}/review/olvidar")
+def olvidar_descarte(project_id: int, body: dict = Body(default=None)):
+    """The person closed the «You discarded…» line."""
+    from plotspace.core import descartes
+    cwd = _ruta_proyecto(project_id)
+    descartes.soltar(cwd, _descarte_o_404(cwd, project_id, body))
+    return {"ok": True}
+
+
+# ─── The editor's margin: which lines changed ─────────────────────────────────
 
 def _parse_diff_hunks(diff: str) -> list:
-    """Parsea `git diff --unified=0` y devuelve rangos del archivo NUEVO:
-    [{'start','end','type'}] con type add|mod|del. Puro y testeable."""
+    """`git diff --unified=0` → ranges of the NEW file: [{'start','end','type': add|mod|del}].
+    Pure."""
     hunks = []
     cur = None
 
     def cerrar(h):
         start = int(h['start']); count = int(h['count'])
         if count <= 0:
-            ln = max(1, start)          # borrado puro: marcar la línea donde cayó
+            ln = max(1, start)          # only removed lines: the one that took their place
             return {'start': ln, 'end': ln, 'type': 'del'}
         tipo = 'add' if (h['mas'] and not h['menos']) else 'mod'
         return {'start': start, 'end': start + count - 1, 'type': tipo}
@@ -538,17 +528,16 @@ def _parse_diff_hunks(diff: str) -> list:
 
 @router.get("/projects/{project_id}/files/git-diff")
 def git_diff_archivo(project_id: int, path: str = Query(...)):
-    """Rangos de líneas cambiadas de UN archivo vs HEAD (gutter del editor)."""
+    """Which lines of a file changed since the last version."""
     cwd = _ruta_proyecto(project_id)
     rel = _path_relativo_seguro(cwd, path)
     if rel is None:
-        raise HTTPException(status_code=400, detail="Ruta fuera del proyecto")
-    rc, _ = _git(cwd, 'rev-parse', '--git-dir')
-    if rc != 0:
+        raise HTTPException(status_code=400, detail=L('Esa ruta está fuera del proyecto', 'That path is outside the project'))
+    if not git_repo.es_repo(cwd):
         return {'git': False, 'hunks': []}
 
     rc_track, _ = _git(cwd, 'ls-files', '--error-unmatch', '--', rel)
-    if rc_track != 0:   # untracked: el archivo entero es nuevo
+    if rc_track != 0:   # git doesn't know it: all of it is new
         full = os.path.join(cwd, rel)
         if os.path.isfile(full):
             try:

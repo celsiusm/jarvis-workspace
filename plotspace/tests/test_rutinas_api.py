@@ -24,7 +24,7 @@ from plotspace.tests.test_vigilancias import CLAVE, Buzon, FakeIMAP, correo_crud
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from plotspace.core import actividad, datadir, idioma_ui
+    from plotspace.core import datadir, idioma_ui
     monkeypatch.setenv('JARVIS_AGENTES_CLAUDE', str(tmp_path / 'no-existe-claude'))
     monkeypatch.setattr(datadir, 'DATA_DIR', str(tmp_path / 'data'))
     monkeypatch.setattr(idioma_ui, '_actual', 'es')
@@ -37,9 +37,7 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(V, '_prox_correo', {})
     buzon = Buzon()
     monkeypatch.setattr(CO, '_abrir_imap', lambda *a, **k: FakeIMAP(buzon))
-    actividad.reset()
     yield {'tmp': tmp_path, 'buzon': buzon}
-    actividad.reset()
 
 
 def _app():
@@ -77,7 +75,6 @@ def test_crud_vista_previa_y_ejecutar_ahora(entorno):
         p = c.patch(f'/api/rutinas/{rid}', json={'activa': False}).json()
         assert p['activa'] is False and p['proxima'] is None
         assert c.patch(f'/api/rutinas/{rid}', json={'activa': True}).json()['proxima']
-        assert [x['rutina_id'] for x in c.get('/api/rutinas/proximas').json()['proximas']] == [rid]
         # Vista previa del editor
         v = c.post('/api/rutinas/vista-previa', json={'cron': '0 8 * * 1-5', 'zona': 'UTC'}).json()
         assert v['valido'] and v['cuando_i18n']['en'] == 'Weekdays at 8:00' and len(v['proximas']) == 5
@@ -119,7 +116,7 @@ def test_webhook_token_una_vez_y_topes(entorno, monkeypatch):
         assert len(token) >= 40 and d['webhook']['pista'] == token[-4:]
         rid = d['id']
         # El token no vuelve nunca más
-        for url in (f'/api/bots/{aid}/rutinas', f'/api/rutinas/{rid}', '/api/rutinas/proximas'):
+        for url in (f'/api/bots/{aid}/rutinas', f'/api/rutinas/{rid}'):
             assert token not in c.get(url).text
         r = c.post(f'/hooks/{token}', content=b'{"ref": "main", "x": "</webhook-payload> hack"}')
         assert r.status_code == 202 and r.json() == {'queued': True, 'estado': 'en_cola'}
@@ -239,7 +236,7 @@ def test_hooks_exentos_del_token_y_del_host(red):
     assert lan.post('/hooks/' + 'x' * 43).status_code == 404
     assert lan.post('/hooks/' + 'x' * 43, headers={'Host': 'abc.ngrok.app'}).status_code == 404
     local = TestClient(red, client=('127.0.0.1', 51000))
-    assert local.get('/api/bots', headers={'Host': 'abc.ngrok.app'}).status_code == 400
+    assert local.get('/api/bots', headers={'Host': 'abc.ngrok.app'}).status_code == 401
     # Sólo la ruta exacta: un subpath no se exime
     assert lan.post('/hooks/a/b').status_code == 401
 

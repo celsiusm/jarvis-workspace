@@ -13,8 +13,9 @@ import os
 import re
 import stat
 
+from plotspace.core import idioma_ui
+
 GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
-GROQ_KEYS_URL = "https://console.groq.com/keys"
 
 _CLAVE_RE = re.compile(r"^gsk_[A-Za-z0-9]{20,}$")
 
@@ -73,16 +74,13 @@ def upsert_env(path: str, clave: str, valor: str) -> None:
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
 
 
-def armar_form(modelo_nombre: str, prompt: str | None) -> dict:
-    """Campos del multipart de transcripción. PURA y testeable.
-    temperature=0 = decode determinista (mismo criterio que el motor local);
-    language fijo es: el dictado del workspace es siempre español."""
-    form = {
-        "model": modelo_nombre,
-        "language": "es",
-        "temperature": "0",
-        "response_format": "json",
-    }
+def armar_form(modelo_nombre: str, prompt: str | None, idioma: str = 'es') -> dict:
+    """The fields of the transcription request. PURE. temperature=0 = same audio, same text.
+    With the interface in Spanish the language is fixed (short clips are often misheard as
+    another one); otherwise the model finds it out."""
+    form = {"model": modelo_nombre, "temperature": "0", "response_format": "json"}
+    if idioma == 'es':
+        form["language"] = "es"
     if prompt:
         form["prompt"] = prompt
     return form
@@ -115,7 +113,7 @@ async def transcribir(wav_path: str, prompt: str | None = None) -> str:
         r = await client.post(
             GROQ_STT_URL,
             headers={"Authorization": f"Bearer {key}"},
-            data=armar_form(modelo(), prompt),
+            data=armar_form(modelo(), prompt, idioma_ui.actual()),
             files={"file": ("dictado.wav", contenido, "audio/wav")},
         )
         r.raise_for_status()

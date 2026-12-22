@@ -1,19 +1,12 @@
-/* ═══════════════════════════════════════════════════════════════
-   JARVIS — Design tokens ("control desk", 2026-12)
-   ONLY source of truth for colors, type, spacing, radii, elevation and
-   motion. Loaded BEFORE any other CSS. Usage guide: shared/DESIGN.md.
+/* JARVIS — design tokens. The only place with colors, sizes, radii, shadows and motion.
+   Loaded before every other stylesheet. How to use them: shared/DESIGN.md.
 
-   Theme model (shared/themes.js writes these on <html>):
-     html[data-mode="dark"|"light"]       — Mode (System resolves at boot)
-     html[data-accent="blue|sky|teal|green|orange|mono"]
-     html[data-contrast="high"]           — optional higher text/line contrast
-   The defaults below (no attribute) are Dark · Blue · Standard.
+   shared/themes.js writes on <html>: data-mode="dark|light" · data-accent="teal|ink"
+   (no attribute = blue) · data-contrast="high" (no attribute = standard).
 
-   The idea: terminals are SCREENS on a DESK. The screens are the deepest
-   surface; the desk around them is slate and gets lighter as things come
-   closer to you (frame → panel → raised → hover). You always know what is
-   a terminal, what is a panel and what is floating.
-═══════════════════════════════════════════════════════════════ */
+   Three surfaces: content (what you work on), chrome (what surrounds it) and raised
+   (what opens on top, and fields). `.tone-dark` repeats the dark set on one element: a
+   dark terminal in the light app keeps its header, menus and lines dark with it. */
 
 /* ── Fonts (vendored, SIL OFL 1.1 — frontend/vendor/fonts/*) ──────────────
    Hanken Grotesk Variable for the UI; JetBrains Mono Variable (full upstream
@@ -46,254 +39,179 @@
 }
 
 :root {
-  color-scheme: dark;
-
-  /* ── Viewport ADJUSTED by the app scale (shared/escala.js) ──
-     vh/vw do NOT follow the `zoom` on <html>; escala.js overrides these two.
-     RULE: screen sizes always via var(--jw-vh) / var(--jw-vw), never bare vh/vw. */
+  /* The app scale is `zoom` on <html> and vh/vw ignore it: shared/escala.js sets these two. */
   --jw-vh: 100vh;
   --jw-vw: 100vw;
 
-  /* ═══ SURFACES (dark) — slate (oklch hue 250), one visible step each ═══ */
-  --ob-bg-void:     #08090b;  /* backdrop behind everything */
-  --ob-bg-terminal: #0d0f12;  /* SCREEN: terminal canvas (dark in BOTH modes) */
-  --ob-bg-0:        #1a1e22;  /* DESK: sidebar, top bar, gutters */
-  --ob-bg-1:        #22262b;  /* PANEL: dock, editor, chat, settings, terminal header */
-  --ob-bg-2:        #2a2f35;  /* RAISED: menus, popovers, dialogs, composer, inputs */
-  --ob-bg-3:        #353b42;  /* solid hover on raised surfaces (menu items) */
-  --ob-bg-4:        #414850;  /* solid selected / pressed */
-  --ob-hover:       rgb(222 234 246 / 0.055); /* translucent hover overlay (rows, ghost buttons) */
-  --ob-active:      rgb(222 234 246 / 0.105); /* translucent selected overlay (selected row, active tab) */
-
-  /* ── Lines ── */
-  --ob-line-1:      #2f343a;  /* dividers inside surfaces, card border */
-  --ob-line-2:      #434a52;  /* control borders */
-  --ob-line-3:      #626972;  /* hover border, focused card */
-
-  /* ── Text (contrast vs --ob-bg-1) ── */
-  --ob-fg-0:        #f4f5f7;  /* titles, active        15:1  */
-  --ob-fg-1:        #d8dbdf;  /* body                  11.6:1 */
-  --ob-fg-2:        #b3b8be;  /* secondary             8:1   */
-  --ob-fg-3:        #a3aab1;  /* muted — FLOOR for text 6.5:1, 4.6 on a selected row */
-  --ob-fg-4:        #747b83;  /* placeholder / disabled ONLY */
-
-  /* ═══ ACCENT — "this is the thing to press / this is on" ═══
-     Primary buttons (ONE per view), switch on, checkbox, progress, focus
-     border, selection, links (--ob-accent-fg), unseen dot, drop target.
-     NEVER for panel tints, idle borders, glows, nav icons or active nav
-     rows (those use --ob-active). White text on the fill is ≥ 4.5:1. */
-  --ob-accent:      #2f6de0;  /* blue (default) — fill */
-  --ob-accent-fg:   #8fbaff;  /* accent as TEXT (links) */
-  --ob-on-accent:   #ffffff;  /* text/icon ON an accent fill */
-  --ob-accent-hover: color-mix(in oklch, var(--ob-accent) 88%, white);
-  --ob-accent-press: color-mix(in oklch, var(--ob-accent) 90%, black);
-  --ob-accent-08:   color-mix(in oklch, var(--ob-accent) 8%,  transparent);
-  --ob-accent-14:   color-mix(in oklch, var(--ob-accent) 14%, transparent);
-  --ob-accent-24:   color-mix(in oklch, var(--ob-accent) 24%, transparent);
-  --ob-accent-40:   color-mix(in oklch, var(--ob-accent) 40%, transparent);
-
-  /* ═══ STATUS — state only, never decoration ═══ */
-  --ob-run:         #3ecf8e;  /* success, done, diff added, live dev server */
-  --ob-work:        #f2b544;  /* NEEDS YOU: question, approval, waiting; diff modified; warning */
-  --ob-err:         #f0645a;  /* error, crashed CLI, no quota, diff removed */
-  --ob-info:        #5cb8e6;  /* info, voice listening */
-  --ob-run-08:      color-mix(in oklch, var(--ob-run)  12%, transparent);
-  --ob-work-08:     color-mix(in oklch, var(--ob-work) 12%, transparent);
-  --ob-err-08:      color-mix(in oklch, var(--ob-err)  12%, transparent);
-  --ob-info-08:     color-mix(in oklch, var(--ob-info) 12%, transparent);
-  --ob-err-solid:   #cc3f37;  /* destructive primary fill (white text 4.8:1) */
-  --ob-on-err:      #ffffff;  /* text on --ob-err-solid */
-
-  /* ═══ TERMINAL PALETTE (read by sections/terminals/terminal.js) ═══
-     Fixed: it does NOT follow the accent (ANSI colors keep their meaning)
-     and is the same in light mode (the terminal stays graphite). */
-  --ob-term-fg:        #d8dbdf;
-  --ob-term-cursor:    #f4f5f7;
-  --ob-term-sel:       color-mix(in oklch, var(--ob-accent) 32%, transparent);
-  --ob-term-black:     #24282d;  --ob-term-black-b:   #7f868e;
-  --ob-term-red:       #f0645a;  --ob-term-red-b:     #ff7b72;
-  --ob-term-green:     #3ecf8e;  --ob-term-green-b:   #56d9a0;
-  --ob-term-yellow:    #e5b454;  --ob-term-yellow-b:  #f2c66d;
-  --ob-term-blue:      #5c9cff;  --ob-term-blue-b:    #79b0ff;
-  --ob-term-magenta:   #c38bf5;  --ob-term-magenta-b: #d4a5ff;
-  --ob-term-cyan:      #4fc4d9;  --ob-term-cyan-b:    #6fd6e8;
-  --ob-term-white:     #c8ccd1;  --ob-term-white-b:   #f4f5f7;
-
-  /* ═══ TOOLTIP (inverted chip, identical in both modes) ═══ */
-  --tip-bg:         #0d0f12;
-  --tip-fg:         #f4f5f7;
-  --tip-kbd-bg:     rgb(255 255 255 / 0.1);
-  --tip-kbd-fg:     #b3b8be;
-
-  /* ═══ AGENT IDENTITY (sections/agentes avatars) — 10 colors, no violet and
-     no pink (owner rule). Avatar content only, same in light and dark. ═══ */
-  --ag-azul:        oklch(62% 0.152 258);
-  --ag-turquesa:    oklch(70% 0.104 183);
-  --ag-verde:       oklch(70% 0.136 152);
-  --ag-amarillo:    oklch(86% 0.136 92);
-  --ag-ambar:       oklch(78% 0.128 72);
-  --ag-naranja:     oklch(68% 0.16 45);
-  --ag-rojo:        oklch(62% 0.176 25);
-  --ag-marron:      oklch(56% 0.072 55);
-  --ag-grafito:     oklch(38% 0.004 260);
-  --ag-gris:        oklch(68% 0.004 260);
-
-  /* ═══ TYPOGRAPHY ═══ */
   --font-ui:   "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Consolas, monospace;
 
-  /* Scale: size / line-height. Weights 400 · 500 · 600 only (no 700).
-     Nothing below 11 px, body text at 14. */
-  --text-2xs: 11px;  --leading-2xs: 14px;   /* dense badges only */
-  --text-xs:  12px;  --leading-xs:  16px;   /* kbd, timestamps, meta */
-  --text-sm:  13px;  --leading-sm:  18px;   /* secondary rows, tooltips, section headers */
-  --text-base:14px;  --leading-base:20px;   /* DEFAULT UI: rows, buttons, inputs, menus, tabs */
-  --text-md:  15px;  --leading-md:  23px;   /* chat messages, dialog body */
-  --text-lg:  17px;  --leading-lg:  24px;   /* dialog / panel titles (600, -0.005em) */
-  --text-xl:  22px;  --leading-xl:  28px;   /* page titles (600, -0.01em) */
-  --text-2xl: 26px;  --leading-2xl: 34px;   /* onboarding title (600, -0.015em) */
-  --text-3xl: 34px;  --leading-3xl: 42px;   /* welcome only (600, -0.02em) */
+  /* Five sizes, weights 400 · 500 · 600. */
+  --text-sm:   12px;  --leading-sm:   16px;   /* meta, badges, shortcuts, section titles */
+  --text-base: 13px;  --leading-base: 18px;   /* the interface */
+  --text-md:   14px;  --leading-md:   21px;   /* reading: conversation, dialogs, notes */
+  --text-lg:   16px;  --leading-lg:   22px;   /* dialog and page titles */
+  --text-xl:   20px;  --leading-xl:   26px;   /* the empty project's question */
 
-  /* ═══ SPACING (4px grid) ═══ */
   --sp-0_5: 2px; --sp-1: 4px; --sp-1_5: 6px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
 
-  /* ═══ CONTROL HEIGHTS ═══ (nothing clickable under 24 px) */
-  --h-xs: 22px;   /* inline tags (not clickable) */
-  --h-sm: 26px;   /* pane-header buttons, dense toolbars */
-  --h-md: 32px;   /* DEFAULT: sidebar rows, buttons, tabs, menu items */
-  --h-lg: 36px;   /* form inputs, dialog buttons */
-  --h-xl: 40px;   /* composer */
+  /* Heights. Nothing clickable under 24. */
+  --h-xs: 18px;   /* tags, not clickable */
+  --h-sm: 24px;   /* buttons inside a header */
+  --h-md: 28px;   /* rows, buttons, tabs, menu items */
+  --h-lg: 32px;   /* fields and dialog buttons */
+  --h-bar: 38px;  /* title bar */
+  --h-head: 32px; /* header of a terminal and of the side panel: one line across the window */
 
-  /* ═══ RADII ═══ */
-  --radius-xs:   5px;   /* kbd, badges, tags, checkbox, menu item highlight, inline code */
-  --radius-sm:   7px;   /* buttons, inputs, rows, tabs, tooltip, segmented items */
-  --radius:      10px;  /* terminal cards, menus, popovers, toasts, code blocks */
-  --radius-lg:   12px;  /* settings groups, composer, approval cards */
-  --radius-xl:   16px;  /* dialogs, command palette, user chat bubble */
-  --radius-pill: 999px; /* ONLY switch tracks, avatars, status dots, count badges */
+  /* Regions are square and touch; only what you press or what floats is rounded. */
+  --radius-xs: 4px;   /* rows, icon buttons, tags, checkbox */
+  --radius-sm: 6px;   /* buttons, fields */
+  --radius:    8px;   /* menus, toasts, code blocks, messages */
+  --radius-lg: 10px;  /* dialogs, composer */
+  --radius-pill: 999px; /* switch, avatar, dot, count */
 
-  /* ═══ ELEVATION — fixed chrome has NO shadow; only floats ═══ */
-  --shadow-pop:    0 0 0 1px var(--ob-line-2), 0 8px 24px -6px rgb(0 0 0 / 0.55), 0 2px 6px -2px rgb(0 0 0 / 0.4);
-  --shadow-dialog: 0 0 0 1px var(--ob-line-2), 0 24px 64px -16px rgb(0 0 0 / 0.7);
-  --shadow-seg:    0 1px 2px rgb(0 0 0 / 0.25);   /* selected segmented item */
-  --ob-overlay:    rgb(0 0 0 / 0.5);              /* dialog scrim — NO backdrop blur */
-
-  /* ═══ FOCUS (keyboard only — html[data-kbd], set by shared/ui.js) ═══ */
-  --focus-ring: 0 0 0 2px color-mix(in oklch, var(--ob-accent) 65%, transparent);
-
-  /* ═══ MOTION — only explains change ═══ */
-  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);   /* entrances */
+  --ease-out:    cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-1: 100ms;   /* hover, color */
-  --dur-2: 150ms;   /* tooltip, menu, popover, toast in */
-  --dur-3: 200ms;   /* dialog, palette, dock open */
+  --dur-1: 80ms;    /* hover */
+  --dur-2: 120ms;   /* menu, tooltip, toast */
+  --dur-3: 160ms;   /* dialog */
 
-  /* ═══ Z-INDEX ═══ */
   --z-panel: 100; --z-dropdown: 500; --z-modal: 1000; --z-popover: 1050;
   --z-toast: 1100; --z-ptt: 1200; --z-tooltip: 1300;
 
-  /* ── Terminal layout ── */
-  --terminal-gap: 4px;   /* gutter (read by terminal-layout.js) */
+  --terminal-gap: 1px;   /* the line between terminals (read by terminal-layout.js) */
+
+  /* Avatars of the Agents: eight colors, never violet nor pink. Same in both modes. */
+  --ag-azul:     oklch(62% 0.152 250);
+  --ag-turquesa: oklch(70% 0.104 183);
+  --ag-verde:    oklch(70% 0.136 152);
+  --ag-ambar:    oklch(78% 0.128 72);
+  --ag-naranja:  oklch(68% 0.16 45);
+  --ag-rojo:     oklch(62% 0.176 25);
+  --ag-marron:   oklch(56% 0.072 55);
+  --ag-gris:     oklch(68% 0.004 250);
 }
 
-/* ═══ LIGHT MODE — frame slightly darker grey, content near-white.
-   The terminal stays graphite: CLI ANSI output is designed for dark. ═══ */
-:root[data-mode="light"] {
+/* ── Dark (default) ── */
+:root, .tone-dark {
+  color-scheme: dark;
+
+  --content:      #0e1011;
+  --chrome:       #17191c;
+  --raised:       #22262a;
+  --raised-hover: #30353a;   /* hover and pressed on raised */
+  --field:        #0e1011;   /* inside of a text field */
+  --hover:        rgb(255 255 255 / .055);
+  --selected:     rgb(255 255 255 / .1);
+  --scrim:        rgb(0 0 0 / .55);
+
+  --line:          #2b3034;  /* between regions: decorative */
+  --control:       #6d767d;  /* edge of a field, a checkbox: carries meaning, 3:1 */
+  --control-hover: #8f979e;
+  --edge:          #3d4449;  /* edge of a secondary button or a float: the text carries the meaning */
+
+  --text:     #ebedef;
+  --muted:    #aeb3b9;       /* secondary text, placeholders: 4.5:1 on every surface */
+
+  --accent:       #0075bb;
+  --accent-hover: #0068a8;
+  --on-accent:    #ffffff;
+  --accent-line:  #4ba6ec;   /* the focused terminal, a focused field, the "unseen" dot */
+  --link:         #7cbef6;
+  --accent-bg:        color-mix(in srgb, var(--accent-line) 12%, transparent);
+  --accent-bg-strong: color-mix(in srgb, var(--accent-line) 30%, transparent);
+
+  --wait: #f2b54a;  --wait-bg: #3a2b13;   /* needs you */
+  --err:  #f9746d;  --err-bg:  #42211f;
+  --ok:   #67cb8e;  --ok-bg:   #173324;
+  --err-solid: #c93a35;  --on-err: #ffffff;
+
+  --shadow-pop:    0 0 0 1px var(--edge), 0 8px 24px -6px rgb(0 0 0 / .6);
+  --shadow-dialog: 0 0 0 1px var(--edge), 0 24px 64px -16px rgb(0 0 0 / .75);
+  --focus-ring:    inset 0 0 0 2px var(--accent-line);
+
+  --tip-bg: #30353a;  --tip-fg: #ebedef;  --tip-muted: #c3c8cd;
+}
+
+/* ── Light (also a terminal the person asked to have light) ── */
+:root[data-mode="light"], :root[data-mode="light"][data-terminal="clara"] .tone-dark {
   color-scheme: light;
-  --ob-bg-void:     #ffffff;  /* inputs */
-  --ob-bg-terminal: #15181c;  /* graphite screen */
-  --ob-bg-0:        #e9ecef;  /* desk */
-  --ob-bg-1:        #f8f9fa;  /* panel */
-  --ob-bg-2:        #ffffff;  /* raised (+ shadow when floating) */
-  --ob-bg-3:        #eceff1;
-  --ob-bg-4:        #dfe3e7;
-  --ob-hover:       rgb(18 30 44 / 0.05);
-  --ob-active:      rgb(18 30 44 / 0.095);
-  --ob-line-1:      #dadee2;
-  --ob-line-2:      #c3c8ce;
-  --ob-line-3:      #959ca4;
-  --ob-fg-0:        #12171b;  /* 15:1 on the desk */
-  --ob-fg-1:        #292e35;
-  --ob-fg-2:        #464e56;  /* 7:1 on the desk */
-  --ob-fg-3:        #585f67;  /* 5.3:1 on the desk — FLOOR */
-  --ob-fg-4:        #7f868e;
 
-  --ob-accent:      #215fd3;
-  --ob-accent-fg:   #1a50b5;
-  --ob-on-accent:   #ffffff;
-  --ob-accent-hover: color-mix(in oklch, var(--ob-accent) 90%, black);
-  --ob-accent-press: color-mix(in oklch, var(--ob-accent) 80%, black);
+  --content:      #ffffff;
+  --chrome:       #f0f2f4;
+  --raised:       #ffffff;
+  --raised-hover: #eceff1;
+  --field:        #ffffff;
+  --hover:        rgb(11 26 38 / .045);
+  --selected:     rgb(11 26 38 / .09);
+  --scrim:        rgb(11 26 38 / .28);
 
-  --ob-run:         #15803d;
-  --ob-work:        #b45309;
-  --ob-err:         #dc2626;
-  --ob-info:        #0369a1;
-  --ob-err-solid:   #dc2626;
-  --ob-run-08:      color-mix(in oklch, var(--ob-run)  10%, transparent);
-  --ob-work-08:     color-mix(in oklch, var(--ob-work) 10%, transparent);
-  --ob-err-08:      color-mix(in oklch, var(--ob-err)  10%, transparent);
-  --ob-info-08:     color-mix(in oklch, var(--ob-info) 10%, transparent);
+  --line:          #d9dde0;
+  --control:       #828a91;
+  --control-hover: #5f676e;
+  --edge:          #c3c9ce;
 
-  --shadow-pop:    0 0 0 1px rgb(0 0 0 / 0.06), 0 8px 24px -8px rgb(0 0 0 / 0.14), 0 2px 6px -2px rgb(0 0 0 / 0.08);
-  --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.06), 0 24px 64px -20px rgb(0 0 0 / 0.22);
-  --shadow-seg:    0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.06);
-  --ob-overlay:    rgb(0 0 0 / 0.2);
+  --text:     #171c21;
+  --muted:    #515960;
+
+  --accent:       #0069ae;
+  --accent-hover: #005a96;
+  --on-accent:    #ffffff;
+  --accent-line:  #0074bf;
+  --link:         #005fa0;
+  --accent-bg:        color-mix(in srgb, var(--accent-line) 9%, transparent);
+  --accent-bg-strong: color-mix(in srgb, var(--accent-line) 22%, transparent);
+
+  --wait: #854c00;  --wait-bg: #feebc4;
+  --err:  #ba2122;  --err-bg:  #fde7e6;
+  --ok:   #1c6e3c;  --ok-bg:   #def3e5;
+  --err-solid: #c42b2b;  --on-err: #ffffff;
+
+  --shadow-pop:    0 0 0 1px var(--edge), 0 8px 24px -8px rgb(11 26 38 / .22);
+  --shadow-dialog: 0 0 0 1px var(--edge), 0 24px 64px -20px rgb(11 26 38 / .34);
+  --focus-ring:    inset 0 0 0 2px var(--accent-line);
+
+  --tip-bg: #22282d;  --tip-fg: #f4f6f7;  --tip-muted: #c3c8cd;
 }
-
-/* ═══ HIGH CONTRAST (raises secondary text and control lines) ═══ */
-:root[data-contrast="high"] {
-  --ob-fg-1: #eceef0; --ob-fg-2: #ccd0d5; --ob-fg-3: #b6bcc3; --ob-line-1: #434a52; --ob-line-2: #626972; --ob-line-3: #8b929b;
-}
-:root[data-mode="light"][data-contrast="high"] {
-  --ob-fg-1: #191e23; --ob-fg-2: #30363d; --ob-fg-3: #434a52; --ob-line-1: #c3c8ce; --ob-line-2: #959ca4; --ob-line-3: #69717a;
-}
-
-/* ═══ ACCENT SWATCHES — override only --ob-accent / -fg / --ob-on-accent.
-   Blue is the default above; derived -dim/-08/-14/-24/-40 follow. The set
-   is deliberately cool + neutral: NO violet / pink / magenta accent
-   (owner decision 2026-12 — that look was retired with the 24 themes). ═══ */
-:root[data-accent="sky"]    { --ob-accent: #0a79b8; --ob-accent-fg: #7cc8f5; }
-:root[data-accent="teal"]   { --ob-accent: #0d7e72; --ob-accent-fg: #63d6c7; }
-:root[data-accent="green"]  { --ob-accent: #177f4c; --ob-accent-fg: #66d69e; }
-:root[data-accent="orange"] { --ob-accent: #c24a15; --ob-accent-fg: #ffa67a; }
-:root[data-accent="mono"]   { --ob-accent: #e6e9ec; --ob-accent-fg: #f4f5f7; --ob-on-accent: #1a1e22; }
-:root[data-mode="light"][data-accent="sky"]    { --ob-accent: #0369a1; --ob-accent-fg: #075985; --ob-on-accent: #ffffff; }
-:root[data-mode="light"][data-accent="teal"]   { --ob-accent: #0f766e; --ob-accent-fg: #115e59; --ob-on-accent: #ffffff; }
-:root[data-mode="light"][data-accent="green"]  { --ob-accent: #15803d; --ob-accent-fg: #166534; --ob-on-accent: #ffffff; }
-:root[data-mode="light"][data-accent="orange"] { --ob-accent: #c2410c; --ob-accent-fg: #9a3412; --ob-on-accent: #ffffff; }
-:root[data-mode="light"][data-accent="mono"]   { --ob-accent: #292e35; --ob-accent-fg: #12171b; --ob-on-accent: #ffffff; }
-
-/* ═══ APPEARANCE PICKER (Settings → Apariencia): fixed colors that PREVIEW
-   each mode tile and each accent swatch, whatever mode is active. ═══ */
+/* ── Terminal: read by sections/terminals/terminal.js. Doesn't follow the accent
+   (ANSI colors have their own meaning). Dark in both modes unless the person picks
+   «Terminales claras». ── */
 :root {
-  --preview-dark-0: #1a1e22;  --preview-dark-1: #0d0f12;  --preview-dark-line: #3c4248;  --preview-dark-fg: #5a6068;
-  --preview-light-0: #e9ecef; --preview-light-1: #ffffff; --preview-light-line: #c3c8ce; --preview-light-fg: #b3b8be;
-  --swatch-blue: #2f6de0; --swatch-sky: #0a79b8; --swatch-teal: #0d7e72;
-  --swatch-green: #177f4c; --swatch-orange: #c24a15; --swatch-mono: #e6e9ec;
-}
-:root[data-mode="light"] {
-  --swatch-blue: #215fd3; --swatch-sky: #0369a1; --swatch-teal: #0f766e;
-  --swatch-green: #15803d; --swatch-orange: #c2410c; --swatch-mono: #292e35;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   GLOBALS — base type, focus, reduced motion, scrollbars, selection
-═══════════════════════════════════════════════════════════════ */
-body {
-  background: var(--ob-bg-0);
-  color: var(--ob-fg-1);
-  font-family: var(--font-ui);
-  font-size: var(--text-base);
-  font-synthesis-weight: none;
+  --screen:        #0e1011;
+  --term-fg:       #dcdfe2;
+  --term-cursor:   #f4f5f7;
+  --term-sel:      rgb(75 166 236 / .32);
+  --term-black:    #24282d;  --term-black-b:   #868d94;
+  --term-red:      #f0645a;  --term-red-b:     #ff7b72;
+  --term-green:    #3ecf8e;  --term-green-b:   #56d9a0;
+  --term-yellow:   #e5b454;  --term-yellow-b:  #f2c66d;
+  --term-blue:     #5c9cff;  --term-blue-b:    #79b0ff;
+  --term-magenta:  #c38bf5;  --term-magenta-b: #d4a5ff;
+  --term-cyan:     #4fc4d9;  --term-cyan-b:    #6fd6e8;
+  --term-white:    #c8ccd1;  --term-white-b:   #f4f5f7;
 }
 
-/* Focus: NO rectangle for mouse users (rule [[sin-rectangulo-de-foco]]).
-   Text fields show focus with an accent border (controls.css); everything
-   else gets a subtle ring ONLY while the keyboard is driving
-   (html[data-kbd], set on Tab/arrow keys and cleared on pointerdown by
-   shared/ui.js). :where() keeps this at zero specificity, so a component
-   that draws its own focus state wins. */
+/* ── Accents: only hues that can't be mistaken for a state ── */
+:root[data-accent="teal"], :root[data-accent="teal"] .tone-dark { --accent: #0c7f78; --accent-hover: #0a716b; --accent-line: #3fbdb2; --link: #6fd6cb; }
+:root[data-accent="ink"],  :root[data-accent="ink"]  .tone-dark { --accent: #e4e7e9; --accent-hover: #ffffff; --on-accent: #14171a; --accent-line: #aab2b9; --link: #d3dadf; }
+:root[data-mode="light"][data-accent="teal"] { --accent: #0b6f69; --accent-hover: #095e59; --accent-line: #0d7f78; --link: #0a625d; }
+:root[data-mode="light"][data-accent="ink"]  { --accent: #20262b; --accent-hover: #000000; --on-accent: #ffffff; --accent-line: #4c555c; --link: #2b333a; }
+
+/* ── High contrast ── */
+:root[data-contrast="high"], :root[data-contrast="high"] .tone-dark { --muted: #cdd2d7; --line: #4a5157; --edge: #6d767d; --control: #98a1a8; --control-hover: #c3c9ce; }
+:root[data-mode="light"][data-contrast="high"] { --muted: #333a40; --line: #a9b1b7; --edge: #828a91; --control: #5f676e; --control-hover: #333a40; }
+
+/* The accents as Settings shows them, whatever is chosen. */
+:root { --swatch-blue: #0075bb; --swatch-teal: #0c7f78; --swatch-ink: #e4e7e9; }
+:root[data-mode="light"] { --swatch-blue: #0069ae; --swatch-teal: #0b6f69; --swatch-ink: #20262b; }
+
+/* ── Globals ── */
+body { font-synthesis-weight: none; }
+
+/* Focus: a mouse press never draws a ring. Fields show it with their edge
+   (controls.css); the rest gets one only while html[data-kbd] is on (shared/ui.js:
+   Tab turns it on, a pointer press off). :where() keeps it at zero specificity. */
 :where(button, a, input, select, textarea, [tabindex]):focus-visible { outline: none; box-shadow: none; }
 :root[data-kbd] :where(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"],
   [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="switch"], [role="radio"],
@@ -310,77 +228,53 @@ body {
   }
 }
 
-::-webkit-scrollbar            { width: 8px; height: 8px; }
-::-webkit-scrollbar-track      { background: transparent; }
-::-webkit-scrollbar-thumb      { background: var(--ob-line-2); border-radius: var(--radius-pill); border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover{ background-color: var(--ob-line-3); }
-* { scrollbar-width: thin; scrollbar-color: var(--ob-line-2) transparent; }
-
-::selection { background: var(--ob-accent-24); color: var(--ob-fg-0); }
-
-/* Numbers line up in every counter, timer and table. */
+* { scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+::selection { background: var(--accent-bg-strong); }
 :where(.badge, .row__meta, time, table) { font-variant-numeric: tabular-nums; }
 
-/* CLI logos that ship white-on-dark (opencode, grok, cursor…): inverted for
-   dark surfaces (base.css), shown in their own color on light surfaces. */
+/* CLI logos drawn white: inverted on a light surface. */
 :root[data-mode="light"] .cli-logo-inv { filter: none; }
+:root[data-mode="light"] .tone-dark .cli-logo-inv { filter: invert(1) brightness(.9); }
 
-/* ═══════════════════════════════════════════════════════════════
-   UTILITIES
-═══════════════════════════════════════════════════════════════ */
+/* Loading placeholder: a slow opacity pulse. */
+.skeleton { border-radius: var(--radius-xs); background: var(--hover); animation: ob-skeleton 1.2s var(--ease-in-out) infinite alternate; }
 
-/* Skeleton: a static block with a slow opacity pulse (no shimmer gradient). */
-.skeleton {
-  border-radius: var(--radius-xs);
-  background: var(--ob-hover);
-  animation: ob-skeleton 1.2s var(--ease-in-out) infinite alternate;
-}
-
-/* ═══════════════════════════════════════════════════════════════
-   SHARED KEYFRAMES — entrances + spinner only
-═══════════════════════════════════════════════════════════════ */
 @keyframes ob-spin     { to { transform: rotate(1turn) } }
 @keyframes ob-skeleton { from { opacity: .55 } to { opacity: 1 } }
 @keyframes ob-fade-in  { from { opacity: 0 } to { opacity: 1 } }
 @keyframes ob-pop-in   { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
 @keyframes ob-modal-in { from { opacity: 0; transform: scale(.98) } to { opacity: 1; transform: none } }
 
-/* ═══ LIGHT TERMINAL (opt-in, shell redesign 2026-12) ═══
-   By default the terminal stays graphite in light mode: Claude Code / Codex
-   dark themes paint truecolor white text that a light canvas would hide.
-   Who runs their CLIs with a light theme can turn this on (the top bar's
-   «Disposición» menu → «Terminal clara»; html[data-terminal="clara"],
-   persisted in localStorage jarvis.terminal.clara). terminal.js re-reads
-   --ob-term-* on 'theme-changed'. Palette ≥ 4.5:1 on white (GitHub light). */
+/* «Terminales claras» (Settings → Apariencia): for CLIs that use their own light theme.
+   Off by default: their dark themes paint white text that a white canvas would hide.
+   terminal.js reads --term-* again on 'theme-changed'. All of it 4.5:1 on white. */
 :root[data-mode="light"][data-terminal="clara"] {
-  --ob-bg-terminal:    #ffffff;
-  --ob-term-fg:        #1f2328;
-  --ob-term-cursor:    #12171b;
-  --ob-term-sel:       color-mix(in oklch, var(--ob-accent) 20%, transparent);
-  --ob-term-black:     #24292f;  --ob-term-black-b:   #57606a;
-  --ob-term-red:       #cf222e;  --ob-term-red-b:     #a40e26;
-  --ob-term-green:     #116329;  --ob-term-green-b:   #1a7f37;
-  --ob-term-yellow:    #7d4e00;  --ob-term-yellow-b:  #633c01;
-  --ob-term-blue:      #0969da;  --ob-term-blue-b:    #0550ae;
-  --ob-term-magenta:   #8250df;  --ob-term-magenta-b: #6639ba;
-  --ob-term-cyan:      #1b7c83;  --ob-term-cyan-b:    #136061;
-  --ob-term-white:     #6e7781;  --ob-term-white-b:   #8c959f;
+  --screen:    #ffffff;
+  --term-fg:        #1f2328;
+  --term-cursor:    #12171b;
+  --term-sel:       rgb(0 116 191 / .22);
+  --term-black:     #24292f;  --term-black-b:   #57606a;
+  --term-red:       #cf222e;  --term-red-b:     #a40e26;
+  --term-green:     #116329;  --term-green-b:   #1a7f37;
+  --term-yellow:    #7d4e00;  --term-yellow-b:  #633c01;
+  --term-blue:      #0969da;  --term-blue-b:    #0550ae;
+  --term-magenta:   #8250df;  --term-magenta-b: #6639ba;
+  --term-cyan:      #1b7c83;  --term-cyan-b:    #136061;
+  --term-white:     #6e7781;  --term-white-b:   #8c959f;
 }
 
-/* ═══ CODE SYNTAX (shell redesign 2026-12) ═══
-   The editor slide's highlighter colors, per mode (were literals in
-   editor-slide.css). Muted hues: the code reads, the chrome stays neutral. */
+/* Editor highlighting. */
 :root {
-  --ob-syn-kw:  oklch(76% 0.115 255);
-  --ob-syn-fn:  oklch(83% 0.09 200);
-  --ob-syn-str: oklch(80% 0.11 150);
-  --ob-syn-num: oklch(82% 0.12 65);
-  --ob-syn-dec: oklch(78% 0.11 40);
+  --syn-kw:  oklch(76% 0.115 245);
+  --syn-fn:  oklch(83% 0.09 200);
+  --syn-str: oklch(80% 0.11 150);
+  --syn-num: oklch(82% 0.12 65);
+  --syn-dec: oklch(78% 0.11 40);
 }
 :root[data-mode="light"] {
-  --ob-syn-kw:  oklch(47% 0.17 258);
-  --ob-syn-fn:  oklch(46% 0.09 205);
-  --ob-syn-str: oklch(46% 0.13 150);
-  --ob-syn-num: oklch(52% 0.15 50);
-  --ob-syn-dec: oklch(50% 0.14 35);
+  --syn-kw:  oklch(47% 0.15 248);
+  --syn-fn:  oklch(46% 0.09 205);
+  --syn-str: oklch(46% 0.13 150);
+  --syn-num: oklch(52% 0.15 50);
+  --syn-dec: oklch(50% 0.14 35);
 }

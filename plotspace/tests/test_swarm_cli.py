@@ -72,7 +72,7 @@ def test_broadcast_no_resuelve_pero_lista_a_todos():
 def test_no_se_puede_escribir_a_uno_mismo():
     tid, sug = resolver_destino_unico(TERMINALES, 'Claude Code #2', tid_propio=397)
     assert tid is None
-    assert 'vos mismo' in ' '.join(sug).lower() or sug
+    assert 'that is you' in sug[0]
 
 
 # ─── Línea del MAILBOX ────────────────────────────────────────────────────────
@@ -98,7 +98,7 @@ def test_linea_mailbox_recorta_lo_gigante():
 # ─── Inbox: solo lo mío, no leído ─────────────────────────────────────────────
 
 def test_inbox_vacio_es_explicito():
-    assert 'sin mensajes' in formatear_inbox([]).lower()
+    assert formatear_inbox([]) == 'No new messages.'
 
 
 def test_inbox_muestra_de_quien_y_que():
@@ -136,7 +136,8 @@ def test_inbox_recorta_un_mensaje_comun_largo():
 PARES_TERMINALES = [
     {'id': 10, 'nombre': 'Frontend', 'tipo_ia': 'claude'},
     {'id': 11, 'nombre': 'Backend', 'tipo_ia': 'codex'},
-    {'id': 12, 'nombre': 'Docs', 'tipo_ia': None},
+    {'id': 12, 'nombre': 'Docs', 'tipo_ia': 'cursor'},
+    {'id': 13, 'nombre': 'Consola', 'tipo_ia': 'manual'},
 ]
 
 
@@ -160,9 +161,26 @@ def test_pares_incluye_al_que_no_edito_nada():
     assert len(pares) == 1 and pares[0]['nombre'] == 'Backend'
 
 
-def test_pares_tipo_ia_default_manual():
-    pares = armar_pares([{'id': 12, 'nombre': 'Docs', 'tipo_ia': None}], {}, tid_propio=99)
-    assert pares[0]['tipo_ia'] == 'manual'
+def test_una_consola_no_es_un_agente_salvo_que_se_edite_desde_ahi():
+    """«npm run dev» in a console is nobody to coordinate with; a CLI someone runs by
+    hand in one is, and its edits give it away."""
+    consola = [{'id': 13, 'nombre': 'Consola', 'tipo_ia': None}]
+    assert armar_pares(consola, {}, tid_propio=10) == []
+    assert armar_pares(consola, {}, tid_propio=10, escritores={13})[0]['tipo_ia'] == 'manual'
+
+
+def test_presentes_cuenta_solo_a_los_agentes_vivos(monkeypatch):
+    from plotspace.core import swarm_cli, provenance, agent_live, liveness
+    provenance.reset()
+    monkeypatch.setattr(swarm_cli, '_nombre_de', lambda tid: {'nombre': 'Frontend', 'project_id': 7, 'ruta': '/x'})
+    monkeypatch.setattr(swarm_cli, '_terminales_activas_detalle', lambda pid: [
+        {'id': 10, 'nombre': 'Frontend', 'tipo_ia': 'claude'}, {'id': 11, 'nombre': 'Cerrado', 'tipo_ia': 'codex'},
+        {'id': 12, 'nombre': 'Consola', 'tipo_ia': 'manual'}])
+    monkeypatch.setattr(agent_live, '_fases_agent_watch', lambda: {})
+    monkeypatch.setattr(liveness, 'panes_ahora', lambda *a, **k: {10: 'node', 11: 'bash', 12: 'node'})
+    assert swarm_cli.presentes(10) == {'otros': [], 'ruta': '/x'}
+    monkeypatch.setattr(liveness, 'panes_ahora', lambda *a, **k: {10: 'node', 11: 'node', 12: 'node'})
+    assert swarm_cli.presentes(10)['otros'] == ['Cerrado']
 
 
 def test_pares_ordenados_por_nombre():
@@ -283,7 +301,7 @@ def test_estado_declara_la_herencia_del_que_ya_no_esta(monkeypatch):
     que el que llega sepa que eso está abandonado y no en vuelo."""
     from plotspace.core import swarm_cli, provenance, territorio, agent_live, liveness
     from plotspace.core import herencia as mod_herencia
-    provenance.reset(); territorio.reset(); mod_herencia.reset()
+    provenance.reset(); territorio.reset()
     monkeypatch.setattr(swarm_cli, '_nombre_de',
                         lambda tid: {'nombre': 'Frontend', 'project_id': 7, 'ruta': '/x'})
     monkeypatch.setattr(swarm_cli, '_terminales_activas_detalle',
@@ -292,7 +310,7 @@ def test_estado_declara_la_herencia_del_que_ya_no_esta(monkeypatch):
     monkeypatch.setattr(agent_live, '_fases_agent_watch', lambda: {})
     monkeypatch.setattr(swarm_cli, 'mensajes_pendientes_mailbox', lambda pid, tid: [])
     monkeypatch.setattr(liveness, 'panes_ahora', lambda *a, **k: {10: 'node', 11: 'bash'})
-    monkeypatch.setattr(mod_herencia, 'sucios_de', lambda ruta, ahora=None: {'huerfano.py'})
+    monkeypatch.setattr(mod_herencia, 'sucios_de', lambda ruta: {'huerfano.py'})
     provenance.registrar(7, 11, 'Backend', 'huerfano.py', 'write', ts=100)
     d = swarm_cli.estado(10)
     assert d['herencia'] == [{'tid': 11, 'nombre': 'Backend',
@@ -302,7 +320,7 @@ def test_estado_declara_la_herencia_del_que_ya_no_esta(monkeypatch):
 def test_lo_sucio_de_un_par_vivo_no_se_declara_herencia(monkeypatch):
     from plotspace.core import swarm_cli, provenance, territorio, agent_live, liveness
     from plotspace.core import herencia as mod_herencia
-    provenance.reset(); territorio.reset(); mod_herencia.reset()
+    provenance.reset(); territorio.reset()
     monkeypatch.setattr(swarm_cli, '_nombre_de',
                         lambda tid: {'nombre': 'Frontend', 'project_id': 7, 'ruta': '/x'})
     monkeypatch.setattr(swarm_cli, '_terminales_activas_detalle',
@@ -311,7 +329,7 @@ def test_lo_sucio_de_un_par_vivo_no_se_declara_herencia(monkeypatch):
     monkeypatch.setattr(agent_live, '_fases_agent_watch', lambda: {})
     monkeypatch.setattr(swarm_cli, 'mensajes_pendientes_mailbox', lambda pid, tid: [])
     monkeypatch.setattr(liveness, 'panes_ahora', lambda *a, **k: {10: 'node', 11: 'node'})
-    monkeypatch.setattr(mod_herencia, 'sucios_de', lambda ruta, ahora=None: {'enCurso.py'})
+    monkeypatch.setattr(mod_herencia, 'sucios_de', lambda ruta: {'enCurso.py'})
     provenance.registrar(7, 11, 'Backend', 'enCurso.py', 'write', ts=100)
     assert swarm_cli.estado(10)['herencia'] == []
 

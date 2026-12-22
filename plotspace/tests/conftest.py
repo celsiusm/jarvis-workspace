@@ -9,9 +9,18 @@ mensajes de mentira en `data/jarvis.db` — y esos mensajes le aparecen DESPUÉS
 un agente de verdad en su `jv inbox`. Pasó (2026-07-25: cinco filas 'hola' de
 Frontend a Backend en la DB del workspace vivo). Por eso la DB también se aísla
 para TODA la suite."""
+import atexit
 import os
+import shutil
+import tempfile
 
 import pytest
+
+# A home of its own, before importing anything of plotspace: starting the app in a
+# test installs hooks in ~/.claude/settings.json and rotates ~/.jarvis-backups, so
+# running the suite threw the person's real backups away.
+os.environ['HOME'] = os.environ['USERPROFILE'] = tempfile.mkdtemp(prefix='jarvis-tests-home-')
+atexit.register(shutil.rmtree, os.environ['HOME'], ignore_errors=True)
 
 # El cazador de stalls de main.py (faulthandler.dump_traceback_later) vuelca los
 # stacks de todos los threads sin el GIL: con tests lentos provocaba segfaults
@@ -117,6 +126,13 @@ def _idioma_ui_aislado(tmp_path, monkeypatch):
     from plotspace.core import idioma_ui
     monkeypatch.setattr(idioma_ui, '_archivo', lambda: str(tmp_path / 'ui-lang'))
     monkeypatch.setattr(idioma_ui, '_actual', 'es')
+
+
+@pytest.fixture(autouse=True)
+def _subidas_aisladas(tmp_path, monkeypatch):
+    """What the tests «drop» on a terminal never lands in the real data/subidas."""
+    from plotspace.core import subidas
+    monkeypatch.setattr(subidas, 'ruta_data', lambda *p: str(tmp_path.joinpath('data-subidas', *p)))
 
 
 @pytest.fixture(autouse=True)

@@ -64,7 +64,7 @@ class FakeRun:
 def _limpiar_guards():
     """Los guards globales ('una vez por proceso') harían que el segundo test
     no vea los comandos del primero."""
-    tb._ESTILO_OBSIDIAN_APLICADO = False
+    tb._SERVIDOR_PREPARADO = False
 
 
 def _fake(monkeypatch, respuestas=None, default=(0, '')):
@@ -306,8 +306,8 @@ def test_capturar_devuelve_none_si_falla(monkeypatch):
 def test_titulos_vivos_mapea_sesion_a_titulo(monkeypatch):
     # El título del pane es lo que la card muestra como "qué está haciendo el
     # agente". Un título con tabs adentro no debe partir el parseo.
-    _fake(monkeypatch, default=(0, 'jarvis_1\t11\t100\tclaude\tescribiendo\ttests\n'
-                                    'jarvis_2\t12\t\tbash\tidle\nbasura\n'))
+    _fake(monkeypatch, default=(0, 'jarvis_1\t11\t100\tclaude\t77\tescribiendo\ttests\n'
+                                    'jarvis_2\t12\t\tbash\t77\tidle\nbasura\n'))
     titulos = TmuxBackend().titulos_vivos()
     assert titulos == {'jarvis_1': 'escribiendo\ttests', 'jarvis_2': 'idle'}
 
@@ -316,18 +316,19 @@ def test_una_foto_de_panes_da_titulo_comando_pid_y_actividad(monkeypatch):
     # UN solo `list-panes -a` para todo: antes títulos y comandos eran llamadas
     # aparte y el pid del pane no se sabía (la atribución de dev servers por
     # ancestría nunca encontraba la terminal).
-    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\tTrabajando\n'
-                                        'jarvis_2\t12\t1700000005\tbash\tvm\n'))
+    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\t77\tTrabajando\n'
+                                        'jarvis_2\t12\t1700000005\tbash\t77\tvm\n'))
     b = TmuxBackend()
     assert b.comandos_vivos() == {'jarvis_1': 'claude', 'jarvis_2': 'bash'}
     assert b.actividad_panes() == {'jarvis_1': 1700000000, 'jarvis_2': 1700000005}
     assert b.pid_de_terminal(2) == 12
     assert b.pid_de_terminal(9) is None
+    assert b.servidor() == '77'
     assert all(argv[:2] == ['tmux', 'list-panes'] for argv, _ in f.llamadas)
 
 
 def test_la_foto_cacheada_ahorra_forks_y_tmux_caido_es_none(monkeypatch):
-    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tbash\tvm\n'))
+    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tbash\t77\tvm\n'))
     b = TmuxBackend()
     b.actividad_panes(max_edad=5.0)
     b.actividad_panes(max_edad=5.0)
@@ -344,7 +345,7 @@ def test_titulos_y_comandos_reusan_la_foto_reciente(monkeypatch):
     # La UI pollea títulos (terminal-titles, /api/agentes) cada ~3 s POR
     # PESTAÑA: con una foto de < 1 s (la que agent_watch saca cada segundo) no
     # hace falta otro `list-panes`. Medido con 3 pestañas: 148 → ~60 forks/min.
-    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\tTrabajando\n'))
+    f = _fake(monkeypatch, default=(0, 'jarvis_1\t11\t1700000000\tclaude\t77\tTrabajando\n'))
     b = TmuxBackend()
     b.actividad_panes(max_edad=0.9)
     assert b.titulos_vivos() == {'jarvis_1': 'Trabajando'}
@@ -360,7 +361,7 @@ def test_crear_y_matar_invalidan_la_foto(monkeypatch, tmp_path):
     # Tras crear o matar una sesión, la foto cacheada miente (le falta o le
     # sobra una): la próxima lectura tiene que ir a tmux.
     f = _fake(monkeypatch, {'has-session': (1, '')},
-              default=(0, 'jarvis_1\t11\t1700000000\tbash\tvm\n'))
+              default=(0, 'jarvis_1\t11\t1700000000\tbash\t77\tvm\n'))
     b = TmuxBackend()
     b.titulos_vivos()
     assert b._foto is not None
@@ -386,43 +387,6 @@ def test_listar_sesiones_vacio_si_no_hay_server(monkeypatch):
     assert TmuxBackend().listar_sesiones() == set()
 
 
-# ── repintado ────────────────────────────────────────────────────────────
-
-def test_redimensionar_ignora_tamanos_degenerados(monkeypatch):
-    # Un container colapsado en el browser manda 1x1: si eso llega a tmux,
-    # reformatea el output a una letra por línea y la terminal queda ilegible.
-    import asyncio
-    f = _fake(monkeypatch)
-    asyncio.run(TmuxBackend().redimensionar(6, 1, 1))
-    assert not f.llamadas, 'un tamaño degenerado llegó a tmux'
-
-
-def test_redimensionar_no_usa_resize_window(monkeypatch):
-    # resize-window deja la ventana en 'window-size manual', que la CLAVA y
-    # anula el 'latest' → vuelve el bug del rectángulo con puntitos. El tamaño
-    # real ya lo propaga el SIGWINCH del PTY; acá solo se repinta.
-    import asyncio
-    f = _fake(monkeypatch, default=(0, '/dev/pts/3\n'))
-    monkeypatch.setattr(tb.asyncio, 'to_thread',
-                        lambda fn, *a, **kw: _corutina(fn(*a, **kw)))
-    asyncio.run(TmuxBackend().redimensionar(6, 120, 40))
-    assert not f.hubo('resize-window'), 'volvió el resize-window que clava el tamaño'
-
-
-def test_refrescar_apunta_al_tty_no_a_la_sesion(monkeypatch):
-    # 'refresh-client -t <sesión>' falla con "can't find client" en tmux 3.6 y
-    # el error se tragaba por capture_output → el garble no se auto-sanaba y
-    # había que apretar F5. Hay que enumerar los clientes y refrescar cada tty.
-    import asyncio
-    f = _fake(monkeypatch, default=(0, '/dev/pts/3\n/dev/pts/7\n'))
-    monkeypatch.setattr(tb.asyncio, 'to_thread',
-                        lambda fn, *a, **kw: _corutina(fn(*a, **kw)))
-    asyncio.run(TmuxBackend().refrescar(6))
-    assert f.hubo('refresh-client', '/dev/pts/3')
-    assert f.hubo('refresh-client', '/dev/pts/7')
-    assert not f.hubo('refresh-client', 'jarvis_6'), 'refrescó la sesión en vez del tty'
-
-
 # ── selección del motor ──────────────────────────────────────────────────
 
 def test_el_motor_es_tmux():
@@ -443,8 +407,6 @@ def test_backend_es_inyectable():
         def enviar_texto(self, tid, texto): pass
         def enviar_tecla(self, tid, tecla): pass
         def capturar(self, tid, lineas=None, con_escapes=False): return ''
-        async def refrescar(self, tid): pass
-        async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
 
@@ -474,8 +436,6 @@ def test_capturar_async_default_envuelve_la_sincronica():
         def enviar_texto(self, tid, texto): pass
         def enviar_tecla(self, tid, tecla): pass
         def capturar(self, tid, lineas=None, con_escapes=False): return f'pantalla {lineas}'
-        async def refrescar(self, tid): pass
-        async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
 
@@ -495,8 +455,6 @@ def test_capturar_async_nunca_devuelve_none():
         def enviar_texto(self, tid, texto): pass
         def enviar_tecla(self, tid, tecla): pass
         def capturar(self, tid, lineas=None, con_escapes=False): return None
-        async def refrescar(self, tid): pass
-        async def redimensionar(self, tid, cols, rows): pass
         def listar_sesiones(self): return set()
         def titulos_vivos(self): return {}
 

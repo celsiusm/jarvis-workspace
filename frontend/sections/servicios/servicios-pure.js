@@ -1,5 +1,5 @@
-// JARVIS — «Servicios»: pure logic (no DOM). What the chip of the top bar says,
-// how a row reads, which changes deserve a toast and the log's ANSI colors.
+// JARVIS — «Ejecutar»: pure logic (no DOM). What the button of the title bar says, how a
+// row reads, which changes deserve a notice and the log's ANSI colors.
 // Data: GET /api/projects/{id}/servicios → {servicios, comandos}.
 (function (root, factory) {
   const api = factory();
@@ -8,62 +8,53 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const _id = (s) => s;
   const lista = (x) => (Array.isArray(x) ? x : []);
+  const _tr = (t) => t || ((s) => s);
 
-  /** The chip: null = nothing runs (→ «Ejecutar»). One problem beats everything;
-   *  then what is running, by port. {tono: run|work|err|'', girando, texto}. */
-  function resumenChip(servicios, t) {
-    const tr = t || _id;
-    const s = lista(servicios).filter((x) => x.estado !== 'terminado');
-    if (!s.length) return null;
+  /** The button keeps its name: {estado: ''|'arrancando'|'corriendo'|'caido', texto, tip}.
+   *  Something running beats something that crashed: that one says it in its row. */
+  function boton(servicios, t) {
+    const tr = _tr(t), s = lista(servicios);
+    const vivos = s.filter((x) => x.estado === 'corriendo' || x.estado === 'arrancando');
     const caido = s.find((x) => x.estado === 'caido');
-    if (caido) return { tono: 'err', girando: false, texto: tr('{n} se cayó').replace('{n}', () => caido.nombre) };
-    const vivos = s.filter((x) => x.clase !== 'terminal' || x.puerto);
-    if (!vivos.length) {
-      return { tono: '', girando: false,
-        texto: s.length === 1 ? tr('1 en segundo plano') : tr('{n} en segundo plano').replace('{n}', s.length) };
+    if (vivos.length) {
+      const listo = vivos.find((x) => x.url && x.estado === 'corriendo') || vivos.find((x) => x.estado === 'corriendo');
+      return { estado: listo ? 'corriendo' : 'arrancando', texto: tr('Ejecutando'), tip: vivos.map((x) => textoFila(x, t)).join('\n') };
     }
-    const conPuerto = vivos.find((x) => x.puerto);
-    if (!conPuerto && vivos.every((x) => x.estado === 'arrancando')) return { tono: '', girando: true, texto: tr('Arrancando…') };
-    const principal = conPuerto || vivos.find((x) => x.estado === 'corriendo') || vivos[0];
-    const mas = vivos.length - 1;
-    return { tono: 'run', girando: false, texto: (principal.puerto ? `:${principal.puerto}` : principal.nombre) + (mas ? ` +${mas}` : '') };
+    if (caido) return { estado: 'caido', texto: tr('Se cayó'), tip: caido.error || caido.nombre };
+    return { estado: '', texto: tr('Ejecutar'), tip: '' };
   }
+  const _sitio = (s) => (s.puerto ? `localhost:${s.puerto}` : '');
+  const textoFila = (s, t) => [s.nombre, _sitio(s) || textoEstado(s, t)].filter(Boolean).join(' · ');
 
   /** The state of a row, in words. */
   function textoEstado(s, t) {
-    const tr = t || _id;
-    if (s.estado === 'caido') return s.codigo ? tr('Se cayó (código {n})').replace('{n}', s.codigo) : tr('Se cayó');
+    const tr = _tr(t);
+    if (s.estado === 'caido') return tr('Se cayó');
     if (s.estado === 'terminado') return tr('Terminó');
     if (s.estado === 'arrancando') return tr('Arrancando…');
-    return s.puerto ? tr('Corriendo en :{p}').replace('{p}', s.puerto) : tr('Corriendo');
+    return _sitio(s) || tr('Corriendo');
   }
 
   const _ORDEN = { caido: 0, arrancando: 1, corriendo: 2, terminado: 3 };
-  /** What needs you first; background agents last; stable otherwise. */
+  /** What needs you first; stable otherwise. */
   function ordenar(servicios) {
-    return lista(servicios).map((s, i) => ({ s, i }))
-      .sort((a, b) => (Number(a.s.clase === 'terminal') - Number(b.s.clase === 'terminal'))
-        || (_ORDEN[a.s.estado] - _ORDEN[b.s.estado]) || (a.i - b.i))
-      .map((x) => x.s);
+    return lista(servicios).map((s, i) => ({ s, i })).sort((a, b) => (_ORDEN[a.s.estado] - _ORDEN[b.s.estado]) || (a.i - b.i)).map((x) => x.s);
   }
 
   /** The ones that can be opened in the browser. */
   const abribles = (servicios) => lista(servicios).filter((s) => s.url && s.estado === 'corriendo');
 
-  /** Transitions worth telling when nobody is looking at the popover: a service
-   *  the person started came up (with its address), or one that worked crashed.
+  /** What happened to the services this window knew: one came up with its page, or crashed.
    *  `antes` null = first load (nothing is news). */
   function novedades(antes, ahora) {
-    if (!antes) return [];
     const prev = new Map(lista(antes).map((s) => [s.id, s]));
     const out = [];
     for (const s of lista(ahora)) {
       const a = prev.get(s.id);
-      if (s.clase !== 'servicio' || !a) continue;
-      if (a.estado === 'arrancando' && s.estado === 'corriendo' && s.url) out.push({ tipo: 'listo', s });
-      else if ((a.estado === 'arrancando' || a.estado === 'corriendo') && s.estado === 'caido') out.push({ tipo: 'caido', s });
+      if (s.clase !== 'servicio' || !a || a.estado === s.estado) continue;
+      if (s.estado === 'corriendo' && s.url && a.estado === 'arrancando') out.push({ tipo: 'listo', s });
+      else if (s.estado === 'caido' && (a.estado === 'arrancando' || a.estado === 'corriendo')) out.push({ tipo: 'caido', s });
     }
     return out;
   }
@@ -109,5 +100,5 @@
     return out + abrir(s.slice(i));
   }
 
-  return { resumenChip, textoEstado, ordenar, abribles, novedades, ansiAHtml };
+  return { boton, textoEstado, ordenar, abribles, novedades, ansiAHtml };
 });

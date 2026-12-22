@@ -19,6 +19,9 @@ Freshness:
     `invalidar_si_escribe()` — the UI re-reads right after and must see it;
   · plain edits by agents show up within the TTL.
 
+Paths are relative to the folder asked about. A project that is a folder of a
+bigger repository sees only what is under it (core/gitutil.ubicar).
+
 The raw output is `-z` (paths verbatim, no C-quoting); `texto_v1()` rebuilds
 the classic `XY path` / `XY old -> new` lines for consumers that parse those —
 unquoted, so a path with spaces is usable as is.
@@ -32,7 +35,7 @@ import subprocess
 import threading
 import time
 
-from plotspace.core import politica_commit
+from plotspace.core import gitutil, politica_commit
 
 TTL_S = 2.0
 GIT_TIMEOUT = 10
@@ -84,16 +87,46 @@ def _firma(cwd: str):
 
 def _correr_status(cwd: str):
     """(rc, raw) of `git status --porcelain -z`. rc -1 on timeout / no git."""
+    lugar = gitutil.ubicar(cwd)
+    pre = lugar[1] if lugar else ''
+    rc, raw = _status(cwd, ['.'] if pre else [])
+    if rc != 0 or not pre:
+        return rc, raw
+    if any(xy == '??' and pre.startswith(p) for xy, p, _ in entradas(raw)):
+        # The whole project is new to that repository: one row, its own folder.
+        try:
+            dentro = os.listdir(cwd)
+        except OSError:
+            dentro = []
+        rc, raw = _status(cwd, dentro) if dentro else (0, '')
+    return rc, sin_prefijo(raw, pre)
+
+
+def _status(cwd: str, rutas: list):
     try:
         r = subprocess.run(
             ['git', '--no-optional-locks', '-c', 'core.quotepath=false',
-             'status', '--porcelain', '-z'],
-            cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=GIT_TIMEOUT)
+             'status', '--porcelain', '-z', *(['--', *rutas] if rutas else [])],
+            cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=GIT_TIMEOUT,
+            **({'env': dict(os.environ, GIT_LITERAL_PATHSPECS='1')} if rutas else {}))
     except (OSError, subprocess.TimeoutExpired):
         return -1, ''
     if r.returncode != 0:
         return r.returncode, ''
     return 0, r.stdout.decode('utf-8', 'replace')
+
+
+def sin_prefijo(raw: str, pre: str) -> str:
+    """`status -z` with its paths (always from the repository's root) made relative
+    to the folder `pre`; what is outside is left out. PURE."""
+    out = []
+    for xy, path, origen in entradas(raw):
+        if not path.startswith(pre):
+            continue
+        if origen is not None and not origen.startswith(pre):
+            xy, origen = 'A ', None                    # it came from outside the project
+        out.append(f'{xy} {path[len(pre):]}\0' + (f'{origen[len(pre):]}\0' if origen else ''))
+    return ''.join(out)
 
 
 def status_z(cwd: str):

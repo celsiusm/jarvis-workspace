@@ -62,7 +62,7 @@ def test_warnings_de_stderr_no_son_archivos(monkeypatch):
     assert r.status_code == 200, r.text
     data = r.json()
     assert [[(f['path'], f['mas']) for f in g['archivos']] for g in data['grupos']] == [[('a.txt', 1)]], data
-    assert 'warning:' not in data['rama'] and 'warning:' not in data['ultimo']
+    assert 'warning:' not in r.text
 
 
 def test_endpoints_de_review_no_bloquean_el_loop():

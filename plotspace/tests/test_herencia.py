@@ -1,29 +1,6 @@
 # plotspace/tests/test_herencia.py
-"""Herencia: el trabajo sin commitear del agente que ya no está.
-
-EL CASO REAL (24% del mailbox de este repo)
--------------------------------------------
-Un agente edita `builder.js`, deja su parte sin commitear y su terminal se
-cierra. Lo que pasaba después:
-
-  · `_purgar_terminales` BORRABA su provenance → nadie sabía ya que esos hunks
-    eran suyos;
-  · `/swarm/fragmentos` dejaba de reportarlos como ajenos → `commit_propio`
-    pasaba el archivo de modo 'hunk' a modo 'archivo completo';
-  · y el próximo agente que commiteaba se llevaba el trabajo del muerto adentro
-    de SU commit, con SU trailer `Jarvis-Agent`.
-
-De ahí sale el "tal agente tiene commits que no hizo". La pieza que faltaba no
-era un mensaje mejor: era que el trabajo huérfano estuviera DECLARADO.
-
-REGLAS
-------
-  · Solo cuenta lo SUCIO: lo que ya está en HEAD no es herencia de nadie.
-  · El dueño es el ÚLTIMO que escribió el archivo. Si después de que el muerto
-    lo tocó vino un vivo, es del vivo — no hay herencia.
-  · Sin provenance del archivo NO se adivina dueño: un huérfano mal atribuido es
-    peor que uno sin atribuir.
-"""
+"""What a closed agent left uncommitted (core/herencia.py): only what git says is
+changed, by the LAST one that wrote it, and never a guess."""
 from plotspace.core import herencia
 
 
@@ -119,22 +96,11 @@ def test_el_nombre_cae_al_tid_si_falta():
     assert '7' in r[0]['nombre']
 
 
-# ─── Lectura del árbol sucio ──────────────────────────────────────────────────
-
-def test_parsea_el_porcelain_de_git():
-    porcelain = ' M plotspace/x.py\n?? nuevo.txt\nA  staged.py\n'
-    assert herencia.parsear_sucios(porcelain) == {
-        'plotspace/x.py', 'nuevo.txt', 'staged.py'}
-
-
-def test_el_porcelain_con_renombre_toma_el_destino():
-    assert herencia.parsear_sucios('R  viejo.py -> nuevo.py\n') == {'nuevo.py'}
-
-
-def test_el_porcelain_con_comillas_se_limpia():
-    assert herencia.parsear_sucios(' M "con espacio.py"\n') == {'con espacio.py'}
-
-
-def test_porcelain_vacio_o_basura():
-    for basura in ('', None, 'x'):
-        assert herencia.parsear_sucios(basura) == set()
+def test_los_cambiados_salen_de_git_y_sin_repo_no_hay_nada(tmp_path):
+    import subprocess
+    assert herencia.sucios_de(str(tmp_path)) == set() and herencia.sucios_de(None) == set()
+    d = tmp_path / 'p'
+    (d / 'src').mkdir(parents=True)
+    subprocess.run(['git', 'init', '-q'], cwd=d, check=True)
+    (d / 'src' / 'con espacio.py').write_text('x')
+    assert herencia.sucios_de(str(d)) == {'src/con espacio.py'}

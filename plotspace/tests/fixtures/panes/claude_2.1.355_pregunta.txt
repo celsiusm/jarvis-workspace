@@ -1,0 +1,34 @@
+
+
+❯ agregá un carrito: botón Agregar en cada café y el contador en el header                                    
+
+● Listo. Agregué el carrito a la tienda:
+
+  - index.html: el enlace Carrito (0) en el header                                                            
+  - app.js: botón Agregar en cada café y el carrito guardado en localStorage
+  - styles.css: estilo del botón        
+
+  Lo probé en el navegador: el contador sube al agregar productos.
+
+✻ Crunched for 0s · done Saturday, Dec 12, 6:33 PM
+
+❯ trabajá un rato                                                                                             
+  ⎿  3 skills available
+
+● Listo, terminé.
+
+✻ Worked for 0s · done 3:00 PM
+
+❯ consulta                                                                                                    
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Base
+
+  ¿Qué base de datos usamos?
+  ❯ 1. SQLite
+       Un archivo, sin servidor
+    2. PostgreSQL        
+       Un servidor aparte                                                                                     
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel      

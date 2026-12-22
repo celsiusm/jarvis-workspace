@@ -8,11 +8,11 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/celsiusm/jarvis-workspace/issues</Support>
   <Project>https://github.com/celsiusm/jarvis-workspace</Project>
-  <Overview>Jarvis Workspace: a web cockpit that runs several AI coding agents (Claude Code, Codex, OpenCode, Qwen, Grok, Cursor…) side by side in live terminals on your own projects. You bring the accounts; Jarvis orchestrates.&#xD;
+  <Overview>Jarvis Workspace: a web app that runs several AI coding agents (Claude Code, Codex, OpenCode, Qwen, Grok, Cursor…) side by side in live terminals on your own projects. You bring the accounts.&#xD;
 &#xD;
 FIRST START: open the container log. It prints a link like http://&lt;server-ip&gt;:3000/?token=… — open it once and the browser remembers it (the token is also stored in the Data folder, file acceso-token). Whoever opens Jarvis without the token gets a login page: it has terminals, so it is protected on your network.&#xD;
 &#xD;
-Create projects in the UI with paths under /proyectos (your Projects share). Link your CLI accounts in Settings → Accounts.</Overview>
+Your projects are the folders under /proyectos (your Projects share). Connect your accounts in Settings → Accounts and models.</Overview>
   <Category>Productivity: Tools:Utilities</Category>
   <WebUI>http://[IP]:[PORT:3000]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/celsiusm/jarvis-workspace/main/packaging/unraid/jarvis-workspace.xml</TemplateURL>

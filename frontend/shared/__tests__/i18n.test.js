@@ -114,3 +114,16 @@ console.log('origenAtributo ok');
   assert.strictEqual(traducir('Tarea: arreglar el login', 'en', D, P), 'Task: arreglar el login', 'con texto fijo suficiente no pide número');
   console.log('plantillas cortas ok');
 }
+
+// ── The first visit: the browser's language, until the person chooses ──
+{
+  const { idiomaInicial } = require('../i18n.js')._pure;
+  assert.strictEqual(idiomaInicial(null, ['es-AR', 'en-US']), 'es');
+  assert.strictEqual(idiomaInicial(null, ['en-US', 'es']), 'en');
+  assert.strictEqual(idiomaInicial(null, ['pt-BR', 'es-ES', 'en']), 'es', 'the first one Jarvis speaks');
+  assert.strictEqual(idiomaInicial(null, ['de']), 'en');
+  assert.strictEqual(idiomaInicial('en', ['es-AR']), 'en', 'the choice rules');
+  assert.strictEqual(idiomaInicial('es', ['en']), 'es');
+  assert.strictEqual(idiomaInicial('xx', undefined), 'en');
+  console.log('idioma inicial ok');
+}

@@ -16,9 +16,10 @@ redistribuir software ajeno y shippear una versión vieja el día uno. El usuari
 trae sus propios agentes y sus propias cuentas — el modelo BYOK de siempre.
 
 Lo que sí se puede es **ayudar a instalarlos**: casi todos son paquetes de npm.
-La detección mira el PATH del propio server (todo corre en el mismo mundo:
-Linux/WSL); el que arma nvm en el rc del usuario es el mismo que hereda uvicorn.
+La detección mira el PATH del propio server, más las carpetas donde esos
+instaladores dejan las cosas (`completar_path`).
 """
+import os
 import shlex
 import shutil
 import subprocess
@@ -65,11 +66,26 @@ def _existe_local(binario: str, path: Optional[str] = None) -> bool:
     return shutil.which(binario, path=path) is not None
 
 
-# Node.js vía nvm: lo que se antepone al `npm install -g` cuando la máquina no tiene
-# npm, para que el "Instalar" siga siendo UN clic. Se corre a la vista, en la
-# terminal que abre la app (la persona lo ve y lo puede cortar con Ctrl+C).
-_NVM_NODE = ('curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash'
-             ' && . "$HOME/.nvm/nvm.sh" && nvm install --lts')
+def completar_path() -> None:
+    """Adds to the server's PATH the folders where these CLIs get installed (Node's
+    from nvm, ~/.local/bin). Jarvis may have started before they existed, and every
+    `which` of the app reads this PATH: without it, what «Instalar» just installed
+    stays «not installed» until a restart. At the end, so the person's own ones win."""
+    from plotspace.routers.terminals import _nvm_bin_dir      # lazy: circular import
+    actual = [d for d in os.environ.get('PATH', '').split(os.pathsep) if d]
+    faltan = [d for d in (_nvm_bin_dir(), os.path.expanduser('~/.local/bin'))
+              if d and os.path.isdir(d) and d not in actual]
+    if faltan:
+        os.environ['PATH'] = os.pathsep.join(actual + faltan)
+
+
+# Node through nvm, before `npm install -g` when the machine has no npm, so
+# «Instalar» is still ONE click. It runs in sight, in a terminal. Always in the
+# person's folder: with NVM_DIR=/opt/nvm in the environment the installer writes to
+# a folder of the whole machine, and it isn't where Jarvis looks for Node.
+_NVM_NODE = ('export NVM_DIR="$HOME/.nvm" && mkdir -p "$NVM_DIR"'
+             ' && curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash'
+             ' && . "$NVM_DIR/nvm.sh" && nvm install --lts')
 
 
 def comando_terminal(cli_id: str, existe_local=None) -> Optional[str]:
@@ -179,6 +195,7 @@ def instalar(cli_id: str, correr=None) -> Dict:
 
 def estado() -> Dict:
     """Lo que la pantalla de bienvenida necesita, de una."""
+    completar_path()
     clis = detectar()
     return {
         'clis': clis,
@@ -187,3 +204,15 @@ def estado() -> Dict:
         # decir; con al menos uno, se puede empezar a trabajar ya.
         'primer_arranque': not any(c['instalado'] for c in clis),
     }
+
+
+def sigue_instalando(terminal_id: int) -> bool:
+    """Is the terminal opened by «Instalar» still running something? When it is not
+    and the CLI isn't there, it failed (npm without permission, no network)."""
+    import psutil
+    from plotspace.core.terminal_backend import backend
+    try:
+        pid = backend().pid_de_terminal(terminal_id)
+        return pid is not None and bool(psutil.Process(pid).children())
+    except psutil.Error:
+        return False

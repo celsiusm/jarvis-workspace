@@ -9,8 +9,7 @@ Contrato (lo lee `frontend/sections/settings/uso-cuentas.js`):
   modelo/pool aplica (None = la general); `usado` 0-100; `reinicia` ISO o None.
 
 Qué se puede medir y de dónde sale (endpoints internos/no documentados de cada
-proveedor, los mismos que usan sus CLIs y apps de la comunidad — CodexBar,
-headroom…; si cambian, la cuenta cae a `error`/`sin_datos`, nunca rompe):
+proveedor, los mismos que usan sus CLIs; si cambian, la cuenta cae a `error`/`sin_datos`, nunca rompe):
 
 - **Claude Code** (Pro/Max): `GET https://api.anthropic.com/api/oauth/usage`
   con el access token OAuth. `five_hour` / `seven_day` y una ventana POR MODELO

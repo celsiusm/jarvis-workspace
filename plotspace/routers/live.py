@@ -1,10 +1,5 @@
 # plotspace/routers/live.py
-# JARVIS — Agents Live (API).
-# Snapshot del estado vivo: qué agente toca qué archivo, dueños y permisos.
-# El cliente pide esto UNA vez al abrir la pestaña Live; después se mantiene
-# por WS (live_update / permiso_* / conflicto_archivo llevan snapshot).
-#
-# Acá vive además la API del ENJAMBRE, que consume el hook del CLI:
+# The swarm's API, for the CLI hooks and `jv` (the state lives in core/agent_live):
 #   POST /api/swarm/op    (PostToolUse) — provenance real de cada edición
 #   POST /api/swarm/check (PreToolUse)  — guarda ANTES de escribir
 # Doctrina de las dos: NUNCA tirar error y NUNCA frenar de más. Un 500 acá
@@ -61,6 +56,13 @@ def swarm_inbox(terminal_id: int, marcar: bool = True, de: str = None):
     return swarm_cli.inbox(terminal_id, marcar=marcar, de=de)
 
 
+@router.get("/swarm/presentes/{terminal_id}")
+def swarm_presentes(terminal_id: int):
+    """Who else is working in this agent's project (the git guard asks before refusing)."""
+    from plotspace.core import swarm_cli
+    return swarm_cli.presentes(terminal_id)
+
+
 @router.get("/swarm/estado/{terminal_id}")
 def swarm_estado(terminal_id: int):
     """Qué necesito saber AHORA: qué toqué yo, qué tocan los otros, qué me
@@ -110,8 +112,25 @@ def swarm_briefing(terminal_id: int, solo_si_cambio: bool = False,
     Devuelve SIEMPRE 200 con `texto` (vacío si no hay nada que decir): este
     endpoint cuelga del prompt de un agente y un error acá le arruinaría el turno."""
     from plotspace.core import briefing
+    if sesion and not solo_si_cambio:
+        _entro_un_prompt(terminal_id, sesion)
     return briefing.briefing_para(terminal_id, solo_si_cambio=solo_si_cambio,
                                   sesion=(sesion or '')[:80] or None)
+
+
+def _entro_un_prompt(terminal_id: int, sesion: str) -> None:
+    """The UserPromptSubmit hook runs when the CLI has just taken a prompt: the receipt the sender waits for, and
+    the exact start of a turn. Never lets an error reach the agent's prompt."""
+    try:
+        from plotspace.core import agent_watch
+        from plotspace.core.conversacion import envio, sala
+        envio.registrar_prompt(terminal_id)
+        s = sala.de(terminal_id)
+        if s and (not s.ruta or sesion != s.sesion):
+            s.pedir_revinculo()
+        agent_watch.turno_empezo(terminal_id)
+    except Exception as e:
+        print(f'[swarm] prompt de la terminal {terminal_id}: {type(e).__name__}')
 
 
 class HookOp(BaseModel):
@@ -352,12 +371,9 @@ async def swarm_check(body: HookOp):
                 if otro:
                     hace_min = max(1, int((time.time() - otro['ts']) // 60))
                     return {'permitir': False, 'dueno': otro['nombre'], 'motivo': (
-                        f"Vas a REESCRIBIR ENTERO `{path}`, y {otro['nombre']} lo "
-                        f"editó hace ~{hace_min} min. Si tu copia es anterior a ese "
-                        f"cambio, se pierde sin dejar rastro. Volvé a leer el archivo "
-                        f"y editá SOLO tu zona con Edit; si de verdad necesitás "
-                        f"reescribirlo entero, avisale a {otro['nombre']} con "
-                        f"`.jarvis/jv msg` primero.")}
+                        f"This rewrites the whole `{path}`, and {otro['nombre']} edited it "
+                        f"{hace_min} min ago: their change would be lost. Read it again and "
+                        f"edit only your part.")}
 
             # 2. Territorio ajeno: borrar/renombrar un símbolo de otro, o
             #    escribir dentro de una ruta que otro reclamó explícitamente.
@@ -387,7 +403,7 @@ async def swarm_claim(body: ReclamoSwarm):
     from plotspace.core import territorio
     row = await asyncio.to_thread(agent_live._row_terminal, body.terminal_id)
     if not row:
-        return {'ok': False, 'error': 'no encuentro tu terminal'}
+        return {'ok': False, 'error': 'this terminal is not open in Jarvis any more'}
     if body.soltar:
         territorio.soltar(row['pid'], body.terminal_id, body.patrones)
         return {'ok': True, 'soltados': body.patrones}

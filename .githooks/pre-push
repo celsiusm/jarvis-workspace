@@ -31,12 +31,5 @@ while read local_ref local_sha remote_ref remote_sha; do
   if ! git log -p $rango | "$_JV_PY" "$raiz/scripts/scan_secretos.py" --origen "el push ($local_ref)"; then
     status=1
   fi
-  # Gemelo del gate de memorias: valida el contrato de las memorias tocadas en
-  # el rango saliente — caza lo commiteado con --no-verify. Falla abierto.
-  if [ "$remote_sha" != "0000000000000000000000000000000000000000" ]; then
-    if ! "$_JV_PY" "$raiz/scripts/guard_memoria.py" --rango "$remote_sha" "$local_sha"; then
-      status=1
-    fi
-  fi
 done
 exit $status

@@ -33,9 +33,9 @@
   function autor(m, t = id) {
     const a = String((m && m.autor) || '').trim();
     if (!a) return '';
-    if (a === 'usuario') return t('la escribiste vos');
-    if (a === 'scan-automatico') return t('la escribió Jarvis');
-    return t('la escribió {x}').replace('{x}', a);
+    if (a === 'usuario') return t('La escribiste vos');
+    if (a === 'scan-automatico') return t('La escribió Jarvis');
+    return t('La escribió {x}').replace('{x}', a);
   }
 
   /** The notes it points to and the ones that point to it, without repeats. */

@@ -3,8 +3,8 @@
 Un archivo donde OTRO agente (uno que no entra: `excluir`) también tiene cambios
 se stagea por HUNK con la provenance real — qué texto escribió cada uno, la misma
 lógica que `jv commit` —, bajo el mismo lock que `commit_propio`
-(.git/jarvis-commit.lock), y el commit lleva el trailer `Jarvis-Agent:`.
-(core/publicar.commitear, el «Solo guardar acá» de Publicar.)
+(.git/jarvis-commit.lock).
+(core/publicar.commitear, what «Guardar» does.)
 """
 import os
 import subprocess
@@ -54,10 +54,10 @@ def _repo():
     return TestClient(app), pid, d
 
 
-def _commit(pid, d, archivos, mensaje, excluir=None, autores=None):
+def _commit(pid, d, archivos, mensaje, excluir=None):
     git_estado.invalidar()
     try:
-        return {'ok': True, **P.commitear(d, pid, archivos, mensaje, excluir, autores)}
+        return {'ok': True, **P.commitear(d, pid, archivos, mensaje, excluir)}
     except P.Traba as t:
         return {'ok': False, **t.dict()}
 
@@ -78,7 +78,7 @@ def _dos_agentes_en_app(pid, d):
 def test_archivo_compartido_sube_solo_los_hunks_del_agente():
     c, pid, d = _repo()
     _dos_agentes_en_app(pid, d)
-    data = _commit(pid, d, ['app.py'], 'feat: lo del uno', excluir=[2], autores=[(1, 'Uno')])
+    data = _commit(pid, d, ['app.py'], 'feat: lo del uno', excluir=[2])
     assert data['ok'] is True, data
     assert data['por_hunk'] == ['app.py']
     en_head = _git(d, 'show', 'HEAD:app.py')
@@ -87,14 +87,14 @@ def test_archivo_compartido_sube_solo_los_hunks_del_agente():
     # El cambio del agente dos sigue en el disco, sin commitear
     assert 'cambio que hizo el agente dos' in open(os.path.join(d, 'app.py')).read()
     assert 'app.py' in _git(d, 'status', '--porcelain')
-    assert 'Jarvis-Agent: Uno (tid 1)' in _git(d, 'log', '-1', '--format=%B')
+    assert _git(d, 'log', '-1', '--format=%B').strip() == 'feat: lo del uno', 'el mensaje de la persona, tal cual'
 
 
 def test_archivo_de_un_solo_agente_va_entero():
     c, pid, d = _repo()
     _escribir(d, 'otro.py', 'x = 2  # cambio del agente uno\n')
     provenance.registrar(pid, 1, 'Uno', 'otro.py', 'write', antes='x = 1', despues='x = 2  # cambio del agente uno')
-    data = _commit(pid, d, ['otro.py'], 'fix: x', excluir=[2], autores=[(1, 'Uno')])
+    data = _commit(pid, d, ['otro.py'], 'fix: x', excluir=[2])
     assert data['ok'] is True and data['por_hunk'] == [], data
     assert _git(d, 'show', 'HEAD:otro.py') == 'x = 2  # cambio del agente uno\n'
     assert _git(d, 'status', '--porcelain') == ''
@@ -115,7 +115,7 @@ def test_lo_que_otro_dejo_en_el_indice_no_viaja():
     _dos_agentes_en_app(pid, d)
     _escribir(d, 'otro.py', 'x = 99\n')
     _git(d, 'add', 'otro.py')                              # staged por otro
-    data = _commit(pid, d, ['app.py'], 'feat: uno', excluir=[2], autores=[(1, 'Uno')])
+    data = _commit(pid, d, ['app.py'], 'feat: uno', excluir=[2])
     assert data['ok'] is True, data
     assert 'otro.py' not in _git(d, 'show', '--name-only', '--format=', 'HEAD')
 
@@ -144,7 +144,7 @@ def test_lo_staged_ajeno_con_espacios_en_el_nombre_tampoco_viaja():
     _dos_agentes_en_app(pid, d)
     _escribir(d, 'notas del otro.txt', 'borrador\n')
     _git(d, 'add', 'notas del otro.txt')
-    data = _commit(pid, d, ['app.py'], 'feat: uno', excluir=[2], autores=[(1, 'Uno')])
+    data = _commit(pid, d, ['app.py'], 'feat: uno', excluir=[2])
     assert data['ok'] is True, data
     assert _git(d, 'show', '--name-only', '--format=', 'HEAD').split('\n')[0] == 'app.py'
     assert 'notas del otro.txt' not in _git(d, 'show', '--name-only', '--format=', 'HEAD')

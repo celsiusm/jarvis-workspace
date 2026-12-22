@@ -201,6 +201,25 @@ def partir_hunk_mixto(hunk, fragmentos_mios, fragmentos_ajenos=()):
     return '\n'.join([cab] + ['-' + l for l in va] + ['+' + l for l in vn]) + '\n'
 
 
+def renumerar(hunks):
+    """The same -U0 hunks with their NEW line numbers as they are once the others are
+    left out. `git apply --unidiff-zero` places a pure insertion by that number and has
+    no line to check it against: with the one of the whole diff it lands lines away."""
+    out, corrido = [], 0
+    for h in hunks:
+        cab, _, cuerpo = h.partition('\n')
+        m = _RE_CABECERA_HUNK.match(cab)
+        if not m:
+            out.append(h)
+            continue
+        a, b = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
+        d = int(m.group(4) if m.group(4) is not None else 1)
+        c = a + corrido + (1 if b == 0 else 0) - (1 if d == 0 else 0)
+        out.append(f'@@ -{a},{b} +{c},{d} @@{m.group(5)}\n{cuerpo}')
+        corrido += d - b
+    return out
+
+
 def filtrar_parche(diff_texto, fragmentos_mios, fragmentos_ajenos=()):
     """Patch applicable with `git apply --cached --unidiff-zero` containing
     ONLY my hunks, or None if there are none. A hunk where my change and
@@ -217,5 +236,5 @@ def filtrar_parche(diff_texto, fragmentos_mios, fragmentos_ajenos=()):
             mios.append(sub)
     if not mios:
         return None
-    parche = cabecera + ''.join(mios)
+    parche = cabecera + ''.join(renumerar(mios))
     return parche if parche.endswith('\n') else parche + '\n'

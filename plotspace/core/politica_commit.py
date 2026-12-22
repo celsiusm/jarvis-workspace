@@ -1,31 +1,15 @@
 # plotspace/core/politica_commit.py
-"""Qué es trabajo REAL y qué no — la regla que decide de qué hay que hacerse cargo.
+"""What each changed file is, by its path (no AI): what «Cambios» counts as work.
 
-EL PEDIDO (usuario, 2026-07-25)
--------------------------------
-«Sí o sí deben commitear antes de terminar su trabajo... pero no commitear los
-trabajos que no son procesos reales todavía, que son pruebas de localhost,
-mockups y cosas así.»
+  artefacto  build output, screenshots, binaries, runtime state: never worth
+             publishing, shown apart.
+  scratch    prototypes, mock-ups, demos, harnesses: maybe tomorrow.
+  real       everything else: code, tests, notes, config.
 
-Eso son dos reglas opuestas, y la segunda es la que faltaba. Traducidas a algo
-que se pueda decidir sin gastar un LLM, hay tres cajones:
-
-  artefacto  salida de build, capturas, binarios, estado de runtime. NUNCA se
-             commitea: va al .gitignore. No es una preferencia estética — en
-             este repo llegaron a 927 MB sin trackear (716 de `desktop/dist`,
-             212 de `.jarvis/qa-shots`) y de paso mataron el paracaídas del WIP,
-             porque su `git add -A` pasó a tardar más que su propio timeout.
-  scratch    prototipos, mockups, demos, harnesses. Todavía no es un proceso
-             real: no se le reclama commit a nadie, pero tampoco se prohíbe
-             (mañana puede volverse producto).
-  real       todo lo demás: código, tests, memorias, config. Esto SÍ se commitea
-             antes de cerrar la tarea.
-
-EL SESGO ES DELIBERADO: ante la duda, `real`. Clasificar de más como artefacto
-haría que un agente NO commitee algo que sí importaba, y esa pérdida es
-silenciosa e irreversible. Que sobre un recordatorio es barato; que falte, no.
-Por eso no hay regla por extensión de imagen: un .png puede ser un ícono del
-producto. Las capturas se reconocen por DÓNDE viven, no por qué son.
+The bias is on purpose: when in doubt, `real`. Hiding something that mattered is a
+silent loss; showing one file too many is not. That is why there is no rule by image
+extension: a .png can be an icon of the product. Screenshots are known by WHERE they
+live.
 """
 
 ARTEFACTO, SCRATCH, REAL = 'artefacto', 'scratch', 'real'
@@ -46,7 +30,7 @@ _EXT_ARTEFACTO = ('.exe', '.msi', '.dmg', '.appimage', '.wsl', '.vhdx',
 # Prototipos: el patrón real de este repo. `preview-x/` y `x-redesign/` son
 # galerías de exploración; `sections/preview/` (sin guion) es la sección del
 # producto y NO entra acá.
-_PREFIJOS_SCRATCH = ('preview-', 'demo-', 'proto-', 'complot-')
+_PREFIJOS_SCRATCH = ('preview-', 'demo-', 'proto-')
 _SUFIJOS_SCRATCH = ('-redesign', '-studio', '-mockup', '-harness', '-proto')
 _PALABRAS_SCRATCH = ('mockup', 'harness', 'scratchpad')
 # En el NOMBRE del archivo el criterio es más estricto que en el directorio:
@@ -108,5 +92,5 @@ def clasificar(path) -> str:
 
 
 def hay_que_commitear(path) -> bool:
-    """¿De este archivo hay que hacerse cargo antes de cerrar la tarea?"""
+    """Is it somebody's work (neither build output nor scratch)?"""
     return clasificar(path) == REAL

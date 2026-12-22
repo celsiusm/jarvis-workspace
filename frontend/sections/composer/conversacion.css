@@ -1,0 +1,118 @@
+/* A conversation: the look only, whoever brings the messages (the Chat of a terminal, an
+   Agent, the Jarvis chat).
+     .cnv                         scroll area, tabindex="0" role="log"
+       .cnv-col                   the reading column
+         .cnv-turno               one message of yours and what came of it (cheap off screen)
+           .cnv-persona           your message, a soft bubble at the right
+           .cnv-ia > .md          what the AI says: Markdown, no frame
+           button.cnv-trabajo[aria-expanded]   its work, one quiet line; then
+           .cnv-pasos > .cnv-paso              the steps, when it is open
+           .cnv-archivos > button.cnv-arch     files it changed
+           .cnv-dicho             a question it asked and what was answered
+           .cnv-plan              a plan
+           .cnv-aviso (--err)     something that happened
+           .cnv-corte             a line across: the conversation was summed up
+         .cnv-meta                time and copy; seen on hover, inside .cnv-persona / .cnv-ia
+     .cnv-pie                     where the entry box goes
+       .cnv-ir                    «go to the end» */
+.cnv { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; background: var(--content); }
+html[data-kbd] :is(.cnv, .cnv-salida):focus-visible { box-shadow: var(--focus-ring); }
+.cnv-col { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; max-width: 768px; min-height: 100%; margin: 0 auto; padding: var(--sp-6) var(--sp-4) var(--sp-5); }
+.cnv-turno { display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--sp-8); content-visibility: auto; contain-intrinsic-size: auto 240px; }
+.cnv-turno:last-of-type { padding-bottom: var(--sp-3); content-visibility: visible; }
+.cnv-turno > * + * { margin-top: var(--sp-3); }
+.cnv [hidden] { display: none; }
+
+.cnv-persona { position: relative; align-self: flex-end; box-sizing: border-box; max-width: 80%; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-lg); background: var(--raised);
+  color: var(--text); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); overflow-wrap: anywhere; }
+:root[data-mode="light"] .cnv-persona { background: var(--chrome); }
+.cnv-turno > .cnv-persona + * { margin-top: var(--sp-5); }
+.cnv-persona > .cnv-tx { white-space: pre-wrap; }
+.cnv-persona > .es-largo { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 12; }
+.cnv-persona.en-cola { color: var(--muted); }
+.cnv-persona small { display: block; color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
+.cnv-persona .link { font: 400 var(--text-sm)/var(--leading-md) var(--font-ui); }
+
+.cnv-ia { position: relative; min-width: 0; }
+.cnv-ia code[data-ruta]:hover { text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.cnv-cod { position: relative; margin: 0 0 var(--sp-3); }
+.cnv-cod > pre { margin: 0; }
+.cnv-cod > .btn-icon { position: absolute; top: var(--sp-1); right: var(--sp-1); opacity: 0; background: var(--content); }
+.cnv-cod:hover > .btn-icon, .cnv-cod > .btn-icon:focus-visible { opacity: 1; }
+
+/* Time and copy hang in the space under the message, so they move nothing. */
+.cnv-meta { position: absolute; top: 100%; right: 0; display: flex; align-items: center; gap: var(--sp-1); height: var(--h-sm); color: var(--muted); font: 400 var(--text-sm)/1 var(--font-ui);
+  white-space: nowrap; opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
+.cnv-ia > .cnv-meta { right: auto; left: calc(var(--sp-1) * -1); }
+:is(.cnv-persona, .cnv-ia):hover > .cnv-meta, .cnv-meta:focus-within { opacity: 1; }
+
+.cnv-trabajo { display: flex; align-items: center; gap: var(--sp-1_5); align-self: flex-start; box-sizing: border-box; max-width: 100%; min-height: var(--h-sm); margin-left: calc(var(--sp-1) * -1); padding: 0 var(--sp-1_5) 0 var(--sp-1);
+  border: 0; border-radius: var(--radius-xs); background: none; color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left; cursor: default; }
+button.cnv-trabajo:hover { background: var(--hover); color: var(--text); }
+.cnv-trabajo > svg { flex: none; width: 14px; height: 14px; transition: transform var(--dur-1) var(--ease-out); }
+.cnv-trabajo[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.cnv-trabajo > .spinner { flex: none; margin: 0 1px; }
+.cnv-trabajo > span:not(.spinner, .cnv-ms) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cnv-ms { flex: none; font-variant-numeric: tabular-nums; }
+.cnv-ms:not(:empty)::before { content: "· "; }
+.cnv-turno > .cnv-trabajo + .cnv-pasos { margin-top: var(--sp-1); }
+
+.cnv-pasos { display: flex; flex-direction: column; min-width: 0; margin-left: 3px; padding-left: var(--sp-3); border-left: 1px solid var(--line); }
+.cnv-paso { min-width: 0; }
+.cnv-paso-l { display: flex; align-items: center; gap: var(--sp-1_5); box-sizing: border-box; width: 100%; min-height: var(--h-sm); padding: 0 var(--sp-1_5); border: 0; border-radius: var(--radius-xs); background: none;
+  color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left; cursor: default; }
+button.cnv-paso-l:hover { background: var(--hover); color: var(--text); }
+.cnv-paso-l > span { flex: none; }
+.cnv-paso-l > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); }
+.cnv-paso-l > .cnv-fallo { color: var(--err); }
+.cnv-dice { padding: var(--sp-1) var(--sp-1_5); color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); overflow-wrap: anywhere; white-space: pre-wrap; }
+.cnv-salida { max-height: 260px; margin: var(--sp-0_5) 0 var(--sp-2) var(--sp-1_5); padding: var(--sp-2) var(--sp-3); overflow: auto; border-radius: var(--radius-sm); background: var(--hover); color: var(--text);
+  font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); white-space: pre; tab-size: 2; }
+.cnv-salida > :is(.mas, .menos) { display: block; margin: 0 calc(var(--sp-3) * -1); padding: 0 var(--sp-3); }
+.cnv-salida > .mas { background: var(--ok-bg); }
+.cnv-salida > .menos { background: var(--err-bg); }
+.cnv-mas { color: var(--ok); } .cnv-menos { color: var(--err); }
+.cnv-num { display: inline-flex; gap: var(--sp-1); flex: none; font: 400 var(--text-sm)/1 var(--font-ui); font-variant-numeric: tabular-nums; }
+
+.cnv-archivos { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-left: calc(var(--sp-1_5) * -1); }
+.cnv-arch { display: inline-flex; align-items: center; gap: var(--sp-1_5); min-width: 0; max-width: 100%; height: var(--h-sm); padding: 0 var(--sp-1_5); border: 0; border-radius: var(--radius-xs); background: none;
+  color: var(--text); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); cursor: default; }
+.cnv-arch:hover { background: var(--hover); }
+.cnv-arch > svg { flex: none; color: var(--muted); }
+.cnv-arch > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cnv-arch--todos { color: var(--muted); }
+
+.cnv-dicho { margin: 0; font: 400 var(--text-md)/var(--leading-md) var(--font-ui); overflow-wrap: anywhere; }
+.cnv-dicho > dt { color: var(--muted); }
+.cnv-dicho > dd { margin: 0 0 var(--sp-1); color: var(--text); font-weight: 500; }
+.cnv-plan { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--line); border-radius: var(--radius); }
+.cnv-plan > h4 { display: flex; gap: var(--sp-2); margin: 0 0 var(--sp-2); font: 600 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--text); }
+.cnv-plan > h4 > span { color: var(--muted); font-weight: 400; }
+.cnv-aviso { color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); overflow-wrap: anywhere; white-space: pre-wrap; }
+.cnv-aviso code { color: var(--text); font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); }
+.cnv-aviso--err { color: var(--err); }
+.cnv-corte { display: flex; align-items: center; gap: var(--sp-3); color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
+.cnv-corte::before, .cnv-corte::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.cnv-antes { align-self: center; margin-bottom: var(--sp-5); }
+.cnv-vacio { margin: auto; color: var(--muted); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); text-align: center; }
+
+.cnv-pie { position: relative; flex: none; box-sizing: border-box; width: 100%; max-width: 768px; margin: 0 auto; padding: 0 var(--sp-4) var(--sp-2); }
+.cnv-ir.btn { position: absolute; left: 50%; bottom: 100%; margin-bottom: var(--sp-2); transform: translateX(-50%); background: var(--raised); box-shadow: var(--shadow-pop); }
+.cnv-ir.btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--raised-hover); }
+.cnv-tareas { margin-bottom: var(--sp-1); }
+.cnv-tareas[hidden] { display: none; }
+.cnv-tareas ul { display: flex; flex-direction: column; gap: var(--sp-0_5); max-height: 160px; margin: 0 0 var(--sp-2); padding: 0 0 0 20px; overflow: auto; list-style: none; color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.cnv-tareas li { display: flex; align-items: center; gap: var(--sp-1_5); }
+.cnv-tareas li > :is(svg, .spinner) { flex: none; }
+.cnv-tareas li[data-e="in_progress"] { color: var(--text); }
+.cnv-tareas li[data-e="pending"] { padding-left: 20px; }
+
+/* The Chat of a terminal: over the terminal, or only the box under it. */
+.jw-chat { position: relative; display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-height: 0; background: var(--content); color: var(--text); }
+/* Its strip has a fixed height (the terminal above must not reflow): the box grows up, over it. */
+.jw-chat--pie { position: absolute; inset: auto 0 0; height: auto; }
+.jw-chat--pie .cnv-pie { max-width: none; padding: var(--sp-1) var(--sp-1_5) var(--sp-1_5); border-top: 1px solid var(--line); }
+/* The strip under a terminal is short and fixed: the line under the box takes room only when it speaks. */
+.jw-chat--pie .cmp-nota:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .cnv-trabajo > svg, .cnv-meta { transition: none; } }

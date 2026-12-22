@@ -1,10 +1,6 @@
-"""JARVIS — Browser server-side: WebSocket `/ws/browser/{sid}`.
-
-Puente entre el panel del Navegador (frontend) y una `Sesion` de Chromium
-(`core/remote_browser.py`). El cliente manda {t: nav|back|fwd|reload|resize|pausa|
-foto|mouse|wheel|key|texto} y recibe {t: frame|nav|consola|foto|err}. Ver el
-módulo del motor para el POR QUÉ y las reglas de seguridad.
-"""
+"""WebSocket `/ws/browser/{sid}`: one page of «Navegador», run by core/remote_browser.py.
+The client sends {t: nav|back|fwd|reload|resize|pausa|foto|mouse|wheel|key|texto} and
+gets {t: frame|nav|consola|ventana|foto|err}."""
 import asyncio
 
 from fastapi import APIRouter, WebSocket
@@ -17,8 +13,8 @@ router = APIRouter(tags=['browser'])
 
 @router.websocket('/ws/browser/{sid}')
 async def ws_browser(websocket: WebSocket, sid: str):
-    # El middleware http NO corre para websockets: Origin anti CSWSH.
-    ok, codigo = jarvis_auth.ws_permitido(websocket)   # token (si escucha en la red) + Origin
+    # The http middleware doesn't run for websockets.
+    ok, codigo = jarvis_auth.ws_permitido(websocket)   # token (when it listens on the network) + Origin
     if not ok:
         await websocket.close(code=codigo)
         return
@@ -37,8 +33,7 @@ async def ws_browser(websocket: WebSocket, sid: str):
         return
 
     async def leer_cliente():
-        # El navegar de una página lenta no puede dejar al mouse/teclado en cola:
-        # cada navegación corre aparte.
+        # A slow page can't hold back the mouse and the keyboard: navigating runs aside.
         fondo = set()
         try:
             async for msg in websocket.iter_json():
@@ -53,7 +48,7 @@ async def ws_browser(websocket: WebSocket, sid: str):
         except Exception:
             pass
         finally:
-            ses._push(None)      # despierta a `siguiente()`: el cliente se fue
+            ses._push(None)      # the client left: wakes `siguiente()`
 
     tarea = asyncio.create_task(leer_cliente())
     try:

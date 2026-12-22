@@ -1,0 +1,102 @@
+/* The entry box (composer.js). One surface: the text, then one row of quiet controls.
+   It never animates its height: it can sit next to a live terminal. */
+.cmp { container-type: inline-size; position: relative; width: 100%; min-width: 0; text-align: left; }
+.cmp-caja {
+  position: relative;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  color: var(--text);
+  transition: border-color var(--dur-1) var(--ease-out);
+}
+.cmp-caja:hover { border-color: var(--control-hover); }
+.cmp-caja:focus-within { border-color: var(--accent-line); }
+.cmp [hidden] { display: none; }
+
+.cmp-ta {
+  display: block; box-sizing: border-box; width: 100%; margin: 0;
+  padding: var(--sp-3) var(--sp-4) var(--sp-1);
+  border: 0; outline: 0; resize: none; overflow-y: hidden;
+  background: transparent; color: var(--text); caret-color: var(--accent-line);
+  font: 400 var(--text-md)/var(--leading-md) var(--font-ui);
+}
+.cmp-ta::placeholder { color: var(--muted); opacity: 1; }
+html[data-kbd] .cmp-ta:focus-visible { box-shadow: none; }
+
+.cmp-pie { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+.cmp-controles { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 1 1 0; }
+.cmp-ctl { flex: 0 1 auto; min-width: 0; height: var(--h-md); font-weight: 400; }
+.cmp-ctl:first-child { flex-shrink: .2; }
+.cmp-ctl > span:not(.cli-logo) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cmp-ctl > :is(img, .cli-logo) { width: 16px; height: 16px; flex: none; }
+.cmp-ctl > svg:last-child { width: 12px; height: 12px; color: var(--muted); }
+.cmp-dato { padding: 0 var(--sp-1_5); color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); white-space: nowrap; }
+/* In a narrow tile the chips shorten, and what is only information goes. */
+@container (max-width: 440px) { .cmp-dato { display: none; } .cmp-ctl { padding: 0 var(--sp-1_5); } }
+.cmp-seg { padding: 0; background: none; }
+.cmp-seg > button { height: var(--h-md); }
+.cmp-seg > button[aria-checked="true"] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--edge); }
+.cmp-fin { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; flex: none; }
+.cmp-ir { width: var(--h-md); padding: 0; }
+.cmp-ir--palabra { width: auto; min-width: 76px; padding: 0 var(--sp-3); }
+.cmp-ir[aria-busy="true"] > svg { display: none; }
+.cmp-ir[aria-disabled="true"]:not(:disabled) { opacity: .5; }
+
+/* What goes with the message */
+.cmp-adjuntos { display: flex; flex-wrap: wrap; gap: var(--sp-1_5); margin: 0; padding: var(--sp-3) var(--sp-3) 0; list-style: none; }
+.cmp-ad { display: flex; align-items: center; max-width: 100%; height: var(--h-lg); border-radius: var(--radius-sm); background: var(--selected); }
+.cmp-ad-t { display: flex; align-items: center; gap: var(--sp-1_5); min-width: 0; height: 100%; padding: 0 0 0 var(--sp-2); border: 0; background: none; color: var(--text);
+  font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); cursor: default; }
+.cmp-ad-t > img { width: 24px; height: 24px; margin-left: calc(var(--sp-1) * -1); border-radius: var(--radius-xs); object-fit: cover; }
+.cmp-ad-t > svg { flex: none; color: var(--muted); }
+.cmp-ad-t > span:last-child { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.cmp-ad-t:hover { text-decoration: underline; text-underline-offset: 3px; }
+.cmp-ad-x { --bi: var(--h-sm); margin: 0 var(--sp-1); }
+.cmp-ad--err { background: var(--err-bg); }
+.cmp-ad--err .cmp-ad-t, .cmp-ad--err .cmp-ad-t > svg { color: var(--err); }
+
+.cmp-soltar { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; border-radius: inherit;
+  background: var(--raised); color: var(--text); font: 500 var(--text-base)/var(--leading-base) var(--font-ui); pointer-events: none; }
+.cmp--soltar .cmp-soltar { display: flex; }
+.cmp--soltar .cmp-caja { border-color: var(--accent-line); }
+
+/* One line under the box; it keeps its place so nothing jumps when it speaks */
+.cmp-nota { min-height: var(--leading-sm); margin: var(--sp-1) 0 0; padding: 0 var(--sp-1); color: var(--muted); font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }
+.cmp-nota--err { color: var(--err); }
+
+/* «@» and «/» */
+.cmp-sug-pop { min-width: 240px; max-width: min(520px, calc(var(--jw-vw, 100vw) - 16px)); }
+.cmp-sug { max-height: 240px; padding: var(--sp-1); overflow-y: auto; }
+.cmp-op { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-md); padding: 0 var(--sp-2); border-radius: var(--radius-xs); white-space: nowrap; cursor: default;
+  font: 400 var(--text-base)/var(--leading-base) var(--font-ui); }
+.cmp-op > span { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; }
+.cmp-op > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--text-sm); }
+.cmp-op[aria-selected="true"] { background: var(--raised-hover); }
+
+/* A question in the place of the text */
+.cmp-pregunta { padding: var(--sp-3) var(--sp-2) var(--sp-2); outline: none; }
+.cmp-q-cab { display: flex; align-items: baseline; gap: var(--sp-2); padding: 0 var(--sp-2); font: 400 var(--text-md)/var(--leading-md) var(--font-ui); }
+.cmp-q-cab > b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.cmp-q-paso { margin-left: auto; flex: none; color: var(--muted); font-size: var(--text-sm); }
+.cmp-q-det { margin: var(--sp-0_5) 0 0; padding: 0 var(--sp-2); color: var(--muted); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); overflow-wrap: anywhere; }
+.cmp-q-cod { max-height: 132px; margin: var(--sp-2) var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-radius: var(--radius-sm); background: var(--hover); color: var(--text);
+  font: 400 var(--text-sm)/var(--leading-base) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
+.cmp-q-cod > span { display: block; margin: 0 calc(var(--sp-3) * -1); padding: 0 var(--sp-3); }
+.cmp-q-cod > .mas { background: var(--ok-bg); }
+.cmp-q-cod > .menos { background: var(--err-bg); }
+.cmp-q-ops { display: flex; flex-direction: column; margin-top: var(--sp-2); }
+.cmp-q-op { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; min-height: var(--h-md); padding: 5px var(--sp-2); border: 0; border-radius: var(--radius-xs); outline: none;
+  background: none; color: var(--text); font: 400 var(--text-base)/var(--leading-base) var(--font-ui); text-align: left; cursor: default; }
+.cmp-q-op:is(:hover, .es-esta) { background: var(--hover); }
+.cmp-q-op:focus, html[data-kbd] .cmp-q-op:focus-visible { background: var(--raised-hover); box-shadow: none; }
+.cmp-q-op > .kbd { flex: none; }
+.cmp-q-hueco { flex: none; width: 14px; }
+.cmp-q-tx { min-width: 0; overflow-wrap: anywhere; }
+.cmp-q-tx > small { display: block; color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.cmp-q-chk { position: relative; top: 3px; flex: none; width: 14px; height: 14px; border: 1px solid var(--control); border-radius: var(--radius-xs); background: var(--field); }
+[aria-checked="true"] > .cmp-q-chk { border-color: var(--accent); background: var(--accent); }
+[aria-checked="true"] > .cmp-q-chk::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--on-accent); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.cmp-q-libre { padding: var(--sp-1) var(--sp-2) 0; }
+.cmp-q-libre > .textarea { min-height: 0; resize: none; }
+.cmp-q-pie { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-2) 0; font-size: var(--text-sm); }
+.cmp-q-pie .link { min-height: var(--h-sm); padding: 0; border: 0; background: none; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); }

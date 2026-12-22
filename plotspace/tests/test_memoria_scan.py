@@ -84,7 +84,7 @@ def test_sembrar_scan_escribe_memoria_valida():
         assert 'resumen:' in src
         assert 'Next.js' in src
         assert 'npm run dev' in src
-        assert '3000' in src and '[[' not in src            # nunca un link a una nota que no existe
+        assert '[[' not in src            # nunca un link a una nota que no existe
 
 
 def test_repara_el_link_roto_de_versiones_viejas():

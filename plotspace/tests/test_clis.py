@@ -12,7 +12,9 @@ cumplir.** Antigravity no sale de npm, y sin Node no hay forma de instalar
 nada: en esos casos la app informa en vez de ofrecer un botón muerto.
 """
 import os
+import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
@@ -191,7 +193,7 @@ def test_comando_de_terminal_con_node_es_el_npm_pelado():
 
 def test_sin_node_el_comando_instala_node_primero_y_sigue_en_un_solo_clic():
     cmd = clis.comando_terminal('claude', _sin_node)
-    assert cmd.startswith('curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/')
+    assert 'curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/' in cmd
     assert 'nvm install --lts' in cmd
     assert cmd.endswith('&& npm install -g @anthropic-ai/claude-code')
     # nvm.sh se carga en ESA shell antes de usar npm (si no, "npm: command not found")
@@ -307,3 +309,62 @@ def test_batch_instalar_cli_desconocido_se_rechaza_sin_crear_nada(monkeypatch):
     finally:
         conn.close()
     assert escritos == []
+
+
+# ── A machine without Node: «Instalar» has to end with a CLI Jarvis can use ──
+
+def test_node_se_instala_en_la_carpeta_del_usuario_aunque_nvm_dir_apunte_a_otro_lado(tmp_path):
+    # Some systems export NVM_DIR=/opt/nvm: the installer wrote there (a folder of the
+    # whole machine) and the next step looked in ~/.nvm, so nothing got installed.
+    home, ajeno, bin_ = tmp_path / 'home', tmp_path / 'opt', tmp_path / 'bin'
+    for d in (home, ajeno, bin_):
+        d.mkdir()
+    instalador = 'mkdir -p "$NVM_DIR"; echo \'nvm() { echo "nvm $*"; }; npm() { echo "npm $*"; }\' > "$NVM_DIR/nvm.sh"'
+    curl = bin_ / 'curl'
+    curl.write_text("#!/bin/sh\ncat <<'FIN'\n" + instalador + "\nFIN\n")
+    curl.chmod(0o755)
+    r = subprocess.run(['bash', '-c', clis.comando_terminal('claude', _sin_node)], capture_output=True, text=True, timeout=20,
+                       env={'PATH': f'{bin_}:/usr/bin:/bin', 'HOME': str(home), 'NVM_DIR': str(ajeno)})
+    assert 'npm install -g @anthropic-ai/claude-code' in r.stdout, r.stderr
+    assert (home / '.nvm/nvm.sh').exists() and not list(ajeno.iterdir())
+
+
+def test_lo_recien_instalado_se_encuentra_sin_reiniciar_jarvis(tmp_path, monkeypatch):
+    # The server was started before nvm existed: its PATH doesn't know that folder.
+    nvm, local = tmp_path / '.nvm/versions/node/v22.0.0/bin', tmp_path / '.local/bin'
+    for carpeta, cli in ((nvm, 'claude'), (local, 'cursor-agent')):
+        carpeta.mkdir(parents=True)
+        (carpeta / cli).write_text('#!/bin/sh\n')
+        (carpeta / cli).chmod(0o755)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('PATH', '/usr/bin')
+    d = clis.estado()['clis']
+    assert _por_id(d, 'claude')['instalado'] and _por_id(d, 'cursor')['instalado']
+    assert os.environ['PATH'].split(os.pathsep) == ['/usr/bin', str(nvm), str(local)]      # yours still win
+    clis.completar_path()
+    assert os.environ['PATH'].count(str(nvm)) == 1
+
+
+def test_completar_path_no_agrega_carpetas_que_no_existen(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('PATH', '/usr/bin')
+    clis.completar_path()
+    assert os.environ['PATH'] == '/usr/bin'
+
+
+def test_sigue_instalando_mira_si_la_terminal_tiene_algo_corriendo(monkeypatch):
+    from plotspace.core import terminal_backend
+    pids = {}
+    monkeypatch.setattr(terminal_backend, 'backend', lambda: type('B', (), {'pid_de_terminal': staticmethod(pids.get)}))
+    assert clis.sigue_instalando(1) is False                       # the terminal was closed
+    p = subprocess.Popen(['bash', '-c', 'sleep 30; true'])
+    try:
+        pids[1] = p.pid
+        fin = time.monotonic() + 5
+        while not clis.sigue_instalando(1) and time.monotonic() < fin:
+            time.sleep(0.02)
+        assert clis.sigue_instalando(1) is True
+    finally:
+        subprocess.run(['pkill', '-P', str(p.pid)])
+        p.wait(timeout=5)
+    assert clis.sigue_instalando(1) is False

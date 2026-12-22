@@ -79,7 +79,7 @@ def test_backoff_vencido_permite_reintentar():
         assert w.fallo_reciente() is None
         w._cmd = _FAKE_OK
         await w.asegurar()
-        motor, _ = await w.transcribir('/a.wav', False, timeout=10)
+        motor, _ = await w.transcribir('/a.wav', timeout=10)
         assert motor == 'fake'
         assert w.fallo_reciente() is None    # el 'listo' limpia el fallo
         await w.terminar()
@@ -93,7 +93,7 @@ def test_transcribir_durante_backoff_falla_con_el_motivo():
         await _esperar_muerte(w)
         await asyncio.sleep(0.1)
         with pytest.raises(stt_proc.CargaFallida):
-            await w.transcribir('/a.wav', False, timeout=5)
+            await w.transcribir('/a.wav', timeout=5)
     asyncio.run(_t())
 
 
@@ -128,7 +128,7 @@ class _WorkerEnBackoff:
         self.llamadas.append('asegurar')
         raise stt_proc.CargaFallida('descarga', 'huggingface.co unreachable')
 
-    async def transcribir(self, wav, translate, timeout=180.0):
+    async def transcribir(self, wav, timeout=180.0):
         self.llamadas.append('transcribir')
         raise stt_proc.CargaFallida('descarga', 'huggingface.co unreachable')
 

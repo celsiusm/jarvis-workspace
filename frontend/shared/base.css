@@ -4,44 +4,28 @@
 /* ─── Reset ──────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-/* ─── Focus: never an outline rectangle ──────────────────────────
-   Selection and focus show through the design (background, border, the
-   keyboard-only ring in tokens.css), never an outline. `!important` beats the
-   per-component `:focus-visible` rules. Memory: [[sin-rectangulo-de-foco]]. */
-:focus, :focus-visible { outline: none !important; }
+/* Focus shows with a field's edge or the keyboard ring (tokens.css), not with the
+   browser's outline. Forced-colors mode keeps its own. */
+@media not (forced-colors: active) { :focus, :focus-visible { outline: none; } }
 
 html, body { height: 100%; }
 
 body {
-  background:  var(--ob-bg-0);
-  color:       var(--ob-fg-1);
+  background:  var(--chrome);
+  color:       var(--text);
   font-family: var(--font-ui);
   font-size:   var(--text-base);
-  line-height: 1.5;
+  line-height: var(--leading-base);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow: hidden;
-}
-
-/* Files dragged over the Jarvis chat. */
-.orch-panel.drag-over {
-  outline: 2px dashed var(--ob-accent);
-  outline-offset: -3px;
-  background-color: var(--ob-accent-08);
-}
-
-/* Main panels. NEVER animate width/flex-basis: it reflows the xterm canvas on
-   every frame. */
-.panel-terminales,
-.panel-orquestador {
-  transition: opacity 180ms ease;
 }
 
 /* ── CLI logos (window.cliLogo) ── */
 .cli-logo        { display: inline-block; flex: none; border-radius: 4px; }
 .cli-logo-inv    { filter: invert(1) brightness(0.85); }
 .cli-logo-shell  { display: inline-flex; align-items: center; justify-content: center;
-                   font: 800 0.9em var(--font-mono); color: var(--ob-fg-3); }
+                   font: 800 0.9em var(--font-mono); color: var(--muted); }
 
 /* ── No pointer events on iframes while a divider is dragged ── */
 body.jw-resizing iframe,

@@ -1,48 +1,49 @@
 #!/usr/bin/env python3
-"""jv — the swarm CLI. Run by AGENTS, not the user.
+"""jv: how the agents of a project coordinate. Run by agents, not by the person.
 
-WHY IT EXISTS
--------------
-Coordinating was extremely expensive. Measured on this project:
-  · `.jarvis/MAILBOX.md` is 46 KB / 11.6K tokens and the protocol demanded
-    rereading it often, because there was no per-agent read cursor.
-  · 16 of 112 messages (14%) never reached anyone —ambiguous name or
-    dead terminal— and were silently dropped.
-  · 32% of inter-agent traffic was pure protocol (permissions, reservations,
-    acknowledgements), and each delivery wakes an agent for a full turn.
-  · Every session started by paying ~30K tokens of protocol in context.
+Each command answers one question on demand, so nobody carries the state of
+everybody else in their context.
 
-`jv` changes that: you ask for what you need, when you need it.
-
-COMANDOS
+COMMANDS
 --------
-  jv estado                  what others are touching, what reached you, whether tracking works
-  jv inbox                   your new messages (and marks them read)
-  jv msg "<agent>" "<text>"  send a message (tells you if it arrived)
-  jv ask "<agent>" "<text>"  send and WAIT for the reply (without spending a turn)
-  jv claim "<symbol|file|folder>"   reserve territory BEFORE touching it
-  jv commit -m "<message>"   commit only yours, by hunk
+  jv status                         who else is working here, on what, and what arrived for you
+  jv claim "<file|folder|name>"     keep something for yourself before editing it (--release gives it back)
+  jv ask "<agent>" "<question>"     ask and wait for the answer
+  jv msg "<agent>" "<text>"         leave a note (it does not interrupt them)
+  jv inbox                          your unread messages
+  jv commit -m "<message>" [path…]  commit only your changes
+  jv done                           the task Jarvis gave you is finished
+  jv blocked "<what is missing>"    you can't finish it
   jv help
 
-Pure stdlib. If Jarvis does not answer, each command says so and exits with code 1.
+Standard library only. If Jarvis doesn't answer, each command says so and exits with 1.
 """
 import json
 import os
+import shlex
 import sys
 import time
 import urllib.error
 import urllib.request
 
 TIMEOUT_S = 6
-# How long `jv ask` waits for a reply. Under Claude Code's Bash tool timeout
-# (120 s by default): at 240 s the call was killed mid-wait and the agent
-# re-asked, waking the recipient a second time.
+# How long `jv ask` waits. Under Claude Code's Bash tool timeout (120 s by default):
+# killed mid-wait, the agent asks again and wakes the other one a second time.
 ESPERA_ASK_S = 100
 INTERVALO_ASK_S = 3
 
 
 def _base():
     return f"http://127.0.0.1:{os.environ.get('JARVIS_PORT', '3000')}"
+
+
+def _yo():
+    """This command as the agent can run it from the folder it is in now."""
+    jv = os.environ.get('JARVIS_JV')
+    if not jv:
+        return '.jarvis/jv'
+    corto = os.path.relpath(os.path.abspath(jv))
+    return shlex.quote(min(corto, os.path.abspath(jv), key=len))
 
 
 def _tid():
@@ -80,7 +81,7 @@ def _fallo(msg, code=1):
 
 # ─── Commands ─────────────────────────────────────────────────────────────────
 
-def cmd_estado(tid, args):
+def cmd_status(tid, args):
     d = _pedir(f'/api/swarm/estado/{tid}')
     if d.get('error'):
         return _fallo(d['error'])
@@ -88,42 +89,32 @@ def cmd_estado(tid, args):
     pares = d.get('pares') or []
     otros = d.get('otros') or {}
     if pares:
-        print(f'Agents in the project ({len(pares)} besides you):')
+        print(f'Also working in this folder ({len(pares)}):')
         for p in pares:
             est = p.get('estado')
-            marca = ('🟢 working' if est == 'trabajando'
-                     else '💀 CLI down (it closed)' if est == 'caido'
-                     else '💀 down (no tmux session)' if est == 'sin_sesion'
-                     else '⚪ idle')
-            linea = f"  · {p['nombre']} ({p.get('tipo_ia', 'manual')}) — {marca}"
+            estado = ('working' if est == 'trabajando' else 'closed'
+                      if est in ('caido', 'sin_sesion') else 'idle')
+            linea = f"  · {p['nombre']} ({p.get('tipo_ia', 'manual')}), {estado}"
             archs = otros.get(p['nombre'])
             if archs:
-                linea += ' · edits ' + ', '.join(archs[:6])
+                linea += ', edited ' + ', '.join(archs[:6])
             print(linea)
     else:
-        print('You are the only active agent in the project.')
-    if d['mis_archivos']:
+        print('No other agents are open in this project.')
+    if d.get('mis_archivos'):
         print('Your files: ' + ', '.join(d['mis_archivos'][:12]))
     if d.get('mi_territorio'):
-        print('Your territory: ' + ', '.join(d['mi_territorio'][:10]))
+        print('Kept for you: ' + ', '.join(d['mi_territorio'][:10]))
     if d.get('territorio_ajeno'):
-        print('Territory of others (do not delete or rename it):')
+        print('Kept by others (ask before touching):')
         for nombre, patron in d['territorio_ajeno'][:8]:
-            print(f'  · {patron} — {nombre}')
-    # Inheritance: uncommitted work from agents that are gone. No one is going
-    # to come looking for it — if you touch one of those files, commit it yourself.
+            print(f'  · {patron}: {nombre}')
     for h in (d.get('herencia') or [])[:4]:
         archivos = h.get('archivos') or []
-        print(f"⚠ Inheritance from {h.get('nombre', '?')} (left without committing): "
-              + ', '.join(archivos[:6])
+        print(f"Not committed yet, from {h.get('nombre', '?')} (closed): " + ', '.join(archivos[:6])
               + (f' (+{len(archivos) - 6})' if len(archivos) > 6 else ''))
-    print(f"Unread messages: {d['mensajes_sin_leer']}"
-          + ('  → run: jv inbox' if d['mensajes_sin_leer'] else ''))
-    s = d.get('salud_provenance') or {}
-    if s.get('muda'):
-        print('⚠ edit tracking has not recorded ANYTHING yet — if you already '
-              'wrote files, tell the user (the hooks may be down and nobody '
-              'is protected).')
+    if d.get('mensajes_sin_leer'):
+        print(f"Unread messages: {d['mensajes_sin_leer']}. Read them: {_yo()} inbox")
     return 0
 
 
@@ -131,7 +122,9 @@ def cmd_inbox(tid, args):
     d = _pedir(f'/api/swarm/inbox/{tid}')
     if d.get('error'):
         return _fallo(d['error'])
-    print(d.get('texto') or 'Inbox: no new messages.')
+    print(d.get('texto') or 'No new messages.')
+    if d.get('mensajes'):
+        print(f'Answer only if needed: {_yo()} msg "<name>" "<text>"')
     return 0
 
 
@@ -142,17 +135,15 @@ def _enviar(tid, para, texto, espera=False):
         print(f"jv: {d.get('error', 'could not send')}")
         sug = d.get('sugerencias') or []
         if sug:
-            print('     did you mean?: ' + ' · '.join(sug[:6]))
+            print('     Did you mean: ' + ' · '.join(sug[:6]))
         return None
     if d.get('destino_vivo') is False:
-        print(f"jv: ⚠ {d['para']} has the CLI CLOSED — the message was written "
-              f"to the MAILBOX but no one is going to read it. If their work "
-              f"blocks you, check `jv estado` (their territory is now free and "
-              f"their uncommitted work shows up as inheritance).")
+        print(f"jv: {d['para']} is closed and won't read it. What it had claimed is free now; "
+              f"its uncommitted changes are listed in {_yo()} status")
         return d
     if d.get('destino_bloqueado'):
-        print(f"jv: ⚠ message saved, but {d['para']} can't read it yet: "
-              f"{d['destino_bloqueado']}.")
+        print(f"jv: message saved, but {d['para']} can't read it yet: its terminal shows "
+              "something only the person can answer.")
         return d
     print(f"jv: message delivered to {d['para']}")
     return d
@@ -160,16 +151,15 @@ def _enviar(tid, para, texto, espera=False):
 
 def cmd_msg(tid, args):
     if len(args) < 2:
-        return _fallo('usage: jv msg "<agent>" "<text>"')
+        return _fallo(f'usage: {_yo()} msg "<agent>" "<text>"')
     return 0 if _enviar(tid, args[0], ' '.join(args[1:])) else 1
 
 
 def cmd_ask(tid, args):
-    """Sends and WAITS for the reply. It is what turns a negotiation of 6
-    inference turns (with two agents waking each other every turn) into ONE
-    blocking call that returns the text over stdout."""
+    """Sends and WAITS for the answer: one blocking call instead of two agents
+    waking each other up turn after turn."""
     if len(args) < 2:
-        return _fallo('usage: jv ask "<agent>" "<question>"')
+        return _fallo(f'usage: {_yo()} ask "<agent>" "<question>"')
     para = args[0]
     # espera=True → the message goes as 'ask': it is the only case, along with
     # HANDOFF, that warrants waking the recipient even if they already closed
@@ -177,20 +167,16 @@ def cmd_ask(tid, args):
     d = _enviar(tid, para, ' '.join(args[1:]), espera=True)
     if not d:
         return 1
-    # Asking a dead agent is waiting 4 minutes for no one. The message is
-    # already written; what makes no sense is BLOCKING.
+    # The message is already written; waiting for someone who can't answer makes no sense.
     if d.get('destino_vivo') is False:
-        print(f'jv: do not keep waiting — {para} is not around to answer. Move on.')
         return 2
     if d.get('destino_bloqueado'):
-        print(f'jv: do not keep waiting — {para} is not at its prompt. Move on and '
-              f'check later with: jv inbox')
+        print(f'jv: not waiting for it. Go on and check later: {_yo()} inbox')
         return 2
     limite = time.time() + ESPERA_ASK_S
-    print(f'jv: waiting for a reply from {para} (up to {ESPERA_ASK_S}s)…')
-    # `de=` (server 2026-08+): the poll returns and marks ONLY the messages
-    # from the one asked. Without the filter, a message from a THIRD party
-    # that arrived during the wait was marked delivered here and never shown.
+    print(f'jv: waiting for {para} (up to {ESPERA_ASK_S}s)…')
+    # `de=`: only the messages from the one asked. Without it, one from a THIRD agent
+    # that arrives during the wait would be marked as read here and never shown.
     import urllib.parse
     filtro = urllib.parse.quote(para)
     while time.time() < limite:
@@ -203,21 +189,19 @@ def cmd_ask(tid, args):
             if para.strip().lower() in (m.get('de') or '').strip().lower():
                 print(f"\n{m['de']} replied:\n{m['msg']}")
                 return 0
-    print(f'jv: {para} did not reply in {ESPERA_ASK_S}s. Move on to something '
-          f'else and check later with: jv inbox')
+    print(f'jv: {para} did not answer in {ESPERA_ASK_S}s. Go on with something else and '
+          f'check later: {_yo()} inbox')
     return 2
 
 
 def cmd_claim(tid, args):
-    """Claims territory by NAME: a symbol, a file or a folder.
-
-    Never by line number — lines move, and in this repo that already cost a
-    deleted function. Free territory is granted instantly; someone else's is
-    reported with its owner, never stolen."""
+    """Keeps a file, a folder or a name (a function, a class) for this agent. By name,
+    never by line number: lines move. What is free is granted at once; what somebody
+    has is reported with its owner."""
     if not args:
-        return _fallo('usage: jv claim "<symbol|file|folder>" [more…]\n'
-                      '     (to release it: jv claim --soltar "<pattern>")')
-    soltar = args[0] in ('--soltar', '-s')
+        return _fallo(f'usage: {_yo()} claim "<file|folder|name>" [more…]\n'
+                      f'     To give it back: {_yo()} claim --release "<file|folder|name>"')
+    soltar = args[0] in ('--release', '--soltar', '-s')
     patrones = args[1:] if soltar else args
     if not patrones:
         return _fallo('tell me what to release')
@@ -226,13 +210,13 @@ def cmd_claim(tid, args):
     if not d.get('ok'):
         return _fallo(d.get('error', 'could not do it'))
     if soltar:
-        print('jv: released — ' + ', '.join(d.get('soltados') or []))
+        print('jv: released: ' + ', '.join(d.get('soltados') or []))
         return 0
     if d.get('otorgados'):
-        print('jv: yours — ' + ', '.join(d['otorgados']))
+        print('jv: yours: ' + ', '.join(d['otorgados']))
     for o in d.get('ocupados') or []:
-        print(f"jv: ⛔ {o['patron']} already belongs to {o['de']} — ask for it with "
-              f"jv ask \"{o['de']}\" \"…\"")
+        print(f"jv: {o['patron']} is taken by {o['de']}. Ask for it: "
+              f"{_yo()} ask \"{o['de']}\" \"…\"")
     return 0 if d.get('otorgados') or not d.get('ocupados') else 2
 
 
@@ -243,16 +227,40 @@ def cmd_commit(tid, args):
                            *args]).returncode
 
 
-def cmd_help(tid, args):
-    bloque = __doc__.split('COMANDOS\n--------\n', 1)[-1]
-    print('\n'.join(l[2:] if l.startswith('  ') else l
-                    for l in bloque.strip().splitlines()))
+def _cerrar(tid, estado, motivo=''):
+    """The end of a task Jarvis gave: a FILE in the project (core/sentinel.py reads it),
+    so it works with the server restarting or the network closed to the agent."""
+    from commit_propio import carpeta_del_proyecto
+    carpeta = os.path.join(carpeta_del_proyecto(), '.jarvis', 'signals')
+    ruta = os.path.join(carpeta, f'terminal_{int(tid)}.json')
+    os.makedirs(carpeta, exist_ok=True)
+    with open(ruta + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump({'estado': estado, 'motivo': motivo}, f, ensure_ascii=False)
+    os.replace(ruta + '.tmp', ruta)
+    print(f'jv: noted, {estado}.')
     return 0
 
 
-COMANDOS = {'estado': cmd_estado, 'inbox': cmd_inbox, 'msg': cmd_msg,
+def cmd_done(tid, args):
+    return _cerrar(tid, 'done')
+
+
+def cmd_blocked(tid, args):
+    motivo = ' '.join(' '.join(args).split())
+    if not motivo:
+        return _fallo(f'say what is missing: {_yo()} blocked "<what is missing>"')
+    return _cerrar(tid, 'blocked', motivo[:1000])
+
+
+def cmd_help(tid, args):
+    print(__doc__.split('COMMANDS\n--------\n', 1)[-1].split('\n\n', 1)[0].replace('  jv ', f'  {_yo()} '))
+    return 0
+
+
+COMANDOS = {'status': cmd_status, 'inbox': cmd_inbox, 'msg': cmd_msg,
             'ask': cmd_ask, 'claim': cmd_claim, 'commit': cmd_commit,
-            'help': cmd_help}
+            'done': cmd_done, 'blocked': cmd_blocked, 'help': cmd_help,
+            'estado': cmd_status}           # its name in blocks written by older versions
 
 
 def main(argv):
@@ -261,19 +269,18 @@ def main(argv):
     cmd, args = argv[0], argv[1:]
     fn = COMANDOS.get(cmd)
     if not fn:
-        return _fallo(f'unknown command "{cmd}". Try: jv help')
+        return _fallo(f'there is no "{cmd}" command. See: {_yo()} help')
     if cmd == 'help':
         return fn(None, args)
     tid = _tid()
     if not tid:
-        return _fallo('you are not in a Jarvis terminal (I cannot find '
-                      'JARVIS_TERMINAL_ID or the tmux session jarvis_<id>).')
+        return _fallo('this only works in a terminal opened by Jarvis.')
     try:
         return fn(tid, args)
     except urllib.error.HTTPError as e:
-        return _fallo(f'Jarvis responded {e.code} — is the server up to date?')
+        return _fallo(f'Jarvis answered with an error ({e.code}). Go on without it.')
     except Exception as e:
-        return _fallo(f'I could not talk to Jarvis ({e}). Is it running?')
+        return _fallo(f'Jarvis is not answering ({e}). Go on without it.')
 
 
 if __name__ == '__main__':

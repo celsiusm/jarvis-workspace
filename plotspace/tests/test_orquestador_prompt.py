@@ -2,9 +2,8 @@
 Test: higiene del system prompt del orquestador (Etapa 6 del rework).
 
 El prompt le MENTÍA al modelo sobre el sistema real: decía que el orquestador
-commitea (falso: commitean los agentes), que el tope es 7 terminales
-(es MAX_TERMINALES=12), ofrecía solo 4 CLIs (el producto corre 7+manual) y
-obligaba a repetir el protocolo de cierre en cada tarea (duplicado con el
+commitea (falso), que el tope es 7 terminales (es MAX_TERMINALES=12), ofrecía solo
+algunos CLIs y obligaba a repetir el protocolo de cierre en cada tarea (duplicado con el
 sentinel del engine). Estos tests fijan que el drift no vuelva.
 """
 import os
@@ -27,15 +26,22 @@ def test_tope_de_terminales_es_el_real():
     assert 'Máximo 7 terminales' not in SYSTEM_PROMPT
 
 
-def test_no_dice_que_el_orquestador_commitea():
-    # El orquestador NO commitea: commitea cada agente.
-    assert 'you never commit or merge' in SYSTEM_PROMPT
-    assert 'commit their own work' in SYSTEM_PROMPT
+def test_nadie_commitea_salvo_que_la_persona_lo_pida():
+    """The flow is Changes → review → Publish: what an agent already committed is no
+    longer in the list to review."""
+    assert 'leave their changes uncommitted' in SYSTEM_PROMPT
+    assert 'Nobody commits, pushes or merges unless the user asks' in SYSTEM_PROMPT
+    assert 'commit their own work' not in SYSTEM_PROMPT
 
 
-def test_clis_completos():
-    for cli in ('opencode', 'qwen', 'antigravity'):
-        assert cli in SYSTEM_PROMPT, f'falta {cli} en el prompt'
+def test_puede_abrir_todos_los_clis_del_catalogo():
+    from plotspace.core import clis
+    from plotspace.routers.terminals import _comando_lanzamiento
+    enum = RESPONDER_SCHEMA['properties']['actions']['items']['properties']['ia_type']['enum']
+    assert enum == [c['id'] for c in clis.CATALOGO] + ['manual']
+    for cli in enum:
+        assert f'"{cli}"' in SYSTEM_PROMPT, cli
+        assert cli == 'manual' or _comando_lanzamiento(cli, None, False), f'{cli} abriría una consola vacía'
 
 
 # ─── Nuevas capacidades documentadas ─────────────────────────────────────────
@@ -58,14 +64,13 @@ def test_prompt_no_exige_cierre_literal():
 def test_tarea_del_agente_lleva_el_cierre_sentinel():
     tarea = _tarea_para_agente('hacer X', [], 42)
     assert tarea.startswith('hacer X')
-    assert '.jarvis/signals/terminal_42.json' in tarea
-    assert tarea.count('.jarvis/signals/terminal_42.json') == 1
+    assert tarea.count('.jarvis/jv done') == 1
 
 
 def test_tarea_del_agente_lleva_su_territorio():
     tarea = _tarea_para_agente('hacer X', ['src/a.py', 'src/b/*'], 7)
-    assert 'src/a.py, src/b/*' in tarea
-    assert 'exclusive' in tarea
+    assert 'Your files: src/a.py, src/b/*.' in tarea
+    assert 'jv claim' in tarea, 'necesitar otro archivo no es motivo para abandonar la tarea'
 
 
 # ─── Tamaño y forma: viaja entero en CADA mensaje del chat ───────────────────
@@ -91,8 +96,7 @@ def test_conserva_las_reglas():
     p = SYSTEM_PROMPT
     for regla in ('INDEPENDENT', 'EXCLUSIVE', 'Reuse before creating', 'SEQUENTIAL',
                   'es_respuesta', 'ONE concrete question', '[Idioma]', 'Port 3000',
-                  'localhost menu', 'Never escalate without diagnosing', 'image',
-                  'JARVIS from Iron Man', 'sir'):
+                  'run menu', 'Never escalate without diagnosing', 'Attached files', 'no emojis'):
         assert regla in p, regla
 
 

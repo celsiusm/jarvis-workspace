@@ -22,8 +22,9 @@ Reglas del instalador (las mismas que hooks_cli, aprendidas de romper cosas):
     (`{plugin,plugins}/*.js`) los carga a todos, así que conviven.
   · Best-effort ABSOLUTO: cualquier error devuelve False sin romper el boot.
 """
-import json
 import os
+
+from plotspace.core.escritura import escribir_atomico
 
 NOMBRE_PLUGIN_SRC = 'opencode_jarvis_plugin.js'      # fuente en scripts/
 NOMBRE_PLUGIN_DEST = 'jarvis-swarm.js'               # nombre instalado (propio)
@@ -50,9 +51,7 @@ def asegurar_opencode_plugin(raiz_repo: str, destino_dir: str = None) -> bool:
                     return False                     # ya está al día
         except OSError:
             pass                                     # no existe / ilegible → escribir
-        os.makedirs(destino_dir, exist_ok=True)
-        with open(destino, 'w', encoding='utf-8') as f:
-            f.write(contenido)
+        escribir_atomico(destino, contenido.encode('utf-8'))
         return True
     except Exception:
         return False
@@ -136,21 +135,13 @@ def asegurar_antigravity_hook(raiz_repo: str, hooks_path: str = None) -> bool:
             'hooks': [{'type': 'command',
                        'command': hooks_cli.comando_hook(raiz_repo, tolerante=False),
                        'timeout': _AGY_TIMEOUT}]}]}
-        data = {}
-        if os.path.exists(destino):
-            try:
-                with open(destino, encoding='utf-8') as f:
-                    data = json.load(f)
-            except (OSError, ValueError):
-                return False                 # ilegible: NO lo pisamos
-        if not isinstance(data, dict):
+        data = hooks_cli.leer_settings(destino)
+        if data is None:
             return False
         if data.get(_AGY_NOMBRE_HOOK) == deseado:
             return False                     # ya está al día
         data[_AGY_NOMBRE_HOOK] = deseado
-        os.makedirs(os.path.dirname(destino) or '.', exist_ok=True)
-        with open(destino, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
+        hooks_cli.escribir_settings(destino, data)
         return True
     except Exception:
         return False

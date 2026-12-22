@@ -1,6 +1,6 @@
-// JARVIS — files of the project by name (pure): what the palette ranks for «/…» and
-// Ctrl+Shift+P (shell/paleta.js), and how a path from a terminal link, Review or an
-// agent becomes one the editor can open (JarvisAbrirArchivo in shell/workspace.js).
+// JARVIS — files of the project by name (pure): what the search ranks for «/…» and
+// Ctrl+P (shell/paleta.js), and how a path from a terminal link, Review or an
+// agent becomes one the editor can open (JarvisAbrirArchivo, sections/files/abrir.js).
 (function (global) {
   'use strict';
 

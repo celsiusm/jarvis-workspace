@@ -34,7 +34,9 @@ import os
 import subprocess
 import threading
 import time
+import uuid
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Dict, Optional, Set, Tuple
 
@@ -113,6 +115,11 @@ class TerminalBackend(ABC):
     def enviar_tecla(self, terminal_id: int, tecla: str) -> None:
         """Manda una tecla con nombre ('Enter', 'BSpace', …)."""
 
+    def pegar(self, terminal_id: int, partes: list) -> bool:
+        """Pastes each piece on its own (bracketed when the program asked for it).
+        False = it could not be done."""
+        return False
+
     @abstractmethod
     def capturar(self, terminal_id: int, lineas: Optional[int] = None,
                  con_escapes: bool = False, unir: bool = False) -> Optional[str]:
@@ -149,14 +156,6 @@ class TerminalBackend(ABC):
         return await asyncio.to_thread(self.capturar, terminal_id, lineas) or ''
 
     @abstractmethod
-    async def refrescar(self, terminal_id: int) -> None:
-        """Repintado completo para todos los clientes de la sesión."""
-
-    @abstractmethod
-    async def redimensionar(self, terminal_id: int, cols: int, rows: int) -> None:
-        """Reacomoda la sesión a un tamaño nuevo del browser."""
-
-    @abstractmethod
     def listar_sesiones(self) -> Set[str]:
         """Nombres de todas las sesiones vivas del motor."""
 
@@ -172,6 +171,11 @@ class TerminalBackend(ABC):
         como "no sé" y nadie se declara muerto. Un dict vacío significaría "no
         hay ninguna sesión viva" y marcaría caído a todo el enjambre.
         """
+        return None
+
+    def servidor(self) -> Optional[str]:
+        """Which run of the engine the last photo came from (None = it doesn't say). Another one means
+        that every session of before is gone, not that somebody closed them."""
         return None
 
     def pid_de_terminal(self, terminal_id: int) -> Optional[int]:
@@ -196,6 +200,12 @@ class TerminalBackend(ABC):
         """Configuración global del motor (estilos, bindings). Opcional: los
         motores que no tienen estado global la dejan en no-op."""
 
+    @contextmanager
+    def con_alto(self, terminal_id: int, filas: int, si_menos_de: int):
+        """While it lasts, a pane shorter than `si_menos_de` rows has `filas`. Yields whether
+        it grew."""
+        yield False
+
     def sanear_sesion(self, nombre: str) -> None:
         """Re-aplica la configuración obligatoria a una sesión que sobrevivió
         a un reinicio de Jarvis. Opcional."""
@@ -209,9 +219,24 @@ class TerminalBackend(ABC):
 # (ver TmuxBackend.titulos_vivos). Igual al tick de agent_watch.
 EDAD_FOTO_LECTURAS = 1.0
 
-# Guard de proceso: lo global del server tmux se aplica una vez, no una por
-# terminal (los 11 `set -g` del estilo, repetidos por terminal, eran ruido).
-_ESTILO_OBSIDIAN_APLICADO = False
+# Guard de proceso: lo global del server tmux se aplica una vez, no una por terminal.
+_SERVIDOR_PREPARADO = False
+
+
+def lotes_de_pegado(partes: list, buffer: str, destino: str, tope: int = 12_000) -> list:
+    """The tmux command lines that paste each piece on its own, as few as fit: tmux refuses
+    a line over ~16 KB. Pure."""
+    out, args, peso = [], [], 0
+    for t in partes:
+        n = len(t.encode('utf-8', 'replace')) + 120
+        if args and peso + n > tope:
+            out.append(args)
+            args, peso = [], 0
+        # An argument that ends in «;» would end the tmux command.
+        args += ([';'] if args else []) + ['set-buffer', '-b', buffer, '--', t[:-1] + '\\;' if t.endswith(';') else t,
+                                           ';', 'paste-buffer', '-p', '-d', '-b', buffer, '-t', destino]
+        peso += n
+    return out + ([args] if args else [])
 
 
 class TmuxBackend(TerminalBackend):
@@ -228,10 +253,11 @@ class TmuxBackend(TerminalBackend):
     # `list-panes -a`: antes títulos y comandos eran llamadas aparte, el pid no
     # se sabía, y cada poller capturaba cada pantalla por tick aunque no cambiara.
     _FORMATO_PANES = ('#{session_name}\t#{pane_pid}\t#{window_activity}'
-                      '\t#{pane_current_command}\t#{pane_title}')
+                      '\t#{pane_current_command}\t#{pid}\t#{pane_title}')
 
     def __init__(self):
         self._foto = None                    # (monotonic, {sesión: {...}})
+        self._servidor = None                # pid of the tmux server of that photo
         self._lock_foto = threading.Lock()   # dos pollers a la vez → un solo fork
 
     def _foto_panes(self, max_edad: float = 0.0) -> Optional[Dict[str, dict]]:
@@ -251,10 +277,11 @@ class TmuxBackend(TerminalBackend):
                 return None
             salida: Dict[str, dict] = {}
             for linea in r.stdout.splitlines():
-                partes = linea.split('\t', 4)      # el título (último) puede traer tabs
-                if len(partes) < 5:
+                partes = linea.split('\t', 5)      # el título (último) puede traer tabs
+                if len(partes) < 6:
                     continue
-                sesion, pid, act, cmd, titulo = partes
+                sesion, pid, act, cmd, servidor, titulo = partes
+                self._servidor = servidor.strip()
                 salida.setdefault(sesion.strip(), {
                     'pid': int(pid) if pid.strip().isdigit() else None,
                     'actividad': int(act) if act.strip().isdigit() else None,
@@ -361,6 +388,41 @@ class TmuxBackend(TerminalBackend):
             )
         except subprocess.TimeoutExpired:
             print(f'[tmux] send-keys {self.nombre_sesion(terminal_id)}: timeout (¿tmux trabado?)')
+
+    def pegar(self, terminal_id: int, partes: list) -> bool:
+        # `-p` lets tmux decide whether to bracket it. One piece goes by stdin (no size limit);
+        # the unique buffer name keeps two pastes at once from swapping their texts.
+        buf, destino = f'jarvis_{uuid.uuid4().hex[:12]}', self._pane_exacto(terminal_id)
+        if len(partes) == 1:
+            ordenes = [(['load-buffer', '-b', buf, '-'], partes[0]),
+                       (['paste-buffer', '-p', '-d', '-b', buf, '-t', destino], None)]
+        else:
+            ordenes = [(a, None) for a in lotes_de_pegado(partes, buf, destino)]
+        try:
+            return all(subprocess.run(['tmux', *args], input=entrada, capture_output=True, text=True,
+                                      timeout=TIMEOUT_CONTROL).returncode == 0 for args, entrada in ordenes)
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    @contextmanager
+    def con_alto(self, terminal_id: int, filas: int, si_menos_de: int):
+        ventana = self._pane_exacto(terminal_id)
+
+        def tmux(*args) -> str:
+            try:
+                return subprocess.run(['tmux', *args], capture_output=True, text=True, timeout=TIMEOUT_CONTROL).stdout.strip()
+            except (OSError, subprocess.SubprocessError):
+                return ''
+        alto = tmux('display-message', '-p', '-t', ventana, '#{window_height}')
+        crece = alto.isdigit() and int(alto) < si_menos_de
+        if crece:
+            tmux('resize-window', '-t', ventana, '-y', str(filas))
+        try:
+            yield crece
+        finally:
+            if crece:                       # resize-window pins the size: `latest` gives it back to whoever is looking
+                tmux('resize-window', '-t', ventana, '-y', alto)
+                tmux('set-option', '-w', '-t', ventana, 'window-size', 'latest')
 
     # ── lectura ──────────────────────────────────────────────────────────
     def capturar(self, terminal_id: int, lineas: Optional[int] = None,
@@ -486,6 +548,9 @@ class TmuxBackend(TerminalBackend):
         foto = self._foto_panes(max_edad)
         return None if foto is None else {s: v['comando'] for s, v in foto.items()}
 
+    def servidor(self) -> Optional[str]:
+        return self._servidor
+
     def titulos_vivos(self, max_edad: float = EDAD_FOTO_LECTURAS) -> Dict[str, str]:
         foto = self._foto_panes(max_edad)
         return {} if foto is None else {s: v['titulo'] for s, v in foto.items()}
@@ -545,39 +610,6 @@ class TmuxBackend(TerminalBackend):
             return ['env', *quitar, shell, '-c', espec.comando]
         return ['env', *quitar, shell, '-l']   # el shell de login que tmux abriría
 
-    # ── repintado ────────────────────────────────────────────────────────
-    async def refrescar(self, terminal_id: int) -> None:
-        await self._refrescar_clientes(self.nombre_sesion(terminal_id))
-
-    async def redimensionar(self, terminal_id: int, cols: int, rows: int) -> None:
-        # Tamaños degenerados (container colapsado en el browser) harían que
-        # tmux reformatee el output como una letra por línea.
-        if cols < 20 or rows < 5:
-            return
-        # NO se usa `resize-window -x -y`: deja la ventana en `window-size
-        # manual`, que la CLAVA y anula el `latest`. Con manual + un cliente
-        # más chico (pestaña vieja, attach huérfano) tmux rellena el sobrante
-        # con '·' — el bug del "rectángulo con puntitos". El tamaño real ya lo
-        # propaga el SIGWINCH del PTY. Ver [[tmux-size-clamping]].
-        await self._refrescar_clientes(self.nombre_sesion(terminal_id))
-
-    async def _refrescar_clientes(self, session: str) -> None:
-        """`refresh-client -t <target>` toma un CLIENTE (el tty), NO una
-        sesión: en tmux 3.6 pasarle el nombre de sesión falla con 'can't find
-        client' y se tragaba en silencio por capture_output → el auto-sanado
-        del garble nunca repintaba y había que apretar F5. Acá se enumeran los
-        clientes reales y se refresca cada uno."""
-        try:
-            r = await asyncio.to_thread(
-                subprocess.run,
-                ['tmux', 'list-clients', '-t', session, '-F', '#{client_tty}'],
-                capture_output=True, text=True, timeout=TIMEOUT_CONTROL,
-            )
-        except Exception:
-            return
-        for tty in [t.strip() for t in (r.stdout or '').splitlines() if t.strip()]:
-            await self._async('tmux', 'refresh-client', '-t', tty)
-
     # ── configuración del server ─────────────────────────────────────────
     def sanear_sesion(self, nombre: str) -> None:
         """Opciones OBLIGATORIAS por sesión. Se re-aplican también a las que
@@ -602,27 +634,24 @@ class TmuxBackend(TerminalBackend):
             )
 
     def preparar_servidor(self) -> None:
-        """Estilo global del server tmux (bordes y copy-mode al design system
-        Obsidian Glass del frontend). Guard de proceso: una vez alcanza."""
-        global _ESTILO_OBSIDIAN_APLICADO
-        if _ESTILO_OBSIDIAN_APLICADO:
+        """Global options of the tmux server, once per process. Only the status bar:
+        it would take a row from the agent. The rest of tmux's look is never drawn,
+        the browser is a control-mode client."""
+        global _SERVIDOR_PREPARADO
+        if _SERVIDOR_PREPARADO:
             return
-        _ESTILO_OBSIDIAN_APLICADO = True
-        estilos = [
-            ('status',                      'off'),
-            ('status-style',                'bg=#15151d,fg=#75768a'),
-            ('status-left-style',           'fg=#a78bfa,bold'),
-            ('window-status-style',         'fg=#75768a'),
-            ('window-status-current-style', 'fg=#a78bfa,bold'),
-            ('message-style',               'bg=#15151d,fg=#e6e6f0'),
-            ('message-command-style',       'bg=#15151d,fg=#e6e6f0'),
-            ('mode-style',                  'bg=#3b2d66,fg=#e6e6f0'),
-            ('pane-border-style',           'fg=#2a2a36'),
-            ('pane-active-border-style',    'fg=#a78bfa'),
-            ('clock-mode-colour',           '#a78bfa'),
-        ]
-        for opcion, valor in estilos:
-            subprocess.run(['tmux', 'set', '-g', opcion, valor], capture_output=True)
+        _SERVIDOR_PREPARADO = True
+        subprocess.run(['tmux', 'set', '-g', 'status', 'off'], capture_output=True)
+
+    def limpiar(self, terminal_id: int, en_su_prompt: bool) -> None:
+        """Clears the screen AND the history: without the second, a reload brings it all back.
+        A shell at its prompt redraws itself (Ctrl+L keeps what is half typed); anything else
+        gets its terminal reset. Clearing pushes the screen into the history, so that goes last."""
+        pane = self._pane_exacto(terminal_id)
+        for args in (['send-keys', '-t', pane, 'C-l'] if en_su_prompt else ['send-keys', '-R', '-t', pane],
+                     ['clear-history', '-t', pane]):
+            subprocess.run(['tmux', *args], capture_output=True, timeout=TIMEOUT_CONTROL)
+            time.sleep(0.12)
 
     def matar_sesion_por_nombre(self, nombre: str) -> None:
         """Kill de una sesión que no cuelga de un terminal_id (zombis del

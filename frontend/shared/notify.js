@@ -1,102 +1,118 @@
-// JARVIS — Notificaciones cuando un agente termina y la pestaña está en
-// background (Sprint 3). Flash de título SIEMPRE (sin permisos) + notificación
-// del SO opt-in (toggle en Configuración pide el permiso con el gesto del click).
+// JARVIS — window.JarvisNotify: the one way to tell the person that something needs them, or
+// ended, while they aren't looking: a sound, the title of the tab and, if they turned them
+// on (Ajustes → Avisos y voz), a system notification that takes them there. On screen,
+// nothing: the state is already on the terminal's header and on its row.
+//
+//   JarvisNotify.avisar({ titulo, cuerpo, clave, tono: 'fin' | 'espera', alHacer })
+//   JarvisNotify.pedirPermiso() → Promise<bool>   from a click: the browser asks
+//
+// The terminals of every project arrive as `terminal_estado` (shell/estados.js paints them).
 (function (global) {
   'use strict';
 
-  // Título a mostrar: alterna entre el base y "🔔 (N) base" mientras hay
-  // avisos pendientes y la pestaña sigue oculta. Puro y testeable.
-  function tituloFlash(base, n, mostrarAlterno) {
-    if (!n || n <= 0 || !mostrarAlterno) return base;
-    return `🔔 (${n}) ${base}`;
+  const DICE = { espera: '{n} te espera', error: '{n} tuvo un error', fin: '{n} terminó' };
+
+  /** What a state says when it is news: {titulo, cuerpo, tono} or null. `antes` = the last
+   *  one told of that terminal. A new question in the same terminal is news too. PURE. */
+  function noticia(d, antes, proyecto, tr = (s) => s) {
+    const frase = DICE[d.marca];
+    if (!frase || (antes && antes.marca === d.marca && antes.porque === (d.porque || ''))) return null;
+    return { titulo: tr(frase).replace('{n}', () => d.terminal_nombre || 'Terminal'), tono: d.marca === 'fin' ? 'fin' : 'espera',
+      cuerpo: [d.marca === 'fin' ? '' : d.porque, proyecto].filter(Boolean).join('\n') };
   }
 
-  // ¿Hacer algo? Solo si la pestaña está oculta y el usuario no silenció tareas
-  // (silenciar = "no me molestes", coherente con el toggle de sonido).
-  function debeAvisar({ hidden, sonidoOn }) {
-    return !!hidden && sonidoOn !== false;
+  const pure = { noticia };
+  if (typeof module !== 'undefined' && module.exports) module.exports = pure;
+  if (typeof document === 'undefined') return;
+
+  const t = (s) => global.JarvisI18n?.t?.(s) ?? s;
+  const con = (s, datos) => Object.entries(datos).reduce((x, [k, v]) => x.replace(`{${k}}`, () => v), t(s));
+  const K_SO = 'jarvis.notif.os', K_MIRANDO = 'jarvis.mirando';
+  const leer = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch { /* no storage */ } };
+  const mirando = () => !document.hidden && document.hasFocus();
+
+  // ── The title of the tab: the news while away, the usual one on coming back ──
+  let _base = null, _puesto = '', _urge = false;
+  function _titulo(texto, urge) {
+    if (_base === null) _base = document.title;
+    else if (document.title !== _puesto) _base = document.title;       // the project changed meanwhile
+    if (_urge && !urge && _puesto) return;                             // «needs you» isn't covered by «finished»
+    _urge = urge;
+    document.title = _puesto = texto;
+  }
+  function _volver() {
+    if (_base === null) return;
+    if (document.title === _puesto) document.title = _base;
+    _base = null; _puesto = ''; _urge = false;
   }
 
-  // ¿Disparar notificación del SO? Solo con permiso concedido y opt-in activo.
-  function debeOsNotif({ permiso, osOptIn }) {
-    return permiso === 'granted' && !!osOptIn;
-  }
-
-  // Texto de la notificación del SO. `tipo`: 'termino' | 'espera' y, para avisos
-  // de OTRO proyecto (core/atencion.py), 'bloqueado' | 'error' | 'limite'.
-  const _FRASES = {
-    termino: '{n} terminó', espera: '{n} espera respuesta', bloqueado: '{n} se bloqueó',
-    error: '{n} terminó con error', limite: '{n} se quedó sin cuota de uso',
-  };
-  function cuerpoAviso({ tipo, nombre, proyecto } = {}, tr = (s) => s) {
-    const frase = tr(_FRASES[tipo] || _FRASES.termino).replace('{n}', nombre || tr('Un agente'));
-    return proyecto ? `${proyecto} · ${frase}` : frase;
-  }
-
-  const pure = { tituloFlash, debeAvisar, debeOsNotif, cuerpoAviso };
-  global.JarvisNotify = Object.assign(global.JarvisNotify || {}, { _pure: pure });
-  if (typeof document === 'undefined') return;  // tests Node: solo _pure
-
-  // El título base se lee RECIÉN al arrancar un flash: al cargar el script la
-  // página todavía tiene el título genérico ("Jarvis Workspace"), y el workspace
-  // lo cambia después a "JARVIS — <proyecto>". Leerlo antes lo pisaba en cada focus.
-  let _base = null;
-  let _pend = 0;
-  let _timer = null;
-  let _alterno = false;
-
-  function _osOptIn() { return localStorage.getItem('jarvis.notif.os') === '1'; }
-
-  function _startFlash() {
-    if (_timer) return;
-    _timer = setInterval(() => {
-      _alterno = !_alterno;
-      document.title = tituloFlash(_base, _pend, _alterno);
-    }, 1000);
-  }
-
-  function _limpiar() {
-    const huboFlash = !!_timer || _pend > 0;
-    _pend = 0; _alterno = false;
-    if (_timer) { clearInterval(_timer); _timer = null; }
-    // Solo restaurar si HUBO flash: si no, cada focus/visibilitychange pisaba el
-    // título vigente de la pestaña.
-    if (huboFlash && _base !== null) document.title = _base;
-    _base = null;
-  }
-
-  // tipo ∈ 'termino' | 'espera' | 'bloqueado' | 'error' | 'limite' · nombre = la
-  // terminal · proyecto = nombre del proyecto si es de OTRO · alHacer = al clickear
-  global.JarvisNotify.avisar = ({ tipo, nombre, proyecto, sonidoOn, alHacer } = {}) => {
-    if (!debeAvisar({ hidden: document.hidden, sonidoOn })) return;
-    if (_pend === 0 && !_timer) _base = document.title;
-    _pend++;
-    _startFlash();
-    const permiso = (typeof Notification !== 'undefined') ? Notification.permission : 'denied';
-    if (debeOsNotif({ permiso, osOptIn: _osOptIn() })) {
-      try {
-        // Fuera del DOM (notificación del SO): el observer de i18n no la ve → t().
-        const tr = (s) => (global.JarvisI18n && global.JarvisI18n.t) ? global.JarvisI18n.t(s) : s;
-        const cuerpo = cuerpoAviso({ tipo, nombre, proyecto }, tr);
-        const n = new Notification('Jarvis', { body: cuerpo, tag: 'jarvis-agente' });
-        n.onclick = () => {
-          window.focus(); n.close();
-          if (typeof alHacer === 'function') { try { alHacer(); } catch (_) {} }
-        };
-      } catch (_) { /* el SO puede negar; el flash de título ya avisó */ }
-    }
-  };
-
-  // Pedir permiso del SO (lo llama el toggle de Configuración con el gesto del
-  // click). Devuelve true si quedó concedido.
-  global.JarvisNotify.pedirPermiso = async () => {
-    if (typeof Notification === 'undefined') return false;
+  function _decir({ titulo, cuerpo = '', clave = titulo, tono = 'fin', alHacer }) {
+    if (tono === 'fin') global.JarvisSonido?.termino(clave); else global.JarvisSonido?.necesita();
+    if (mirando()) return;
+    _titulo(titulo, tono !== 'fin');
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || leer(K_SO) !== '1') return;
     try {
-      const res = await Notification.requestPermission();
-      return res === 'granted';
-    } catch (_) { return false; }
+      const n = new Notification(titulo, { body: cuerpo, tag: `jarvis-${clave}`, renotify: true });
+      n.onclick = () => { window.focus(); n.close(); alHacer?.(); };
+    } catch { /* the system may refuse: the title already says it */ }
+  }
+
+  // With Jarvis open in several windows only one speaks: the one being looked at, or any.
+  function avisar(x) {
+    if (mirando()) { guardar(K_MIRANDO, String(Date.now())); _decir(x); return; }
+    setTimeout(() => {
+      if (Date.now() - Number(leer(K_MIRANDO) || 0) < 1000) return;
+      if (!navigator.locks) { _decir(x); return; }
+      navigator.locks.request(`jarvis-aviso-${x.clave || x.titulo}`, { ifAvailable: true }, async (mio) => {
+        if (!mio) return;
+        _decir(x);
+        await new Promise((ok) => setTimeout(ok, 2000));
+      });
+    }, 250);
+  }
+
+  async function pedirPermiso() {
+    try { return typeof Notification !== 'undefined' && (await Notification.requestPermission()) === 'granted'; } catch { return false; }
+  }
+
+  const _antes = new Map();       // terminal → the last state told
+  function _estado(d) {
+    const k = String(d.terminal_id), antes = _antes.get(k);
+    _antes.set(k, { marca: d.marca, porque: d.porque || '' });
+    const proyecto = global.JarvisLista?.todos?.().find((p) => String(p.id) === String(d.project_id))?.nombre || '';
+    const x = noticia(d, antes, proyecto, t);
+    if (x) avisar({ ...x, clave: `t${k}`, alHacer: () => global.JarvisIrATerminal?.(d.project_id, d.terminal_id) });
+  }
+
+  // ── Accounts and voice: things that happened by themselves and leave something to do ──
+  const _nombre = (d) => d.terminal_nombre || global.JarvisTarjetas?.nombre?.(d.terminal_id) || 'Terminal';
+  const _cuentas = () => ({ accion: { texto: t('Ver cuentas'), alHacer: () => global.JarvisSettings?.open?.('cuentas') } });
+  const EVENTOS = {
+    limite_sin_cuenta: (d) => global.toast?.(con('{n} se quedó sin cuota. Conectá otra cuenta o esperá a que se renueve.', { n: _nombre(d) }), 'warning', 9000, _cuentas()),
+    cuenta_rotada: (d) => global.toast?.(con('{n} llegó al límite y pasó a tu cuenta «{a}».', { n: _nombre(d), a: d.a_label || '?' }), 'info', 6000),
+    agente_no_siguio: (d) => global.toast?.(con('{n} cambió de cuenta, pero no pudo seguir sola: {m}.', { n: _nombre(d), m: d.motivo || '?' }), 'warning', 9000),
+    cuenta_agregada: (d) => {
+      global.toast?.(con('Cuenta conectada: {x}', { x: d.label || d.email || d.tipo }), 'success');
+      global.JarvisSettings?.onCuentaAgregada?.(d);
+    },
+    voz_motor: (d) => {
+      global.JarvisSettings?.refrescar?.('avisos');      // the row said it was downloading
+      if (!d.ok) { global.toast?.(d.error, 'error', 12000); return; }
+      global.toast?.(leer('jarvis.voz.tecla') === '1' ? con('La voz está lista: mantené {k} y hablá.', { k: global.JarvisControls.label('mic-ptt') })
+        : t('La voz está lista.'), 'success', 9000);
+    },
   };
 
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) _limpiar(); });
-  window.addEventListener('focus', _limpiar);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) _volver(); });
+  window.addEventListener('focus', _volver);
+  document.addEventListener('DOMContentLoaded', () => {
+    const on = global.JarvisEventos?.on;
+    if (!on) return;
+    on('terminal_estado', _estado);
+    for (const [k, fn] of Object.entries(EVENTOS)) on(k, fn);
+    for (const k of ['cuenta_agregada', 'cuenta_watch_timeout', 'cuentas_update']) on(k, () => global.JarvisSettings?.refrescar?.('cuentas'));
+  });
+
+  global.JarvisNotify = { _pure: pure, avisar, pedirPermiso };
 })(typeof window !== 'undefined' ? window : globalThis);

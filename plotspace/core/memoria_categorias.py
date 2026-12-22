@@ -112,6 +112,5 @@ def clasificar(tags, slug: str, project_path: str = None) -> str:
 
 # Compatibilidad: las genéricas (las que ve un proyecto sin override).
 CATEGORIAS = _DEFAULT
-ORDEN = [c['id'] for c in _DEFAULT]
 NOMBRE = {c['id']: c['nombre'] for c in _DEFAULT}
 NOMBRE[SIN_CLASIFICAR] = 'Sin clasificar'

@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
    JARVIS — Shared UI helpers (styles: shared/controls.css · guide: DESIGN.md)
    icon()        → 1.5px stroke SVG (never emojis as icons)
-   toast()       → bottom-right notification (replaces alert())
+   toast()       → a notice over the middle region (replaces alert())
    confirmar()   → Promise<bool> dialog (replaces confirm())
    pedirTexto()  → Promise<string|null> dialog (replaces prompt())
    dialogo()     → generic dialog: title, description, body, actions
@@ -13,7 +13,7 @@
 (function () {
   'use strict';
 
-  /* ── Íconos (paths 24x24, estilo Lucide: stroke 1.5, round) ── */
+  /* ── Icons (24x24, stroke 1.5, round). Some paths come from Lucide (ISC): vendor/lucide/LICENSE ── */
   const ICONS = {
     'x':             '<path d="M6 6l12 12M18 6L6 18"/>',
     'check':         '<path d="M4 12.5l5 5L20 6.5"/>',
@@ -65,19 +65,25 @@
     'panel-right':   '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>',
     'dots-h':        '<circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
     'copy':          '<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    'mail':          '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>',
+    'link':          '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     'globe':         '<circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20"/>',
     'monitor':       '<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',
     'sparkles':      '<path d="M12 3l1.9 5.7a2 2 0 0 0 1.4 1.4L21 12l-5.7 1.9a2 2 0 0 0-1.4 1.4L12 21l-1.9-5.7a2 2 0 0 0-1.4-1.4L3 12l5.7-1.9a2 2 0 0 0 1.4-1.4Z"/>',
     'list-checks':   '<path d="M3 6h.01M8 6h13M3 12h.01M8 12h13M3 18h.01M8 18h13"/>',
     'unplug':        '<path d="m19 5 3-3M2 22l3-3M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4ZM7.5 13.5l-2 2M10.5 16.5l-2 2M12 6l6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/>',
     'message':       '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22z"/>',
+    'clipboard':     '<rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/>',
+    'eraser':        '<path d="m7 20-4-4a2 2 0 0 1 0-2.8L13.2 3a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L12 20M21 20H7M8 8.2l7.8 7.8"/>',
+    'arrow-up':      '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    'arrow-down':    '<path d="M12 5v14M18 13l-6 6-6-6"/>',
     'key':           '<circle cx="8" cy="16" r="4"/><path d="M10.85 13.15 21 3M17 5l2 2M14.5 7.5l2 2"/>',
   };
 
   /**
    * icon('trash')          → string SVG 16px
    * icon('trash', 20)      → string SVG 20px
-   * Hereda color del contexto (stroke: currentColor).
+   * Takes the color of the text around it (stroke: currentColor).
    */
   function icon(nombre, size = 16) {
     const paths = ICONS[nombre];
@@ -138,18 +144,29 @@
     return cont;
   }
 
+  // At the top of the middle region (the terminals, an agent's chat, Ajustes): away from the
+  // panel's buttons, and from the bottom of a terminal, where its prompt and its questions are.
+  function _ubicarToasts(cont) {
+    const m = ['.pag-hoja', '#jw-agente-main', '.panel-terminales'].map((q) => document.querySelector(q)).find((n) => n && n.offsetWidth);
+    const r = m && m.getBoundingClientRect(), z = _zoom();
+    cont.style.left = r ? `${(r.left + r.width / 2) / z}px` : '50%';
+    cont.style.maxWidth = r ? `${r.width / z - 24}px` : '';
+  }
+
   /**
    * toast('Proyecto creado', 'success')
    * tipos: 'info' (default) | 'success' | 'error' | 'warning' (alias 'ok' / 'warn')
-   * opts.accion = { texto, alHacer } → a ghost button (e.g. "Deshacer").
-   * Bottom-right, max 3 stacked, auto-dismiss 4 s (8 s with an action),
-   * paused while hovered. No colored border, no progress bar.
+   * opts.accion = { texto, alHacer } → a button in it (e.g. «Deshacer»).
+   * opts.asunto = what it is about: only the last one of each subject is on screen
+   *   (without it, the same text twice is the same subject).
+   * Auto-dismiss 4 s (8 s with an action), paused while the mouse is on it; 3 at most.
    */
   function toast(mensaje, tipo = 'info', duracion, opts = {}) {
     tipo = ({ ok: 'success', warn: 'warning' })[tipo] || tipo;
     const conAccion = !!(opts && opts.accion && typeof opts.accion.alHacer === 'function');
     if (duracion == null) duracion = conAccion ? 8000 : 4000;
     const cont = _contenedorToasts();
+    _ubicarToasts(cont);
     const el = document.createElement('div');
     el.className = `ob-toast ${tipo}`;
     el.setAttribute('role', tipo === 'error' ? 'alert' : 'status');
@@ -191,14 +208,9 @@
     el.addEventListener('pointerleave', () => { if (!cerrado) { restante = Math.max(restante, 1500); programar(); } });
     el.addEventListener('click', cerrar);
 
-    // The same notice again (a retried chat error, a repeated limit warning)
-    // replaces the live one instead of stacking a copy.
-    // (Compared on the text as passed: the i18n engine may translate the node.)
-    el.dataset.msg = String(mensaje);
-    for (const viejo of Array.from(cont.children)) {
-      if (!viejo.classList.contains('saliendo') && viejo.classList.contains(tipo)
-          && viejo.dataset.msg === el.dataset.msg) viejo.remove();
-    }
+    // (compared as passed: the translator may change the text on screen)
+    el.dataset.asunto = (opts && opts.asunto) || `${tipo} ${mensaje}`;
+    for (const viejo of Array.from(cont.children)) if (viejo.dataset.asunto === el.dataset.asunto) viejo.remove();
     cont.appendChild(el);
     // Max 3: the oldest goes.
     const vivos = Array.from(cont.children).filter((n) => !n.classList.contains('saliendo'));
@@ -210,7 +222,27 @@
     return el;
   }
 
+  /** Text → HTML, safe inside attributes too (quotes escaped). */
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  /** «Ctrl Shift F» as this computer's keyboard says it (⌘⇧F on a Mac; Ctrl works there too). */
+  const _MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
+  const kbd = (s) => (_MAC ? String(s).replace(/Ctrl /g, '⌘').replace(/Shift /g, '⇧').replace(/Alt /g, '⌥') : String(s));
+
+  /** A modal dialog is on screen and owns the keyboard: global shortcuts stand down.
+   *  A dialog that stays in the page while closed (`hidden`) doesn't count. */
+  function hayDialogo() { return !!document.querySelector('.dialog-scrim:not([hidden])'); }
+
   /* ── Dialog (Promise) ─────────────────────────────────────────── */
+  /** Enter = the main action, except where Enter already means something: another button (on
+   *  «Cancelar» it cancels), a link, a text of several lines. PURE. */
+  function enterAcepta(donde, principal) {
+    if (!donde || !donde.closest) return true;
+    const b = donde.closest('button, a[href], summary, select');
+    return donde.tagName !== 'TEXTAREA' && (!b || b === principal);
+  }
   /**
    * const v = await dialogo({
    *   titulo: 'Renombrar', descripcion: 'Opcional', cuerpo: Node|null,
@@ -218,6 +250,7 @@
    *   ancho: 'sm' | 'md' | 'lg', peligro: false,
    *   alAceptar(valor) → value to resolve with (lets a form read its inputs); undefined
    *     keeps it open; a Promise shows the primary button busy until it settles,
+   *   alMontar(terminar) → once it is on screen; terminar(valor) closes it from its body,
    * });
    * Resolves with the clicked action's `valor` (Enter = the primary one),
    * or null on Esc / scrim click / close. Focus is trapped inside.
@@ -318,11 +351,11 @@
       function onKey(e) {
         if (!scrim.isConnected) return;
         // Stacked dialogs: only the topmost one handles keys (Esc closes just that one).
-        const scrims = document.querySelectorAll('.dialog-scrim');
+        const scrims = document.querySelectorAll('.dialog-scrim:not([hidden])');
         if (scrims[scrims.length - 1] !== scrim) return;
+        if (document.querySelector('.menu, .popover')) return;   // what it opened has the keys
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (cerrable) terminar(null); return; }
-        if (e.key === 'Enter' && primaria && !e.shiftKey && !e.isComposing
-            && !(e.target && e.target.tagName === 'TEXTAREA')) {
+        if (e.key === 'Enter' && primaria && !e.shiftKey && !e.isComposing && enterAcepta(e.target, primaria.btn)) {
           e.preventDefault(); e.stopPropagation(); aceptar(primaria.a); return;
         }
         if (e.key === 'Tab') {   // focus trap
@@ -337,7 +370,8 @@
       scrim.addEventListener('click', (e) => { if (e.target === scrim && scrim._fuera) terminar(null); scrim._fuera = false; });
       document.addEventListener('keydown', onKey, true);
       document.body.appendChild(scrim);
-      const foco = caja.querySelector('[autofocus], .dialog__body input, .dialog__body textarea') || (primaria && primaria.btn) || caja;
+      opts.alMontar?.(terminar);   // a body that closes its own dialog: terminar(value)
+      const foco = caja.querySelector('[autofocus]') || caja.querySelector('.dialog__body input, .dialog__body textarea') || (primaria && primaria.btn) || caja;
       foco.focus();
       if (foco.select && foco.tagName === 'INPUT') foco.select();
     });
@@ -460,7 +494,7 @@
       b.innerHTML = html;
       b.querySelector('.menu__label').textContent = it.label || '';
       if (it.hint) b.querySelector('.menu__hint').textContent = it.hint;
-      if (it.kbd) b.querySelector('.menu__kbd').textContent = it.kbd;
+      if (it.kbd) b.querySelector('.menu__kbd').textContent = kbd(it.kbd);
       if (it.tip) b.setAttribute('data-tip', it.tip);
       if (it.items) { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); }
       filas.push({ it, b });
@@ -634,7 +668,10 @@
     el.tabIndex = -1;
     if (contenido) el.appendChild(contenido);
     document.body.appendChild(el);
-    const reubicar = () => _colocar(el, anchor, { lado, alinear, offset });
+    const reubicar = () => {
+      if (el.style.top && anchor instanceof Element && !anchor.getClientRects().length) return;   // its button was hidden meanwhile: stay
+      _colocar(el, anchor, { lado, alinear, offset });
+    };
     reubicar();
     let cerrado = false;
     function close(devolverFoco = true) {
@@ -682,7 +719,7 @@
   }
 
   /* ── Logos de CLIs (SVGs vendoreados de @lobehub/icons-static-svg@1.91.0) ── */
-  // 'manual' (shell) no tiene logo: devuelve un $ tipográfico.
+  // A plain shell ('manual') has no logo: a «$».
   const CLI_LOGOS = { claude: 'claude-color', codex: 'codex-color', opencode: 'opencode', qwen: 'qwen-color', antigravity: 'antigravity', grok: 'grok', cursor: 'cursor', pi: 'pi' };
   function cliLogo(tipo, size = 16) {
     const f = CLI_LOGOS[tipo];
@@ -699,5 +736,5 @@
   window.apiFetch = apiFetch;
   window.cliLogo = cliLogo;
   // The primitives namespace (shared/DESIGN.md): ui.menu / ui.popover / ui.dialogo…
-  window.ui = Object.assign(window.ui || {}, { icon, toast, confirmar, pedirTexto, dialogo, menu, popover, cliLogo });
+  window.ui = Object.assign(window.ui || {}, { esc, kbd, icon, toast, confirmar, pedirTexto, dialogo, hayDialogo, menu, popover, cliLogo, _pure: { enterAcepta } });
 })();

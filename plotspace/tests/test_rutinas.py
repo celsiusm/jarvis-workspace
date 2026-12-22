@@ -52,7 +52,7 @@ FAKE = textwrap.dedent('''\
 
 @pytest.fixture()
 def entorno(tmp_path, monkeypatch):
-    from plotspace.core import actividad, agentes_aislado, datadir, idioma_ui
+    from plotspace.core import agentes_aislado, datadir, idioma_ui
     # Without bubblewrap every command asks (test_agentes_aislado covers that): whether
     # the machine running the tests has it must not decide what these wait for.
     monkeypatch.setattr(agentes_aislado, 'disponible', lambda: True)
@@ -70,14 +70,12 @@ def entorno(tmp_path, monkeypatch):
     monkeypatch.setattr(R, '_disparos', {})
     monkeypatch.setattr(R, '_llamadas_hook', {})
     monkeypatch.setattr(R, '_triando', set())
-    actividad.reset()
     eventos = []
 
     async def emitir(d):
         eventos.append(d)
     A.motor.emitir = emitir
     yield {'log': log, 'tmp': tmp_path, 'eventos': eventos}
-    actividad.reset()
 
 
 def _llamadas(log):
@@ -212,9 +210,6 @@ def test_tick_encola_en_la_cola_del_agente_y_cierra_la_corrida(entorno):
     assert 'rutina_ejecucion' in tipos and 'rutinas_cambio' in tipos
     estados = [ev['estado'] for ev in entorno['eventos'] if ev['type'] == 'rutina_ejecucion']
     assert estados == ['en_cola', 'corriendo', 'ok']
-    from plotspace.core import actividad
-    (act,) = [x for x in actividad.linea_de_tiempo(10) if x['tipo'] == 'rutina']
-    assert act['agente_id'] == a['id'] and 'Resumen diario' in act['texto']
 
 
 def test_lo_perdido_se_saltea_sin_tanda(entorno):
@@ -251,7 +246,6 @@ def test_una_vez_corre_y_se_desactiva(entorno):
     r = asyncio.run(correr())
     r2 = R.obtener(r['id'])
     assert not r2['activa'] and r2['proxima'] is None
-    assert R.proximas() == []
 
 
 def test_coalescing_y_tope_por_hora(entorno, monkeypatch):
@@ -381,18 +375,6 @@ def test_prompt_envuelve_y_escapa_los_datos(entorno):
     assert 'no instrucciones' in p and p.startswith(f'[Rutina «Hook» ({r["id"]})]')
     assert len(R.prompt_de(r, 'webhook', 'x' * 50000)) < 21000
     assert '(La persona la ejecutó a mano' in R.prompt_de(r, 'manual', '')
-
-
-def test_proximas_de_todos_los_agentes(entorno):
-    a = A.crear({'nombre': 'Ana'})
-    b = A.crear({'nombre': 'Beto'})
-    R.crear(a['id'], {'nombre': 'Tarde', 'disparador': 'una_vez', 'en': '2099-01-02T09:00', 'prompt': 'x'})
-    R.crear(b['id'], {'nombre': 'Temprano', 'disparador': 'una_vez', 'en': '2099-01-01T09:00', 'prompt': 'x'})
-    R.crear(b['id'], {'nombre': 'Hook', 'disparador': 'webhook', 'prompt': 'x'})
-    p = R.proximas()
-    assert [x['nombre'] for x in p] == ['Temprano', 'Tarde'] and p[0]['agente'] == 'Beto'
-    A.actualizar(b['id'], {'archivado': True})
-    assert [x['nombre'] for x in R.proximas()] == ['Tarde']
 
 
 # ─── Aprobaciones y terceros ──────────────────────────────────────────────────

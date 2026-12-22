@@ -25,7 +25,7 @@ assert.strictEqual(d({ hoverTermId: null }), null);
 assert.strictEqual(d({ hoverTermId: null, foco: 'terminal', focoTermId: 3 }), null);
 
 // ── Nunca robarle el foco a un campo de texto ─────────────────────
-// Composer de Jarvis, editor Monaco, inputs, iframes: aunque el mouse
+// The Jarvis composer, the editor, inputs, iframes: aunque el mouse
 // descanse sobre una terminal, lo que tipeás sigue yendo donde estabas.
 assert.strictEqual(d({ foco: 'editable' }), null);
 

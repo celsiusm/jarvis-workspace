@@ -1,18 +1,16 @@
-"""JARVIS — las herramientas que Jarvis le da a cada Agente (vía su puente MCP).
+"""JARVIS — the tools Jarvis gives each Agent (through its MCP bridge).
 
-  permiso             el CLI la llama ANTES de cada acción (--permission-prompt-tool):
-                      decide sola o muestra la tarjeta «Permitir / Denegar» en el chat
-  navegador_*         su navegador, con precisión (core/agentes_pc.NavegadorAgente)
-  escritorio_*        la pantalla entera de su computadora (core/agentes_escritorio)
-  pull_requests       los pull requests de sus proyectos (core/agentes_pr, sólo lectura)
-  proyectos_ver · terminal_tarea · terminal_estado
-                      pasarle tareas a terminales de Jarvis (core/agentes_delegar)
-  recordar / olvidar  su memoria (se le inyecta en cada turno)
-  pedir_a_agente      le pide algo a otro agente y espera su respuesta
+  permiso            the CLI calls it BEFORE each action (--permission-prompt-tool): it decides alone or
+                     asks in the chat
+  navegador_*        its browser, with precision (core/agentes_pc.NavegadorAgente)
+  escritorio_*       the whole screen of its computer (core/agentes_escritorio)
+  pull_requests      the pull requests of its projects (core/agentes_pr, reading only)
+  proyectos_ver · terminal_tarea · terminal_estado   tasks for Jarvis terminals (core/agentes_delegar)
+  recordar · olvidar its memory (it goes in every turn)
+  pedir_a_agente     asks another agent and waits for its answer
 
-`catalogo(agente)` arma la lista que ve el CLI — sólo con las PARTES de «Esta
-máquina» que están prendidas (core/agentes_computadora); `llamar(motor,
-agente, …)` ejecuta y devuelve un resultado MCP ({content: [...], isError}).
+`catalogo(agente)` is the list the CLI sees, only with the parts that are on (core/agentes_computadora);
+`llamar(motor, agente, …)` runs one and returns an MCP result ({content: [...], isError}).
 """
 import json
 import secrets
@@ -107,7 +105,7 @@ _ACTUAN = {'navegador_click', 'navegador_escribir', 'navegador_tecla', 'navegado
 
 
 async def _esperar_control(motor, aid: int):
-    """La persona tiene el control: la acción ESPERA a que lo devuelva. None = seguir."""
+    """The person has the control: the action WAITS until they hand it back. None = go on."""
     ctl = VI.de(aid)[1]
     if not ctl.de_la_persona():
         return None
@@ -136,9 +134,8 @@ async def llamar(motor, agente: dict, nombre: str, args: dict) -> dict:
             decision = await motor.permiso(aid, args)
             return _texto(json.dumps(decision, ensure_ascii=False))
 
-        # OpenCode no pasa las herramientas de Jarvis por el plugin de permisos:
-        # las que ACTÚAN (o agrandan el trabajo automático) se deciden acá — para
-        # Claude ya lo hizo --permission-prompt-tool.
+        # OpenCode doesn't pass Jarvis' tools through the permission plugin: the ones that ACT (or
+        # grow the automatic work) are decided here. For Claude --permission-prompt-tool already did.
         if agente.get('cli') == 'opencode' and \
                 F.categoria_de(F.PREFIJO_MCP + nombre, args) in (*F.CATEGORIAS, F.AUTOMATIZACION):
             d = await motor.permiso(aid, {'tool_name': F.PREFIJO_MCP + nombre, 'input': args})

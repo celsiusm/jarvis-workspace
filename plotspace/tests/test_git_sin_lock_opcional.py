@@ -60,12 +60,18 @@ def test_projects_files_git_run(monkeypatch):
     _assert_flag(cap)
 
 
-def test_herencia_status(monkeypatch, tmp_path):
-    from plotspace.core import herencia
-    cap = _con_captura(monkeypatch, herencia)
-    herencia._cache.clear()
-    (tmp_path / '.git').mkdir()
-    herencia.sucios_de(str(tmp_path))
+def test_git_estado_status(monkeypatch):
+    from plotspace.core import git_estado
+    cap = _con_captura(monkeypatch, git_estado)
+    git_estado._status('/tmp', [])
+    git_estado._status('/tmp', ['.'])
+    _assert_flag(cap)
+
+
+def test_ubicar(monkeypatch, tmp_path):
+    from plotspace.core import gitutil
+    cap = _con_captura(monkeypatch, gitutil)
+    gitutil._buscar_arriba(str(tmp_path))
     _assert_flag(cap)
 
 

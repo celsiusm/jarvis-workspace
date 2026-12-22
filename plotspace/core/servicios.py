@@ -7,8 +7,8 @@ log is just its pane. What this module adds is the part tmux doesn't know:
 
   · the exit code — the pane runs a small script (`guion`) that writes it to
     `<data>/servicios/<id>.fin` and then leaves a shell open;
-  · one readable state per service (`derivar_estado`) and, when it crashed, the
-    line that says why (`linea_de_error`);
+  · one readable state per service (`derivar_estado`) and, when it crashed, why in
+    plain words (`explicar`), or the line of its log that says it (`linea_de_error`);
   · the servers agents start inside VISIBLE terminals (core/dev_detect), merged
     in the same list without repeating a port.
 
@@ -28,9 +28,10 @@ from plotspace.core import dev_detect, servicios_detectar
 from plotspace.core.database import get_db
 from plotspace.core.datadir import ruta_data
 from plotspace.core.idioma_ui import L
+from plotspace.core.puertos import quien_usa
 from plotspace.core.terminal_backend import EspecSesion, backend
 
-MAX_SEGUNDO_PLANO = 12          # background terminals per project
+MAX_SEGUNDO_PLANO = 12          # hidden terminals and services per project
 MAX_COMANDO = 1000
 ARRANQUE_S = 25                 # no port after this long = it just runs (a worker, a watcher)
 LINEAS_REGISTRO = 400
@@ -80,20 +81,72 @@ def lineas_limpias(texto: str) -> list:
     return [l.rstrip() for l in _ANSI_RE.sub('', texto or '').splitlines()]
 
 
-def linea_de_error(texto: str, tope: int = 200) -> str:
-    """The line of the log that explains the crash: the last one that names an
-    error, else the last one with something to say. PURE."""
+def _dicho(texto: str) -> list:
+    """What the command printed, without what the shell left open after it says."""
     lineas = []
     for l in lineas_limpias(texto):
         if l.startswith(MARCA_FIN):
-            break                              # what the shell printed after the exit doesn't count
+            break
         if l.strip():
             lineas.append(l.strip())
+    return lineas
+
+
+def linea_de_error(texto: str, tope: int = 200) -> str:
+    """The line of the log that explains the crash: the last one that names an
+    error, else the last one with something to say. PURE."""
+    lineas = _dicho(texto)
     utiles = [l for l in lineas if not _RUIDO_RE.match(l)]
     for l in reversed(utiles[-40:]):
         if _ERROR_RE.search(l):
             return l[:tope]
     return (utiles[-1] if utiles else '')[:tope]
+
+
+_OCUPADO_RE = re.compile(r'address already in use|EADDRINUSE|port \S+ is (?:already )?(?:in use|allocated|taken)', re.I)
+_PUERTO_RE = re.compile(r'(?::|\bport\s+)(\d{2,5})\b', re.I)
+_PUERTO_CMD_RE = re.compile(r'(?:http\.server\s+|(?:--port|-p|PORT)[= ]|:)(\d{2,5})\b')
+_CAUSAS = (          # what the log says → what it means (es, en); {x} = the first group
+    (re.compile(r'(?:Could not read package\.json|ENOENT.*package\.json|no such file.*package\.json)', re.I),
+     'No hay package.json en esta carpeta', 'There is no package.json in this folder'),
+    (re.compile(r'Missing script:?\s*"?([\w:.-]+)', re.I),
+     'Este proyecto no tiene el script «{x}»', 'This project has no “{x}” script'),
+    (re.compile(r'(?:Cannot find module|Cannot find package|No module named)\s+[\'"]?([^\'"\s]+)', re.I),
+     'Faltan dependencias del proyecto ({x})', 'The project is missing dependencies ({x})'),
+    (re.compile(r'(?:^|: )([\w.@/-]+): (?:command )?not found$', re.I),
+     'Falta instalar {x}', '{x} is not installed'),
+)
+
+
+def explicar(texto: str, comando: str, quien=lambda puerto: '') -> str:
+    """Why it crashed, for a person: the usual causes in plain words, else the line of the
+    log that says it. `quien(port)` = who has that port, '' when unknown. PURE."""
+    lineas = _dicho(texto)
+    for l in reversed(lineas[-60:]):
+        if _OCUPADO_RE.search(l):
+            m = _PUERTO_RE.search(_OCUPADO_RE.sub(lambda x: x.group(0) if 'port' in x.group(0).lower() else ' ', l)) or _PUERTO_CMD_RE.search(comando or '')
+            if not m:
+                return L('Su puerto está ocupado', 'Its port is busy')
+            de = quien(int(m.group(1)))
+            return (L('El puerto {p} lo está usando {q}', 'Port {p} is being used by {q}') if de
+                    else L('El puerto {p} está ocupado', 'Port {p} is busy')).replace('{p}', m.group(1)).replace('{q}', de)
+        for patron, es, en in _CAUSAS:
+            m = patron.search(l)
+            if m:
+                return L(es, en).replace('{x}', m.group(1) if patron.groups else '')
+    return linea_de_error(texto)
+
+
+def elegir(cmds: list) -> Optional[dict]:
+    """The one a click on «Ejecutar» runs: the project's command that worked last time,
+    else the root's, else the only app there is. None = there are several and the person
+    says which. One typed by hand is chosen only when the project says nothing. PURE."""
+    suyos = [c for c in cmds if not c['propio']]
+    if not suyos:
+        return cmds[0] if cmds else None
+    usado = next((c for c in suyos if c['usado']), None)
+    raiz = next((c for c in suyos if not c['carpeta']), None)
+    return usado or raiz or (suyos[0] if len({c['carpeta'] for c in suyos}) == 1 else None)
 
 
 def guion(comando: str, archivo_fin: str, shell_final: str = 'bash -l') -> str:
@@ -210,11 +263,11 @@ def _proyecto(project_id: int) -> dict:
     return dict(row)
 
 
-def filas_fondo(project_id: Optional[int] = None) -> list:
-    """Active background terminals (of one project or of all)."""
-    sql = ('SELECT t.id, t.project_id, t.nombre, t.tipo_ia, t.comando, t.carpeta, p.ruta '
+def filas_servicios(project_id: Optional[int] = None) -> list:
+    """Active services (of one project or of all). A hidden terminal isn't one."""
+    sql = ('SELECT t.id, t.project_id, t.nombre, t.comando, t.carpeta, t.sirvio, p.ruta '
            'FROM terminals t JOIN projects p ON p.id = t.project_id '
-           'WHERE t.activa = 1 AND t.segundo_plano = 1')
+           "WHERE t.activa = 1 AND t.segundo_plano = 1 AND COALESCE(t.comando, '') <> ''")
     conn = get_db()
     try:
         if project_id is None:
@@ -249,13 +302,13 @@ def fila(terminal_id: int) -> dict:
 
 
 def usados(project_id: int, tope: int = 5) -> list:
-    """Commands this project has run before, most recent first: the closed rows
-    ARE the memory (no extra table)."""
+    """Commands that worked here before, most recent first: the closed rows ARE the
+    memory (no extra table)."""
     conn = get_db()
     try:
         rows = conn.execute(
             "SELECT comando, COALESCE(carpeta, '') AS carpeta, MAX(id) AS ultimo FROM terminals "
-            "WHERE project_id = ? AND COALESCE(comando, '') <> '' GROUP BY comando, COALESCE(carpeta, '') "
+            "WHERE project_id = ? AND sirvio = 1 AND COALESCE(comando, '') <> '' GROUP BY comando, COALESCE(carpeta, '') "
             "ORDER BY ultimo DESC LIMIT ?", (project_id, tope)).fetchall()
         return [{'comando': r['comando'], 'carpeta': r['carpeta']} for r in rows]
     finally:
@@ -275,7 +328,7 @@ def olvidar_comando(project_id: int, comando: str, carpeta: str = '') -> None:
 # ─── Reading the state ───────────────────────────────────────────────────────
 
 def _estados(rows: list, detectados: dict) -> dict:
-    """tid → {estado, codigo, desde, urls} for background rows (sync: tmux + disk)."""
+    """tid → {estado, codigo, desde, urls} for service rows (sync: tmux + disk)."""
     motor = backend()
     vivos = motor.comandos_vivos()
     ahora = time.time()
@@ -295,34 +348,37 @@ def _estados(rows: list, detectados: dict) -> dict:
 
 def listar(project_id: int) -> list:
     """Everything running for the project, one row each (sync: call in a thread)."""
-    rows = filas_fondo(project_id)
+    rows = filas_servicios(project_id)
     det = dev_detect.detectados()
     estados = _estados(rows, det)
-    out, en_fondo = [], set()
+    out, propios = [], set()
+
+    def quien(puerto):
+        for u, i in det.get(project_id, {}).items():
+            if dev_detect.puerto_de(u) == puerto and i.get('terminal_id'):
+                return _nombres(project_id).get(i['terminal_id']) or ''
+        return quien_usa(puerto)
     for r in rows:
         tid, e = r['id'], estados[r['id']]
-        en_fondo.add(tid)
+        propios.add(tid)
         url = _url_principal(e['urls'])
-        item = {
-            'id': f't{tid}', 'terminal_id': tid, 'nombre': r['nombre'], 'tipo_ia': r['tipo_ia'],
-            'clase': 'servicio' if r['comando'] else 'terminal', 'segundo_plano': True,
-            'comando': r['comando'] or None, 'carpeta': r['carpeta'] or '',
+        out.append({
+            'id': f't{tid}', 'terminal_id': tid, 'nombre': r['nombre'], 'clase': 'servicio',
+            'comando': r['comando'], 'carpeta': r['carpeta'] or '',
             'estado': e['estado'], 'codigo': e['codigo'], 'desde': e['desde'],
-            'url': url, 'puerto': dev_detect.puerto_de(url) if url else None, 'error': '',
-        }
-        if e['estado'] == 'caido':
-            item['error'] = linea_de_error(backend().capturar(tid, lineas=LINEAS_REGISTRO, unir=True) or '')
-        out.append(item)
-    sueltos = [(u, i) for u, i in det.get(project_id, {}).items() if i.get('terminal_id') not in en_fondo
+            'url': url, 'puerto': dev_detect.puerto_de(url) if url else None,
+            'error': explicar(backend().capturar(tid, lineas=LINEAS_REGISTRO, unir=True) or '', r['comando'], quien)
+            if e['estado'] == 'caido' else '',
+        })
+    sueltos = [(u, i) for u, i in det.get(project_id, {}).items() if i.get('terminal_id') not in propios
                and dev_detect.puerto_de(u) not in _PUERTOS_AUXILIARES]
     nombres = _nombres(project_id) if sueltos else {}        # fresh: a terminal can be renamed
     for url, info in sueltos:
         puerto = dev_detect.puerto_de(url)
         tid = info.get('terminal_id') if info.get('terminal_id') in nombres else None
         out.append({
-            'id': f'p{puerto}', 'terminal_id': tid, 'tipo_ia': None,
-            'nombre': nombres.get(tid) or f'localhost:{puerto}', 'clase': 'puerto',
-            'segundo_plano': False, 'comando': None, 'carpeta': '', 'estado': 'corriendo',
+            'id': f'p{puerto}', 'terminal_id': tid,
+            'nombre': nombres.get(tid) or f'localhost:{puerto}', 'clase': 'puerto', 'comando': None, 'carpeta': '', 'estado': 'corriendo',
             'codigo': None, 'desde': None, 'url': url, 'puerto': puerto, 'error': '',
         })
     return out
@@ -331,35 +387,39 @@ def listar(project_id: int) -> list:
 _ESTATICA = 'python3 -m http.server '
 
 
+def _es_estatica(comando: str) -> bool:
+    """The page server is the same command whatever port it got."""
+    return (comando or '').startswith(_ESTATICA)
+
+
+def _pagina_libre(comando: str) -> str:
+    """The page server on a port nobody has (the one it had may be taken by now)."""
+    if not _es_estatica(comando):
+        return comando
+    m = _PUERTO_CMD_RE.search(comando)
+    return servicios_detectar.comando_estatico(
+        servicios_detectar.puerto_libre(int(m.group(1)) if m else 5500, {dev_detect.PUERTO_JARVIS}))
+
+
 def comandos(project_id: int, activos: Optional[list] = None) -> list:
-    """What «Ejecutar» offers: detected commands + the ones the person typed
-    before, the last one used first; what is already a service isn't repeated."""
-    proy = _proyecto(project_id)
-    detectados = servicios_detectar.detectar(proy['ruta'])
-    if any(c['clave'] == 'estatica' for c in detectados):
-        puerto = servicios_detectar.puerto_libre(5500, {dev_detect.PUERTO_JARVIS})
-        for c in detectados:
-            if c['clave'] == 'estatica':
-                c['comando'] = servicios_detectar.comando_estatico(puerto)
-    out = [{'comando': c['comando'], 'carpeta': c['carpeta'], 'etiqueta': etiqueta(c),
-            'origen': c['origen'], 'propio': False} for c in detectados]
-    claves = {(c['comando'], c['carpeta']): c for c in out}
-    recientes = usados(project_id)
-    for u in reversed(recientes):
-        c = claves.get((u['comando'], u['carpeta']))
-        if c is None:
-            if u['comando'].startswith(_ESTATICA) and any(d['clave'] == 'estatica' for d in detectados):
-                continue                      # yesterday's free port of the same page
-            c = {'comando': u['comando'], 'carpeta': u['carpeta'], 'etiqueta': u['comando'],
-                 'origen': '', 'propio': True}
-        else:
-            out.remove(c)
-        out.insert(0, c)
+    """What «Ejecutar» offers: the project's own commands, the one used last first, and then
+    the ones the person typed and worked. `principal` = the one a click runs (`elegir`).
+    What is already in the list isn't repeated (a crashed one has its own «Reintentar»)."""
     def clave(c):
-        fija = c['comando'].startswith(_ESTATICA)       # same page, whatever port it got
-        return (_ESTATICA if fija else c['comando'], c['carpeta'])
-    en_la_lista = {clave(s) for s in (activos or []) if s['clase'] == 'servicio'}   # a crashed one has its own «Reintentar»
-    return [c for c in out if clave(c) not in en_la_lista]
+        return (_ESTATICA if _es_estatica(c['comando']) else c['comando'], c['carpeta'])
+    recientes = [clave(u) for u in usados(project_id)]
+    detectados = [{'comando': c['comando'] or _pagina_libre(_ESTATICA), 'carpeta': c['carpeta'], 'etiqueta': etiqueta(c),
+                   'propio': False} for c in servicios_detectar.detectar(_proyecto(project_id)['ruta'])]
+    for c in detectados:
+        c['usado'] = clave(c) in recientes
+    detectados.sort(key=lambda c: recientes.index(clave(c)) if c['usado'] else len(recientes))
+    del_proyecto = {clave(c) for c in detectados}
+    out = detectados + [{'comando': c, 'carpeta': carpeta, 'etiqueta': c, 'propio': True, 'usado': True}
+                        for c, carpeta in recientes if (c, carpeta) not in del_proyecto and c != _ESTATICA]
+    en_la_lista = {clave(s) for s in (activos or []) if s['clase'] == 'servicio'}
+    out = [c for c in out if clave(c) not in en_la_lista]
+    uno = elegir(out)
+    return [dict(c, principal=c is uno) for c in out]
 
 
 # ─── Acting ──────────────────────────────────────────────────────────────────
@@ -409,13 +469,17 @@ def _insertar(project_id: int, nombre: str, comando: str, carpeta: str) -> int:
         conn.close()
 
 
-def _apagar_fila(tid: int) -> None:
+def _escribir_fila(tid: int, columna: str, valor) -> None:
     conn = get_db()
     try:
-        conn.execute('UPDATE terminals SET activa = 0 WHERE id = ?', (tid,))
+        conn.execute(f'UPDATE terminals SET {columna} = ? WHERE id = ?', (valor, tid))
         conn.commit()
     finally:
         conn.close()
+
+
+def _apagar_fila(tid: int) -> None:
+    _escribir_fila(tid, 'activa', 0)
 
 
 async def avisar(project_id: int) -> None:
@@ -426,12 +490,13 @@ async def avisar(project_id: int) -> None:
 async def ejecutar(project_id: int, comando, carpeta='', nombre='') -> dict:
     """Starts a command in the background. The same command already running in the
     same folder is not started twice (double click, two tabs)."""
-    comando = validar_comando(comando)
+    comando = await asyncio.to_thread(_pagina_libre, validar_comando(comando))
     proy = await asyncio.to_thread(_proyecto, project_id)
     rel, cwd = validar_carpeta(proy['ruta'], carpeta)
     async with _candado(project_id):
         for s in await asyncio.to_thread(listar, project_id):
-            if s['clase'] == 'servicio' and s['comando'] == comando and s['carpeta'] == rel:
+            if s['clase'] == 'servicio' and s['carpeta'] == rel and (
+                    s['comando'] == comando or _es_estatica(comando) and _es_estatica(s['comando'])):
                 if s['estado'] in ('corriendo', 'arrancando'):
                     return {'terminal_id': s['terminal_id'], 'ya_corria': True}
                 await _quitar(s['terminal_id'])          # a crashed one is replaced, not piled up
@@ -521,7 +586,10 @@ async def reiniciar(tid: int) -> None:
     _, cwd = validar_carpeta(r['ruta'], r['carpeta'])
     async with _candado(r['project_id']):
         await _parar(r)
-        if not await asyncio.to_thread(_levantar, tid, cwd, r['comando']):
+        comando = await asyncio.to_thread(_pagina_libre, r['comando'])
+        if comando != r['comando']:
+            await asyncio.to_thread(_escribir_fila, tid, 'comando', comando)
+        if not await asyncio.to_thread(_levantar, tid, cwd, comando):
             raise ErrorServicio(L('No se pudo abrir la sesión de tmux', "Couldn't open the tmux session"), 500)
     await avisar(r['project_id'])
 
@@ -539,33 +607,10 @@ def registro(tid: int, lineas: int = LINEAS_REGISTRO) -> str:
     return '\n'.join(filas)
 
 
-def _comando_en_marcha(tid: int, raiz: str) -> tuple:
-    """(command, folder) running in the foreground of a shell terminal, so that a
-    `npm run dev` typed by hand can be restarted once in the background."""
-    try:
-        import psutil
-        hijos = psutil.Process(backend().pid_de_terminal(tid)).children()
-        for h in hijos:
-            args = h.cmdline()
-            if not args or os.path.basename(args[0]).lstrip('-') in _SHELLS:
-                continue
-            # npm/pnpm rewrite their title: argv is one string («npm run dev»)
-            cmd = (args[0] if len([a for a in args if a]) == 1 else shlex.join(args)).strip()
-            rel = os.path.relpath(os.path.realpath(h.cwd()), os.path.realpath(raiz))
-            if cmd and len(cmd) <= MAX_COMANDO and not rel.startswith('..'):
-                return cmd, '' if rel == '.' else rel
-    except Exception:
-        pass
-    return None, None
-
-
 async def pasar_a_segundo_plano(tid: int, activo: bool) -> dict:
-    """Moves a terminal out of / into the grid. Its process never notices."""
+    """Hides a terminal or shows it again. Its process never notices."""
     from plotspace.routers.terminals import MAX_TERMINALES
     r = await asyncio.to_thread(fila, tid)
-    comando, carpeta = r['comando'], r['carpeta']
-    if activo and not comando and r['tipo_ia'] == 'manual':
-        comando, carpeta = await asyncio.to_thread(_comando_en_marcha, tid, r['ruta'])
 
     def _guardar():
         conn = get_db()
@@ -574,12 +619,12 @@ async def pasar_a_segundo_plano(tid: int, activo: bool) -> dict:
                                  'AND segundo_plano = ? AND id <> ?',
                                  (r['project_id'], 1 if activo else 0, tid)).fetchone()['n']
             if not activo and otras >= MAX_TERMINALES:
-                raise ErrorServicio(L(f'Ya hay {otras} terminales en el mosaico: cerrá una o pasala a segundo plano',
-                                      f'The grid already has {otras} terminals: close one or send it to the background'), 409)
+                raise ErrorServicio(L(f'Ya hay {otras} terminales a la vista: cerrá u ocultá una',
+                                      f'{otras} terminals are already showing: close or hide one'), 409)
             if activo and otras >= MAX_SEGUNDO_PLANO:
-                raise ErrorServicio(L(f'Ya hay {otras} terminales en segundo plano', f'{otras} terminals are already in the background'), 409)
-            conn.execute('UPDATE terminals SET segundo_plano = ?, comando = ?, carpeta = ? WHERE id = ?',
-                         (1 if activo else 0, comando, carpeta, tid))
+                raise ErrorServicio(L(f'Ya hay {otras} terminales ocultas: cerrá alguna',
+                                      f'{otras} terminals are already hidden: close one'), 409)
+            conn.execute('UPDATE terminals SET segundo_plano = ? WHERE id = ?', (1 if activo else 0, tid))
             conn.commit()
             return dict(conn.execute('SELECT * FROM terminals WHERE id = ?', (tid,)).fetchone())
         finally:
@@ -590,7 +635,6 @@ async def pasar_a_segundo_plano(tid: int, activo: bool) -> dict:
         from plotspace.core.events import broadcaster
         await broadcaster.broadcast(r['project_id'], {'type': 'terminal_creada', 'project_id': r['project_id'],
                                                       'terminal': nueva})
-    await avisar(r['project_id'])
     return nueva
 
 
@@ -632,7 +676,7 @@ def _limpiar_huerfanos(vivos: set) -> None:
 async def revisar() -> None:
     """Broadcasts `servicios_cambio` for the projects whose services changed state."""
     global _limpio
-    rows = await asyncio.to_thread(filas_fondo)
+    rows = await asyncio.to_thread(filas_servicios)
     if not _limpio:
         _limpio = True
         await asyncio.to_thread(_limpiar_huerfanos, {r['id'] for r in rows})
@@ -641,6 +685,8 @@ async def revisar() -> None:
     estados = await asyncio.to_thread(_estados, rows, dev_detect.detectados()) if rows else {}
     ahora: dict = {}
     for r in rows:
+        if estados[r['id']]['estado'] == 'corriendo' and not r['sirvio']:
+            await asyncio.to_thread(_escribir_fila, r['id'], 'sirvio', 1)
         ahora.setdefault(r['project_id'], {})[r['id']] = estados[r['id']]['estado']
     for pid in set(ahora) | set(_ultimos):
         antes, hoy = _ultimos.get(pid), ahora.get(pid)

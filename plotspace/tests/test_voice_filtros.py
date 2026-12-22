@@ -11,7 +11,7 @@ La cadena hace DOS cosas, en este orden:
 El test funcional corre ffmpeg de verdad sobre un WAV sintético "tipo mic bajo"
 (picos -34dBFS) y verifica que la salida quede nivelada (pico >= -14dBFS) y
 recortada. Se saltea si no hay ffmpeg (CI sin él): el fallback graceful de
-/transcribe (reconvertir sin filtro) ya está cubierto en test_voice_translate.
+/transcribe (reconvertir sin filtro) ya está cubierto en test_voice_transcribir.
 """
 import asyncio
 import math

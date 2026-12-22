@@ -15,7 +15,7 @@ al SO garantizada, sin gc ni malloc_trim. El worker corre con nice(5) para no
 pelearle CPU al workspace en este box de 4 threads.
 
 Protocolo (JSON-lines por stdin/stdout del worker):
-  server → worker: {"id": 1, "wav": "/ruta.wav", "translate": false}
+  server → worker: {"id": 1, "wav": "/ruta.wav"}
   worker → server: {"id": 1, "ok": true, "motor": "parakeet", "texto": "..."}
                    {"id": 1, "ok": false, "error": "..."}
   worker → server al terminar la carga: {"ev": "listo", "motor": "parakeet"}
@@ -74,7 +74,7 @@ def _atender(req: dict, inferir) -> dict:
     """Un request del protocolo → response. PURA respecto de I/O (el `inferir`
     inyectable devuelve (motor, texto) o levanta)."""
     try:
-        motor, texto = inferir(req.get('wav') or '', bool(req.get('translate')))
+        motor, texto = inferir(req.get('wav') or '')
         return {'id': req.get('id'), 'ok': True, 'motor': motor, 'texto': texto}
     except Exception as e:
         return {'id': req.get('id'), 'ok': False, 'error': str(e)[:500]}
@@ -128,7 +128,7 @@ def main() -> int:
             req = json.loads(linea)
         except ValueError:
             continue
-        emitir(_atender(req, lambda wav, tr: voice._inferir_wav(modelo, wav, tr)))
+        emitir(_atender(req, lambda wav: voice._inferir_wav(modelo, wav)))
     return 0     # EOF del stdin = el server se fue (shutdown/re-exec) → morir
 
 
@@ -258,7 +258,7 @@ class WorkerSTT:
         except Exception as e:
             print(f'[stt-proc] aviso de carga: {e}')
 
-    async def transcribir(self, wav: str, translate: bool, timeout: float = 180.0):
+    async def transcribir(self, wav: str, timeout: float = 180.0):
         """(motor, texto) del WAV vía el worker. Puede tardar la carga entera
         si el worker está frío (igual que hoy: la inferencia encola detrás de
         la carga) — pero el event loop del server NUNCA se entera."""
@@ -275,7 +275,7 @@ class WorkerSTT:
             self._pendientes[rid] = fut
             try:
                 proc.stdin.write((json.dumps(
-                    {'id': rid, 'wav': wav, 'translate': bool(translate)},
+                    {'id': rid, 'wav': wav},
                     ensure_ascii=False) + '\n').encode())
                 await proc.stdin.drain()
             except (BrokenPipeError, ConnectionResetError, OSError) as e:
