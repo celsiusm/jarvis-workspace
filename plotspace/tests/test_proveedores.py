@@ -14,6 +14,11 @@ import pytest
 from plotspace.core import agentes_motores as M
 from plotspace.core import proveedores as PV
 
+@pytest.fixture(autouse=True)
+def _con_opencode(monkeypatch):
+    monkeypatch.setattr(PV, '_hay_opencode', lambda: True)
+
+
 CLAVE = 'sk-' + 'prueba' + '1234abcd'     # armada por partes: no dispara el escáner de secretos
 
 
@@ -24,7 +29,9 @@ def test_catalogo_cubre_las_companias_grandes():
         assert pid in ids
     assert ids[0] == 'opencode'                      # lo gratis, primero
     assert PV.POR_ID['google']['env'] == ['GOOGLE_GENERATIVE_AI_API_KEY']
-    assert 'login' in PV.POR_ID['openai']['formas'] and 'suscripcion' in PV.POR_ID['anthropic']['formas']
+    assert 'login' in PV.POR_ID['openai']['formas']
+    # la suscripción de Claude es una cuenta (⚙ → Tus suscripciones), no una compañía más
+    assert PV.POR_ID['anthropic']['formas'] == ['clave']
 
 
 def test_guardar_clave_privada_y_sin_volver_al_navegador(tmp_path):
@@ -54,6 +61,16 @@ def test_gratis_siempre_conectado_y_entorno_detectado(monkeypatch):
     assert est['deepseek']['conectado'] and est['deepseek']['fuente'] == 'entorno'
     assert not est['anthropic']['conectado']
     assert not est['google']['conectado']
+
+
+def test_sin_opencode_nada_esta_conectado(monkeypatch):
+    """«Conectada» = se puede usar AHORA: sin el programa que la corre, le falta algo."""
+    monkeypatch.setattr(PV, '_hay_opencode', lambda: False)
+    e = PV.guardar('openai', {'clave': CLAVE})
+    assert (e['agregada'], e['conectado'], e['falta']) == (True, False, 'opencode')
+    est = {x['id']: x for x in PV.estado()}
+    assert (est['opencode']['agregada'], est['opencode']['conectado'], est['opencode']['falta']) == (True, False, 'opencode')
+    assert (est['google']['agregada'], est['google']['conectado'], est['google']['falta']) == (False, False, '')
 
 
 def test_sesion_de_opencode_cuenta_sin_leer_el_token():

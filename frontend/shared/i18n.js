@@ -12,6 +12,10 @@
      <textarea>, <canvas>, <script>, <style> y los iframes (no se entra) quedan
      intactos.
    - Persistencia: localStorage 'jarvis.lang' (default 'en').
+   - This file runs right after <body> opens. In English the dictionary
+     (i18n-dict.js) follows it, so the page is translated while it is parsed; in
+     Spanish it isn't downloaded, and setLang('en') loads it before changing
+     anything (never half a page in each language).
 ═══════════════════════════════════════════════════════════════ */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -93,6 +97,16 @@
   function partes(valor) {
     var m = String(valor == null ? '' : valor).match(/^(\s*)([\s\S]*?)(\s*)$/);
     return { pre: m[1], core: m[2], post: m[3] };
+  }
+
+  // PURE: tip.js turns `title` into `data-tip` (and into an aria-label when the
+  // button has none). If the title was already translated, the attribute that
+  // appears is born in English: its original is the title's, or going back to
+  // Spanish would leave that tooltip in English. Returns it, or null.
+  function originalHeredado(attr, actual, guardado, lang, dict, pats) {
+    if (attr !== 'data-tip' && attr !== 'aria-label') return null;
+    if (attr in guardado || guardado.title == null) return null;
+    return actual === traducir(guardado.title, lang, dict, pats) ? guardado.title : null;
   }
 
   // PURA: qué valor ORIGINAL (en español) usar para un atributo. `guardado`
@@ -177,6 +191,10 @@
         var guard = WM_ATTR.get(el) || {};
         var actual = el.getAttribute(a);
         if (!_pats) _pats = compilarPlantillas(DICT);
+        if (_lang === 'en') {
+          var her = originalHeredado(a, actual, guard, 'en', DICT, _pats);
+          if (her != null) { guard[a] = her; WM_ATTR.set(el, guard); }
+        }
         var orig = origenAtributo((a in guard) ? guard[a] : null, actual, 'en', DICT, _pats);
         if ((a in guard) && orig !== guard[a]) delete guard[a];   // lo cambió la app
         if (_lang === 'en') {
@@ -211,10 +229,11 @@
 
     function aplicar(root) { _recorrer(root || document.body); }
 
-    function _arrancarObserver() {
+    // Only in English: in Spanish there is nothing to translate, so nothing listens.
+    function _observar() {
+      if (_lang !== 'en') { if (_obs) { _obs.disconnect(); _obs = null; } return; }
       if (_obs || !document.body) return;
       _obs = new MutationObserver(function (muts) {
-        if (_lang !== 'en') return;        // en es no hay nada que traducir
         for (var i = 0; i < muts.length; i++) {
           var m = muts[i];
           if (m.type === 'attributes' && m.target.nodeType === 1) { _traducirAttrs(m.target); continue; }
@@ -231,13 +250,24 @@
       });
     }
 
+    var _pedido = null;   // the language asked for while its dictionary loads
     function setLang(lang) {
       lang = (lang === 'en') ? 'en' : 'es';
+      _pedido = lang;
+      if (lang === _lang) return Promise.resolve();
+      if (lang === 'en' && !api.dictListo && window.JarvisCargar) {
+        return window.JarvisCargar('ingles').then(function () { if (_pedido === 'en') _cambiar('en'); }, function () {});
+      }
+      _cambiar(lang);
+      return Promise.resolve();
+    }
+    function _cambiar(lang) {
       if (lang === _lang) return;
       _lang = lang;
       try { localStorage.setItem('jarvis.lang', lang); } catch (e) {}
       document.documentElement.setAttribute('lang', lang);
       aplicar(document.body);
+      _observar();
       try { window.dispatchEvent(new CustomEvent('jarvis:lang', { detail: { lang: lang } })); } catch (e) {}
     }
 
@@ -249,16 +279,19 @@
     function init() {
       document.documentElement.setAttribute('lang', _lang);
       if (_lang === 'en') aplicar(document.body);
-      _arrancarObserver();
+      _observar();
     }
+    // While the page is parsed the observer sees each piece before it is painted;
+    // DOMContentLoaded goes over the whole page once more.
+    if (document.body) init();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-    else init();
 
     var api = {
-      _pure: { traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, compilarPlantillas: compilarPlantillas },
+      _pure: { traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, originalHeredado: originalHeredado, compilarPlantillas: compilarPlantillas },
       t: t, setLang: setLang, aplicar: aplicar,
       lang: function () { return _lang; },
       DICT: DICT,
+      dictListo: false,          // i18n-dict.js turns it on
       agregar: function (mas) {
         for (var k in mas) if (mas.hasOwnProperty(k)) DICT[normalizar(k)] = mas[k];
         _pats = null; _cache.clear();
@@ -271,7 +304,7 @@
 
   // ── Export para Node (tests de la lógica pura) ─────────────────────────────
   return {
-    _pure: { traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, compilarPlantillas: compilarPlantillas },
+    _pure: { traducir: traducir, normalizar: normalizar, partes: partes, origenAtributo: origenAtributo, originalHeredado: originalHeredado, compilarPlantillas: compilarPlantillas },
     DICT: DICT,
   };
 }));

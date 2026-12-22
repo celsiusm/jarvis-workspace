@@ -142,8 +142,9 @@ class WorkerSTT:
     respawn tras muerte, kill por ocio. Toda la clase vive en el event loop.
     A failed model load arms a back-off (BACKOFF_FALLO_S): no respawn inside it."""
 
-    def __init__(self, cmd=None, backoff_s: float = None):
+    def __init__(self, cmd=None, backoff_s: float = None, al_terminar_carga=None):
         self._cmd = cmd or _CMD_WORKER
+        self._al_terminar_carga = al_terminar_carga   # async (None | {'codigo', 'error'}): the load ended
         self._proc = None            # asyncio.subprocess.Process | None
         self._listo = False
         self._pendientes = {}        # id → Future (del spawn vigente)
@@ -219,6 +220,7 @@ class WorkerSTT:
                 if ev == 'listo':
                     self._listo = True
                     self._fallo = None
+                    await self._avisar(None)
                     print(f"[stt-proc] worker STT listo (motor {msg.get('motor')}, "
                           f"pid {proc.pid})")
                 elif ev == 'error_carga':
@@ -228,6 +230,7 @@ class WorkerSTT:
                     print(f"[stt-proc] la carga del modelo en el worker falló "
                           f"({self._fallo['codigo']}): {msg.get('error')} — "
                           f"no se reintenta por {int(self._backoff_s)}s")
+                    await self._avisar(self._fallo)
                 elif 'id' in msg:
                     fut = pendientes.pop(msg['id'], None)
                     if fut is not None and not fut.done():
@@ -246,6 +249,14 @@ class WorkerSTT:
                     fut.set_exception(CargaFallida(f['codigo'], f['error']) if f
                                       else RuntimeError('el worker STT murió'))
             pendientes.clear()
+
+    async def _avisar(self, error):
+        if self._al_terminar_carga is None:
+            return
+        try:
+            await self._al_terminar_carga(error)
+        except Exception as e:
+            print(f'[stt-proc] aviso de carga: {e}')
 
     async def transcribir(self, wav: str, translate: bool, timeout: float = 180.0):
         """(motor, texto) del WAV vía el worker. Puede tardar la carga entera

@@ -54,11 +54,11 @@ def test_error_de_resultado_conserva_el_texto_del_cli():
 def test_mensajes_accionables(monkeypatch):
     monkeypatch.setattr(orchestrator, 'L', lambda es, en: es)
     msg = orchestrator._mensaje_error_orq(orq_cli.OrqCliError('x: Invalid API key · Please run /login'))
-    assert 'Ajustes → Cuentas' in msg
+    assert 'cuenta de Claude' in msg
     msg = orchestrator._mensaje_error_orq(orq_cli.OrqCliError("x: You've hit your limit · resets 3pm"))
     assert 'límite de uso' in msg and 'se libera 3pm' in msg
     msg = orchestrator._mensaje_error_orq(orq_cli.OrqCliError('algo que no conocemos'))
-    assert msg.startswith('Orquestador (suscripción): ') and 'algo que no conocemos' in msg
+    assert msg.startswith('Jarvis no pudo contestar: ') and 'algo que no conocemos' in msg
 
 
 def _proyecto(ruta):
@@ -100,7 +100,7 @@ def test_stream_sin_sesion_dice_por_que_y_trae_codigo(tmp_path, monkeypatch):
     assert err, eventos
     assert err[0]['codigo'] == 'login'
     assert 'sin resultado utilizable' not in err[0]['detail']
-    assert 'Cuentas' in err[0]['detail'] or 'Accounts' in err[0]['detail']
+    assert 'cuenta de Claude' in err[0]['detail'] or 'Claude account' in err[0]['detail']
 
 
 def test_chat_sin_stream_devuelve_detalle_estructurado(tmp_path, monkeypatch):

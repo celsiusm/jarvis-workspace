@@ -124,9 +124,14 @@ console.log('OK maximize');
   assert.strictEqual(s.width, 700, 'setWidth clampea al 70%');
   s = nextState(s, { type: 'setWidth', px: 120, contentW: 1000 });
   assert.strictEqual(s.width, 300, 'setWidth clampea al min');
-  // resetWidth vuelve a DEFAULT_W (360)
+  // a dock nobody resized: 420, less in a small window (never under 360)
+  assert.strictEqual(D.anchoDefecto(1180), 420);
+  assert.strictEqual(D.anchoDefecto(1100), 396);
+  assert.strictEqual(D.anchoDefecto(700), 360);
+  assert.strictEqual(D.anchoDefecto(0), 420, 'not measured yet');
+  // resetWidth vuelve a DEFAULT_W (420)
   s = nextState(s, { type: 'resetWidth' });
-  assert.strictEqual(s.width, 360, 'resetWidth → 360');
+  assert.strictEqual(s.width, 420, 'resetWidth → 420');
 }
 console.log('OK setWidth/resetWidth');
 

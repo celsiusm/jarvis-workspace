@@ -21,6 +21,7 @@
     'trash':         '<path d="M3.5 6.5h17M9.5 6V4.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V6M6 6.5l1 13a1 1 0 0 0 1 .9h8a1 1 0 0 0 1-.9l1-13M10 10.5v6M14 10.5v6"/>',
     'terminal':      '<path d="M4 17l6-5-6-5M12 19h8"/>',
     'alert':         '<path d="M12 3.5L2.5 20h19L12 3.5zM12 10v4.5M12 17.5v.01"/>',
+    'bell':          '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/>',
     'info':          '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
     'refresh':       '<path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/>',
     'image':         '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/>',
@@ -215,7 +216,8 @@
    *   titulo: 'Renombrar', descripcion: 'Opcional', cuerpo: Node|null,
    *   acciones: [{ texto: 'Cancelar', valor: null }, { texto: 'Guardar', valor: 'ok', primaria: true }],
    *   ancho: 'sm' | 'md' | 'lg', peligro: false,
-   *   alAceptar(valor) → value to resolve with (lets a form read its inputs),
+   *   alAceptar(valor) → value to resolve with (lets a form read its inputs); undefined
+   *     keeps it open; a Promise shows the primary button busy until it settles,
    * });
    * Resolves with the clicked action's `valor` (Enter = the primary one),
    * or null on Esc / scrim click / close. Focus is trapped inside.
@@ -293,6 +295,16 @@
         let v = a.valor;
         if (a.primaria && typeof alAceptar === 'function') {
           try { v = alAceptar(v); } catch (_) {}
+          if (v && typeof v.then === 'function') {
+            const btn = primaria.btn;
+            if (btn.getAttribute('aria-busy') === 'true') return;
+            btn.setAttribute('aria-busy', 'true');
+            v.catch(() => undefined).then((r) => {
+              btn.removeAttribute('aria-busy');
+              if (r !== undefined && scrim.isConnected) terminar(r);
+            });
+            return;
+          }
           if (v === undefined) return;   // validation failed: stay open
         }
         terminar(v);

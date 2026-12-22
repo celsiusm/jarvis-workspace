@@ -17,6 +17,8 @@ import json
 import os
 from datetime import date
 
+from plotspace.core.idioma_ui import L
+
 SCAN_BASENAME = 'stack-y-comandos.md'
 _MAX_MEMORIAS_PARA_SCAN = 5
 _MAX_DIRS = 8
@@ -129,20 +131,34 @@ def detectar(project_path: str):
 
 
 def _cuerpo(info: dict) -> str:
-    lineas = ["Auto-detectado de los manifiestos del repo al preparar el proyecto — "
-              "verificalo y actualizá esta memoria si cambia.\n"]
-    lineas.append(f"**Stack:** {', '.join(info['stack'])}")
+    lineas = [L('Lo detectó Jarvis al abrir el proyecto; si algo cambió, corregilo acá.\n',
+                'Jarvis detected this when the project was opened; if something changed, fix it here.\n')]
+    lineas.append(f"**Stack:** {', '.join(info['stack'])}\n")
     if info['instalar']:
-        lineas.append(f"**Instalar:** `{'` · `'.join(info['instalar'])}`")
+        lineas.append(f"**{L('Instalar', 'Install')}:** `{'` · `'.join(info['instalar'])}`\n")
     if info['correr']:
-        lineas.append('**Correr:** ' + ' · '.join(f'`{c}`' for c in info['correr']))
+        lineas.append(f"**{L('Correr', 'Run')}:** " + ' · '.join(f'`{c}`' for c in info['correr']) + '\n')
     if info['tests']:
-        lineas.append('**Tests:** ' + ' · '.join(f'`{c}`' for c in info['tests']))
+        lineas.append('**Tests:** ' + ' · '.join(f'`{c}`' for c in info['tests']) + '\n')
     if info['estructura']:
-        lineas.append(f"**Estructura:** {' '.join(info['estructura'])}")
-    lineas.append("\nRecordá la regla de puertos del proyecto (el 3000 es de Jarvis) "
-                  "al levantar cualquier server — ver [[regla-de-puertos]].")
+        lineas.append(f"**{L('Carpetas', 'Folders')}:** {' '.join(info['estructura'])}\n")
+    lineas.append(L('Para levantar un servidor usá cualquier puerto menos el 3000: ese es de Jarvis.',
+                    'To start a server use any port except 3000: that one is Jarvis.'))
     return '\n'.join(lineas)
+
+
+# What older versions ended this note with: a link to a note no project ever had.
+_CIERRE_VIEJO = ' — ver [[regla-de-puertos]].'
+
+
+def _reparar(dest: str) -> None:
+    src = _leer(dest)
+    if 'origen: scan-automatico' in src and _CIERRE_VIEJO in src:
+        try:
+            with open(dest, 'w', encoding='utf-8') as f:
+                f.write(src.replace(_CIERRE_VIEJO, '.'))
+        except OSError:
+            pass
 
 
 def sembrar_scan(project_path: str, hoy: str = None) -> bool:
@@ -153,6 +169,7 @@ def sembrar_scan(project_path: str, hoy: str = None) -> bool:
         return False
     dest = os.path.join(mdir, SCAN_BASENAME)
     if os.path.exists(dest):
+        _reparar(dest)
         return False
     try:
         memorias = [n for n in os.listdir(mdir)
@@ -169,7 +186,7 @@ def sembrar_scan(project_path: str, hoy: str = None) -> bool:
         f" — correr: {info['correr'][0].split('  ')[0]}" if info['correr'] else '')
     try:
         with open(dest, 'w', encoding='utf-8') as f:
-            f.write(f"---\ntitulo: Stack y comandos del proyecto (auto-detectado)\n"
+            f.write(f"---\ntitulo: {L('Stack y comandos del proyecto', 'Project stack and commands')}\n"
                     f"tags: [stack, comandos, arranque]\ncategoria: entorno\n"
                     f"resumen: {resumen}\n"
                     f"creado: {hoy}\nactualizado: {hoy}\nautor: scan-automatico\n"

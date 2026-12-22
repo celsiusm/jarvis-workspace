@@ -77,14 +77,12 @@ def test_html_pages_son_no_cache():
             f'{ruta}: cache-control = {r.headers.get("cache-control")!r}'
 
 
-def test_static_no_recibe_no_cache():
-    # Los estáticos versionados con ?v= NO deben heredar no-cache: su URL cambia
-    # cuando cambia el contenido, así que se cachean fuerte (cero revalidación).
-    client = _client()
-    r = client.get('/static/sections/terminals/terminal.js')
+def test_static_sin_version_revalida():
+    # Only the URL that carries the content hash is cached for good (see
+    # test_estaticos.py); a bare one asks again, so nobody sees an old file.
+    r = _client().get('/static/sections/terminals/terminal.js')
     assert r.status_code == 200
-    assert r.headers.get('cache-control') != 'no-cache', \
-        'el .js NO debería llevar no-cache (rompería el cache-busting por ?v=)'
+    assert r.headers.get('cache-control') == 'no-cache' and r.headers.get('etag')
 
 
 def test_html_de_static_si_es_no_cache():

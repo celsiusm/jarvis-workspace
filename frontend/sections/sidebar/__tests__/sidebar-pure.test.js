@@ -1,5 +1,5 @@
-// Sidebar (rediseño 2026-12): estado de las filas de proyecto, Bandeja,
-// Recientes, Actividad y el uso por workspace del pie.
+// Sidebar: project rows, nested terminals, Bandeja (what needs you + what
+// finished) and the per-workspace usage of the footer.
 'use strict';
 const assert = require('assert');
 const S = require('../sidebar-pure.js');
@@ -51,14 +51,6 @@ const todos = [esp, err, lim, trab, fin, sh];
 assert.strictEqual(S.motivoDe(esp), 'espera');
 assert.strictEqual(S.motivoDe({ estado: 'esperando' }), 'espera');   // sin atencion todavía
 assert.strictEqual(S.motivoDe(trab), '');
-assert.strictEqual(S.anilloDe(esp), 'wait');
-assert.strictEqual(S.anilloDe(err), 'err');
-assert.strictEqual(S.anilloDe(trab), 'work');
-assert.strictEqual(S.anilloDe(fin), 'done');
-assert.strictEqual(S.anilloDe({ estado: 'caido' }), 'err');
-assert.strictEqual(S.anilloDe(sh), '');
-assert.ok(S.esShell('manual') && S.esShell('') && !S.esShell('claude'));
-
 // bandeja: urgencia (límite > error > espera), y los vistos no vuelven salvo aviso nuevo
 assert.deepStrictEqual(S.bandeja(todos, {}, AHORA).map((a) => a.id), [3, 2, 1]);
 const vistos = { 1: S.marcaVisto(esp) };
@@ -66,6 +58,8 @@ assert.deepStrictEqual(S.bandeja(todos, vistos, AHORA).map((a) => a.id), [3, 2])
 assert.strictEqual(S.contarAtencion(todos, vistos), 2);
 const espNuevo = Object.assign({}, esp, { atencion: { motivo: 'espera', ts: AHORA } });
 assert.ok(!S.esVisto(espNuevo, vistos), 'una pregunta nueva del mismo agente vuelve a la bandeja');
+assert.deepStrictEqual(S.bandeja([Object.assign({}, err, { segundo_plano: true })], {}, AHORA), [],
+  'a background service is not an inbox item (the top bar shows it)');
 
 // respuestas rápidas: máx. 3, sin el «(esc)» del CLI; y/n
 assert.deepStrictEqual(S.respuestasRapidas(esp.pregunta).map((r) => r.tecla), ['1', '2', '3']);
@@ -89,36 +83,35 @@ assert.deepStrictEqual(S.respuestasRapidas(null), []);
 
 assert.strictEqual(S.textoProblema(err, T), 'Terminó con error: tests rojos');
 assert.strictEqual(S.textoProblema(lim, T), 'Se quedó sin cuota y no hay otra cuenta a la que rotar');
-assert.strictEqual(S.lineaAgente(esp, T), '¿Aplico el commit?');
-assert.strictEqual(S.lineaAgente(trab, T), 'Editando hero.tsx');
-assert.strictEqual(S.lineaAgente(fin, T), 'Generar sitemap');
-assert.strictEqual(S.lineaAgente({ estado: 'quieto' }, T), 'Esperando una tarea');
+assert.strictEqual(S.estadoEnPalabras(esp, T), 'Te pregunta: ¿Aplico el commit?');
+assert.strictEqual(S.estadoEnPalabras({ estado: 'esperando' }, T), 'Espera tu respuesta');
+assert.strictEqual(S.estadoEnPalabras(trab, T), 'Trabajando…');
+assert.strictEqual(S.estadoEnPalabras(err, T), 'Terminó con error: tests rojos');
+assert.strictEqual(S.estadoEnPalabras(fin, T), '', 'idle says nothing');
 
-// recientes: sin shells; primero lo que te necesita, después lo que trabaja
-const rec = S.recientes(todos, 5, AHORA).map((a) => a.id);
-assert.ok(!rec.includes(6), 'los shells no van a Recientes');
-assert.deepStrictEqual(rec.slice(0, 3), [2, 1, 3]);
-assert.strictEqual(rec[3], 4);
-assert.strictEqual(S.recientes(todos, 2, AHORA).length, 2);
+// ── history: one readable line per thing that finished, no repeats ──
+{
+  const f = (it) => S.fraseHistoria(it, T);
+  const base = { nombre: 'Tests', project_id: 1, terminal_id: 7, texto: '', titulo: 'Escribir tests del carrito', tarea: 'escribí los tests' };
+  assert.deepStrictEqual(f({ ...base, tipo: 'termino' }), { quien: 'Tests', accion: 'terminó', detalle: 'Escribir tests del carrito', mal: false });
+  assert.strictEqual(f({ ...base, tipo: 'termino', texto: '6 de 6 pasan' }).detalle, '6 de 6 pasan', 'what it said when closing wins');
+  assert.strictEqual(f({ ...base, tipo: 'termino', titulo: 'Claude Code' }).detalle, 'escribí los tests', 'the CLI name is not a detail');
+  assert.strictEqual(f({ nombre: 'Tests', tipo: 'termino' }).detalle, '', 'nothing known: just «Tests terminó»');
+  assert.deepStrictEqual(f({ ...base, tipo: 'error', texto: 'pytest rojo' }), { quien: 'Tests', accion: 'terminó con error', detalle: 'pytest rojo', mal: true });
+  assert.strictEqual(f({ nombre: 'Tests', tipo: 'cuenta', texto: 'pasó de la cuenta Personal a Trabajo' }).accion, 'pasó de la cuenta Personal a Trabajo');
+  assert.deepStrictEqual(f({ nombre: 'Aurora', agente_id: 1, tipo: 'correo', texto: '2 correos nuevos' }), { quien: 'Aurora', accion: '', detalle: '2 correos nuevos', mal: false });
 
-
-// ── actividad ──
-const items = [
-  { ts: AHORA - 100, tipo: 'termino', texto: 'Hero responsive' },
-  { ts: AHORA - 90000, tipo: 'commit', texto: 'feat: hero' },
-  { ts: AHORA - 200, tipo: 'cuenta', texto: 'Personal → Trabajo' },
-  { ts: AHORA - 300, tipo: 'error', texto: '' },
-];
-assert.strictEqual(S.filtrarActividad(items, 'todo').length, 4);
-assert.deepStrictEqual(S.filtrarActividad(items, 'agentes').map((i) => i.tipo), ['termino', 'error']);
-assert.deepStrictEqual(S.filtrarActividad(items, 'commits').map((i) => i.tipo), ['commit']);
-assert.deepStrictEqual(S.filtrarActividad(items, 'cuentas').map((i) => i.tipo), ['cuenta']);
-assert.strictEqual(S.fraseActividad(items[0], T), 'terminó: Hero responsive');
-assert.strictEqual(S.fraseActividad(items[3], T), 'terminó con error');
-assert.strictEqual(S.fraseActividad({ tipo: 'commit', texto: 'feat: x' }, T), 'feat: x');
-const dias = S.porDia(items, AHORA, 0);
-assert.deepStrictEqual(dias.map((d) => d.dia), ['hoy', 'ayer']);
-assert.deepStrictEqual(dias[0].items.map((i) => i.tipo), ['termino', 'cuenta', 'error']);
+  const dias = S.historia([
+    { ...base, tipo: 'termino', ts: AHORA - 100 }, { ...base, tipo: 'termino', ts: AHORA - 900 },
+    { ...base, terminal_id: 9, tipo: 'termino', ts: AHORA - 1000 },        // reopened with the same name and task
+    { ...base, tipo: 'error', texto: 'x', ts: AHORA - 1100 }, { ...base, nombre: 'Front', tipo: 'termino', ts: AHORA - 1200 },
+    { ...base, tipo: 'termino', ts: AHORA - 90000 },
+  ], AHORA, 0);
+  assert.deepStrictEqual(dias.map((d) => d.dia), ['hoy', 'ayer']);
+  assert.deepStrictEqual(dias[0].items.map((i) => [i.nombre, i.tipo, i.veces]), [['Tests', 'termino', 3], ['Tests', 'error', 1], ['Front', 'termino', 1]]);
+  assert.strictEqual(dias[0].items[0].ts, AHORA - 100, 'the newest time stays');
+  assert.deepStrictEqual(S.historia(null, AHORA, 0), []);
+}
 
 // ── cuentas / uso ──
 const u1 = { estado: 'ok', plan: 'Max', ventanas: [
@@ -158,19 +151,26 @@ assert.notStrictEqual(S.tonoProyecto(1), S.tonoProyecto(2), 'adjacent projects d
 assert.strictEqual(S.puntoTerminal({ estado: 'trabajando' }), 'work');
 assert.strictEqual(S.puntoTerminal({ estado: 'esperando' }), 'wait');
 assert.strictEqual(S.puntoTerminal({ estado: 'quieto', atencion: { motivo: 'error' } }), 'err');
-assert.strictEqual(S.puntoTerminal({ estado: 'termino' }), 'fin');
+assert.strictEqual(S.puntoTerminal({ estado: 'caido' }), 'err');
+assert.strictEqual(S.puntoTerminal({ estado: 'termino' }), '', 'finished = nothing pending = no dot');
 assert.strictEqual(S.puntoTerminal({ estado: 'quieto' }), '');
 
 const ags = [
   { id: 5, project_id: 2, nombre: 'Docs', tipo_ia: 'claude', estado: 'trabajando', titulo: 'Escribiendo README' },
   { id: 3, project_id: 1, nombre: 'Back', tipo_ia: 'codex', estado: 'quieto' },
   { id: 1, project_id: 1, nombre: 'Front', tipo_ia: 'claude', estado: 'esperando' },
+  { id: 9, project_id: 1, nombre: 'npm run dev', tipo_ia: 'manual', estado: 'quieto', segundo_plano: true },
 ];
 const tt = S.terminalesDe(ags, 1, T);
-assert.deepStrictEqual(tt.map((x) => x.id), [1, 3], 'only that project, creation order');
+assert.deepStrictEqual(tt.map((x) => x.id), [1, 3], 'only that project, creation order, no background services');
 assert.strictEqual(tt[0].punto, 'wait');
 assert.strictEqual(tt[0].tipo, 'claude');
-assert.strictEqual(S.terminalesDe(ags, '2', T)[0].linea, 'Escribiendo README');
+assert.strictEqual(tt[0].tip, 'Front — Espera tu respuesta');
+assert.strictEqual(tt[1].tip, 'Back', 'idle and nothing to say: just the name');
+{
+  const d = S.terminalesDe(ags, '2', T)[0];
+  assert.deepStrictEqual([d.nombre, d.detalle, d.tip], ['Docs', 'Escribiendo README', 'Docs — Trabajando: Escribiendo README'], 'the name first, what it does as the detail');
+}
 assert.deepStrictEqual(S.terminalesDe(null, 1), []);
 
 const bots = [

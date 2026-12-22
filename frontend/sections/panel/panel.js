@@ -1,5 +1,5 @@
 // JARVIS — JarvisDock: el Panel Único dockeado a la derecha del mosaico.
-// Header de pestañas (solo iconos) + splitter contra las terminales + maximizar.
+// Header de pestañas (texto; íconos cuando no entra) + splitter contra las terminales + maximizar.
 // Espeja el patrón window.TerminalLayout: lógica pura
 // (sin DOM, testeable en Node) + motor DOM (solo navegador). Los contenidos de
 // cada pestaña NO se reescriben: sus contenedores ya viven en workspace.html y
@@ -8,10 +8,7 @@
   'use strict';
 
   // ── Constantes ────────────────────────────────────────────────────
-  const DEFAULT_W = 360, MIN_W = 300, MAX_FRAC = 0.70;   // spec §8.4: 360 por defecto (la persistencia del usuario manda)
-  // La pestaña «Archivos» tiene SU ancho (es angosta: un árbol): baja hasta 180 px
-  // y por debajo de 240 px pasa a modo compacto (acciones en «⋯», chips de ícono).
-  const DEFAULT_FILES_W = 260, MIN_FILES_W = 180, COMPACT_W = 240;
+  const DEFAULT_W = 420, MIN_W = 300, MAX_FRAC = 0.70;   // what the person dragged always wins
   const DEFAULT_TAB = 'preview';
   // Pestañas donde ⤢ (maximizar) tiene sentido (contrato §2.4).
   // 'jarvis' incluido: el orquestador se despliega a pantalla completa (su
@@ -22,14 +19,15 @@
   // ── Lógica pura (sin DOM) ──────────────────────────────────────────
   // clampWidth: el dock vive entre MIN_W y MAX_FRAC del ancho del contenido.
   // El tope nunca baja de MIN_W (contenedor angosto → gana el mínimo usable).
-  function clampWidth(px, contentW, min = MIN_W) {
-    const max = Math.max(min, Math.round((contentW || 0) * MAX_FRAC));
-    return Math.min(max, Math.max(min, Math.round(px)));
+  function clampWidth(px, contentW) {
+    const max = Math.max(MIN_W, Math.round((contentW || 0) * MAX_FRAC));
+    return Math.min(max, Math.max(MIN_W, Math.round(px)));
   }
-  // Ancho efectivo del dock: el de Archivos o el de las demás pestañas.
-  function anchoDe(s) { return s.tab === 'files' ? (s.filesWidth || DEFAULT_FILES_W) : s.width; }
-  function minDe(tab) { return tab === 'files' ? MIN_FILES_W : MIN_W; }
-  function esCompacto(px) { return px < COMPACT_W; }
+  /** Width of a dock nobody has resized: 420, or a bit less in a small window so the
+   *  terminals keep their room (360 still fits the tabs' names). */
+  function anchoDefecto(contentW) {
+    return contentW ? Math.min(DEFAULT_W, Math.max(360, Math.round(contentW * 0.36))) : DEFAULT_W;
+  }
 
   // resolveAgentWidth: al maximizar una card de terminal (un agente a pantalla
   // completa), ¿qué ancho toma el dock? Si el usuario YA ensanchó el panel dentro
@@ -86,7 +84,6 @@
   function nextState(state, action) {
     const s = {
       open: state.open, tab: state.tab, width: state.width,
-      filesWidth: state.filesWidth || DEFAULT_FILES_W,
       maximized: state.maximized,
       badges: Object.assign({}, state.badges),
       visible: Object.assign({}, state.visible),
@@ -125,11 +122,10 @@
         if (!MAXIMIZABLE.has(s.tab)) { s.maximized = false; return s; }
         s.maximized = !!action.value; return s;
       case 'setWidth':
-        if (s.tab === 'files') s.filesWidth = clampWidth(action.px, action.contentW, MIN_FILES_W);
-        else s.width = clampWidth(action.px, action.contentW);
+        s.width = clampWidth(action.px, action.contentW);
         return s;
       case 'resetWidth':
-        if (s.tab === 'files') s.filesWidth = DEFAULT_FILES_W; else s.width = DEFAULT_W;
+        s.width = anchoDefecto(action.contentW);
         return s;
       case 'setTabVisible': {
         s.visible[action.tab] = !!action.value;
@@ -145,8 +141,8 @@
     }
   }
 
-  const pure = { nextState, badgeTotal, clampWidth, anchoDe, minDe, esCompacto, resolveAgentWidth, resolveAgentTab, resolveAgentOpen, restoreTab,
-                 DEFAULT_W, MIN_W, MAX_FRAC, DEFAULT_TAB, MAXIMIZABLE, DEFAULT_FILES_W, MIN_FILES_W, COMPACT_W };
+  const pure = { nextState, badgeTotal, clampWidth, anchoDefecto, resolveAgentWidth, resolveAgentTab, resolveAgentOpen, restoreTab,
+                 DEFAULT_W, MIN_W, MAX_FRAC, DEFAULT_TAB, MAXIMIZABLE };
 
   // Superficie pública mínima (el motor DOM la completa en Task 21).
   global.JarvisDock = Object.assign(global.JarvisDock || {}, { _pure: pure });
@@ -166,7 +162,7 @@
     let _baseTab = DEFAULT_TAB;
     let _baseOpen = false;   // abierto/cerrado "normal" a restaurar al salir de la pantalla completa
     let _state = {
-      open: false, tab: DEFAULT_TAB, width: DEFAULT_W, filesWidth: DEFAULT_FILES_W, maximized: false,
+      open: false, tab: DEFAULT_TAB, width: DEFAULT_W, maximized: false,
       // web: false — el builder salió del dock (overlay #jw-webbuilder).
       // NO quitar la clave: 'visible salvo false explícito' — con false,
       // un jarvis.dock.tab persistido en 'web' degrada a DEFAULT_TAB.
@@ -205,7 +201,6 @@
     // no debe ensancharlo en los demás. El K_WIDTH global queda como default
     // heredado (solo lectura) para proyectos que aún no tienen ancho propio.
     const _kWidth = () => `jarvis.dock.width.${_projectId}`;
-    const _kFWidth = () => `jarvis.dock.fwidth.${_projectId}`;   // ancho de «Archivos», por proyecto
     // Ancho del dock recordado POR AGENTE (terminal) para su pantalla completa.
     // Clave por id de terminal (los ids son únicos globalmente). Sólo existe si el
     // usuario ensanchó el panel dentro de la pantalla completa de ESE agente.
@@ -239,7 +234,6 @@
         if (_maxAgentId == null && _projectId != null) {
           localStorage.setItem(_kWidth(), String(_state.width));
         }
-        if (_projectId != null) localStorage.setItem(_kFWidth(), String(_state.filesWidth));
       } catch (_) {}
     }
 
@@ -248,10 +242,6 @@
     // (soltar el splitter, doble-click de reset) — no el _persist() general.
     function _commitWidthPersist() {
       try {
-        if (_state.tab === 'files') {   // «Archivos» recuerda su ancho por proyecto, siempre
-          if (_projectId != null) localStorage.setItem(_kFWidth(), String(_state.filesWidth));
-          return;
-        }
         if (_maxAgentId != null) {
           localStorage.setItem(_kAgentW(_maxAgentId), String(_state.width));
         } else {
@@ -265,7 +255,7 @@
     // Carga el estado open/tab/ancho del proyecto actual (todo por-proyecto;
     // el ancho cae al K_WIDTH global heredado si el proyecto no tiene el suyo).
     function _restore() {
-      let width = DEFAULT_W;
+      let width = anchoDefecto(_contentW());
       try {
         let w = _projectId != null ? parseInt(localStorage.getItem(_kWidth()), 10) : NaN;
         if (Number.isNaN(w)) w = parseInt(localStorage.getItem(K_WIDTH), 10);
@@ -275,11 +265,6 @@
           const cw = _contentW();
           width = cw ? clampWidth(w, cw) : Math.max(MIN_W, Math.round(w));
         }
-      } catch (_) {}
-      let filesWidth = DEFAULT_FILES_W;
-      try {
-        const fw = _projectId != null ? parseInt(localStorage.getItem(_kFWidth()), 10) : NaN;
-        if (!Number.isNaN(fw)) filesWidth = Math.max(MIN_FILES_W, fw);
       } catch (_) {}
       let open = false, persisted = DEFAULT_TAB;
       // Las claves open/tab son por-proyecto: sin _projectId (init antes de
@@ -294,7 +279,7 @@
       // restoreTab: una pestaña persistida que ya no existe (oculta: 'web',
       // 'editor', 'mobile') cae a DEFAULT.
       const r = restoreTab(persisted, visible);
-      _state = { open, tab: r.tab, width, filesWidth, maximized: false,
+      _state = { open, tab: r.tab, width, maximized: false,
         badges: {}, visible };
       // Restaurar (init o cambio de proyecto) sale de cualquier contexto de agente
       // maximizado: ancho/pestaña/abierto vuelven a ser los globales y son la base.
@@ -335,7 +320,7 @@
       const dock = _dock();
       if (!dock) return;
       dock.classList.add('jw-dock--agente');
-      dock.classList.remove('jw-dock--max', 'compacto');
+      dock.classList.remove('jw-dock--max');
       dock.hidden = !_ag.open;
       dock.style.width = clampWidth(_ag.width, _contentW() || 2000) + 'px';
       const splitter = $('jw-dock-splitter');
@@ -361,8 +346,7 @@
 
       // Ancho (px inline; NUNCA transición de width — regla xterm).
       // Maximizado: sin width inline para que mande el CSS de .jw-dock--max.
-      dock.style.width = _state.maximized ? '' : (anchoDe(_state) + 'px');
-      dock.classList.toggle('compacto', !_state.maximized && _state.tab === 'files' && esCompacto(anchoDe(_state)));
+      dock.style.width = _state.maximized ? '' : (_state.width + 'px');
 
       // Maximizado: clase que lo lleva a position:fixed inset:0 (CSS)
       dock.classList.toggle('jw-dock--max', _state.maximized);
@@ -407,7 +391,7 @@
       // Callbacks de relayout/refit: se disparan cuando cambia algo que
       // afecta el espacio del mosaico o el contenido de un pane.
       const abrioOcerro = !prev || prev.open !== _state.open || prev.maximized !== _state.maximized
-        || anchoDe(prev) !== anchoDe(_state);
+        || prev.width !== _state.width;
       // "Pane recién visible": cambia la tab O el dock se abre — en ambos
       // casos el contenido necesita su refit (Monaco/iframe), a propósito.
       const cambioTab = !prev || prev.tab !== _state.tab || prev.open !== _state.open;
@@ -444,7 +428,7 @@
       // su banner en cada uno y tritura el scrollback. Mismo patrón que los
       // divisores internos del grid (terminal-layout.js _onDividerDown).
       global.TerminalLayout?.setInteracting?.(true);
-      _rz = { startX: e.clientX, baseW: _modo === 'agente' ? _ag.width : anchoDe(_state), raf: 0 };
+      _rz = { startX: e.clientX, baseW: _modo === 'agente' ? _ag.width : _state.width, raf: 0 };
       document.getElementById('jw-dock-splitter')?.classList.add('drag');
       document.addEventListener('pointermove', _onSplitterMove);
       document.addEventListener('pointerup', _onSplitterUp, { once: true });
@@ -460,14 +444,11 @@
       // Escala puesta hay que traducirlo o el borde se escapa del cursor (a 125%
       // el dock crecía 125px por cada 100 de arrastre).
       const dx = global.JarvisEscala?.aCss?.(_rz.startX - e.clientX) ?? (_rz.startX - e.clientX);
-      const px = clampWidth(_rz.baseW + dx, _contentW(), _modo === 'agente' ? MIN_W : minDe(_state.tab));
+      const px = clampWidth(_rz.baseW + dx, _contentW());
       if (_modo === 'agente') _ag.width = px;
-      else _state = Object.assign({}, _state, _state.tab === 'files' ? { filesWidth: px } : { width: px });
+      else _state = Object.assign({}, _state, { width: px });
       const dock = _dock();
-      if (dock) {
-        dock.style.width = px + 'px';   // px directos, sin transición
-        dock.classList.toggle('compacto', _modo !== 'agente' && _state.tab === 'files' && esCompacto(px));
-      }
+      if (dock) dock.style.width = px + 'px';   // px directos, sin transición
       const sp = document.getElementById('jw-dock-splitter');
       if (sp) sp.dataset.px = `${px} px`;
       // Re-render del mosaico throttleado por rAF mientras se arrastra
@@ -520,7 +501,7 @@
       const sp = $('jw-dock-splitter');
       if (sp) {
         sp.addEventListener('pointerdown', _onSplitterDown);
-        sp.addEventListener('dblclick', () => { _dispatch({ type: 'resetWidth' }); _commitWidthPersist(); });
+        sp.addEventListener('dblclick', () => { _dispatch({ type: 'resetWidth', contentW: _contentW() }); _commitWidthPersist(); });
       }
     }
 

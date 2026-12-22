@@ -4,10 +4,12 @@
 let projectId = new URLSearchParams(location.search).get('id');
 
 // El idioma de la UI también lo usan los textos que nacen en el server
-// (core/idioma_ui): se lo contamos al arrancar y en cada cambio.
-function _reportarIdioma() {
+// (core/idioma_ui): se lo contamos en cada cambio, y al arrancar solo si el que
+// tiene (viene en la página) es otro.
+function _reportarIdioma(e) {
   try {
     const lang = window.JarvisI18n?.lang?.() === 'en' ? 'en' : 'es';
+    if (!e && document.querySelector('meta[name="jw-idioma"]')?.content === lang) return;
     // Exposed so a view that repaints with server-born text (Settings) can wait
     // for the server to know the new language first.
     window._idiomaReportado = fetch('/api/system/idioma', {
@@ -43,39 +45,25 @@ const elSidebarNav     = document.getElementById('sidebar-nav');
 document.getElementById('terminals-empty-cta')?.addEventListener('click', () => {
   _abrirQuickPicker();
 });
-// Las otras cards del "Arranque" (rediseño 2026-07-10): Jarvis / Editor.
 document.getElementById('tea-card-jarvis')?.addEventListener('click', () => window.JarvisDock?.setTab?.('jarvis'));
-document.getElementById('tea-card-editor')?.addEventListener('click', () => _abrirEditorWorkspace());
-// Welcome without projects: «Pegar link de GitHub» opens «Nuevo proyecto» on the link field.
-document.getElementById('jw-welcome-git')?.addEventListener('click', () => window.JarvisProyectoNuevo?.abrir?.({ modo: 'git' }));
-// Keycaps vivas del Arranque: reflejan la tecla CONFIGURADA (no la de fábrica).
-// _prettyKeyLabel es function declaration (hoisted). Bindings en localStorage
-// jarvis.control.<id> con shape {type:'key'|'mouse', value}.
-(function _teaKeycaps() {
-  const label = (id, fallback) => {
-    try {
-      const b = JSON.parse(localStorage.getItem(`jarvis.control.${id}`) || 'null');
-      // #tea-ptt-key/#tea-kbd-term son zona i18n-skip → t() acá ('Espacio', 'Alt der'…)
-      if (b?.type === 'key' && b.value) return window.JarvisI18n?.t?.(_prettyKeyLabel(b.value)) ?? _prettyKeyLabel(b.value);
-      if (b?.type === 'mouse') return `Mouse ${b.value}`;
-    } catch { /* binding corrupto → fábrica */ }
-    return fallback;
-  };
+// Keycaps vivas del Arranque: la tecla CONFIGURADA (no la de fábrica), y al
+// cambiarla en Configuración. (Zona i18n-skip: label() ya viene traducida.)
+function _teaKeycaps() {
   const kt = document.getElementById('tea-kbd-term');
-  if (kt) kt.textContent = `Ctrl ${label('quick-terminal', '\\')}`;
+  if (kt) kt.textContent = `Ctrl ${window.JarvisControls.label('quick-terminal')}`;
   const pk = document.getElementById('tea-ptt-key');
-  if (pk) pk.textContent = label('mic-ptt', 'Alt');
-})();
+  if (pk) pk.textContent = window.JarvisControls.label('mic-ptt');
+}
+_teaKeycaps();
+window.addEventListener('jw-controles', _teaKeycaps);
+window.addEventListener('jarvis:lang', _teaKeycaps);
 // "Editor" tiene que MOSTRAR el editor del workspace actual, siempre. toggle()
 // sin pestañas abiertas era un no-op (el deslizante solo abría al clickear un
 // archivo del árbol) → acá: abierto = cerrar (toggle de siempre); con pestañas
 // previas = reabrirlas; sin nada = abrir el primer archivo con sentido del
 // proyecto (README/CLAUDE/package.json…, si no el primero del árbol).
 // «Ir a archivo» (Ctrl+Shift+P): buscar en el árbol del proyecto y abrir en el editor.
-function _abrirIrAArchivo() {
-  if (window.JarvisPaleta) { window.JarvisPaleta.abrir('/'); return; }
-  window.JarvisAbrirRapido?.abrir?.(projectId, (path) => _sbAbrirArchivo(projectId, path));
-}
+function _abrirIrAArchivo() { window.JarvisPaleta?.abrir?.('/'); }
 
 async function _abrirEditorWorkspace() {
   const ed = window.JarvisSlideEditor;
@@ -117,86 +105,11 @@ function _focoOcupadoEnOtroLado() {
   if (!a || a === document.body) return false;
   if (a === _panelTA()) return false;        // ya está en el composer de Jarvis
   if (a.tagName === 'IFRAME') return true;   // interactuando con un preview
-  return _esTargetEditable(a);               // tipeando en otro campo
+  return window.FocoHover.esEditable(a);     // tipeando en otro campo
 }
 
 let sphereState   = 'idle';
-let mediaRecorder = null;
-let audioChunks   = [];
-// Generación DUEÑA de audioChunks (la sella _armarRecorder al resetear el
-// array). Evita que un dictado cuyo recorder nunca llegó a armarse procese
-// chunks STALE del dictado anterior (re-transcribiría el mensaje viejo).
-let _chunksGen    = -1;
-// Segmentos de audio de recorders MUERTOS mid-hold (el revive los snapshotea
-// antes de re-armar): al commitear se transcribe cada uno y se unen los
-// textos — un mic que se cortó a mitad del dictado ya no pierde el arranque.
-let _segmentosPrevios = [];
-// true desde que el usuario SOLTÓ el PTT: si getUserMedia todavía estaba
-// inicializando el mic, iniciarGrabacion aborta al resolver (sin esto la
-// grabación arrancaba huérfana y el Voice HUD quedaba en "Te escucho" eterno).
-let _micSoltado   = false;
-// Generación de grabación: cada hold la incrementa. Invalida los flujos de
-// ciclos viejos en holds rápidos encadenados — el onstop de un recorder
-// stale no procesa, y un Whisper lento de un ciclo anterior no pisa el
-// dictado del ciclo actual.
-let _micGen       = 0;
-// Guard de idempotencia del cierre del dictado (release y onstop del recorder
-// pueden llamarlo los dos; solo el primero procesa). Mientras se procesa, el
-// orbe del HUD muestra un spinner de "cargando" (modo proc).
-// (La "ventana de gracia" post-soltar murió 2026-07-17 con el SpeechRecognition:
-// existía solo para que el SR volcara su última palabra rezagada. Sin SR, el
-// cierre es inmediato → ~650ms menos de latencia por dictado.)
-let _finalizandoGen = -1;
-// Cola de dictado al soltar el PTT (pedido 2026-07-09): el usuario suele soltar
-// ANTES de terminar de decir la última palabra y se cortaba. Tras soltar se
-// sigue CAPTURANDO (recorder vivo, la píldora sigue en "rec") _TAIL_MS más, y
-// recién ahí se frena y se procesa. Un hold nuevo (o el discard del tap corto)
-// fast-forwardea vía _tailCerrar: commitea, no pierde.
-const _TAIL_MS = 2000;          // TOPE de la cola (seguís hablando al soltar → te espera hasta acá; 1500→2000 pedido 2026-07-12 "que agarre bien el último mensaje")
-// Cola INTELIGENTE (pedido 2026-07-10 "que no tarde >4s"): si al soltar ya
-// terminaste de hablar, la cola cierra sola al detectar _TAIL_SILENCIO_MS de
-// silencio (el tick del waveform sella _micVozTs en cada frame con voz) en vez
-// de esperar siempre el tope. _TAIL_MIN_MS evita cerrar antes de que el último
-// fonema llegue al recorder. Sin waveform (reduced-motion / sin WebAudio)
-// _micVozTs queda en 0 y la cola espera el tope completo — nunca corta a ciegas.
-const _TAIL_MIN_MS = 400;
-const _TAIL_SILENCIO_MS = 700;
-let _micVozTs = 0;              // performance.now() del último frame CON voz (lo sella el waveform)
-let _tailT = null;              // timer único de la cola post-soltar (el tope)
-let _tailIntervalo = null;      // checker del cierre temprano por silencio
-let _tailCerrar = null;         // frena la cola YA (la usan un hold nuevo / el discard)
-// Transcripción TEMPRANA: el fetch a /transcribe arranca apenas cierra la cola
-// (audio completo), antes de que procesarAudio lo espere. {gen, promesa} o null.
-let _precisoFetch = null;
-// Supervivencia de captura mid-hold (bug 2026-07-17 "se envió solo sin soltar"):
-// el track del mic moría espontáneamente (device flap de Windows) y el onstop
-// del recorder lo trataba como release → commiteaba y ENVIABA a mitad del
-// dictado. Ahora un stop sin release REVIVE la captura (PttFijado.alPararRecorder)
-// y el commit corre recién al soltar de verdad. El audio del recorder revivido
-// queda incompleto (perdió el tramo pre-muerte): se transcribe igual lo que
-// haya — un dictado parcial con el toast de "se cortó el mic" avisando.
-let _recRevividas = 0;          // resurrecciones del recorder en el dictado actual
-const _MAX_REVIVIDAS_REC = 3;   // mic muerto de verdad: no loopear re-abriéndolo
-// El stream del micrófono se mantiene CALIENTE entre dictados: getUserMedia en
-// frío re-abre el dispositivo y en Windows/WSL tarda ~1-3s — con la ventana en
-// 2500ms TODO dictado real pagaba ese arranque (nadie re-dicta en <2,5s; el
-// usuario lo sentía como "el mic tarda ~1s en escucharme" en Jarvis).
-// HISTORIA: 60s monopolizaba el mic… pero eso era el pipeline "communications"
-// de Windows que activaba el echoCancellation — causa raíz ELIMINADA cuando
-// _obtenerMicStream pasó a AEC/NS/AGC off. Con esa causa afuera, volvemos a
-// 60s (ritmo real de conversación). Si reaparece degradación del mic en otras
-// apps con Jarvis abierto: bajar de nuevo y buscar otra vía (este comentario
-// es la memoria de esa deuda). El guard de visibilitychange sigue soltándolo
-// AL INSTANTE al saltar a otra app — la ventana caliente solo corre en foco.
-let _micStream    = null;
-let _micWarmTimer = 0;
-const _MIC_WARM_MS = 60_000;
-// The mic opens ONLY when the voice key is pressed (never on load, focus or
-// mouse activity: a stranger got a mic-permission prompt and the OS «mic in
-// use» light before touching voice). After a dictation it stays warm
-// _MIC_WARM_MS so a quick re-hold is instant, then it is released.
 let eventsWs      = null;
-let ttsActivo     = false;
 
 // (El estado de los paneles vive en window.JarvisDock. El editor de código es el
 // deslizante — window.JarvisSlideEditor; el Monaco del dock se retiró.)
@@ -211,7 +124,8 @@ function _sesionChat(pid) {
     let s = [];
     try {
       const v = JSON.parse(localStorage.getItem(_CHAT_LS(pid)) || '[]');
-      if (Array.isArray(v)) s = v.filter((m) => m && typeof m.rol === 'string' && typeof m.texto === 'string');
+      // (older versions saved their greeting as the first message)
+      if (Array.isArray(v)) s = v.filter((m) => m && typeof m.rol === 'string' && typeof m.texto === 'string' && m.texto !== '¿Qué hacemos, señor?');
     } catch (_) {}
     chatSesiones[pid] = s;
   }
@@ -224,194 +138,48 @@ function _guardarChat(pid) {
   } catch (_) {}
 }
 
-// mapeo recording→listening para el panel que maneja voz distinto
-const _SPHERE_MAP = { wake: 'idle', idle: 'idle', recording: 'listening', processing: 'processing', responding: 'responding' };
-
-// ─── Target de la voz: a dónde mandar la transcripción ───────────────
-// _voiceTarget = último destino APUNTADO (click, o hover que se quedó quieto
-// sobre una card ≥ HOVER_DWELL_MS). _hoverVoz = qué hay bajo el cursor AHORA:
-// tener el mouse encima de una terminal alcanza para hablarle, clickeada o no
-// (pedido 2026-07-23). _activeVoiceSession es el snapshot del destino al
-// EMPEZAR a grabar: mover el mouse mientras dictás no desvía el mensaje en curso.
-// La decisión pura vive en shell/voice-target.js (testeada en Node).
-let _voiceTarget       = { type: 'jarvis' };
-let _activeVoiceSession = null;
-let _hoverVoz          = null;   // {type:'terminal',id} | {type:'jarvis'} | null
-
-function _resolveVoiceTarget() {
-  const a = document.activeElement;
-  return window.VoiceTarget.resolverDestinoVoz({
-    proyectoAbierto: !!projectId,
-    // Jarvis "visible" = dock abierto en la pestaña 'jarvis' (con Jarvis oculto
-    // la voz se la queda una terminal — bug histórico "Jarvis oculto seguía
-    // recibiendo").
-    jarvisVisible: window.JarvisDock?.activeTab?.() === 'jarvis',
-    fijado:        _voiceTarget,
-    hover:         _hoverVoz,
-    terminales:    [...terminales.keys()],
-    activaId:      _idCardActiva(),
-    // Foco del teclado en el composer de Jarvis: estás escribiendo ahí, el
-    // dictado anexa a ese texto aunque el mouse descanse sobre una terminal.
-    focoJarvis:    !!a && (a === _panelTA() || !!a.closest?.('#orch-panel')),
-  });
-}
-
-// Superficie de diagnóstico: leer a quién le iría la voz AHORA sin tocar el
-// mic (QA en browser y debug de "¿por qué se fue a esa terminal?").
-window.JarvisVoz = {
-  destino: () => _resolveVoiceTarget(),
-  hover:   () => _hoverVoz,
-  fijado:  () => _voiceTarget,
-  sesion:  () => _activeVoiceSession,
-};
-
 // id de la terminal marcada `.activa` (la última clickeada), o null.
-function _idCardActiva() {
-  const activa = document.querySelector('.terminal-card.activa');
-  if (!activa) return null;
-  const id = parseInt(activa.id.replace('terminal-card-', ''), 10);
-  return isNaN(id) ? null : id;
-}
+function _idCardActiva() { return window.FocoHover.idDeCard(document.querySelector('.terminal-card.activa')); }
 
-// id de terminal de una card del DOM (o null si el elemento no es una card).
-function _idDeCard(el) {
-  const card = el?.closest?.('.terminal-card');
-  if (!card || !card.id.startsWith('terminal-card-')) return null;
-  const id = parseInt(card.id.replace('terminal-card-', ''), 10);
-  return isNaN(id) ? null : id;
-}
-
-// Proyecto en la pantalla de arranque: ninguna terminal creada. Es la condición
-// de TODO lo de manos libres (destino + campo de escucha).
-function _sinTerminales() {
-  return terminales.size === 0;
-}
-
-// Click en una terminal → target = esa terminal.
-// Click en el panel del orquestador → target = jarvis.
-// Capture phase para llegar primero, y también para que xterm no se coma el evento.
-document.addEventListener('click', (e) => {
-  const card = e.target.closest('.terminal-card');
-  if (card && card.id.startsWith('terminal-card-')) {
-    const id = parseInt(card.id.replace('terminal-card-', ''), 10);
-    if (!isNaN(id)) {
-      _voiceTarget = { type: 'terminal', id };
-      window.TerminalAura?.apagar?.(id);  // ya la viste: chau aura
-    }
-    return;
-  }
-  if (e.target.closest('#orch-panel')) {
-    _voiceTarget = { type: 'jarvis' };
-  }
-}, true);
-
-// Hover → target, SIN clickear: pasás el mouse por una terminal y ya podés
-// hablarle. Dos tiempos:
-//   · _hoverVoz  = lo que hay bajo el cursor AHORA. Vale al instante (apuntar y
-//     hablar tiene que ser inmediato) y gana sobre todo lo demás.
-//   · el dwell (quedarse quieto encima) lo APUNTA de verdad (_voiceTarget), así
-//     el destino sobrevive a que el mouse se vaya al vacío. Cruzar una card de
-//     paso camino a otro lado no deja residuo.
-let _hoverDwellTimer = null;
-function _setHoverVoz(nuevo) {
-  const igual = (a, b) => a?.type === b?.type && a?.id === b?.id;
-  if (igual(nuevo, _hoverVoz)) return;
-  _hoverVoz = nuevo;
-  if (_hoverDwellTimer) { clearTimeout(_hoverDwellTimer); _hoverDwellTimer = null; }
-  if (!nuevo) return;
-  _hoverDwellTimer = setTimeout(() => {
-    _hoverDwellTimer = null;
-    // Re-chequeo: el cursor sigue ahí (el timer pudo sobrevivir a un cambio).
-    if (!igual(_hoverVoz, nuevo)) return;
-    _voiceTarget = { ...nuevo };
-    if (nuevo.type === 'terminal') _enfocarPorHover(nuevo.id);
-  }, window.VoiceTarget.HOVER_DWELL_MS);
-}
-document.addEventListener('pointerover', (e) => {
-  const id = _idDeCard(e.target);
-  if (id != null)                           _setHoverVoz({ type: 'terminal', id });
-  else if (e.target.closest?.('#orch-panel')) _setHoverVoz({ type: 'jarvis' });
-  else                                      _setHoverVoz(null);
-}, { capture: true, passive: true });
-// El cursor se fue de la ventana (relatedTarget null): nada bajo el mouse.
-document.addEventListener('pointerout', (e) => {
-  if (!e.relatedTarget) _setHoverVoz(null);
-}, { capture: true, passive: true });
-
-// ─── El TECLADO también sigue al mouse ───────────────────────────────
-// Dejás un mensaje escrito en una terminal (dictado o pegado), ponés el cursor
-// encima y Enter lo manda: sin clickear la card primero. Mismo modelo que la
-// voz (dwell del hover), con dos guardas — decisión pura en shell/foco-hover.js.
-let _ultimaTeclaTermTs = 0;   // última tecla tipeada CON el foco en una terminal
-document.addEventListener('keydown', () => {
-  if (document.activeElement?.closest?.('.terminal-card')) _ultimaTeclaTermTs = performance.now();
-}, { capture: true, passive: true });
-
-// Dónde está el teclado ahora mismo: 'terminal' | 'editable' | 'libre'.
-// 'editable' (composer de Jarvis, editor, inputs, iframes) es intocable: lo que
-// estás escribiendo ahí no puede irse a un PTY por apoyar el mouse en otro lado.
-// Ojo con el orden: el helper textarea de xterm ES un <textarea>, así que la
-// terminal se chequea ANTES que lo editable.
-function _dondeEstaElFoco() {
-  const a = document.activeElement;
-  if (!a || a === document.body) return 'libre';
-  if (a.closest?.('.terminal-card')) return 'terminal';
-  if (a.tagName === 'IFRAME' || _esTargetEditable(a)) return 'editable';
-  return 'libre';
-}
-
-let _focoRetryTimer = null;
-function _enfocarPorHover(id) {
-  if (_focoRetryTimer) { clearTimeout(_focoRetryTimer); _focoRetryTimer = null; }
-  const foco = _dondeEstaElFoco();
-  const desde = _ultimaTeclaTermTs ? performance.now() - _ultimaTeclaTermTs : Infinity;
-  const destino = window.FocoHover.decidirFocoPorHover({
-    hoverTermId: id,
-    foco,
-    focoTermId: foco === 'terminal' ? _idDeCard(document.activeElement) : null,
-    desdeUltimaTeclaMs: desde,
-  });
-  if (destino == null) {
-    // Si lo único que frenó la mudanza fue el tipeo reciente en OTRA terminal,
-    // reintentar al vencer la gracia: dejás de tipear con el cursor ya puesto en
-    // la otra card y el teclado se muda solo, sin tener que menear el mouse.
-    if (foco === 'terminal' && desde < window.FocoHover.GRACIA_TIPEO_MS) {
-      _focoRetryTimer = setTimeout(() => {
-        _focoRetryTimer = null;
-        if (_hoverVoz?.type === 'terminal' && _hoverVoz.id === id) _enfocarPorHover(id);
-      }, window.FocoHover.GRACIA_TIPEO_MS - desde + 20);
-    }
-    return;
-  }
-  const inst = terminales.get(destino);
-  if (!inst?.term) return;
-  // SOLO el foco: `.activa` (el aura violeta de "card seleccionada") sigue
-  // siendo del CLICK, a pedido del usuario 2026-07-23. Pasar el mouse no es
-  // seleccionar — que el hover encendiera toda la card se sentía como un click
-  // que nadie dio. La señal de dónde van las teclas es la nativa de la
-  // terminal: xterm marca su cursor como enfocado (`.xterm.focus`).
-  inst.term.focus();
-}
-
-// Nombre lindo del target para mostrar en el toast PTT
-function _voiceTargetLabel(session) {
-  if (!session) return 'Jarvis';
-  if (session.type === 'jarvis') return 'Jarvis';
-  if (session.type === 'terminal') {
-    // El NOMBRE de la terminal ("Claude Code #2"), no el título vivo del pane:
-    // el destino de la voz tiene que ser reconocible de un vistazo, y el título
-    // vivo cambia con lo que el agente esté haciendo (`.t-name` lo pisa y deja
-    // el nombre real en dataset.nombre — ver _pintarTituloVivo).
-    const el = document.querySelector(`#terminal-card-${session.id} .t-name`);
-    const name = (el?.dataset.nombre || el?.textContent || '').trim();
-    return name || `Terminal ${session.id}`;
-  }
-  return '—';
-}
+// ─── Lo que la voz necesita de la pantalla (shell/voz.js) ─────────────
+window.JarvisVozHost = {
+  proyecto:   () => projectId,
+  terminales: () => [...terminales.keys()],
+  activa:     () => _idCardActiva(),
+  // El NOMBRE de la terminal, no el título vivo del pane: a quién le hablás tiene
+  // que ser reconocible de un vistazo, y el título cambia con lo que hace el agente.
+  nombre(id) {
+    const el = document.querySelector(`#terminal-card-${id} .t-name`);
+    return (el?.dataset.nombre || el?.textContent || '').trim() || `Terminal ${id}`;
+  },
+  // Escribe en el prompt de la terminal (sin Enter). '' = listo, o por qué no.
+  escribir(id, texto) {
+    const inst = terminales.get(id);
+    if (!inst) return 'Esa terminal ya no existe.';
+    if (inst.ws?.readyState !== WebSocket.OPEN) return 'Esa terminal está desconectada. Probá de nuevo en un momento.';
+    inst.ws.send(JSON.stringify({ type: 'input', data: texto }));
+    inst.term?.focus();
+    inst.term?.scrollToBottom();
+    return '';
+  },
+  jarvis: {
+    caja:    () => _panelTA(),
+    visible: () => window.JarvisDock?.activeTab?.() === 'jarvis',
+    // Una consulta en curso manda sobre el estado del chat: la voz no la pisa.
+    estado:  (s) => { if (!_orchAbort) setEstado(s); },
+    abrir:   () => window.JarvisDock?.open?.('jarvis'),
+    enviar:  (texto) => enviarMensaje(texto),
+    mandar:  () => { if (!_orchAbort) _panel()?._send?.(); },
+  },
+  agente: {
+    caja:   () => (window.JarvisShell?.modo?.() === 'agente' ? document.getElementById('agv-ta') : null),
+    nombre: () => document.getElementById('jw-crumb-ag-t')?.textContent.trim() || _sbT('El agente'),
+  },
+};
 
 function setEstado(estado) {
   sphereState = estado;
-  _panel()?.setSphereState(_SPHERE_MAP[estado] ?? estado);
+  _panel()?.setSphereState(estado === 'recording' ? 'listening' : estado);
 }
 
 // ─── Chat — delega al OrchestratorPanel ──────────────────────────
@@ -428,9 +196,6 @@ function _renderMensaje(rol, texto, extras) {
   _panel()?.addMessage({
     id:        crypto.randomUUID?.() ?? String(Date.now() + Math.random()),
     role:      rol === 'jarvis' ? 'jarvis' : 'user',
-    author:    rol === 'jarvis' ? 'Jarvis' : 'Tú',
-    badge:     rol === 'jarvis' ? 'orchestrator' : undefined,
-    timestamp: new Date(),
     // .orch-msg-body es zona i18n-skip: los textos de Jarvis (avisos propios y
     // del backend) se traducen acá con t() (exacto/plantilla; lo demás queda igual).
     content:   rol === 'jarvis' ? _chatT(texto) : texto,
@@ -542,8 +307,8 @@ function conectarEventosWs() {
         window.JarvisDock?.notify?.('jarvis', 1);
       }
       // Sonido de notificación: el agente avisa que terminó (o que necesita atención).
-      if (data.event === 'TASK_DONE') _sonarFinDedup(data.terminal_id);
-      else sonarEventoTarea(data.event);
+      if (data.event === 'TASK_DONE') window.JarvisSonido?.termino(data.terminal_id);
+      else window.JarvisSonido?.evento(data.event);
       // Pip de estado de la card: keyword real del agente
       if (data.terminal_id != null) {
         if (data.event === 'TASK_DONE') {
@@ -605,10 +370,10 @@ function conectarEventosWs() {
       _faseTerminales[data.terminal_id] = 'quieto';
       _trabWs.delete(String(data.terminal_id));
       document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.remove('t-trabajando');
-      _sonarFinDedup(data.terminal_id);
+      window.JarvisSonido?.termino(data.terminal_id);
       _marcarAviso(data.terminal_id, 'fin');
       window.TerminalAura?.notificar?.('agente_termino', data.terminal_id);
-      window.JarvisNotify?.avisar?.({ tipo: 'termino', nombre: _nombreTerm(data.terminal_id), sonidoOn: sonidoTareas });
+      window.JarvisNotify?.avisar?.({ tipo: 'termino', nombre: _nombreTerm(data.terminal_id), sonidoOn: window.JarvisSonido?.get() });
       // ¿Era el último agente ocupado? El banner del updater puede aparecer.
       window.JarvisUpdater?.chequear?.();
       _pingTitulos();   // el título cambió → refrescar YA, sin esperar el poll
@@ -618,17 +383,17 @@ function conectarEventosWs() {
       _faseTerminales[data.terminal_id] = 'quieto';
       _trabWs.delete(String(data.terminal_id));
       document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.remove('t-trabajando');
-      sonarEventoTarea('TASK_BLOCKED');
+      window.JarvisSonido?.evento('TASK_BLOCKED');
       _marcarAviso(data.terminal_id, 'espera');
       window.TerminalAura?.notificar?.('agente_espera', data.terminal_id);
-      window.JarvisNotify?.avisar?.({ tipo: 'espera', nombre: _nombreTerm(data.terminal_id), sonidoOn: sonidoTareas });
+      window.JarvisNotify?.avisar?.({ tipo: 'espera', nombre: _nombreTerm(data.terminal_id), sonidoOn: window.JarvisSonido?.get() });
       _pingTitulos();
     } else if (data.type === 'limite_sin_cuenta') {
       // agent_watch vio la firma de rate-limit y NO hay otra cuenta sana del
       // CLI a la que rotar: el agente queda parado hasta que el usuario haga
       // algo (esperar el reset o sumar una cuenta en ⚙→Cuentas). Antes nadie
       // escuchaba este evento y el agente quedaba mudo.
-      sonarEventoTarea('TASK_BLOCKED');
+      window.JarvisSonido?.evento('TASK_BLOCKED');
       _marcarAviso(data.terminal_id, 'espera');
       window.TerminalAura?.notificar?.('agente_espera', data.terminal_id);
       toast(_sbT('{n} llegó al límite de uso y no hay otra cuenta de {cli} para rotar. Sumá una en Ajustes → Cuentas o esperá el reset.')
@@ -669,12 +434,16 @@ function conectarEventosWs() {
       if (window.JarvisAtencion?.debeAvisar(data, projectId)) {
         const frase = window.JarvisAtencion.frase(data, _sbT);
         const ir = () => cambiarProyecto(data.project_id);
-        sonarEventoTarea(data.motivo === 'error' ? 'TASK_ERROR' : 'TASK_BLOCKED');
+        window.JarvisSonido?.evento(data.motivo === 'error' ? 'TASK_ERROR' : 'TASK_BLOCKED');
         toast(`${data.project_nombre ? data.project_nombre + ' · ' : ''}${frase}`, 'warning', 10000,
           { accion: { texto: _sbT('Ir'), alHacer: ir } });
         window.JarvisNotify?.avisar?.({ tipo: data.motivo, nombre: data.terminal_nombre,
-          proyecto: data.project_nombre, sonidoOn: sonidoTareas, alHacer: ir });
+          proyecto: data.project_nombre, sonidoOn: window.JarvisSonido?.get(), alHacer: ir });
       }
+    } else if (data.type === 'voz_motor') {
+      // Terminó de bajar el motor de voz que pediste (Configuración → Voz).
+      if (data.ok) toast(_sbT('La voz está lista: mantené {k} y hablá.').replace('{k}', () => window.JarvisControls.label('mic-ptt')), 'success', 9000);
+      else toast(data.error, 'error', 12000);
     } else if (data.type === 'proyecto_trabajo') {
       // Anillo VERDE del orbe en la franja: ON mientras el workspace tenga
       // agentes trabajando, OFF al terminar. Señal GLOBAL (agent_watch) → aplica
@@ -685,10 +454,6 @@ function conectarEventosWs() {
       // sutil en su card, sin sonido (es un "tenés mensaje", no una alarma).
       _marcarAviso(data.terminal_id, 'fin');
       window.TerminalAura?.notificar?.('mailbox_aviso', data.terminal_id);
-    } else if (data.type === 'live_update' || data.type === 'permiso_pedido'
-               || data.type === 'permiso_resuelto' || data.type === 'conflicto_archivo') {
-      // Agents Live → pestaña Live del modal de Memoria (si está abierto)
-      window.JarvisMemory?.onLiveEvent?.(data);
     } else if (data.type === 'sistema_huerfanos') {
       // Janitor (post-mortem segfault tmux 2026-07-02): procesos huérfanos
       // pesados de los proyectos quemando CPU sin terminal. No se matan solos
@@ -757,196 +522,29 @@ if (typeof document !== 'undefined') {
   });
 }
 
-// ─── Sonido de notificación al terminar/atascarse una tarea ───────────────────
-// Chime generado con WebAudio (sin assets ni red). TASK_DONE = acorde ascendente
-// alegre; TASK_BLOCKED/ERROR = tono grave de atención. Toggle persistido + mute.
-
-// try/catch: con el storage bloqueado por el navegador, getItem TIRA y al ser
-// top-level abortaba workspace.js entero.
-let sonidoTareas = (() => { try { return localStorage.getItem('jarvis.sonidoTareas') !== 'off'; } catch (_) { return true; } })();  // default ON
-let _audioCtx = null;
-
-function _ctx() {
-  if (!_audioCtx) {
-    try { _audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
-    catch { return null; }
-  }
-  if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
-  return _audioCtx;
-}
-
-// Reproduce una secuencia de notas. notas = [{freq, start, dur}], gain pico suave.
-function _tocarNotas(notas, tipo = 'sine', vol = 0.16) {
-  const ctx = _ctx();
-  if (!ctx) return;
-  const t0 = ctx.currentTime;
-  for (const n of notas) {
-    const osc = ctx.createOscillator();
-    const g   = ctx.createGain();
-    osc.type = tipo;
-    osc.frequency.value = n.freq;
-    const start = t0 + n.start;
-    const end   = start + n.dur;
-    // envolvente ataque/decay suave para que no "clickee". n.g = peso de la nota
-    // dentro del tono (timbres con varios parciales; ver shared/sonido-fin.js).
-    const pico = Math.max(0.0002, vol * (n.g == null ? 1 : n.g));
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(pico, start + 0.015);
-    g.gain.exponentialRampToValueAtTime(0.0001, end);
-    osc.connect(g); g.connect(ctx.destination);
-    osc.start(start); osc.stop(end + 0.02);
-  }
-}
-
-function sonarEventoTarea(event, forzar) {
-  // forzar=true: el botón "Probar" de Configuración suena aunque el aviso esté apagado.
-  if (!sonidoTareas && !forzar) return;
-  // El tono y el volumen los elige el usuario (Configuración → Voz → Avisos); el
-  // plan viene de shared/sonido-fin.js. Sin ese módulo (cache vieja) queda el chime
-  // histórico de abajo.
-  const SF = window.JarvisSonidoFin;
-  const plan = SF ? SF.plan(event, SF.leerPrefs(localStorage)) : null;
-  if (plan) { _tocarNotas(plan.notas, plan.tipo, plan.gain); return; }
-  if (event === 'TASK_DONE') {
-    // acorde ascendente (C5 → E5 → G5): "terminé bien"
-    _tocarNotas([
-      { freq: 523.25, start: 0.00, dur: 0.12 },
-      { freq: 659.25, start: 0.10, dur: 0.12 },
-      { freq: 783.99, start: 0.20, dur: 0.18 },
-    ], 'sine', 0.16);
-  } else if (event === 'TASK_BLOCKED' || event === 'TASK_ERROR') {
-    // dos notas graves descendentes: "necesito atención"
-    _tocarNotas([
-      { freq: 392.00, start: 0.00, dur: 0.16 },
-      { freq: 311.13, start: 0.14, dur: 0.22 },
-    ], 'triangle', 0.18);
-  }
-}
-
-// Los navegadores NO dejan sonar audio hasta que el usuario interactúa con la
-// página: un AudioContext creado en el primer aviso (que llega por WebSocket, sin
-// gesto) nace suspendido y, tras un F5 sin tocar nada, el "terminé" caía MUDO.
-// Se crea/reanuda en el primer gesto (tecla o click) — para cuando termina un
-// agente el contexto ya está corriendo. Con el contexto ya vivo, _ctx() lo reanuda
-// si el navegador lo volvió a suspender (una pestaña dormida mucho rato).
-for (const _ev of ['keydown', 'pointerdown']) {
-  window.addEventListener(_ev, () => { _ctx(); }, { once: true, capture: true, passive: true });
-}
-
-// El sonido "terminé" sale cuando el agente terminó DE VERDAD todo su trabajo: la
-// QUIETUD real del pane (agent_watch → agente_termino, ~4s tras el último output, el
-// agente asentado en su prompt idle) o el TASK_DONE del protocolo. NO suena en cada
-// commit: los agentes commitean muchas veces a mitad de tarea y eso disparaba falsos
-// "terminé" (pedido del usuario 2026-07-04). El de-dup deja una sola campanita por
-// ventana POR TERMINAL (la quietud y un TASK_DONE cercano del MISMO agente
-// suenan una vez), pero cada CLI que termina tiene su campanita: antes la
-// ventana era global y de 3 agentes terminando juntos sonaba uno solo. Si
-// terminan a la vez, las campanitas se escalonan para no pisarse.
-const _ultimoSonidoFin = new Map();   // terminal_id → ts
-const _VENTANA_SONIDO_FIN = 8000;
-const _SEPARACION_SONIDOS = 650;
-let _proximoSonido = 0;
-function _sonarFinDedup(terminalId) {
-  const ahora = Date.now();
-  const clave = terminalId == null ? '?' : String(terminalId);
-  if (ahora - (_ultimoSonidoFin.get(clave) || 0) < _VENTANA_SONIDO_FIN) return false;
-  _ultimoSonidoFin.set(clave, ahora);
-  const cuando = Math.max(ahora, _proximoSonido);
-  _proximoSonido = cuando + _SEPARACION_SONIDOS;
-  setTimeout(() => sonarEventoTarea('TASK_DONE'), cuando - ahora);
-  return true;
-}
-
-// Fuente de verdad del toggle de sonido, para que Configuración → Notificaciones
-// lo controle (el botón de la barra se movió allí, pedido UI/UX 2026-06-28).
-window.JarvisSonido = {
-  get: () => sonidoTareas,
-  set: (v) => {
-    sonidoTareas = !!v;
-    localStorage.setItem('jarvis.sonidoTareas', sonidoTareas ? 'on' : 'off');
-    if (sonidoTareas) sonarEventoTarea('TASK_DONE');  // feedback al activar
-  },
-  // Tono + volumen del aviso "terminé" (Configuración → Voz → Avisos).
-  prefs: () => (window.JarvisSonidoFin ? window.JarvisSonidoFin.leerPrefs(localStorage)
-                                       : { perfil: 'acorde', vol: 40 }),
-  setPrefs: (p) => { window.JarvisSonidoFin?.guardarPrefs(localStorage, p); },
-  // Suena ya, aunque el aviso esté apagado (el usuario está probando el tono).
-  probar: (evento) => sonarEventoTarea(evento || 'TASK_DONE', true),
-};
-
 // Limpia el chat del panel y restaura el historial del proyecto activo.
 function _restaurarChat() {
   const p = _panel();
   if (!p) return;
   const sesion = _sesionChat(projectId);
-  if (sesion?.length > 0) {
-    p.setMessages(sesion.map((m, i) => ({
-      id:        `restore-${projectId}-${i}`,
-      role:      m.rol === 'jarvis' ? 'jarvis' : 'user',
-      author:    m.rol === 'jarvis' ? 'Jarvis' : 'Tú',
-      badge:     m.rol === 'jarvis' ? 'orchestrator' : undefined,
-      timestamp: new Date(),
-      content:   m.rol === 'jarvis' ? _chatT(m.texto) : m.texto,
-    })));
-  } else {
-    p.setMessages([{
-      id: `welcome-${projectId}`,
-      role: 'jarvis', author: 'Jarvis', badge: 'orchestrator',
-      timestamp: new Date(),
-      content: _chatT('¿Qué hacemos, señor?'),
-      quickReplies: ['Ver estado', 'Lanzar Claude Code', 'Nueva terminal'],
-    }]);
-  }
-}
-
-// ─── TTS ──────────────────────────────────────────────────────────
-
-async function _reproducirBase64(audio_b64) {
-  if (!audio_b64 || ttsActivo) return;
-  ttsActivo = true;
-  return new Promise(resolve => {
-    const audio = new Audio('data:audio/mp3;base64,' + audio_b64);
-    setEstado('responding');
-    audio.onended = () => { ttsActivo = false; setEstado('idle'); resolve(); };
-    audio.onerror = () => { ttsActivo = false; resolve(); };
-    audio.play().catch(() => { ttsActivo = false; resolve(); });
-  });
-}
-
-async function reproducirBienvenida() {
-  // Opt-in (⚙ → Voz → «Saludo hablado al abrir», off by default): no speech
-  // service call on a normal load. The server caches the audio on disk, so
-  // even when it's on, edge-tts runs once per phrase and voice.
-  if (!_VOZ.saludo()) return;
-  try {
-    // El saludo HABLADO sigue el idioma de la UI (voz + texto en/es).
-    const lang = window.JarvisI18n?.lang?.() || 'es';
-    const res = await fetch('/api/voice/welcome', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lang }),
-    });
-    if (!res.ok) return;
-    const data = await res.json();
-    await _reproducirBase64(data.audio_base64);
-  } catch { /* silencioso */ }
+  p.setMessages((sesion || []).map((m, i) => ({
+    id: `restore-${projectId}-${i}`,
+    role: m.rol === 'jarvis' ? 'jarvis' : 'user',
+    content: m.rol === 'jarvis' ? _chatT(m.texto) : m.texto,
+  })));
 }
 
 // ─── Inicialización ───────────────────────────────────────────────
 
-// Bootstrap: sin proyectos todavía. No cargamos workspace; abrimos «Nuevo
-// proyecto». Al terminar, JarvisIrAProyecto navega a /workspace?id=<nuevo>.
+// First run: no project yet. The welcome explains and has one button («Nuevo
+// proyecto»); what needs a project (new terminal, top bar tools) isn't there.
 if (_bootstrapNuevo && !projectId) {
   window.addEventListener('DOMContentLoaded', () => {
-    // Bienvenida de fondo (antes quedaba el empty de terminales + "cargando"):
-    // si el usuario cierra el launcher sin crear nada, ve un estado con sentido
-    // y un CTA que lo reabre.
+    document.body.classList.add('jw-sin-proyecto');
     document.getElementById('terminals-empty')?.classList.add('oculto');
     document.getElementById('jw-welcome')?.classList.remove('oculto');
     document.getElementById('jw-welcome-cta')?.addEventListener('click', () => abrirLauncher());
-    const _saludo = () => { if (elTitulo) elTitulo.textContent = window.JarvisI18n?.t?.('Bienvenido') ?? 'Bienvenido'; };
-    _saludo();
-    window.addEventListener('jarvis:lang', _saludo);  // #project-title es zona i18n-skip
-    setTimeout(() => abrirLauncher(), 150);
+    document.getElementById('jw-welcome-cta')?.focus();
   });
 } else {
   inicializar();
@@ -972,7 +570,12 @@ async function inicializar() {
         _cambioPush = o.push !== false;
         try { await cambiarProyecto(id); } finally { _cambioPush = true; }
       },
-      refit: () => { window.TerminalLayout?.relayoutAll?.(); terminales.forEach((_, id) => refitTerminal?.(id)); },
+      // Terminals born while the project was hidden (page opened on an agent) measure their
+      // cell a frame AFTER they show: a first fit sees no cell, so fit again, forced.
+      refit: () => {
+        window.TerminalLayout?.relayoutAll?.();
+        setTimeout(() => terminales.forEach((_, id) => refitTerminal?.(id, true)), 150);
+      },
     });
     if (!projectId) {   // ?agente=<id> without a remembered project: the most recent one
       try {
@@ -1008,14 +611,10 @@ async function inicializar() {
     // pane quedaba en blanco (o cargaba con projectId null). Re-disparamos la
     // pestaña activa ya con todo inicializado.
     if (window.JarvisDock?.isOpen?.()) _onDockTabShown(window.JarvisDock.activeTab());
-    document.getElementById('jw-gear')?.addEventListener('click', () => window.JarvisSettings?.open());
-    window.JarvisGroqSetup?.init?.();
     // Persistent agents live in the main column: mount the two hosts once
     // (contract shell ⇄ agentes) and open ?agente=<id> if the URL asks for it.
     window.JarvisShell?.montar?.();
     if (_qAgenteInicial) window.JarvisShell?.abrirAgente?.(_qAgenteInicial, { push: false });
-    // Adopta logins nativos (Grok, etc.) aunque nunca se tocó ⚙ → Cuentas.
-    fetch('/api/cuentas', { credentials: 'same-origin' }).catch(() => {});
 
     // ?agentes=1: proyecto recién agregado desde la bienvenida → poner terminales
     // The clean project URL (?id=, keeping &qa=1) so a reload reopens THIS
@@ -1036,100 +635,9 @@ async function inicializar() {
 
     // Registrar bridges para el OrchestratorPanel
     window._orchOnSend       = (texto, imagenBase64, mediaType) => enviarMensaje(texto, imagenBase64, mediaType);
-    window._orchOnMicHold    = iniciarGrabacion;
-    window._orchOnMicRelease = () => {
-      _micSoltado = true;
-      const recVivo = mediaRecorder && mediaRecorder.state !== 'inactive';
-      const gen = _micGen;
-      // Sin recorder vivo (mic caído sin revivir / hold abortado a medio init):
-      // no hay cola posible. Si quedó audio capturado DE ESTA generación
-      // (segmentos pre-corte incluidos), se procesa igual — mejor un dictado
-      // parcial que perderlo; sin nada, no-op.
-      if (!recVivo) {
-        const armo = _lanzarTranscripcion(gen);
-        if (armo || (_chunksGen === gen && audioChunks.length)) _finalizarDictado(gen);
-        return;
-      }
-      // Feedback INMEDIATO al soltar (pedido 2026-07-17): para el usuario el
-      // dictado terminó ACÁ — la esfera de Jarvis pasa a "cargando" y la
-      // píldora a spinner YA, sin esperar los ~0.5-2s de la cola. La cola
-      // sigue capturando por abajo igual que siempre (el recorder no se frena
-      // en esta línea, y su cierre por silencio lee _micVozTs del tick del
-      // waveform, que corre aparte del modo visual de la píldora).
-      _pttProcesando();
-      if (_activeVoiceSession?.type === 'jarvis') setEstado('processing');
-      // Cola de dictado: NO frenamos al instante — el recorder sigue capturando
-      // _TAIL_MS más (la píldora sigue en "rec": todavía te escucha) para no
-      // comerse la última palabra dicha al soltar. Al vencer se frena y se
-      // procesa (_finalizarDictado → spinner).
-      const parar = () => {
-        if (_tailT) { clearTimeout(_tailT); _tailT = null; }
-        if (_tailIntervalo) { clearInterval(_tailIntervalo); _tailIntervalo = null; }
-        if (_tailCerrar === parar) _tailCerrar = null;
-        if (gen !== _micGen) return;   // lo pisó un hold nuevo: ese ciclo manda
-        if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-          // El cierre lo hace el ONSTOP del recorder, NO acá: recién en el
-          // onstop existen los chunks y arranca el fetch a /transcribe.
-          // Finalizar acá mismo procesaba ANTES de que hubiera audio → todo
-          // dictado salía "vacio" en ~500ms (bug 2026-07-17 post-SR; antes lo
-          // tapaba la ventana de gracia de 650ms del SR). El timeout es solo
-          // red de seguridad por si el onstop se pierde (_finalizarDictado es
-          // idempotente por gen y un hold nuevo lo invalida por _micGen).
-          try { mediaRecorder.stop(); } catch { _finalizarDictado(gen); return; }
-          setTimeout(() => { if (gen === _micGen) _finalizarDictado(gen); }, 1500);
-        } else {
-          _finalizarDictado(gen);
-        }
-      };
-      _tailCerrar = parar;
-      _tailT = setTimeout(parar, _TAIL_MS);
-      // Cierre TEMPRANO por silencio: si ya no hay voz hace _TAIL_SILENCIO_MS,
-      // no tiene sentido seguir esperando el tope. Solo con waveform vivo
-      // (_micVozTs > 0); respeta el mínimo para no cortar el último fonema.
-      const t0 = performance.now();
-      _tailIntervalo = setInterval(() => {
-        if (gen !== _micGen) { clearInterval(_tailIntervalo); _tailIntervalo = null; return; }
-        const ahora = performance.now();
-        if (ahora - t0 < _TAIL_MIN_MS) return;
-        if (_micVozTs > 0 && ahora - _micVozTs >= _TAIL_SILENCIO_MS) parar();
-      }, 120);
-    };
-    // Descartar la captura optimista (arrancó en el keydown para no comerse la
-    // primera palabra) cuando el hold NO se confirmó: combo de tipeo, tap corto o
-    // blur dentro de la ventana de 220ms. Frena el mic SIN transcribir ni enviar.
-    window._orchOnMicDiscard = () => {
-      _micSoltado = true;
-      // Cola post-soltar pendiente: matarla sin commitear (esto es un descarte).
-      if (_tailT) { clearTimeout(_tailT); _tailT = null; }
-      if (_tailIntervalo) { clearInterval(_tailIntervalo); _tailIntervalo = null; }
-      _tailCerrar = null;
-      // Bumpear la generación invalida el onstop del recorder en curso (su gen
-      // capturada ya no es la vigente) → NO procesa. Doble candado con _procesadoGen.
-      const gen = ++_micGen;
-      _procesadoGen = gen;
-      _segmentosPrevios = [];   // descarte: los segmentos pre-corte mueren acá también
-      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-        try { mediaRecorder.stop(); } catch { /* ya parado */ }
-      }
-      _detenerWaveform();
-      window.JarvisVoiceField?.apagar?.();
-      _activeVoiceSession = null;
-      if (window.JarvisDock?.activeTab?.() === 'jarvis') setEstado('idle');
-      _programarLiberacionMic();
-    };
-
-    // Push-to-talk global con tecla/botón configurable (default: Alt)
-    instalarPushToTalk();
-    // Si "Traducir a inglés" ya está activado, pre-descargar el modelo on-device.
-    if (_VOZ.traducir()) _precargarTraductorChrome();
 
     // «Nueva terminal» (Ctrl+\ — configurable)
     window.QuickPicker?.init({ onPick: _quickCrearTerminal });
-
-    // Estado de instalación de CLIs AL ARRANCAR: queda cacheado en
-    // window.JarvisClisEstado para que «Nueva terminal» pinte el aviso
-    // "Falta instalar" al instante cuando se abra (sin el "1 segundo de nada").
-    _cargarEstadoClis();
 
     // Menú de localhost activos (botón #jw-localhosts-btn con contador + popover
     // para ver los dev servers vivos del proyecto, abrirlos en el preview y
@@ -1142,31 +650,26 @@ async function inicializar() {
       try {
         const res = await fetch(`/api/projects/${projectId}/files/tree`);
         if (!res.ok) return [];
-        const tree = await res.json();
-        const flat = [];
-        (function flatten(nodes) {
-          for (const n of nodes) {
-            if (n.type === 'file') flat.push({ name: n.name, path: n.path });
-            if (n.children) flatten(n.children);
-          }
-        })(tree.children || []);
-        if (!query) return flat.slice(0, 12);
-        const q = query.toLowerCase();
-        return flat.filter(f =>
-          f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)
-        ).slice(0, 12);
+        const F = window.JarvisAbrirRapido;
+        return F.filtrar(query, F.aplanar((await res.json()).children), 12);
       } catch { return []; }
     };
 
-    setTimeout(async () => {
-      setEstado('idle');
-      _restaurarChat();
-      await reproducirBienvenida();
-      setEstado('idle');
-      // No robar el foco si el usuario ya se puso a escribir en otro campo
-      // o está interactuando con un iframe.
-      if (!_focoOcupadoEnOtroLado()) _panelTA()?.focus();
-    }, 1400);
+    if (document.readyState === 'loading') await new Promise((r) => document.addEventListener('DOMContentLoaded', r, { once: true }));
+    setEstado('idle');
+    _restaurarChat();
+    // No robar el foco si el usuario ya se puso a escribir en otro campo
+    // o está interactuando con un iframe.
+    if (!_focoOcupadoEnOtroLado()) _panelTA()?.focus();
+
+    // Lo que no hace falta para empezar, con las terminales ya en pantalla y la
+    // página quieta: la voz, qué CLIs hay instalados (para que «Nueva terminal»
+    // diga «Sin instalar» al instante) y la descarga de lo que se abre después.
+    (window.requestIdleCallback || ((f) => setTimeout(f, 500)))(() => {
+      window.JarvisCargar('voz').catch(() => {});
+      _cargarEstadoClis();
+      window.JarvisCargar.precargar();
+    }, { timeout: 2500 });
 
   } catch (err) {
     console.error('Error inicializando workspace:', err);
@@ -1213,7 +716,6 @@ async function cargarProyecto() {
 // ─── Sidebar: lista de proyectos (V4) ────────
 
 let _sbProyectos = [];        // cache local de todos los proyectos
-let _sbQuery     = '';        // texto de búsqueda actual
 let _sbFirma     = '';        // firma del último render (skip si nada cambió)
 
 function _sbHash(s) {
@@ -1230,34 +732,12 @@ function _sbTonoDe(p) {
   return P?.tonoProyecto ? P.tonoProyecto(i >= 0 ? i : _sbHash((p && p.nombre) || '')) : 'azul';
 }
 
-// AURA + figura de grilla = "este workspace tiene agentes trabajando" (la fila
-// NO cambia de tamaño). La prende/apaga el evento global `proyecto_trabajo`
-// (agent_watch) + el nivel del poll de /api/agentes (_aplicarNivelesVivos).
-// HISTÉRESIS del repliegue (pedido 2026-07-12): agent_watch apaga a los ~16s de
-// panes quietos, pero una tarea real tiene pausas más largas (test silencioso,
-// prompt de permiso, agente pensando) → el aura "parpadeaba" en medio del
-// trabajo. Encendido INSTANTÁNEO; apagado recién tras 60s de señal idle
-// SOSTENIDA — cualquier retome dentro de la ventana cancela la cuenta regresiva.
-var _SB_REPLIEGUE_GRACIA_MS = 60000;   // var a propósito: overrideable en QA
+// The spinner of a project row = some terminal of it is working. Set and cleared by the
+// global `proyecto_trabajo` event (agent_watch) + the level of the /api/agentes poll
+// (_aplicarNivelesVivos). On at once; off after a few quiet seconds, so a pause
+// between two steps doesn't blink — and «terminó» never sits next to a spinner.
+var _SB_REPLIEGUE_GRACIA_MS = 5000;   // var on purpose: QA overrides it
 const _sbRepliegueTimers = new Map();  // pid(String) → timeout id (sobrevive rebuilds)
-
-// La gracia debe sobrevivir a los RELOADS: al aplicar un update el server
-// re-ejecuta, agent_watch arranca frío unos segundos y la página recargada
-// pintaba la ficha CHICA en pleno trabajo (el flap que la histéresis evita,
-// pero en el borde del reinicio). Se persiste qué proyectos estaban grandes
-// (localStorage, ventana 90s): el primer paint los respeta y les arma la
-// gracia normal — si la señal se re-arma, quedan; si no, se repliegan a los 60s.
-const _SB_FICHAS_LS = 'jarvis.fichasGrandes';
-function _sbPersistirFichas(ids) {
-  try { localStorage.setItem(_SB_FICHAS_LS, JSON.stringify({ ts: Date.now(), ids: [...ids] })); } catch {}
-}
-function _sbFichasPersistidas() {
-  try {
-    const d = JSON.parse(localStorage.getItem(_SB_FICHAS_LS) || 'null');
-    if (!d || Date.now() - d.ts > 90000) return new Set();
-    return new Set((d.ids || []).map(String));
-  } catch { return new Set(); }
-}
 
 function _sbAplicarTrabajo(pid, trabajando) {
   const key = String(pid);
@@ -1363,28 +843,12 @@ async function _sbSubirAhora(pid) {
   });
 }
 
-function _sbMatch(proyecto, q) {
-  if (!q) return true;
-  const ql = q.toLowerCase();
-  return (proyecto.nombre || '').toLowerCase().includes(ql)
-      || (proyecto.branch || '').toLowerCase().includes(ql)
-      || (proyecto.ruta   || '').toLowerCase().includes(ql);
-}
 
 // ─── Archivos del proyecto: cache del árbol + íconos ────────────────
 // El árbol vive en la pestaña «Archivos» del panel derecho (sections/files/);
 // acá quedan el cache de /files/tree y las acciones que comparte con el shell
 // (crear, subir, eliminar, abrir en el editor).
 const _sbTreeCache = {};          // id → JSON del árbol (lazy fetch)
-const _SB_CHEV   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-const _SB_FOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h6l2 2h10v10a2 2 0 0 1-2 2H3z"/></svg>';
-const _SB_FILE   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 3v5h5"/><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/></svg>';
-const _SB_NEWFILE   = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M18 14v6M15 17h6"/></svg>';
-const _SB_NEWFOLDER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h6l2 2h10v5M3 6v13a2 2 0 0 0 2 2h8"/><path d="M18 14v6M15 17h6"/></svg>';
-const _SB_TRASH  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M9.5 6V4.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V6M6 6.5l1 13a1 1 0 0 0 1 .9h8a1 1 0 0 0 1-.9l1-13"/></svg>';
-const _SB_REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>';
-const _SB_UPLOAD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>';
-const _SB_ZIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3v5h5M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M10.5 7h1.5M10.5 10h1.5M10.5 13h1.5"/></svg>';
 // Traductor para los textos de la franja (zona i18n-skip: el observer NO la toca,
 // así que hay que traducir en el render con t()). Se re-renderiza al cambiar idioma.
 const _sbT = (s) => window.JarvisI18n?.t?.(s) ?? s;
@@ -1400,23 +864,9 @@ async function cargarSidebar() {
     if (firma === _sbFirma) return;
     _sbFirma = firma;
     _sbProyectos = nuevos;
-    // Proyectos en gracia de repliegue: el server ya dice idle pero la ficha
-    // sigue grande a propósito (histéresis) — mantener el rebuild consistente.
+    // (still in its grace: the rebuild must not cut it short)
     for (const p of _sbProyectos)
       if (p.status === 'idle' && _sbRepliegueTimers.has(String(p.id))) p.status = 'run';
-    // Primer fetch de la sesión: si un proyecto estaba GRANDE hace <90s (página
-    // anterior / update del server), pintarlo grande y armarle la gracia normal —
-    // cubre la señal fría de agent_watch tras un re-exec sin que la ficha parpadee.
-    if (!cargarSidebar._overlayHecho) {
-      cargarSidebar._overlayHecho = true;
-      const previas = _sbFichasPersistidas();
-      const resucitar = _sbProyectos.filter(p =>
-        p.status === 'idle' && p.seccion !== 'archived' && previas.has(String(p.id)));
-      for (const p of resucitar) p.status = 'run';
-      if (resucitar.length) setTimeout(() => {
-        for (const p of resucitar) _sbAplicarTrabajo(p.id, false);   // arma la cuenta regresiva de 60s
-      }, 0);
-    }
     renderSidebar();
   } catch { /* silencioso */ }
 }
@@ -1433,19 +883,18 @@ function renderSidebar() {
   const _prevTop = new Map();
   elSidebarNav.querySelectorAll('.sb-row').forEach(r =>
     _prevTop.set(r.dataset.id, r.getBoundingClientRect().top));
-  const filtrados = _sbProyectos.filter(p => _sbMatch(p, _sbQuery));
 
-  if (filtrados.length === 0) {
-    elSidebarNav.innerHTML = `<div class="sb-vacio">${_sbT(_sbQuery ? 'Sin resultados' : 'Todavía no hay proyectos')} <a class="link" data-sb-nuevo-proy>${_sbT('Abrir uno')}</a></div>`;
+  if (_sbProyectos.length === 0) {
+    elSidebarNav.innerHTML = `<div class="sb-vacio">${_sbT('Todavía no hay proyectos')} <a class="link" data-sb-nuevo-proy>${_sbT('Abrir uno')}</a></div>`;
     elSidebarNav.querySelector('[data-sb-nuevo-proy]')?.addEventListener('click', () => abrirLauncher());
     return;
   }
 
   // Fijados y activos juntos (los fijados primero, como los da el server);
   // archivados al final, plegados detrás de «Archivados (N)».
-  const vivos = filtrados.filter(p => p.seccion !== 'archived');
-  const archivados = filtrados.filter(p => p.seccion === 'archived');
-  const verArch = _sbArchAbiertos || !!_sbQuery;
+  const vivos = _sbProyectos.filter(p => p.seccion !== 'archived');
+  const archivados = _sbProyectos.filter(p => p.seccion === 'archived');
+  const verArch = _sbArchAbiertos;
   let idx = 0;
   const html = vivos.map(p => _sbRowHTML(p, ++idx));
   if (archivados.length) {
@@ -1476,7 +925,11 @@ function renderSidebar() {
   // Cablear eventos (click, contextmenu, drag&drop)
   elSidebarNav.querySelectorAll('.sb-row').forEach(row => {
     const id = row.dataset.id;
-    row.addEventListener('click', (e) => { if (e.target.closest('.sb-chev')) return; _irAProyecto(id); });
+    row.addEventListener('click', (e) => {
+      const mas = e.target.closest('.sb-mas');
+      if (mas) { _sbAbrirContextMenu(mas, id); return; }
+      if (!e.target.closest('.sb-chev')) _irAProyecto(id);
+    });
     row.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _irAProyecto(id); }
       else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -1486,7 +939,7 @@ function renderSidebar() {
     });
     row.addEventListener('contextmenu', e => {
       e.preventDefault();
-      _sbAbrirContextMenu(e.clientX, e.clientY, id);
+      _sbAbrirContextMenu({ x: e.clientX, y: e.clientY }, id);
     });
     _sbCablearDragDrop(row);
   });
@@ -1576,8 +1029,8 @@ function _sbLimpiarIndicadores() {
 }
 
 // Project row: hue tile · name · branch (or «sin cuota») · status (amber = needs
-// you, spinner = working, red = error/no quota) · chevron that folds its live
-// terminals (they are painted into the .sb-terms right after it by sidebar.js).
+// you, spinner = working, red = error/no quota) · «⋯» on hover (rename, archive,
+// remove) · chevron that folds its live terminals (they are painted into the .sb-terms right after it by sidebar.js).
 function _sbRowHTML(p, idx) {
   const esActivo  = String(p.id) === String(projectId);
   const archivado = (p.seccion === 'archived');
@@ -1593,6 +1046,7 @@ function _sbRowHTML(p, idx) {
       <span class="sb-row-name">${esc(p.nombre)}</span>
       <span class="sb-row-sub${e.subErr ? ' err' : ''}">${e.sub ? esc(e.sub) : ''}</span>
       <span class="sb-dot${e.dot ? ' ' + e.dot : ''}" aria-hidden="true"></span>
+      <button class="btn-icon btn-icon--sm sb-mas" type="button" tabindex="-1" aria-label="${esc(_sbT('Más acciones'))}" data-tip="${esc(_sbT('Más acciones'))}">${icon('dots-h', 14)}</button>
       <button class="sb-chev" type="button" tabindex="-1" aria-label="${esc(_sbT('Terminales'))}" data-tip="${esc(_sbT('Mostrar u ocultar sus terminales'))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
     </div><div class="sb-terms" data-pid="${esc(p.id)}" hidden></div>`;
 }
@@ -1661,7 +1115,7 @@ async function _sbCrear(id, name, tipo) {
         if (!res.ok) { const e = await res.json().catch(() => ({})); window.toast?.(e.detail || _sbT('No se pudo crear el archivo'), 'error'); return _sbRefrescarArbol(id); }
         window.toast?.(_sbT('Archivo creado'), 'ok');
       }
-      _sbAbrirArchivo(id, name);   // abrir el archivo nuevo (o el existente) en el editor
+      _sbAbrirArchivo(id, name, { linea: 1 });   // in the editor, ready to type
     }
   } catch (_) { window.toast?.(_sbT('No se pudo crear'), 'error'); }
   _sbRefrescarArbol(id);
@@ -1707,12 +1161,18 @@ async function _sbSubir(id, fileList) {
       rechazados += (d.rechazados || []).length;
       if (!primero && d.subidos?.[0]) primero = d.subidos[0];
     }
-    if (subidos) window.toast?.(`${subidos} ${_sbT('archivo(s) subido(s)')}`, 'ok');
-    if (rechazados) window.toast?.(`${rechazados} ${_sbT('rechazado(s)')}`, 'info');
+    _sbAvisarSubida(subidos, rechazados);
     _sbRefrescarArbol(id);
     // abrir en el editor SOLO si fue un archivo único (con una carpeta sería ruido)
     if (subidos === 1 && primero) _sbAbrirArchivo(id, primero);
   } catch (_) { window.toast?.(_sbT('No se pudo subir'), 'error'); }
+}
+
+function _sbAvisarSubida(n, rechazados, carpeta) {
+  const cuantos = (k, uno, varios) => _sbT(k === 1 ? uno : varios).replace('{n}', k);
+  if (n) window.toast?.(cuantos(n, 'Se agregó 1 archivo', 'Se agregaron {n} archivos') + (carpeta ? ` · ${carpeta}/` : ''), 'ok');
+  if (rechazados) window.toast?.(cuantos(rechazados, 'No se pudo agregar 1 archivo', 'No se pudieron agregar {n} archivos'), 'info');
+  if (!n && !rechazados) window.toast?.(_sbT('No había archivos para agregar'), 'info');
 }
 
 // Sube un .zip y el backend lo extrae EN MODO CARPETA (envuelto en <nombre-del-zip>/
@@ -1725,23 +1185,9 @@ async function _sbSubirZip(id, file) {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/files/upload-zip`, { method: 'POST', body: fd });
     if (!res.ok) { const e = await res.json().catch(() => ({})); window.toast?.(e.detail || _sbT('No se pudo extraer el ZIP'), 'error'); return; }
     const d = await res.json();
-    const n = (d.subidos || []).length;
-    if (n) window.toast?.(`${n} ${_sbT('archivo(s) extraído(s) en')} ${d.carpeta ? d.carpeta + '/' : '/'}`, 'ok');
-    else window.toast?.(_sbT('El ZIP no tenía archivos extraíbles'), 'info');
-    if ((d.rechazados || []).length) window.toast?.(`${d.rechazados.length} ${_sbT('rechazado(s)')}`, 'info');
+    _sbAvisarSubida((d.subidos || []).length, (d.rechazados || []).length, d.carpeta);
     _sbRefrescarArbol(id);
   } catch (_) { window.toast?.(_sbT('No se pudo extraer el ZIP'), 'error'); }
-}
-
-// Mini-menú del botón subir: archivos / carpeta / ZIP. Reusa el elemento y las
-// clases del context-menu de la franja (cierre por click-afuera/Esc ya cablado).
-function _sbMenuSubir(anchor, id) {
-  if (!anchor || !window.ui?.menu) return;
-  window.ui.menu(anchor, [
-    { label: _sbT('Subir archivos'), icon: 'file', onSelect: () => _sbElegirYSubir('files', id) },
-    { label: _sbT('Subir carpeta'), icon: 'folder', onSelect: () => _sbElegirYSubir('dir', id) },
-    { label: _sbT('Subir ZIP (se extrae como carpeta)'), icon: 'archive', onSelect: () => _sbElegirYSubir('zip', id) },
-  ], { lado: 'bottom', alinear: 'start' });
 }
 
 // Abre el picker que corresponde y sube al proyecto `id` (onchange por invocación:
@@ -1759,17 +1205,7 @@ function _sbElegirYSubir(tipo, id) {
   inp.click();
 }
 
-// Click derecho sobre un .zip del árbol → menú "Extraer en «nombre»/".
-// El zip se extrae al lado (carpeta con su nombre) y el .zip original QUEDA
-// (pedido del usuario 2026-07-16). Reusa el elemento del context-menu.
-function _sbMenuZip(x, y, projId, path, nombre) {
-  if (!window.ui?.menu) return;
-  const stem = nombre.replace(/\.zip$/i, '').trim() || 'zip-extraido';
-  window.ui.menu({ x, y }, [
-    { label: `${_sbT('Extraer en')} «${stem}/»`, icon: 'archive', onSelect: () => _sbExtraerZip(projId, path) },
-  ]);
-}
-
+// The zip is extracted next to it (a folder with its name) and the .zip STAYS.
 async function _sbExtraerZip(id, path) {
   try {
     const res = await fetch(`/api/projects/${encodeURIComponent(id)}/files/extract-zip`, {
@@ -1777,10 +1213,7 @@ async function _sbExtraerZip(id, path) {
     });
     if (!res.ok) { const e = await res.json().catch(() => ({})); window.toast?.(e.detail || _sbT('No se pudo extraer el ZIP'), 'error'); return; }
     const d = await res.json();
-    const n = (d.subidos || []).length;
-    if (n) window.toast?.(`${n} ${_sbT('archivo(s) extraído(s) en')} ${d.carpeta ? d.carpeta + '/' : '/'}`, 'ok');
-    else window.toast?.(_sbT('El ZIP no tenía archivos extraíbles'), 'info');
-    if ((d.rechazados || []).length) window.toast?.(`${d.rechazados.length} ${_sbT('rechazado(s)')}`, 'info');
+    _sbAvisarSubida((d.subidos || []).length, (d.rechazados || []).length, d.carpeta);
     _sbRefrescarArbol(id);
   } catch (_) { window.toast?.(_sbT('No se pudo extraer el ZIP'), 'error'); }
 }
@@ -1857,14 +1290,12 @@ function _sbCablearDropSubida(zona, id) {
     if (resto.length) await _sbSubir(pid, resto);
   });
 }
-// Eliminar archivo/carpeta CON confirmación (modal glass). tipo: 'file' | 'dir'.
+// Eliminar archivo/carpeta CON confirmación. tipo: 'file' | 'dir'.
 async function _sbEliminar(id, path, tipo, name) {
   const esDir = tipo === 'dir';
-  const cuerpo = esDir ? _sbT('Se eliminará esta carpeta y todo su contenido. Esta acción no se puede deshacer.')
-                       : _sbT('Se eliminará este archivo. Esta acción no se puede deshacer.');
   const ok = await window.confirmar?.(
-    `"${name}"\n${cuerpo}`,
-    { titulo: _sbT(esDir ? 'Eliminar carpeta' : 'Eliminar archivo'), confirmText: _sbT('Eliminar'), cancelText: _sbT('Cancelar'), peligro: true }
+    _sbT(esDir ? 'Se borra con todo lo que tiene adentro. No se puede deshacer.' : 'No se puede deshacer.'),
+    { titulo: _sbT('¿Eliminar «{n}»?').replace('{n}', name), confirmText: _sbT('Eliminar'), cancelText: _sbT('Cancelar'), peligro: true }
   );
   if (!ok) return;
   try {
@@ -1892,15 +1323,15 @@ window.JarvisArchivosHost = {
   arbol: (forzar) => { if (forzar) _sbTreeCache[projectId] = null; return _sbFetchTree(projectId); },
   abrir: (path, opts) => _sbAbrirArchivo(projectId, path, opts),
   crear: (nombre, tipo) => _sbCrear(projectId, nombre, tipo),
-  subir: (anchor) => _sbMenuSubir(anchor, projectId),
+  subir: (tipo) => _sbElegirYSubir(tipo, projectId),   // 'files' | 'dir' | 'zip'
   eliminar: (path, tipo, nombre) => _sbEliminar(projectId, path, tipo, nombre),
-  menuZip: (x, y, path, nombre) => _sbMenuZip(x, y, projectId, path, nombre),
+  extraer: (path) => _sbExtraerZip(projectId, path),
   cablearDrop: (zona) => _sbCablearDropSubida(zona, null),
 };
 
 // Abrir `ruta` (relativa al proyecto, o absoluta dentro de él) en el editor, en
-// `linea`:`col`. La usan los links `archivo:línea` de las terminales, «Abrir» de
-// Review y de Extensiones — antes llamaban al Monaco del dock, que ya no se veía.
+// `linea`:`col`. La usan los links `archivo:línea` de las terminales, los de
+// Cambios y la paleta.
 window.JarvisAbrirArchivo = (ruta, linea, col) => {
   const raiz = _sbProyectos.find(p => String(p.id) === String(projectId))?.ruta || '';
   const rel = window.JarvisAbrirRapido?.normalizarRuta?.(ruta, raiz);
@@ -1948,13 +1379,13 @@ function _sbAplicarAtencion() {
   });
 }
 
-// ─── Context menu (right-click sobre un proyecto) ─────────────────
+// ─── Project menu (its «⋯» button, or right-click on the row) ─────
 
-function _sbAbrirContextMenu(x, y, projId) {
+function _sbAbrirContextMenu(ancla, projId) {
   const p = _sbProyectos.find(pr => String(pr.id) === String(projId));
   if (!p || !window.ui?.menu) return;
   const run = (accion) => () => _sbEjecutarAccion(accion, projId);
-  window.ui.menu({ x, y }, [
+  window.ui.menu(ancla, [
     { label: _sbT('Abrir'), icon: 'folder', onSelect: () => _irAProyecto(projId) },
     { label: _sbT('Nueva terminal aquí'), icon: 'terminal', onSelect: async () => { await _irAProyecto(projId); _abrirQuickPicker(); } },
     '-',
@@ -1967,7 +1398,7 @@ function _sbAbrirContextMenu(x, y, projId) {
     { label: _sbT('Renombrar…'), icon: 'edit', onSelect: run('rename') },
     { label: _sbT('Copiar ruta'), icon: 'copy', onSelect: run('copy-path') },
     '-',
-    { label: _sbT('Quitar del workspace'), icon: 'x', danger: true, onSelect: run('remove') },
+    { label: _sbT('Quitar de la lista'), icon: 'x', danger: true, onSelect: run('remove') },
   ]);
 }
 
@@ -2006,33 +1437,22 @@ async function _sbEjecutarAccion(accion, projId) {
     } else if (accion === 'copy-path') {
       try {
         await navigator.clipboard.writeText(p.ruta);
-        toast('Ruta copiada al portapapeles', 'success');
-      } catch { toast('Ruta: ' + p.ruta, 'info'); }
+        toast('Ruta copiada', 'success');
+      } catch { toast(p.ruta, 'info'); }
     } else if (accion === 'remove') {
-      // Quitar del workspace SIN tocar la carpeta del disco
-      const mensaje = _sbT('Quitar «{nombre}» del workspace.').replace('{nombre}', p.nombre) + '\n\n' +
-                      _sbT('La carpeta {ruta} y todo su contenido quedan intactos en el disco.').replace('{ruta}', p.ruta) + '\n' +
-                      _sbT('Podés volver a agregar el proyecto después si querés.');
-      if (!(await confirmar(mensaje, { titulo: 'Quitar del workspace', confirmText: 'Quitar' }))) return;
-      await _sbBorrarProyecto(projId, { keepFolder: true });
+      if (!(await confirmar(_sbT('Se cierran sus terminales. La carpeta no se toca: podés volver a abrirla cuando quieras.'),
+        { titulo: _sbT('¿Quitar «{n}» de la lista?').replace('{n}', p.nombre), confirmText: 'Quitar' }))) return;
+      await _sbQuitarProyecto(projId);
     }
   } catch (err) {
-    toast(`Error: ${err.message}`, 'error');
+    toast(_sbT('No se pudo: {m}').replace('{m}', _sbT(err.message)), 'error');
   }
 }
 
-async function _sbBorrarProyecto(projId, opts = {}) {
-  const keepFolder = opts.keepFolder === true;
-  const url = `/api/projects/${projId}` + (keepFolder ? '?keep_folder=true' : '');
-  const res = await fetch(url, { method: 'DELETE' });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.detail || `HTTP ${res.status}`);
-  }
-  // Solo avisar de errores de carpeta cuando SÍ querías borrarla.
-  if (!keepFolder && !data.folder_deleted && data.folder_error) {
-    toast(_sbT('Proyecto quitado del workspace, pero hubo un problema con la carpeta: {err}. Podés borrarla manualmente desde WSL si querés.').replace('{err}', data.folder_error), 'warning', 7000);
-  }
+// Out of Jarvis, not out of the disk (?keep_folder=true).
+async function _sbQuitarProyecto(projId) {
+  const res = await fetch(`/api/projects/${projId}?keep_folder=true`, { method: 'DELETE' });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `HTTP ${res.status}`);
   // Si era el proyecto activo, mandar al primero disponible (o a home)
   if (String(projId) === String(projectId)) {
     const otros = _sbProyectos.filter(p => String(p.id) !== String(projId));
@@ -2074,7 +1494,7 @@ document.addEventListener('keydown', (e) => {
   // which refuses the taken ones — Ctrl+K used to open the palette instead.
   // A modal dialog is modal for the keyboard too: Ctrl+. used to stack a second
   // «Nueva terminal» dialog and Ctrl+, opened Settings under it (Esc then did nothing).
-  if (_capturando) return;
+  if (window.JarvisControls.capturando()) return;
   if (_hayDialogo()) { if (e.key === 'p' || e.key === 'P') e.preventDefault(); return; }   // no print dialog either
   if (!e.shiftKey && !e.altKey && (e.key === '.' || e.code === 'Period' || e.key === ',' || e.code === 'Comma')) {
     // From anywhere but Monaco: a text field has no use for ⌘. / ⌘, and the agent
@@ -2320,571 +1740,6 @@ window.addEventListener('popstate', async e => {
   }
 });
 
-// ─── Micrófono (controlado por OrchestratorPanel vía bridges) ────
-
-// Mantener el mic caliente una ventana corta: reusar el stream vivo evita el arranque
-// en frío de getUserMedia (~1-3s en Windows/WSL) en re-holds rápidos. El primer hold lo
-// abre; los siguientes (dentro de _MIC_WARM_MS) lo reusan al instante.
-async function _obtenerMicStream() {
-  if (_micWarmTimer) { clearTimeout(_micWarmTimer); _micWarmTimer = 0; }
-  if (_micStream && _micStream.getAudioTracks().some(t => t.readyState === 'live')) {
-    return _micStream;
-  }
-  // Constraints EXPLÍCITOS (no el {audio:true} por defecto): con echoCancellation ON,
-  // Chrome enruta la captura por el pipeline "communications" de Windows (stream de
-  // referencia del AEC + ducking) que monopoliza/degrada el mic para las demás apps.
-  // Apagando AEC/NS/AGC la captura sale de ese modo y, de paso, no se bombea la ganancia
-  // ni se recorta el arranque de las palabras (mejor dictado en WSL, mic con auriculares).
-  // OJO: AGC en true SE PROBÓ el 2026-07-09 (los papers dicen que ayuda) y el usuario
-  // reportó la detección "pésima" — esta nota local le gana a los estudios genéricos:
-  // NO volver a prenderlo sin un A/B con su mic real.
-  _micStream = await navigator.mediaDevices.getUserMedia({
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-  });
-  return _micStream;
-}
-
-function _liberarMicStream(forzar = false) {
-  // JAMÁS matar el stream con un dictado EN CURSO (hold activo o recorder
-  // grabando): el timer de la ventana caliente venciendo a mitad de un dictado
-  // largo (>15s sin tocar mouse/teclado = hablar despacio) cortaba el propio
-  // mic del usuario — era el "el micrófono se cortó" fantasma (2026-07-17).
-  // forzar=true = ciclo de vida (pestaña oculta / pagehide / revive del mic
-  // muerto): ahí sí se suelta siempre — jamás mic tomado en background.
-  if (!forzar && (_controlActive['mic-ptt'] ||
-                  (mediaRecorder && mediaRecorder.state === 'recording'))) {
-    _programarLiberacionMic();   // reintentar después de la ventana normal
-    return;
-  }
-  if (_micWarmTimer) { clearTimeout(_micWarmTimer); _micWarmTimer = 0; }
-  if (_micStream) {
-    _micStream.getTracks().forEach(t => { try { t.stop(); } catch {} });
-    _micStream = null;
-  }
-}
-
-// Soltar el mic tras un rato sin usarlo, así el indicador de "grabando" del
-// browser/OS no queda prendido para siempre. Se rearma en cada dictado.
-function _programarLiberacionMic() {
-  if (_micWarmTimer) clearTimeout(_micWarmTimer);
-  _micWarmTimer = setTimeout(_liberarMicStream, _MIC_WARM_MS);
-}
-
-// Liberar el mic AL INSTANTE cuando el usuario salta a otra app (la pestaña se oculta)
-// o descarga la página. Sin esto, la ventana caliente dejaba el dispositivo tomado hasta
-// que venciera el timer aunque el foco ya estuviera en otra app — un PTT jamás debe
-// retener el mic del sistema estando en segundo plano. Nothing here OPENS the mic:
-// that happens only in iniciarGrabacion (the voice key).
-function _instalarLiberacionMicCicloVida() {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'hidden') return;
-    // Dictado FIJADO con la pestaña ocultándose: commitear (release normal:
-    // cola + gracia + envío) ANTES de soltar el stream — matarlo primero
-    // abortaría el recorder sin procesar lo ya dictado.
-    if (window.PttFijado?.alOcultarPestana({
-      fijado: _pttFijado, activo: !!_controlActive['mic-ptt'],
-    }) === 'enviar') {
-      const c = CONTROLS.find((x) => x.id === 'mic-ptt');
-      if (c) _triggerRelease(c);
-    }
-    _liberarMicStream(true);
-  });
-  window.addEventListener('pagehide', () => _liberarMicStream(true));
-}
-
-// The local speech model could not load (server back-off): say why — once per
-// distinct message, so holding the key again doesn't stack the same toast.
-let _ultimoErrorVoz = '';
-function _avisarErrorVoz(msg) {
-  if (!msg || msg === _ultimoErrorVoz) return;
-  _ultimoErrorVoz = msg;
-  toast(msg, 'error', 9000);
-}
-function _prewarmVoz() {
-  try {
-    fetch('/api/voice/prewarm', { method: 'POST' })
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (d && d.estado === 'error') _avisarErrorVoz(d.error); else if (d) _ultimoErrorVoz = ''; })
-      .catch(() => {});
-  } catch {}
-}
-
-async function iniciarGrabacion() {
-  if (window.JarvisGroqSetup?.haceFaltaClave?.()) {
-    window.JarvisGroqSetup.abrir();
-    return;
-  }
-  _micSoltado = false;
-  _recRevividas = 0;
-  _segmentosPrevios = [];   // segmentos de un dictado anterior no viajan a éste
-  // Si la COLA del dictado ANTERIOR sigue abierta, cerrala YA (commitea ese
-  // dictado antes de arrancar el nuevo) para no perderlo en un re-hold rápido.
-  // ANTES de incrementar _micGen para que su commit sea válido.
-  if (_tailCerrar) { try { _tailCerrar(); } catch {} }
-  const gen = ++_micGen;
-  // Si quedó un recorder vivo de un ciclo anterior (hold rápido encadenado),
-  // frenarlo: su onstop ve la generación vieja y NO procesa.
-  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-    try { mediaRecorder.stop(); } catch { /* ya parado */ }
-  }
-  // 1. Resolver target ANTES de pedir mic. Si no hay destino válido, abortar
-  //    sin tocar nada (esto arregla el bug de "Jarvis oculto seguía recibiendo").
-  const target = _resolveVoiceTarget();
-  if (!target) {
-    _cancelarHoldsActivos();
-    // Dos motivos distintos: sin workspace abierto (el chat necesita
-    // project_id) o con VARIAS terminales y el cursor en el vacío (con el mouse
-    // encima de una, o con una sola, ya hay destino: no se llega acá).
-    _toastWarn(projectId ? 'Poné el mouse sobre una terminal para hablarle'
-                         : 'Abrí un workspace para hablarle a Jarvis');
-    return;
-  }
-  _activeVoiceSession = target;
-  // El campo de escucha SOLO vive en la pantalla de arranque (sin terminales):
-  // con el mosaico lleno el usuario está leyendo código y la señal es la
-  // píldora del PTT, no la ventana entera.
-  if (_sinTerminales()) window.JarvisVoiceField?.escuchar?.();
-  // Prewarm del STT (fire-and-forget) — the ONLY trigger: the voice key, with
-  // voice usable (the Groq gate above). With Groq it is an instant no-op; with
-  // the local engine it loads the model while recording, so /transcribe finds it.
-  _prewarmVoz();
-  // Snapshot de lo que el usuario ya escribió en el textarea de Jarvis: el
-  // dictado se ANEXA a este prefijo en vez de pisarlo.
-  if (target.type === 'jarvis' && !target.manosLibres) {
-    _activeVoiceSession.prefijo = _panelTA()?.value || '';
-  }
-  _actualizarPttIndicatorParaSesion();
-
-  let stream;
-  try {
-    stream = await _obtenerMicStream();
-  } catch {
-    if (target.type === 'jarvis' && window.JarvisDock?.activeTab?.() === 'jarvis') {
-      agregarMensajeChat('jarvis', 'Sin acceso al micrófono. Revisá los permisos del browser.');
-    } else {
-      _toastWarn('Sin acceso al micrófono');
-    }
-    _activeVoiceSession = null;
-    _cancelarHoldsActivos();
-    return;
-  }
-
-  // El usuario soltó el PTT mientras el mic inicializaba (o ya arrancó otro
-  // hold más nuevo): el recorder nunca llegó a armarse, así que no hay audio de
-  // esta generación. Cerrar el ciclo igual (procesarAudio degrada al aviso de
-  // "no te entendí") en vez de dejar la píldora colgada.
-  if (_micSoltado || gen !== _micGen) {
-    // No frenamos el mic: queda caliente para el próximo PTT. Solo la generación
-    // vigente programa su liberación por inactividad; si la pisó un hold más
-    // nuevo, ese hold se hace cargo del stream.
-    if (gen === _micGen) {
-      _programarLiberacionMic();
-      _finalizarDictado(gen);
-    }
-    return;
-  }
-
-  _armarRecorder(stream, gen);
-  // Solo cambiamos la esfera si la voz va a Jarvis. Si va a una terminal,
-  // el toast de PTT es feedback suficiente y la esfera se mantiene neutral.
-  if (target.type === 'jarvis') setEstado('recording');
-}
-
-// Crea y arranca el MediaRecorder + waveform sobre `stream` para la generación
-// `gen`. Lo comparten el arranque normal (iniciarGrabacion) y la resurrección
-// mid-hold (_revivirCapturaMidHold): mismo cableado en ambos caminos.
-function _armarRecorder(stream, gen) {
-  audioChunks   = [];
-  _chunksGen    = gen;
-  mediaRecorder = new MediaRecorder(stream);
-
-  mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
-  // Solo el recorder de la generación VIGENTE procesa; uno stale (pisado por
-  // un hold más nuevo) libera el mic y muere en silencio.
-  mediaRecorder.onstop = () => {
-    _detenerWaveform();
-    // ¿Este stop es un release real o el recorder murió SOLO con la tecla
-    // apretada (track del mic caído)? Un stop espontáneo NO debe commitear ni
-    // enviar (era el bug "se envió solo sin soltar", 2026-07-17): se revive la
-    // captura y el commit corre recién al soltar de verdad.
-    const veredicto = window.PttFijado?.alPararRecorder?.({
-      genRecorder: gen, genVigente: _micGen, soltado: _micSoltado,
-    }) ?? (gen === _micGen ? (_micSoltado ? 'commitear' : 'revivir') : 'nada');
-    if (veredicto === 'revivir') { _revivirCapturaMidHold(gen); return; }
-    // Mantener el mic caliente para el próximo PTT; soltarlo recién tras la
-    // inactividad (no en cada dictado). Solo la generación vigente programa el
-    // release y finaliza; un recorder stale deja el stream al hold nuevo.
-    // _finalizarDictado es idempotente por gen: si el release ya abrió la ventana
-    // de gracia, este onstop es no-op (no re-procesa).
-    if (veredicto === 'commitear') {
-      // El audio está completo → arrancar /transcribe AHORA (antes de que
-      // procesarAudio lo espere). Ver _lanzarTranscripcion: junta también los
-      // segmentos pre-corte si el mic murió y revivió a mitad del dictado.
-      _lanzarTranscripcion(gen);
-      _programarLiberacionMic();
-      _finalizarDictado(gen);
-    }
-  };
-
-  mediaRecorder.start();
-  // Waveform reactivo al micrófono REAL (mueve el ecualizador del HUD del PTT).
-  _iniciarWaveform(stream);
-}
-
-// Arma _precisoFetch para `gen` juntando los segmentos previos (recorders
-// muertos mid-hold, snapshoteados por el revive) + el audio del recorder
-// actual. Cada segmento va en SU PROPIO /transcribe (dos webm no se pueden
-// concatenar crudos: ffmpeg solo leería el primero) y los textos se unen en
-// orden — el server transcribe con Groq (~1s por parte, en paralelo) y cae a
-// parakeet si falla. El AbortController es un tope anti-cuelgue generoso:
-// preferimos entregar tarde antes que perder el dictado. La promesa jamás
-// rechaza (siempre resuelve a un objeto) para no colgar procesarAudio.
-// Devuelve true si armó fetch (hay audio usable).
-function _lanzarTranscripcion(gen) {
-  const partes = _segmentosPrevios.filter(b => b.size >= 1024);
-  _segmentosPrevios = [];
-  if (_chunksGen === gen) {
-    const blob = new Blob(audioChunks, { type: 'audio/webm' });
-    if (blob.size >= 1024) partes.push(blob);
-  }
-  if (!partes.length) return false;
-  const ctrl = new AbortController();
-  const abortTimer = setTimeout(() => { try { ctrl.abort(); } catch {} }, _TRANSCRIBE_TIMEOUT_MS);
-  const una = (blob) => {
-    const fd = new FormData();
-    fd.append('audio', blob, 'audio.webm');
-    return fetch('/api/voice/transcribe', { method: 'POST', body: fd, signal: ctrl.signal })
-      .then(async r => {
-        // 503 = the local model can't load (missing engine, offline download):
-        // the detail says why and how to fix it.
-        if (r.status === 503) {
-          const d = await r.json().catch(() => null);
-          return { texto: '', motor: null, llego: true, error: (d && d.detail) || '' };
-        }
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const d = await r.json();
-        return { texto: (d.text || '').trim(), motor: d.motor || null, llego: true };
-      })
-      .catch(() => ({ texto: '', motor: null, llego: false }));   // tope o red caída
-  };
-  _precisoFetch = {
-    gen,
-    promesa: Promise.all(partes.map(una))
-      .then(rs => ({
-        texto: rs.map(r => r.texto).filter(Boolean).join(' ').trim(),
-        motor: rs.find(r => r.motor)?.motor || null,
-        llego: rs.some(r => r.llego),
-        error: rs.find(r => r.error)?.error || '',
-      }))
-      .finally(() => clearTimeout(abortTimer)),
-  };
-  return true;
-}
-
-// El recorder se detuvo SOLO con la tecla aún apretada (track del mic caído:
-// flapping del dispositivo en Windows, BT cambiando de perfil…). NO es un
-// release: re-armar la captura sin commitear — el commit corre recién al soltar
-// de verdad. El audio re-armado pierde el tramo pre-muerte: se transcribe igual
-// lo capturado (dictado parcial, con el toast de "se cortó el mic" avisando).
-async function _revivirCapturaMidHold(gen) {
-  if (gen !== _micGen) return;
-  if (_micSoltado) return;                         // carrera: el release ya corre el commit
-  if (document.visibilityState === 'hidden') {
-    // La página se ocultó con la tecla apretada y el blur no llegó a soltar el
-    // hold: commitear como release (jamás captura viva en background). Si el
-    // blur ya lo soltó, _controlActive está en false y esto es no-op.
-    const c = CONTROLS.find((x) => x.id === 'mic-ptt');
-    if (c && _controlActive[c.id]) _triggerRelease(c);
-    return;
-  }
-  // Conservar el tramo YA capturado antes de la muerte (el ondataavailable
-  // del recorder muerto corrió antes que este punto): al commitear, cada
-  // segmento se transcribe y los textos se unen — el dictado no pierde nada.
-  if (_chunksGen === gen && audioChunks.length) {
-    const seg = new Blob(audioChunks, { type: 'audio/webm' });
-    if (seg.size >= 1024) _segmentosPrevios.push(seg);
-    audioChunks = [];
-  }
-  if (_recRevividas >= _MAX_REVIVIDAS_REC) { _avisoMicIrrecuperable(); return; }
-  _recRevividas++;
-  // Revive SILENCIOSO (pedido 2026-07-17: el toast "se cortó el mic" con la
-  // reconexión andando era puro ruido — queda solo la consola para diagnóstico).
-  console.warn(`[voz] el mic se cortó a mitad del dictado; reconectando (${_recRevividas}/${_MAX_REVIVIDAS_REC})`);
-  try { _liberarMicStream(true); } catch {}        // soltar el stream medio muerto
-  let stream = null;
-  // Sin mic: el release procesará lo ya capturado (dictado parcial) — avisar.
-  try { stream = await _obtenerMicStream(); } catch { _avisoMicIrrecuperable(); return; }
-  // Mientras el mic re-abría pudo pasar de todo: un hold nuevo (gen vieja se
-  // borra del mapa) o el release real (el commit ya corre por cola/gracia).
-  if (gen !== _micGen) return;
-  if (_micSoltado) { _programarLiberacionMic(); return; }
-  _armarRecorder(stream, gen);
-}
-
-// El mic murió y NO se pudo reconectar: lo dictado hasta el corte se envía
-// igual al soltar (segmentos), pero el resto se pierde — esto SÍ merece aviso.
-// (El revive EXITOSO es silencioso desde 2026-07-17: era puro ruido.)
-function _avisoMicIrrecuperable() {
-  _toastWarn('El micrófono se cortó y no pude reconectarlo — lo dictado hasta el corte se envía igual. Revisá el dispositivo de entrada.');
-}
-
-// ─── Post-proceso del dictado ────────────────────────────────────
-// (El SpeechRecognition del browser —preview en vivo + carrera con el server—
-// se removió 2026-07-17: el dictado es 100% server (Groq + fallback local),
-// mejor y más privado que el SR cloud de Google. Ver memoria stt-groq-motor.)
-
-// Post-corrección de jerga del workspace sobre el texto dictado ("que mid" →
-// commit, "yarvis" → Jarvis…); vive en shared/stt-jerga.js. Fallback inocuo
-// si el módulo no cargó.
-const _corregirJerga = t => window.JarvisSTT?.corregirJerga?.(t) ?? t;
-
-// Mensaje de aviso según el diagnóstico de captura (null = sin problema).
-function _avisoMic(diag) {
-  if (diag === 'bajo')      return 'El micrófono se escuchó muy bajo: acercate o subí el nivel de entrada';
-  if (diag === 'saturado')  return 'El micrófono satura: bajá el nivel de entrada (o el boost de Windows)';
-  if (diag === 'bluetooth') return 'Auricular Bluetooth en modo llamada: el mic pierde calidad — mejor cable o USB';
-  return null;
-}
-
-
-// ─── Cierre del dictado ──────────────────────────────────────────
-// Soltaste el PTT (y la cola ya frenó la captura): procesar en el acto.
-// Idempotente por gen: si lo llaman release y onstop, solo el primero procesa.
-// (Antes acá vivía la "ventana de gracia" de ~650ms esperando al SR — murió
-// con el SR: cierre inmediato.)
-function _finalizarDictado(gen) {
-  if (gen !== _micGen) return;          // pisado por un hold más nuevo
-  if (_finalizandoGen === gen) return;  // ya estamos finalizando este dictado
-  _finalizandoGen = gen;
-
-  _pttProcesando();                     // orbe del HUD → spinner de "cargando"
-  if (_activeVoiceSession?.type === 'jarvis') setEstado('processing');
-
-  // (procesarAudio es idempotente por gen y re-chequea _micGen tras sus awaits,
-  // así que un hold nuevo no se pisa.)
-  const proc = procesarAudio(gen);
-  Promise.resolve(proc).finally(() => {
-    if (_finalizandoGen === gen) _finalizandoGen = -1;
-    if (gen === _micGen) _lingerVoicePill();   // la píldora vuelve a idle clickeable
-  });
-}
-
-// Idempotente por generación: el cierre de la ventana de gracia commitea el
-// dictado y el onstop posterior del recorder ve la misma gen y NO re-procesa.
-let _procesadoGen = -1;
-async function procesarAudio(gen = _micGen) {
-  if (_procesadoGen === gen) return;
-  _procesadoGen = gen;
-  // Diagnóstico de captura del dictado que terminó (métricas del waveform +
-  // etiqueta del dispositivo): causas FÍSICAS de dictado malo que ningún
-  // modelo arregla — mic bajo, clipping, auricular BT en modo llamada.
-  const diagMic = window.JarvisSTT?.diagnosticoMic?.({
-    picoDb: _micPico > 0 ? 20 * Math.log10(_micPico) : null,
-    clips: _micClips,
-    etiqueta: _micStream?.getAudioTracks?.()[0]?.label || '',
-  }) ?? null;
-
-  // Capturamos el target en el momento del release. Si por alguna razón se
-  // perdió (race), default a jarvis SOLO si está visible.
-  const session = _activeVoiceSession || (window.JarvisDock?.activeTab?.() === 'jarvis' ? { type: 'jarvis' } : null);
-  _activeVoiceSession = null;
-
-  if (!session) { _cancelarHoldsActivos(); return; }
-
-  if (session.type === 'jarvis') setEstado('processing');
-
-  try {
-    // 1. Transcripción del server (única fuente): Groq (~1s) con fallback a
-    //    parakeet local si Groq falla — todo del lado del server. El fetch ya
-    //    arrancó en el onstop del recorder; acá solo esperamos su resultado
-    //    {texto, motor, llego} (nunca rechaza).
-    let serverTexto = '', serverMotor = null, serverError = '';
-    if (_precisoFetch?.gen === gen) {
-      const pf = _precisoFetch; _precisoFetch = null;
-      const r = await pf.promesa;
-      serverTexto = r?.texto || '';
-      serverMotor = r?.motor || null;
-      serverError = r?.error || '';
-    } else if (_chunksGen === gen &&
-               new Blob(audioChunks, { type: 'audio/webm' }).size >= 1024) {
-      // Raro: el fetch temprano no arrancó (p.ej. release sin recorder vivo).
-      // Mandar ahora, con el mismo tope anti-cuelgue. Solo chunks de ESTA
-      // generación: los de un dictado anterior re-transcribirían ese mensaje.
-      try {
-        const fd = new FormData();
-        fd.append('audio', new Blob(audioChunks, { type: 'audio/webm' }), 'audio.webm');
-        const ctrl = new AbortController();
-        const t = setTimeout(() => { try { ctrl.abort(); } catch {} }, _TRANSCRIBE_TIMEOUT_MS);
-        const res = await fetch('/api/voice/transcribe', { method: 'POST', body: fd, signal: ctrl.signal });
-        clearTimeout(t);
-        if (res.ok) {
-          const d = await res.json();
-          serverTexto = (d.text || '').trim();
-          serverMotor = d.motor || null;
-        }
-      } catch { /* tope o red caída: queda vacío → aviso de mic */ }
-    }
-
-    const fuente = serverTexto ? (serverMotor || 'servidor') : 'vacio';
-    // Post-corrección de jerga sobre el texto final del server.
-    let text = _corregirJerga(serverTexto);
-
-    if (!text && serverError) {
-      // The server can't transcribe at all (local model missing/offline): the
-      // reason + fix beats «didn't catch that».
-      _ultimoErrorVoz = '';
-      _avisarErrorVoz(serverError);
-      return;
-    }
-    if (!text) {
-      // Si la captura estuvo mal, el aviso útil es el del MIC, no "no te entendí".
-      // Manos libres = el chat no está a la vista: el aviso va por toast o no lo ve nadie.
-      if (session.type === 'jarvis' && !session.manosLibres) agregarMensajeChat('jarvis', _avisoMic(diagMic) || '(No te entendí, intentá de nuevo)');
-      else _toastWarn(_avisoMic(diagMic) || 'No te entendí, intentá de nuevo');
-      return;
-    }
-
-    // Con texto OK igual avisamos la captura degradada que recorta palabras:
-    // saturación siempre; auricular BT en modo llamada una vez por sesión.
-    if (diagMic === 'saturado') _toastWarn(_avisoMic('saturado'));
-    else if (diagMic === 'bluetooth' && !_avisoBtMostrado) {
-      _avisoBtMostrado = true;
-      _toastWarn(_avisoMic('bluetooth'));
-    }
-
-    // 2. "Traducir a inglés": traducimos el TEXTO (rápido, ~0.5s) en vez de re-correr
-    //    Whisper en task=translate (que en CPU tardaba 15-20s).
-    if (_VOZ.traducir()) text = await _traducirAIngles(text);
-
-    // Si durante los await (transcribe/translate) arrancó un dictado MÁS NUEVO,
-    // descartá éste: no pisar el textarea ni mandar un mensaje viejo (race del
-    // PTT encadenado rápido). _micGen se incrementa en cada hold nuevo.
-    if (gen !== _micGen) return;
-
-    if (session.type === 'terminal') {
-      // Mandar el texto transcrito al PTY de la terminal.
-      const inst = terminales.get(session.id);
-      if (!inst) { _toastWarn('La terminal ya no existe'); return; }
-      if (inst.ws?.readyState === WebSocket.OPEN) {
-        inst.ws.send(JSON.stringify({ type: 'input', data: text }));
-        inst.term?.focus();
-        inst.term?.scrollToBottom();
-      } else {
-        _toastWarn('Terminal desconectada');
-      }
-      return;
-    }
-
-    // jarvis MANOS LIBRES: hablaste al aire (sin el chat a la vista). El dictado
-    // NO pasa por el textarea — se manda derecho al orquestador y el dock se
-    // abre en Jarvis para que veas la respuesta y lo que va haciendo. Tocar el
-    // textarea acá pisaría un borrador que el usuario ni está viendo, y lo
-    // auto-enviaría de arrastre.
-    if (session.manosLibres) {
-      window.JarvisDock?.open?.('jarvis');
-      _voiceTarget = { type: 'jarvis' };   // el chat ya está a la vista: el próximo dictado sigue siendo suyo
-      // Diferido a un macrotask: enviarMensaje ignora todo mientras sphereState
-      // sea 'processing', y recién el finally de acá lo devuelve a 'idle'.
-      setTimeout(() => enviarMensaje(text), 0);
-      return;
-    }
-
-    // jarvis — anexar el dictado a lo que el usuario ya había escrito (prefijo)
-    // capturado al iniciar la grabación, en vez de pisarlo.
-    const ta = _panelTA();
-    if (ta) {
-      const pref = session.prefijo || '';
-      const finalVal = pref ? pref.replace(/\s+$/, '') + ' ' + text : text;
-      ta.value = finalVal;
-      ta.focus();
-      ta.setSelectionRange(finalVal.length, finalVal.length);
-      _panel()?._autosize?.();
-      _panel()?._updateSendBtn?.();
-      // "Auto-enviar a Jarvis": manda el mensaje al toque, sin tener que apretar ↵.
-      // Se difiere a un macrotask para que corra DESPUÉS del finally de procesarAudio
-      // (que resetea sphereState a 'idle'): si no, enviarMensaje ve sphereState
-      // 'processing', el guard lo descarta y _send ya vació el textarea → dictado perdido.
-      if (_VOZ.autoenviar()) setTimeout(() => _panel()?._send?.(), 0);
-    }
-  } catch (err) {
-    if (session.type === 'jarvis') agregarMensajeChat('jarvis', `Error transcribiendo: ${err.message}`);
-    else _toastWarn(`Error: ${err.message}`);
-  } finally {
-    // Solo resetear el orbe si seguimos siendo el dictado vigente: una corrida
-    // vieja (gen != _micGen) no debe pisar el estado del dictado nuevo en curso.
-    if (session.type === 'jarvis' && gen === _micGen) setEstado('idle');
-  }
-}
-
-// ── Traducción a inglés del dictado ───────────────────────────────
-// Doble vía para que funcione SIEMPRE:
-//   1. On-device (Chrome Translator API): instantáneo, sin red, sin backend nuevo
-//      → anda aunque el server no se haya reiniciado todavía.
-//   2. Backend /api/voice/translate (Google, ~0.5s): para browsers sin la API.
-// Si las dos fallan, devuelve el español + un aviso (nunca te quedás sin texto).
-let _chromeTr = null, _chromeTrFail = false, _chromeTrP = null;
-
-function _apiTraductor() {
-  // API estable (Chrome 138+): global Translator. Fallback a la experimental vieja.
-  try { if (typeof Translator !== 'undefined' && Translator?.create) return { tipo: 'std', api: Translator }; } catch {}
-  try { if (self.Translator?.create) return { tipo: 'std', api: self.Translator }; } catch {}
-  try { if (self.translation?.createTranslator) return { tipo: 'legacy', api: self.translation }; } catch {}
-  return null;
-}
-async function _crearTraductorChrome() {
-  const t = _apiTraductor();
-  if (!t) return null;
-  const opts = { sourceLanguage: 'es', targetLanguage: 'en' };
-  if (t.tipo === 'std') {
-    const avail = await t.api.availability?.(opts);
-    if (avail === 'unavailable') return null;
-    return await t.api.create(opts);   // descarga el pack si hace falta
-  }
-  return await t.api.createTranslator(opts);
-}
-// Una sola promesa de creación, compartida por el preload y el primer dictado
-// (evita descargar el pack dos veces si coinciden). Cachea el resultado.
-function _obtenerTraductorChrome() {
-  if (_chromeTrFail) return Promise.resolve(null);
-  if (_chromeTr) return Promise.resolve(_chromeTr);
-  if (!_chromeTrP) {
-    _chromeTrP = _crearTraductorChrome()
-      .then(tr => { if (tr) { _chromeTr = tr; return tr; } _chromeTrFail = true; return null; })
-      .catch(() => { _chromeTrFail = true; return null; });
-  }
-  return _chromeTrP;
-}
-// Pre-descarga el modelo on-device al activar "Traducir a inglés", así el primer
-// dictado ya es instantáneo (la descarga del pack corre en segundo plano).
-function _precargarTraductorChrome() { _obtenerTraductorChrome(); }
-async function _traducirChrome(texto) {
-  try {
-    const tr = await _obtenerTraductorChrome();
-    if (!tr) return null;
-    const out = await tr.translate(texto);
-    return (out || '').trim() || null;
-  } catch { _chromeTrFail = true; _chromeTr = null; return null; }
-}
-
-async function _traducirAIngles(texto) {
-  // 1. On-device primero (instantáneo, sin depender del backend reiniciado).
-  const local = await _traducirChrome(texto);
-  if (local) return local;
-  // 2. Backend (Google). Requiere el server actualizado/reiniciado.
-  try {
-    const res = await fetch('/api/voice/translate', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: texto }),
-    });
-    if (res.ok) {
-      const d = await res.json();
-      if (d && d.text) return d.text.trim();
-    }
-  } catch { /* red caída */ }
-  _toastWarn(_sbT('No pude traducir a inglés; va en español'));
-  return texto;
-}
-
 // ─── Enviar mensaje al orquestador ───────────────────────────────
 // texto + opcional imagenBase64/mediaType vienen del OrchestratorPanel
 
@@ -2944,8 +1799,6 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
       else { _sesionChat(pid).push({ rol: 'jarvis', texto: data.response }); _guardarChat(pid); }
     }
 
-    if (data?.error_codigo && pid === projectId) _accionErrorChat(data.error_codigo);
-
     // Acciones/terminales — SOLO si seguimos en el MISMO proyecto (si el usuario
     // navegó, el trabajo ya quedó hecho server-side para `pid` y se verá al volver allí).
     if (pid === projectId) {
@@ -2958,8 +1811,9 @@ async function enviarMensaje(texto, imagenBase64 = null, mediaType = null) {
 
   } catch (err) {
     if (pid === projectId) {
-      agregarMensajeChat('jarvis', `Error: ${err.message}`);
-      if (err.codigo) _accionErrorChat(err.codigo);
+      // no answer at all (server restarting, connection cut) or a bare HTTP code: say it plainly
+      const mudo = err instanceof TypeError || /^HTTP \d/.test(err.message);
+      agregarMensajeChat('jarvis', _sbT(mudo ? 'No se pudo hablar con Jarvis. Probá de nuevo en un momento.' : err.message), _remedioChat(err.codigo));
     }
   } finally {
     if (_orchAbort === abort) _orchAbort = null;
@@ -3054,18 +1908,20 @@ async function _chatStream(body, pid, signal) {
       } else if (ev.type === 'done') {
         done = ev;
       } else if (ev.type === 'error') {
-        done = { response: acumulado || ('⚠ ' + _chatT(ev.detail || 'Error')), actions: [],
-                 created_terminals: [], closed_all: false, error_codigo: ev.codigo || null };
+        // what had arrived stays; below it, what went wrong and how to fix it
+        done = { response: [acumulado, _chatT(ev.detail || 'Jarvis no pudo contestar.')].filter(Boolean).join('\n\n'), actions: [],
+                 created_terminals: [], closed_all: false, extras: _remedioChat(ev.codigo) };
       }
     }
   }
 
   if (!done) {
     if (!recibido) throw new Error('stream vacío');   // → fallback
-    done = { response: acumulado || ('⚠ ' + _sbT('La respuesta se cortó.')), actions: [],
-             created_terminals: [], closed_all: false };
+    done = { response: [acumulado, _sbT('La respuesta se cortó.')].filter(Boolean).join('\n\n'), actions: [],
+             created_terminals: [], closed_all: false, extras: _remedioChat() };
   }
   mostrar(done.response || acumulado);   // texto final autoritativo
+  if (done.extras && pid === projectId) _panel()?.updateMessage(msgId, done.response, done.extras);
   _sesionChat(pid).push({ rol: 'jarvis', texto: done.response || acumulado });
   _guardarChat(pid);
   return done;
@@ -3088,20 +1944,26 @@ async function _chatNoStream(body) {
   return await res.json();
 }
 
-// Falla del motor de Jarvis con remedio conocido → un botón que lleva al remedio
-// (el chat ya mostró el motivo; esto es el «qué hago»). codigo: orq_cli.diagnosticar.
-function _accionErrorChat(codigo) {
-  if (codigo === 'login' || codigo === 'limite') {
-    toast(_sbT(codigo === 'login' ? 'Jarvis necesita una sesión de Claude' : 'La cuenta de Claude llegó a su límite'),
-      'warning', 12000, { accion: { texto: _sbT('Abrir Cuentas'), alHacer: () => window.JarvisSettings?.open?.('cuentas') } });
-  } else if ((codigo === 'no_instalado' || codigo === 'no_cli') && window.JarvisCliInstalar?.instalar) {
-    toast(_sbT('Falta el CLI de Claude'), 'warning', 12000,
-      { accion: { texto: _sbT('Instalar'), alHacer: async () => {
-        const CI = window.JarvisCliInstalar;
-        if (!CI.cliPorId('claude')) await CI.refrescar();   // estado de /api/clis aún sin cargar
-        CI.instalar('claude');
-      } } });
-  }
+// A failed answer carries the button that fixes it (orchestrator-pure.js remedio).
+function _remedioChat(codigo) {
+  const r = window.JarvisChatPure?.remedio?.(codigo);
+  if (!r) return { error: true };
+  return { error: true, accion: { texto: r.texto, alHacer: async () => {
+    if (r.hacer === 'cuentas') window.JarvisSettings?.open?.('cuentas');
+    else if (r.hacer === 'instalar') {
+      const CI = window.JarvisCliInstalar;
+      if (!CI?.cliPorId?.('claude')) await CI?.refrescar?.();   // /api/clis not loaded yet
+      CI?.instalar?.('claude');
+    } else {
+      // ask again in place: the failed question and its error give way to the retry
+      const s = _sesionChat(projectId);
+      const i = s.findLastIndex((m) => m.rol === 'user');
+      if (i < 0) return;
+      const [ultimo] = s.splice(i);
+      _restaurarChat();
+      enviarMensaje(ultimo.texto);
+    }
+  } } };
 }
 
 // ─── Grid de terminales ───────────────────────────────────────────
@@ -3456,7 +2318,7 @@ function _aplicarNivelesVivos(agentes) {
       document.getElementById(`terminal-card-${tid}`)?.classList.toggle('t-trabajando', on.has(String(tid)));
     }
   }
-  // 3 · project rings (the 60 s fold-back grace lives in _sbAplicarTrabajo)
+  // 3 · project rings (the short grace lives in _sbAplicarTrabajo)
   for (const p of _sbProyectos) _sbAplicarTrabajo(p.id, v.proyectos.has(String(p.id)));
   // 4 · attention of every project
   _sbAtencionRaw = v.atencion; _sbAplicarAtencion();
@@ -3465,21 +2327,11 @@ function _aplicarNivelesVivos(agentes) {
     if (String(p.id) === String(projectId)) continue;
     p.terminales_activas = v.counts[String(p.id)] || 0;
   }
-  // Persistir qué fichas están grandes AHORA (señal + gracias en curso): el
-  // próximo page load (reload / update del server) arranca de acá, no de cero.
-  // Recién DESPUÉS del overlay del primer fetch — si no, un tick temprano con la
-  // señal fría pisaría la memoria de la página anterior antes de usarla.
-  if (cargarSidebar._overlayHecho) {
-    const grandes = new Set([...v.proyectos]);
-    for (const k of _sbRepliegueTimers.keys()) grandes.add(k);
-    _sbPersistirFichas(grandes);
-  }
   window.JarvisSidebar?.pintarTerminales?.();   // the nested rows show the same live titles
 }
 window.addEventListener('jw-agentes-vivos', (e) => _aplicarNivelesVivos(e.detail?.agentes || []));
 // A WS agent event → the ONE poll right away (debounced), not three fetches.
 function _pingTitulos() { _pingSidebar(); }
-function _pingAnillos() { _pingSidebar(); }
 let _sidebarDeb = 0;
 function _pingSidebar() { clearTimeout(_sidebarDeb); _sidebarDeb = setTimeout(() => window.JarvisSidebar?.refrescar?.(), 300); }
 
@@ -3533,21 +2385,17 @@ function _abrirQuickPicker() {
 }
 window.JarvisNuevoAgente = _abrirQuickPicker;
 
-// Listener independiente del engine hold — Ctrl+\ (configurable) en capture phase.
-// Invoca ctrl.onPress() en vez de hardcodear _abrirQuickPicker(), para que el campo
-// onPress de CONTROLS sea real y no engañe a futuros mantenedores.
+// Ctrl+\ (configurable, shell/controles.js), en capture phase.
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-  if (_capturando || _hayDialogo()) return;   // capturing the chord / a modal dialog owns the keys
-  const binding = _controlBindings['quick-terminal'];
-  if (!binding || binding.type !== 'key' || e.code !== binding.value) return;
+  if (window.JarvisControls.capturando() || _hayDialogo()) return;   // capturing the chord / a modal dialog owns the keys
+  if (!window.JarvisControls.esAtajo('quick-terminal', e)) return;
   // Guard puro (testeado en Node): bloquea en campos de texto reales pero NO en
   // el textarea oculto de xterm — con foco en una terminal el atajo corre igual.
   if (window.QuickPicker?.focoBloqueaAtajo(document.activeElement)) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  const ctrl = CONTROLS.find(c => c.id === 'quick-terminal');
-  ctrl?.onPress?.();
+  _abrirQuickPicker();
 }, true);
 
 // Crea el lote en el proyecto ACTUAL y agrega las cards.
@@ -3703,20 +2551,12 @@ window._onDockTabShown = _onDockTabShown;
 // ═══════════════════════════════════════════════════════════════════
 //  ORQUESTADOR — Nueva conversación
 // ═══════════════════════════════════════════════════════════════════
-// (El historial de threads guardados, su modal y el export a .md se
-// eliminaron en 2026-12: «Nueva conversación» / /clear solo limpia el chat.)
-
-// Bridge del header del panel orquestador
-window._orchOnHeaderAction = async (action) => {
-  if (action === 'new-thread') nuevaConversacion();
-};
-
-function nuevaConversacion() {
+window._orchOnNueva = () => {
   window.jarvisPanel?.clearMessages?.();
   chatSesiones[projectId] = [];
   _guardarChat(projectId);
-  agregarMensajeChat('jarvis', '¿Qué hacemos, señor?');
-}
+  _panelTA()?.focus();
+};
 
 // El viejo "preview badge/pill" de la barra (● preview · :PUERTO) se eliminó:
 // los localhost vivos se ven y se cierran desde el menú #jw-localhosts-btn
@@ -3724,466 +2564,12 @@ function nuevaConversacion() {
 // porque lo usa el Web Preview para autodetectar (WebPreview.detectar).
 
 
-// ═══════════════════════════════════════════════════════════════════
-//  CONTROLES (atajos globales) + SETTINGS MODAL
-// ═══════════════════════════════════════════════════════════════════
-//
-// Sistema de "controles": cada control es una acción con un keybind opcional
-// que se ejecuta cuando el usuario aprieta/mantiene la tecla o botón del mouse.
-// El registry es extensible — para agregar un nuevo atajo basta sumar una
-// entrada acá, y aparece automáticamente en el modal Controles.
-
-// Shape del binding (en localStorage por id de control):
-//   { type: 'key' | 'mouse', value: string | number }
-//     - key:   value = e.code (ej "AltLeft"). Robusto al layout.
-//     - mouse: value = e.button (0=izq, 1=medio, 2=der, 3=back, 4=fwd).
-
-function _prettyKeyLabel(code) {
-  if (!code) return '—';
-  const map = {
-    AltLeft: 'Alt', AltRight: 'Alt der',
-    ControlLeft: 'Ctrl', ControlRight: 'Ctrl der',
-    ShiftLeft: 'Shift', ShiftRight: 'Shift der',
-    MetaLeft: 'Cmd', MetaRight: 'Cmd der',
-    Space: 'Espacio', Enter: 'Enter', Escape: 'Esc', Tab: 'Tab',
-    CapsLock: 'CapsLock', Backquote: '`', Backslash: '\\',
-  };
-  if (map[code]) return map[code];
-  if (code.startsWith('Key'))    return code.slice(3);
-  if (code.startsWith('Digit'))  return code.slice(5);
-  if (code === 'ArrowLeft')      return '←';
-  if (code === 'ArrowRight')     return '→';
-  if (code === 'ArrowUp')        return '↑';
-  if (code === 'ArrowDown')      return '↓';
-  return code;
-}
-
-function _prettyMouseLabel(button) {
-  const map = {
-    0: 'Click izquierdo',
-    1: 'Click medio',
-    2: 'Click derecho',
-    3: 'Mouse · atrás',
-    4: 'Mouse · adelante',
-  };
-  return map[button] ?? `Mouse · botón ${button}`;
-}
-
-// Traducida en origen: la etiqueta se interpola en textos compuestos (hint del
-// dictado fijado, "X para hablar") que el observer de i18n no puede partir.
-function _renderBindingLabel(b) {
-  const tr = (s) => window.JarvisI18n?.t?.(s) ?? s;
-  if (!b) return tr('Sin asignar');
-  return tr(b.type === 'mouse' ? _prettyMouseLabel(b.value) : _prettyKeyLabel(b.value));
-}
-
-function _esTargetEditable(target) {
-  if (!target) return false;
-  const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (target.isContentEditable) return true;
-  return false;
-}
-
-function _esTeclaModificadora(code) {
-  return /^(Alt|Control|Shift|Meta)(Left|Right)?$/.test(code);
-}
-
-// Si el binding es un modificador (AltLeft, etc.), matchea ambos lados.
-// Sino, match exacto por code.
-function _codeMatchea(bindingCode, eventCode) {
-  if (bindingCode === eventCode) return true;
-  if (_esTeclaModificadora(bindingCode) && _esTeclaModificadora(eventCode)) {
-    // AltGr (AltRight) es tecla de ESCRITURA en teclados latinos (en Windows
-    // dispara ControlLeft+AltRight). No debe matchear por familia un binding
-    // AltLeft, sino interrumpe el tipeo de símbolos como @ } { etc. El usuario
-    // que bindee AltRight explícito sigue funcionando por el match exacto de arriba.
-    if (eventCode === 'AltRight' && bindingCode !== 'AltRight') return false;
-    const fam = (c) => c.replace(/(Left|Right)$/, '');
-    return fam(bindingCode) === fam(eventCode);
-  }
-  return false;
-}
-
-// ─── Registry de controles ────────────────────────────────────────
-
-const CONTROLS = [
-  {
-    id: 'mic-ptt',
-    label: 'Hablar',
-    desc: 'Mantené esta tecla o botón del mouse para dictar. El audio va a donde hiciste click por última vez: una terminal o el chat de Jarvis. Doble-tap de la tecla o doble-click del botón: dictado fijado — grabás sin sostener nada y podés moverte por el workspace; la misma tecla o botón envía, Esc cancela.',
-    iconSVG: `<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="5" height="8.5" rx="2.4"/><path d="M3.7 9.1a5.3 5.3 0 0010.6 0"/><line x1="9" y1="14.5" x2="9" y2="16.2"/></svg>`,
-    default: { type: 'key', value: 'AltLeft' },
-    mode: 'hold',
-    onHold:    () => window._orchOnMicHold?.(),
-    onRelease: () => window._orchOnMicRelease?.(),
-    onDiscard: () => window._orchOnMicDiscard?.(),   // arranque optimista que resultó combo/tap: descartar sin procesar
-  },
-  {
-    id: 'quick-terminal',
-    label: 'Nueva terminal rápida',
-    desc: 'Con Ctrl + esta tecla se abre el picker y cada toque crea una terminal.',
-    iconSVG: icon('terminal', 15),
-    default: { type: 'key', value: 'Backslash' },
-    mode: 'press',
-    onPress: () => _abrirQuickPicker(),
-  },
-];
-
-const _controlBindings = {};   // id → binding | null
-const _controlActive   = {};   // id → bool (está siendo mantenido ahora)
-
-function _storageKey(id) { return `jarvis.control.${id}`; }
-
-function _cargarBinding(ctrl) {
-  try {
-    const raw = localStorage.getItem(_storageKey(ctrl.id));
-    if (!raw) return ctrl.default ? { ...ctrl.default } : null;
-    const parsed = JSON.parse(raw);
-    if (parsed === null) return null;   // explícitamente sin atajo
-    if (!parsed?.type || parsed.value === undefined) return ctrl.default ? { ...ctrl.default } : null;
-    return parsed;
-  } catch {
-    return ctrl.default ? { ...ctrl.default } : null;
-  }
-}
-
-function _guardarBinding(id, binding) {
-  try { localStorage.setItem(_storageKey(id), JSON.stringify(binding)); }
-  catch (e) { console.warn('No se pudo guardar binding', id, e); }
-}
-
-function _resetBinding(ctrl) {
-  try { localStorage.removeItem(_storageKey(ctrl.id)); } catch {}
-  _controlBindings[ctrl.id] = ctrl.default ? { ...ctrl.default } : null;
-}
-
-// Init bindings de cada control desde storage
-function _initControlBindings() {
-  for (const c of CONTROLS) {
-    _controlBindings[c.id] = _cargarBinding(c);
-    _controlActive[c.id]   = false;
-  }
-}
-
-// ─── Listeners globales ───────────────────────────────────────────
-
-let _capturando = false;       // true mientras el modal está esperando una tecla
-
-// Hold de una tecla MODIFICADORA con ventana de confirmación de 220ms. ARRANQUE
-// OPTIMISTA: la captura del mic empieza YA en el keydown para no comerse la
-// primera palabra (antes esperaba los 220ms → el primer fonema se perdía).
-// El umbral pasa a decidir CONFIRMAR vs DESCARTAR: si en ese lapso llega otra tecla
-// (combo de tipeo) o se suelta (tap), se descarta sin procesar; si el modificador se
-// mantuvo solo ≥220ms, el hold queda confirmado (ya venía grabando desde t=0).
-let _pttPendiente = null;      // {ctrl, timer} | null — provisional (aún descartdable)
-
-const _PTT_UMBRAL_MS = 220;
-
-// Arma un hold con ventana de confirmación para bindings de tecla modificadora.
-// Arranca la captura al instante; el timer solo CONFIRMA (la captura ya corría).
-function _armarHoldConUmbral(ctrl) {
-  if (_controlActive[ctrl.id] || _pttPendiente) return true;  // ya activo o provisional
-  _triggerHold(ctrl);   // captura optimista: la primera palabra entra desde t=0
-  _pttPendiente = {
-    ctrl,
-    timer: setTimeout(() => { _pttPendiente = null; }, _PTT_UMBRAL_MS),  // confirma: nada más que hacer
-  };
-  return true;
-}
-
-// El hold provisional no se confirmó (combo de tipeo, tap, o blur dentro de la
-// ventana): descartar la captura optimista SIN procesar.
-function _cancelarPttPendiente() {
-  if (!_pttPendiente) return;
-  const ctrl = _pttPendiente.ctrl;
-  clearTimeout(_pttPendiente.timer);
-  _pttPendiente = null;
-  if (_controlActive[ctrl.id]) {
-    _controlActive[ctrl.id] = false;
-    _cancelOnSound();          // fue un tap/combo: la grabación no llegó a sonar
-    _ocultarPttIndicator(ctrl);
-    ctrl.onDiscard?.();
-  }
-}
-
-// ─── Dictado FIJADO (doble-tap de la tecla de voz) ────────────────
-// Dos taps rápidos (PttFijado.esDobleTap) arrancan una grabación SIN sostener
-// la tecla: mouse y teclado quedan libres para pasear por el workspace mientras
-// dictás (el destino quedó congelado en _activeVoiceSession al arrancar, como
-// siempre). La misma tecla (tap) corta y ENVÍA; Esc cancela sin enviar. Bonus:
-// con la tecla suelta no aplican los efectos de Alt sostenido sobre xterm
-// (fastScrollModifier / alt-click). Decisiones puras en shell/ptt-fijado.js.
-let _pttFijado      = false;
-let _pttUltimoTapTs = 0;   // fin del último tap limpio del mic — tecla O mouse (detección del doble-tap)
-let _mouseHoldT0    = 0;   // performance.now() del mousedown que arrancó el hold de MOUSE del mic
-
-// Núcleo del fijado (lo comparten tecla y mouse): el hold que venía grabando
-// desde el press queda confirmado SIN nada sostenido. El release que nos trajo
-// acá NO libera: _controlActive queda true y el próximo tap/click del binding
-// cae en el camino normal de release (corta y envía).
-function _fijarHold(ctrl) {
-  _pttUltimoTapTs = 0;
-  if (!_controlActive[ctrl.id]) return;   // el hold abortó (sin target válido): nada que fijar
-  _pttFijado = true;
-  _pttMarcarFijado(ctrl);
-}
-
-// Variante TECLA (segundo tap del doble-tap): además resuelve el hold provisional
-// del umbral de 220ms, que el mouse no tiene.
-function _fijarDictado() {
-  if (!_pttPendiente) return;
-  const ctrl = _pttPendiente.ctrl;
-  clearTimeout(_pttPendiente.timer);
-  _pttPendiente = null;
-  _fijarHold(ctrl);
-}
-
-// Tap de MOUSE (click más corto que el umbral): descartar la captura optimista
-// SIN procesar — espejo exacto del tap de tecla (_cancelarPttPendiente), pero
-// para holds de mouse, que no pasan por el hold provisional.
-function _descartarHoldMouseCorto(ctrl) {
-  if (!_controlActive[ctrl.id]) return;
-  _controlActive[ctrl.id] = false;
-  _cancelOnSound();          // fue un click corto: la grabación no llegó a sonar
-  _ocultarPttIndicator(ctrl);
-  ctrl.onDiscard?.();
-}
-
-// La píldora en modo rec pasa a avisar cómo se cierra el dictado fijado.
-function _pttMarcarFijado(ctrl) {
-  const hint = document.getElementById('ptt-indicator')?.querySelector('.vp-hint');
-  if (!hint) return;
-  hint.textContent = window.PttFijado?.hintFijado(
-    _renderBindingLabel(_controlBindings[ctrl.id]), window.JarvisI18n?.t) ?? '';
-}
-
-function _triggerHold(ctrl) {
-  if (_controlActive[ctrl.id]) return;
-  _controlActive[ctrl.id] = true;
-  ctrl.onHold?.();
-  _mostrarPttIndicator(ctrl);
-}
-
-function _triggerRelease(ctrl) {
-  if (!_controlActive[ctrl.id]) return;
-  _controlActive[ctrl.id] = false;
-  if (ctrl.id === 'mic-ptt') _pttFijado = false;   // el release cierra también un dictado fijado
-  ctrl.onRelease?.();
-  if (ctrl.id === 'mic-ptt') {
-    // Soltó: si el "on" todavía no sonó la grabación fue más corta que el umbral
-    // (tap de mouse/tecla no-modificadora) → sin "off" tampoco. Si ya sonó, "off".
-    if (_onSoundTimer) _cancelOnSound(); else _sonarVoz('off');
-    // Si onRelease dejó la píldora en "proc" (Transcribiendo… — el cierre corre
-    // recién en el onstop del recorder, tras la cola), NO pisarla con idle: el
-    // finally de _finalizarDictado la lleva a idle cuando el dictado termina.
-    // (El chequeo viejo por _finalizandoGen ya no alcanza: desde 2026-07-17 el
-    // finalize es asíncrono al release y acá todavía no corrió.)
-    const enProc = document.getElementById('ptt-indicator')?.dataset.mode === 'proc';
-    if (!enProc && _finalizandoGen !== _micGen) _lingerVoicePill(ctrl);
-  } else {
-    _ocultarPttIndicator(ctrl);
-  }
-}
-
-// Botones laterales del mouse (3=back, 4=forward) → el browser los usa para
-// navegar. Hay que cancelar SIEMPRE su acción default, sino el usuario se va de
-// la página antes de que nuestro handler haga algo útil. Esto se hace en fase
-// de captura para llegar primero que cualquier otro listener.
-function _esBotonLateral(button) { return button === 3 || button === 4; }
-
-function instalarControles() {
-  _initControlBindings();
-  _instalarLiberacionMicCicloVida();   // soltar el mic al ocultar/descargar la página (no retenerlo en background)
-
-  // ─── KILLSWITCH global para botones laterales del mouse ─────────
-  // SIEMPRE preventDefault para mouse3/mouse4 (back/forward) mientras la app
-  // está cargada — no queremos navegación accidental nunca. Esto también
-  // garantiza que el evento llegue a nuestros handlers en vez de irse al
-  // browser. Si querés volver a tener back/forward del mouse, comentás esto.
-  const _killLateralNav = (e) => {
-    if (!_esBotonLateral(e.button)) return;
-    e.preventDefault();
-    e.stopPropagation();
-  };
-  // Capture-phase: llegamos antes que cualquier otro listener del documento
-  document.addEventListener('mousedown', _killLateralNav, { capture: true });
-  document.addEventListener('mouseup',   _killLateralNav, { capture: true });
-  document.addEventListener('auxclick',  _killLateralNav, { capture: true });
-  // Algunos browsers también disparan 'click' para mouse4/5
-  document.addEventListener('click', (e) => {
-    if (_esBotonLateral(e.button)) { e.preventDefault(); e.stopPropagation(); }
-  }, { capture: true });
-
-  // ─── Teclado ────────────────────────────────────────────────────
-  document.addEventListener('keydown', (e) => {
-    if (_capturando) return;
-
-    // Si hay un hold de modificador pendiente y llega una tecla que NO es el
-    // propio modificador bindeado, el usuario está tipeando (Alt+combo, AltGr
-    // para un símbolo, etc.): cancelamos el pendiente y dejamos pasar la tecla
-    // SIN preventDefault para no romper el tipeo.
-    if (_pttPendiente) {
-      const bp = _controlBindings[_pttPendiente.ctrl.id];
-      if (!(bp && bp.type === 'key' && _codeMatchea(bp.value, e.code))) {
-        _cancelarPttPendiente();
-        // no preventDefault: que el símbolo/atajo del usuario funcione
-      }
-    }
-
-    for (const c of CONTROLS) {
-      if (c.mode !== 'hold') continue;   // mode:'press' se maneja en su listener propio
-      const b = _controlBindings[c.id];
-      if (!b || b.type !== 'key') continue;
-      if (!_codeMatchea(b.value, e.code)) continue;
-      if (_esTargetEditable(e.target) && !_esTeclaModificadora(e.code)) continue;
-      if (_controlActive[c.id] || _pttPendiente) { e.preventDefault(); return; }  // ignorar repeats / re-armar
-      if (_esTeclaModificadora(e.code)) {
-        // Bindings de modificador: armar hold con umbral (no grabar al toque).
-        e.preventDefault();
-        _armarHoldConUmbral(c);
-        return;
-      }
-      // Bindings de tecla no-modificadora: hold inmediato (comportamiento actual).
-      e.preventDefault();
-      _triggerHold(c);
-      return;
-    }
-  });
-
-  document.addEventListener('keyup', (e) => {
-    // Tap del modificador bindeado más corto que el umbral → cancelar pendiente
-    // en silencio (sin grabar, sin toast). preventDefault: sin él, soltar Alt
-    // "suelto" activa el menú del browser (Chrome/Edge en Windows) y el foco
-    // del teclado se va de la página — el próximo Ctrl+A ya no le pega al
-    // composer. El preventDefault del keydown solo NO alcanza: Chrome decide
-    // abrir el menú en el keyup.
-    if (_pttPendiente && _codeMatchea(_controlBindings[_pttPendiente.ctrl.id]?.value, e.code)) {
-      e.preventDefault();
-      const eraMic = _pttPendiente.ctrl.id === 'mic-ptt';
-      // Doble-tap del mic → dictado FIJADO: confirmar el hold provisional (que
-      // ya grababa desde el keydown) y soltar la tecla sin cortar la grabación.
-      if (eraMic && window.PttFijado?.esDobleTap(performance.now(), _pttUltimoTapTs)) {
-        _fijarDictado();
-        return;
-      }
-      if (eraMic) _pttUltimoTapTs = performance.now();
-      _cancelarPttPendiente();
-      if (eraMic) _summonVoicePill();   // tap limpio de la tecla de voz → píldora idle con opciones
-      return;
-    }
-    for (const c of CONTROLS) {
-      if (c.mode !== 'hold') continue;   // mode:'press' no tiene hold/release
-      if (!_controlActive[c.id]) continue;
-      const b = _controlBindings[c.id];
-      if (!b || b.type !== 'key') continue;
-      if (!_codeMatchea(b.value, e.code)) continue;
-      // Mismo motivo: que el Alt-keyup que termina la grabación no abra el
-      // menú del browser y robe el foco que ta.focus() acaba de poner en el
-      // chat (procesarAudio). AltGr no entra acá: _codeMatchea no matchea
-      // AltRight contra un binding AltLeft, así que los símbolos @{} siguen.
-      e.preventDefault();
-      _triggerRelease(c);
-    }
-  });
-
-  // ─── Mouse ──────────────────────────────────────────────────────
-  // Usamos capture:true así nos enteramos ANTES que cualquier handler de la
-  // app y el browser pierda la chance de hacer back/forward.
-  document.addEventListener('mousedown', (e) => {
-    if (_capturando) return;
-    for (const c of CONTROLS) {
-      if (c.mode !== 'hold') continue;   // mode:'press' no usa hold de mouse
-      const b = _controlBindings[c.id];
-      if (!b || b.type !== 'mouse') continue;
-      if (e.button !== b.value) continue;
-      // Para click izq/medio/der: respetar elementos interactivos. Para
-      // mouse4/5: siempre actuar (nadie los usa para UI normal).
-      if (!_esBotonLateral(e.button) &&
-          e.target.closest('button, a, input, textarea, select')) continue;
-      if (_controlActive[c.id]) { e.preventDefault(); return; }
-      e.preventDefault();
-      if (c.id === 'mic-ptt') _mouseHoldT0 = performance.now();
-      _triggerHold(c);
-      return;
-    }
-  }, { capture: true });
-
-  document.addEventListener('mouseup', (e) => {
-    for (const c of CONTROLS) {
-      if (c.mode !== 'hold') continue;   // mode:'press' no tiene mouseup hold
-      if (!_controlActive[c.id]) continue;
-      const b = _controlBindings[c.id];
-      if (!b || b.type !== 'mouse') continue;
-      if (e.button !== b.value) continue;
-      // Botón de voz: un click corto es TAP (no dictado) y dos taps seguidos
-      // FIJAN la grabación — espejo del doble-tap de tecla. El click que corta
-      // un dictado ya fijado NO entra acá (guard _pttFijado): va directo al
-      // release (corta y envía), igual que el hold sostenido de siempre.
-      if (c.id === 'mic-ptt' && !_pttFijado) {
-        const ahora = performance.now();
-        const accion = window.PttFijado?.alMouseUp?.({
-          durMs: ahora - _mouseHoldT0, ahoraMs: ahora,
-          ultimoTapMs: _pttUltimoTapTs, umbralTapMs: _PTT_UMBRAL_MS,
-        }) ?? 'soltar';
-        if (accion === 'fijar') { _fijarHold(c); return; }
-        if (accion === 'tap') {
-          _pttUltimoTapTs = ahora;
-          _descartarHoldMouseCorto(c);
-          _summonVoicePill();   // click limpio del botón de voz → píldora idle con opciones
-          return;
-        }
-      }
-      _triggerRelease(c);
-    }
-  }, { capture: true });
-
-  // Safety: si la ventana pierde foco mientras un hold está activo, liberar.
-  // Alt suele abrir el menú del browser / perder foco: también cancelamos
-  // cualquier hold pendiente de umbral para no quedar grabando "fantasma".
-  // EXCEPCIÓN dictado FIJADO: si el "blur" es porque el foco entró a un iframe
-  // de ESTA página (Web Preview / browser remoto), seguimos grabando — pasear
-  // por el workspace es el punto del modo. Blur real (otra app) corta y envía:
-  // jamás mic caliente fuera de la página.
-  window.addEventListener('blur', () => {
-    _cancelarPttPendiente();
-    for (const c of CONTROLS) {
-      if (c.mode !== 'hold') continue;   // mode:'press' no tiene estado activo que liberar
-      if (!_controlActive[c.id]) continue;
-      if (c.id === 'mic-ptt' && window.PttFijado?.alBlur({
-        fijado: _pttFijado, tagActivo: document.activeElement?.tagName,
-      }) === 'mantener') continue;
-      _triggerRelease(c);
-    }
-  });
-
-  // Esc durante un dictado FIJADO: cancelar SIN enviar. Capture-phase para
-  // tragarnos el Esc antes de que des-maximice cards, cierre modales o llegue
-  // al PTY de una terminal enfocada.
-  document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Escape' || !_pttFijado) return;
-    e.preventDefault();
-    e.stopPropagation();
-    _pttFijado = false;
-    _controlActive['mic-ptt'] = false;
-    _sonarVoz('off');
-    window._orchOnMicDiscard?.();   // frena mic + SR sin transcribir ni enviar
-    _ocultarPttIndicator();
-  }, { capture: true });
-}
-
-// Alias para back-compat (lo llaman desde inicializar)
-function instalarPushToTalk() { instalarControles(); }
-
-// Bridge para xterm.js: terminal.js lo enchufa vía attachCustomKeyEventHandler
-// para que las teclas bindeadas a controles funcionen aunque tengas foco en
-// una terminal. Devuelve true si JARVIS "consume" la tecla (xterm debería
-// ignorarla y no mandarla al PTY).
+// Bridge para xterm.js (terminal.js lo enchufa en attachCustomKeyEventHandler):
+// true = la tecla es de Jarvis, no va al PTY.
 window._jarvisHandleControlKey = function (e) {
-  if (_capturando) return false;
-  // ⌘⇧P dentro de una terminal: «Ir a archivo» (como fuera de ella). Devolver
-  // true → xterm no manda la tecla al PTY. ⌘P a secas sigue llegando al shell
-  // (en bash/zsh es «comando anterior»).
+  if (window.JarvisControls.capturando()) return false;
+  // ⌘⇧P dentro de una terminal: «Ir a archivo» (como fuera de ella). ⌘P a secas
+  // sigue llegando al shell (en bash/zsh es «comando anterior»).
   if (e.type === 'keydown' && (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey &&
       (e.key === 'p' || e.key === 'P' || e.code === 'KeyP')) {
     _abrirIrAArchivo();
@@ -4193,746 +2579,6 @@ window._jarvisHandleControlKey = function (e) {
   // acted (capture phase); here we only keep the key away from the PTY.
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey &&
       (e.code === 'KeyK' || e.code === 'Period' || e.code === 'Comma')) return true;
-  let matched = null;
-  for (const c of CONTROLS) {
-    if (c.mode !== 'hold') continue;   // mode:'press' usa listener propio en capture phase
-    const b = _controlBindings[c.id];
-    if (!b || b.type !== 'key') continue;
-    if (!_codeMatchea(b.value, e.code)) continue;
-    matched = c;
-    break;
-  }
-  if (!matched) {
-    // Tecla que NO matchea ningún binding mientras hay un hold pendiente: el
-    // usuario está tipeando un combo (Alt+algo) en la terminal. Cancelamos el
-    // pendiente como hace el handler global, pero NO consumimos la tecla
-    // (return false → xterm la procesa normal).
-    if (e.type === 'keydown' && _pttPendiente) _cancelarPttPendiente();
-    return false;
-  }
-
-  if (e.type === 'keydown') {
-    if (_controlActive[matched.id] || _pttPendiente) return true;  // repeat / ya armando
-    if (_esTeclaModificadora(e.code)) {
-      // Mismo umbral que el handler global: mantener el modificador solo ≥220ms
-      // dispara el hold. Si en el ínterin llega otra tecla a xterm (combo del
-      // usuario), el keydown de esa tecla pasa por acá de nuevo SIN matchear el
-      // binding (matched=null arriba → return false), pero no cancela el
-      // pendiente; lo cancela el keyup del modificador o el blur. Aceptable: el
-      // umbral evita la grabación accidental al tipear rápido un Alt+combo.
-      _armarHoldConUmbral(matched);
-      return true;   // bloquear xterm — no mandar el modificador solo al PTY
-    }
-    _triggerHold(matched);
-    return true;   // bloquear xterm — no mandar al PTY
-  }
-  if (e.type === 'keyup') {
-    if (_pttPendiente && _pttPendiente.ctrl.id === matched.id) {
-      const eraMic = matched.id === 'mic-ptt';
-      // Mismo doble-tap → dictado FIJADO que el handler global (foco en xterm).
-      if (eraMic && window.PttFijado?.esDobleTap(performance.now(), _pttUltimoTapTs)) {
-        _fijarDictado();
-        return true;
-      }
-      if (eraMic) _pttUltimoTapTs = performance.now();
-      _cancelarPttPendiente();   // tap corto → no grabar
-      if (eraMic) _summonVoicePill();   // tap limpio → píldora idle con opciones
-      return true;
-    }
-    if (_controlActive[matched.id]) _triggerRelease(matched);
-    return true;
-  }
-  return false;
+  // La tecla de voz: ya la atendió shell/voz.js (también en capture).
+  return window.JarvisControls.esAtajo('mic-ptt', e);
 };
-
-// ─── Píldora de voz (HUD del dictado PTT) — estilo "bridgevoice" ──────────
-// Pastilla compacta (#ptt-indicator, clase .voice-pill) con 3 estados por
-// data-mode: rec (grabando, orbe + waveform + transcript), idle (resting/armed
-// clickeable → popover de opciones) y warn (aviso efímero). Aparece al apretar
-// la tecla de voz; un tap (sin grabar) la deja en idle para tocar las opciones.
-
-// Preferencias de voz (localStorage). Las edita el popover y Configuración→Voz.
-const _VOZ = {
-  traducir:   () => localStorage.getItem('jarvis.voz.traducir')   === '1',     // dictado → inglés (Whisper translate)
-  autoenviar: () => localStorage.getItem('jarvis.voz.autoenviar') === '1',     // al soltar, enviar el mensaje a Jarvis
-  sonido:     () => localStorage.getItem('jarvis.voz.sonido')     !== 'off',   // bip al empezar/terminar de escuchar
-  pill:       () => localStorage.getItem('jarvis.voz.pill')       !== 'off',   // mostrar la píldora idle (tap/linger)
-  saludo:     () => localStorage.getItem('jarvis.voz.saludo')     === '1',     // spoken welcome on open (opt-in)
-};
-// Dictado 100% server (2026-07-17): /transcribe resuelve con Groq
-// (whisper-large-v3-turbo, ~1s) y cae solo a parakeet local si Groq falla.
-// El SR cloud del browser (Google) se removió junto con la carrera SR-vs-server
-// y su presupuesto de ~3s — ver memoria stt-groq-motor. El tope de acá es solo
-// ANTI-CUELGUE, no de UX: en la doble degradación rara (sin Groq + parakeet
-// frío en CPU ahogada) preferimos esperar y entregar antes que perder el
-// dictado; pasado el tope se avisa "no te entendí".
-const _TRANSCRIBE_TIMEOUT_MS = 30000;
-
-// Bip de "escucha on/off" con WebAudio (reusa _tocarNotas). Distinto del acorde
-// de TASK_DONE: dos notas, suave. Gateado por _VOZ.sonido().
-function _sonarVoz(estado) {
-  if (!_VOZ.sonido()) return;
-  if (estado === 'on') _tocarNotas([{ freq: 587.33, start: 0, dur: 0.07 }, { freq: 880.00, start: 0.06, dur: 0.11 }], 'sine', 0.10);
-  else                 _tocarNotas([{ freq: 784.00, start: 0, dur: 0.07 }, { freq: 523.25, start: 0.06, dur: 0.12 }], 'sine', 0.09);
-}
-// El "on" se programa con delay > umbral de tap así un toque corto (que no graba)
-// no suena; el release/discard lo cancela si la grabación fue más corta que eso.
-let _onSoundTimer = null;
-function _scheduleOnSound() { _cancelOnSound(); _onSoundTimer = setTimeout(() => { _onSoundTimer = null; _sonarVoz('on'); }, 240); }
-function _cancelOnSound()   { if (_onSoundTimer) { clearTimeout(_onSoundTimer); _onSoundTimer = null; } }
-
-// SVGs inline (sin assets). Mic = mismo glifo que el control de voz.
-const _VP_MIC   = `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="2.5" width="5" height="8.5" rx="2.4"/><path d="M3.7 9.1a5.3 5.3 0 0010.6 0"/><line x1="9" y1="14.5" x2="9" y2="16.2"/></svg>`;
-const _VP_GEAR  = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
-const _VP_TRANS = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>`;
-const _VP_SND   = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9 9 0 0 1 0 14"/></svg>`;
-const _VP_SEND  = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/></svg>`;
-const _VP_GRIP  = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5" cy="4" r="1.3"/><circle cx="11" cy="4" r="1.3"/><circle cx="5" cy="8" r="1.3"/><circle cx="11" cy="8" r="1.3"/><circle cx="5" cy="12" r="1.3"/><circle cx="11" cy="12" r="1.3"/></svg>`;
-
-const _VP_BARS = 15;   // barras del waveform "flow" (simétrico, reactivo al volumen)
-
-function _pttIndicatorEl() {
-  let el = document.getElementById('ptt-indicator');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'ptt-indicator';
-    el.className = 'voice-pill';
-    el.dataset.mode = 'rec';
-    const barras = Array.from({ length: _VP_BARS }, (_, i) => `<i style="--i:${i}"></i>`).join('');
-    el.innerHTML = `
-      <span class="vp-orb" aria-hidden="true">${_VP_MIC}<span class="vp-rec-dot"></span></span>
-      <span class="vp-wave" aria-hidden="true">${barras}</span>
-      <span class="vp-text">
-        <span class="vp-status"><span class="vp-status-word">Grabando</span><span class="vp-status-dest"></span><span class="vp-en" hidden>EN</span></span>
-        <span class="vp-transrow"><span class="vp-trans"></span><span class="vp-cursor" aria-hidden="true">▍</span></span>
-      </span>
-      <span class="vp-right">
-        <span class="vp-kbd"></span>
-        <span class="vp-hint">soltá para enviar</span>
-      </span>
-      <button type="button" class="vp-gear" aria-label="Opciones de voz" title="Opciones de voz">${_VP_GEAR}</button>`;
-    document.body.appendChild(el);
-    _aplicarPosPill(el);   // restaurar posición si el usuario la movió antes
-    // Pointer: distingue arrastrar (mover la píldora) de click (abrir opciones).
-    el.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      _cancelarAutoHide();   // mientras se presiona, ningún timer viejo la esconde
-      _iniciarDragPill(e, el, () => { if (el.dataset.mode !== 'rec') _toggleVoicePop(); });
-    });
-    el.addEventListener('mouseenter', () => { _pillHover = true; _cancelarAutoHide(); });
-    el.addEventListener('mouseleave', () => {
-      _pillHover = false;
-      if (el.dataset.mode === 'idle' && !_voicePopAbierto()) _programarAutoHide(1600);
-    });
-    window.addEventListener('resize', () => {
-      if (el.classList.contains('moved')) _aplicarPosPill(el);
-      if (_voicePopAbierto()) _posicionarVoicePop(document.getElementById('voice-pop'));
-    });
-  }
-  return el;
-}
-
-// ── Arrastre de la píldora de voz (mover el menú) ─────────────────
-const _PILL_POS_KEY = 'jarvis.voz.pos';
-let _pillHover = false;   // cursor sobre la píldora: bloquea el auto-ocultado
-function _leerPosPill() {
-  try { const r = JSON.parse(localStorage.getItem(_PILL_POS_KEY)); if (r && Number.isFinite(r.left) && Number.isFinite(r.top)) return r; } catch {}
-  return null;
-}
-function _clampPos(left, top, w, h) {
-  const m = 8;
-  return {
-    left: Math.max(m, Math.min(left, window.innerWidth  - w - m)),
-    top:  Math.max(m, Math.min(top,  window.innerHeight - h - m)),
-  };
-}
-function _aplicarPosPill(el) {
-  const pos = _leerPosPill();
-  if (!pos) { el.classList.remove('moved'); el.style.left = el.style.top = el.style.bottom = ''; return; }
-  el.classList.add('moved');
-  const c = _clampPos(pos.left, pos.top, el.offsetWidth || 170, el.offsetHeight || 46);
-  el.style.left = c.left + 'px'; el.style.top = c.top + 'px'; el.style.bottom = 'auto';
-}
-// Re-clampea una píldora movida cuando un cambio de modo la ensancha (ej. warn con
-// texto largo): sin esto, parkeada en el borde derecho se salía de pantalla.
-function _reanchorPill() {
-  const el = document.getElementById('ptt-indicator');
-  if (el && el.classList.contains('moved')) _aplicarPosPill(el);
-}
-// Arranca un arrastre. `pillEl` = elemento a mover (#ptt-indicator). `onClick` =
-// fallback si NO hubo arrastre (umbral 5px) — null para handles que solo mueven (grip).
-function _iniciarDragPill(e, pillEl, onClick) {
-  if (!pillEl) return;
-  const r0 = pillEl.getBoundingClientRect();
-  const sx = e.clientX, sy = e.clientY, baseL = r0.left, baseT = r0.top;
-  let moved = false;
-  try { e.target.setPointerCapture?.(e.pointerId); } catch {}
-  const onMove = (ev) => {
-    const dx = ev.clientX - sx, dy = ev.clientY - sy;
-    if (!moved && Math.hypot(dx, dy) < 5) return;
-    if (!moved) { moved = true; pillEl.classList.add('moved', 'dragging'); }
-    _cancelarAutoHide();   // cada frame: que un mouseleave durante el arrastre no la esconda
-    const c = _clampPos(baseL + dx, baseT + dy, pillEl.offsetWidth, pillEl.offsetHeight);
-    pillEl.style.left = c.left + 'px'; pillEl.style.top = c.top + 'px'; pillEl.style.bottom = 'auto';
-    if (_voicePopAbierto()) _posicionarVoicePop(document.getElementById('voice-pop'));
-  };
-  const _FIN = ['pointerup', 'pointercancel', 'lostpointercapture'];
-  const onUp = () => {
-    document.removeEventListener('pointermove', onMove, true);
-    _FIN.forEach(t => document.removeEventListener(t, onUp, true));
-    pillEl.classList.remove('dragging');
-    if (moved) {
-      const r = pillEl.getBoundingClientRect();
-      localStorage.setItem(_PILL_POS_KEY, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top) }));
-      // re-arma el auto-ocultado; su callback igual aborta si seguís encima (_pillHover).
-      if (pillEl.dataset.mode === 'idle' && !_voicePopAbierto()) _programarAutoHide();
-    } else if (onClick) {
-      onClick();
-    }
-  };
-  document.addEventListener('pointermove', onMove, true);
-  // pointercancel / lostpointercapture además de pointerup: sin esto un pointer
-  // cancelado (touch/pen, blur de ventana, chord de mouse) dejaba onMove colgado
-  // y la píldora perseguía al cursor (mismo guard que panel.js/terminal-layout.js).
-  _FIN.forEach(t => document.addEventListener(t, onUp, true));
-}
-
-let _warnTimer = null;
-
-function _mostrarPttIndicator(ctrl) {
-  // onHold pudo abortar (target inválido → _cancelarHoldsActivos): no pisar el warn.
-  if (!_controlActive[ctrl.id]) return;
-  const el = _pttIndicatorEl();
-  _cancelarAutoHide();
-  _cerrarVoicePop();   // si había un popover de opciones abierto, cerralo al grabar
-  el.classList.remove('warn');
-  if (_warnTimer) { clearTimeout(_warnTimer); _warnTimer = null; }
-
-  const b = _controlBindings[ctrl.id];
-  const dest = _voiceTargetLabel(_activeVoiceSession || _resolveVoiceTarget());
-
-  el.dataset.mode = 'rec';
-  el.querySelector('.vp-status-dest').textContent = ' · ' + dest;
-  el.querySelector('.vp-trans').textContent = '';
-  el.querySelector('.vp-kbd').textContent   = _renderBindingLabel(b);
-  el.querySelector('.vp-en').hidden = !_VOZ.traducir();
-  const hint = el.querySelector('.vp-hint'); if (hint) hint.textContent = 'soltá para enviar';
-  el.dataset.ctrl = ctrl.id;
-  el.classList.add('visible');
-  _reanchorPill();
-  _scheduleOnSound();
-  // (El campo de escucha NO se enciende acá: lo prende iniciarGrabacion recién
-  // con el destino resuelto y solo en la pantalla de arranque — encenderlo por
-  // el hold daba un flash cuando el dictado se abortaba por falta de destino.)
-}
-
-// Oculta del todo (discard/tap-combo/cancelarHolds o si la píldora idle está off).
-function _ocultarPttIndicator(_ctrl) {
-  _detenerWaveform();
-  window.JarvisVoiceField?.apagar?.();
-  _cancelOnSound();
-  _cancelarAutoHide();
-  _cerrarVoicePop();
-  const el = document.getElementById('ptt-indicator');
-  if (el) {
-    el.classList.remove('visible', 'warn');
-    delete el.dataset.ctrl;
-    const txt = el.querySelector('.vp-trans');
-    if (txt) txt.textContent = '';   // limpiar para el próximo dictado
-  }
-}
-
-// Pone la píldora en estado idle (orbe + waveform tenue + chip + engranaje),
-// lista para clickear sus opciones. Reutiliza el mismo elemento.
-function _refrescarPillIdle(el) {
-  if (_warnTimer) { clearTimeout(_warnTimer); _warnTimer = null; }   // matar un warn pendiente que escondería la píldora idle antes de tiempo
-  el.dataset.mode = 'idle';
-  el.classList.remove('warn');
-  const b = _controlBindings['mic-ptt'];
-  el.querySelector('.vp-kbd').textContent = b ? _renderBindingLabel(b) : '';
-  el.querySelector('.vp-status-dest').textContent = '';
-  el.querySelector('.vp-trans').textContent = '';
-  el.querySelector('.vp-en').hidden = !_VOZ.traducir();
-  _reanchorPill();
-}
-
-// Tap deliberado de la tecla de voz (sin llegar a grabar): muestra la píldora
-// idle para que puedas tocar sus opciones. "Apretás una tecla → aparece el cuadro".
-function _summonVoicePill() {
-  if (!_VOZ.pill()) return;
-  const el = _pttIndicatorEl();
-  _detenerWaveform();
-  _cancelOnSound();
-  _refrescarPillIdle(el);
-  el.classList.add('visible');
-  _programarAutoHide();
-}
-
-// Modo "procesando" (data-mode=proc): tras soltar, mientras la ventana de gracia
-// espera que el SR termine de volcar y se procesa el dictado, el orbe del HUD
-// muestra un spinner de "cargando" (sin texto). El CSS lo dibuja por data-mode.
-function _pttProcesando() {
-  const el = document.getElementById('ptt-indicator');
-  if (!el) return;
-  if (_warnTimer) { clearTimeout(_warnTimer); _warnTimer = null; }
-  el.classList.remove('warn');
-  el.dataset.mode = 'proc';
-  // "Cargando" LEGIBLE (pedido 2026-07-17, ronda 2): el anillo solo sobre el
-  // orbe no se leía como carga — la píldora ahora dice qué está haciendo.
-  const tr = el.querySelector('.vp-trans');
-  if (tr) tr.textContent = window.JarvisI18n?.t?.('Transcribiendo…') ?? 'Transcribiendo…';
-  el.classList.add('visible');
-  _reanchorPill();
-  window.JarvisVoiceField?.procesando?.();   // el campo queda encendido, ya sin seguir la voz
-}
-
-// Al soltar tras una grabación real: en vez de desaparecer, la píldora queda en
-// idle un rato (clickeable) y después se auto-oculta.
-function _lingerVoicePill(ctrl) {
-  _detenerWaveform();
-  window.JarvisVoiceField?.apagar?.();   // el dictado terminó: la ventana se apaga
-  if (!_VOZ.pill()) { _ocultarPttIndicator(ctrl); return; }
-  const el = document.getElementById('ptt-indicator');
-  if (!el) return;
-  _refrescarPillIdle(el);
-  el.classList.add('visible');
-  _programarAutoHide();
-}
-
-// Auto-ocultado de la píldora idle (no aplica en rec ni con el popover abierto).
-let _pillHideTimer = null;
-function _programarAutoHide(ms = 4200) {
-  _cancelarAutoHide();
-  _pillHideTimer = setTimeout(() => {
-    _pillHideTimer = null;
-    if (_voicePopAbierto() || _pillHover) return;   // popover abierto o cursor encima: no esconder
-    const el = document.getElementById('ptt-indicator');
-    if (el && el.dataset.mode === 'idle') el.classList.remove('visible');
-  }, ms);
-}
-function _cancelarAutoHide() { if (_pillHideTimer) { clearTimeout(_pillHideTimer); _pillHideTimer = null; } }
-
-// ── Popover de opciones de voz ────────────────────────────────────
-function _voicePopEl() {
-  let pop = document.getElementById('voice-pop');
-  if (!pop) {
-    pop = document.createElement('div');
-    pop.id = 'voice-pop';
-    pop.className = 'vp-pop';
-    document.body.appendChild(pop);
-  }
-  return pop;
-}
-function _voicePopAbierto() { const p = document.getElementById('voice-pop'); return !!(p && p.classList.contains('visible')); }
-
-const _VOZ_OPTS = [
-  { key: 'traducir',   icon: _VP_TRANS, tit: 'Traducir a inglés',   sub: 'Transcribe tu voz y la pasa a inglés',     ls: 'jarvis.voz.traducir',   on: '1',  off: '0' },
-  { key: 'sonido',     icon: _VP_SND,   tit: 'Sonido al dictar',    sub: 'Un bip al empezar y al terminar de escuchar', ls: 'jarvis.voz.sonido',  on: 'on', off: 'off' },
-  { key: 'autoenviar', icon: _VP_SEND,  tit: 'Auto-enviar a Jarvis', sub: 'Manda el mensaje al soltar la tecla',      ls: 'jarvis.voz.autoenviar', on: '1',  off: '0' },
-];
-
-function _renderVoicePop(pop) {
-  const b = _controlBindings['mic-ptt'];
-  const kbd = b ? _renderBindingLabel(b) : '—';
-  const filas = _VOZ_OPTS.map(o => `
-    <div class="vp-opt" data-key="${o.key}" data-on="${_VOZ[o.key]() ? '1' : '0'}" role="switch" aria-checked="${_VOZ[o.key]()}" tabindex="0">
-      <span class="vp-opt-ic">${o.icon}</span>
-      <span class="vp-opt-tx"><span class="vp-opt-tit">${o.tit}</span><span class="vp-opt-sub">${o.sub}</span></span>
-      <span class="vp-sw" aria-hidden="true"></span>
-    </div>`).join('');
-  pop.innerHTML = `
-    <div class="vp-pop-head">
-      <span class="vp-grip" aria-label="Mover" title="Mover">${_VP_GRIP}</span>
-      <span class="vp-orb" aria-hidden="true">${_VP_MIC}</span>
-      <span class="vp-pop-title">Voz</span>
-    </div>
-    ${filas}
-    <div class="vp-pop-div"></div>
-    <div class="vp-pop-foot">
-      <span class="vp-foot-hint"><span class="vp-kbd">${kbd}</span> para hablar</span>
-      <button type="button" class="vp-foot-link">Cambiar atajo</button>
-    </div>`;
-  pop.querySelectorAll('.vp-opt').forEach(fila => {
-    const toggle = () => {
-      const o = _VOZ_OPTS.find(x => x.key === fila.dataset.key);
-      const nuevo = !_VOZ[o.key]();
-      localStorage.setItem(o.ls, nuevo ? o.on : o.off);
-      fila.dataset.on = nuevo ? '1' : '0';
-      fila.setAttribute('aria-checked', String(nuevo));
-      // Reflejar al instante en la píldora (badge EN) y dar feedback de sonido.
-      const pill = document.getElementById('ptt-indicator');
-      if (pill) pill.querySelector('.vp-en').hidden = !_VOZ.traducir();
-      if (o.key === 'sonido' && nuevo) _sonarVoz('on');
-      // Al activar traducir: pre-descargar el modelo on-device (gesto del usuario →
-      // Chrome permite la descarga) para que el primer dictado ya sea instantáneo.
-      if (o.key === 'traducir' && nuevo) _precargarTraductorChrome();
-    };
-    fila.addEventListener('click', toggle);
-    // Operable por teclado (role=switch): Space/Enter alternan.
-    fila.addEventListener('keydown', (e) => {
-      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggle(); }
-    });
-  });
-  // Grip → arrastra la píldora (y el popover la sigue). Mueve el menú de voz.
-  pop.querySelector('.vp-grip')?.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.stopPropagation();
-    _iniciarDragPill(e, document.getElementById('ptt-indicator'), null);
-  });
-  pop.querySelector('.vp-foot-link')?.addEventListener('click', () => {
-    _cerrarVoicePop();
-    window.JarvisSettings?.open?.('voz');
-  });
-}
-
-function _posicionarVoicePop(pop) {
-  const pill = document.getElementById('ptt-indicator');
-  if (!pill) { pop.style.left = '50%'; pop.style.bottom = '80px'; pop.style.top = 'auto'; return; }
-  const r = pill.getBoundingClientRect();
-  const W = pop.offsetWidth || 270, H = pop.offsetHeight || 240;
-  // Centro horizontal clampeado al viewport (la píldora puede estar en un borde).
-  const half = W / 2 + 8;
-  pop.style.left = Math.max(half, Math.min(r.left + r.width / 2, window.innerWidth - half)) + 'px';
-  // Arriba de la píldora si hay lugar; si está muy arriba, debajo.
-  if (r.top - H - 10 > 8) {
-    pop.style.bottom = (window.innerHeight - r.top + 10) + 'px';
-    pop.style.top = 'auto';
-  } else {
-    pop.style.top = (r.bottom + 10) + 'px';
-    pop.style.bottom = 'auto';
-  }
-}
-
-function _abrirVoicePop() {
-  const pop = _voicePopEl();
-  _renderVoicePop(pop);
-  _posicionarVoicePop(pop);
-  pop.classList.add('visible');
-  _cancelarAutoHide();
-  setTimeout(() => {
-    document.addEventListener('click', _onOutsideVoicePop, true);
-    document.addEventListener('keydown', _onEscVoicePop, true);
-  }, 0);
-}
-function _cerrarVoicePop() {
-  const pop = document.getElementById('voice-pop');
-  if (!pop || !pop.classList.contains('visible')) return;
-  pop.classList.remove('visible');
-  document.removeEventListener('click', _onOutsideVoicePop, true);
-  document.removeEventListener('keydown', _onEscVoicePop, true);
-  const el = document.getElementById('ptt-indicator');
-  if (el && el.dataset.mode === 'idle' && el.classList.contains('visible')) _programarAutoHide(2200);
-}
-function _toggleVoicePop() { _voicePopAbierto() ? _cerrarVoicePop() : _abrirVoicePop(); }
-function _onOutsideVoicePop(e) {
-  const pop = document.getElementById('voice-pop');
-  const pill = document.getElementById('ptt-indicator');
-  if (pop && pop.contains(e.target)) return;
-  if (pill && pill.contains(e.target)) return;
-  _cerrarVoicePop();
-}
-function _onEscVoicePop(e) { if (e.key === 'Escape') { e.stopPropagation(); _cerrarVoicePop(); } }
-
-// ── Waveform reactivo al MICRÓFONO REAL ───────────────────────────
-// Cuelga un AnalyserNode del stream de getUserMedia y, por rAF, mueve las barras
-// del ecualizador (.vp-wave i, por scaleY) con el audio real. Matemática en
-// window.JarvisAudioMeter (shared/audio-meter.js, testeada en Node).
-let _wfCtx = null, _wfAnalyser = null, _wfRaf = 0;
-// Métricas de captura del dictado en curso (pico |x| 0..1 y muestras clipeadas):
-// las escribe el tick del waveform y las lee procesarAudio para diagnosticar
-// mic bajo / saturado (diagnosticoMic, shared/stt-jerga.js).
-let _micPico = 0, _micClips = 0;
-let _avisoBtMostrado = false;   // el aviso de auricular BT va UNA vez por sesión
-
-function _iniciarWaveform(stream) {
-  const M = window.JarvisAudioMeter;
-  if (!M || !stream) return;
-  // prefers-reduced-motion: no arrancamos el rAF (ni escribimos transform inline);
-  // el CSS deja las barras estáticas (.vp-wave i { animation:none; transform:scaleY(.55) }).
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
-  try {
-    _wfCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const src = _wfCtx.createMediaStreamSource(stream);
-    _wfAnalyser = _wfCtx.createAnalyser();
-    _wfAnalyser.fftSize = 256;
-    _wfAnalyser.smoothingTimeConstant = 0.55;
-    src.connect(_wfAnalyser);
-  } catch { _wfCtx = null; _wfAnalyser = null; return; }   // sin Web Audio: HUD anda igual, sin waveform
-
-  const freq = new Uint8Array(_wfAnalyser.frequencyBinCount);
-  const td   = new Float32Array(_wfAnalyser.fftSize);
-  _micPico = 0; _micClips = 0;   // métricas frescas por dictado
-  _micVozTs = 0;                 // sello de voz fresco (un TS viejo cerraría la cola de una)
-  const bars = Array.from(document.querySelectorAll('#ptt-indicator .vp-wave i'));
-  const sm   = bars.map(() => 0.12);
-  const tick = () => {
-    if (!_wfAnalyser) return;
-    _wfAnalyser.getByteFrequencyData(freq);
-    // Pico y clipping del mismo AnalyserNode (cuesta ~nada): alimentan el
-    // diagnóstico de "mic muy bajo / saturado" al soltar el PTT.
-    _wfAnalyser.getFloatTimeDomainData(td);
-    let frameMax = 0;
-    for (let i = 0; i < td.length; i++) {
-      const a = Math.abs(td[i]);
-      if (a > frameMax) frameMax = a;
-      if (a > _micPico) _micPico = a;
-      if (a >= 0.99) _micClips++;
-    }
-    // ¿Este frame tiene VOZ? Umbral RELATIVO al pico del dictado (25%) con piso
-    // absoluto: funciona igual con el mic bajo del usuario (picos ~0.02) que con
-    // uno sano. Alimenta el cierre temprano de la cola post-soltar (_micVozTs).
-    // Piso 0.008 → 0.004 (≈-48dBFS, pedido 2026-07-17 "que me escuche más de
-    // lejos"): hablando a distancia los frames con voz quedaban bajo el piso,
-    // la cola los leía como silencio y cortaba el final del dictado. Alineado
-    // con el trim del server (-50dB, voice.py _RECORTE).
-    if (frameMax > Math.max(0.004, _micPico * 0.25)) _micVozTs = performance.now();
-    // flujo() reparte la energía simétrica + reactiva al volumen → TODAS las barras
-    // se mueven (no solo la de los graves, como pasaba con barras()).
-    const hs = M.flujo(freq, bars.length);
-    for (let i = 0; i < bars.length; i++) {
-      sm[i] = M.suavizar(sm[i], hs[i]);
-      bars[i].style.transform = `scaleY(${(0.12 + sm[i] * 0.88).toFixed(3)})`;
-    }
-    // Publicar nivel + espectro para la CONSTELACIÓN del orquestador (reacciona
-    // a tu voz real). Cuesta ~nada: reusamos el mismo AnalyserNode del PTT.
-    let sum = 0; for (let i = 0; i < freq.length; i++) sum += freq[i];
-    window._orchVoiceLevel = Math.min(1, (sum / freq.length / 255) * 2.4);
-    let vb = window._orchVoiceBins;
-    if (!vb || vb.length !== 64) vb = window._orchVoiceBins = new Array(64).fill(0);
-    for (let i = 0; i < 64; i++) {
-      const idx = Math.min(freq.length - 1, Math.floor(Math.pow(i / 64, 1.6) * freq.length));
-      vb[i] = freq[idx] / 255;
-    }
-    _wfRaf = requestAnimationFrame(tick);
-  };
-  _wfRaf = requestAnimationFrame(tick);
-}
-
-function _detenerWaveform() {
-  if (_wfRaf) { cancelAnimationFrame(_wfRaf); _wfRaf = 0; }
-  _wfAnalyser = null;
-  if (_wfCtx) { try { _wfCtx.close(); } catch {} _wfCtx = null; }
-  document.querySelectorAll('#ptt-indicator .vp-wave i').forEach(b => { b.style.transform = ''; });
-  // La constelación del orquestador vuelve a reposo (deja de reaccionar a la voz).
-  window._orchVoiceLevel = 0;
-  if (window._orchVoiceBins) window._orchVoiceBins.fill(0);
-}
-
-// Llamado desde iniciarGrabacion una vez que tenemos sesión confirmada:
-// actualiza el destino mostrado con el target real.
-function _actualizarPttIndicatorParaSesion() {
-  const el = document.getElementById('ptt-indicator');
-  if (!el || !el.classList.contains('visible') || el.dataset.mode !== 'rec') return;
-  const dest = _voiceTargetLabel(_activeVoiceSession);
-  const d = el.querySelector('.vp-status-dest');
-  if (d) d.textContent = ' · ' + dest;
-}
-
-// Aviso efímero (estado warn de la píldora). Se auto-oculta a los 2.4s.
-function _toastWarn(mensaje) {
-  const el = _pttIndicatorEl();
-  _detenerWaveform();
-  _cancelOnSound();
-  _cancelarAutoHide();
-  _cerrarVoicePop();
-  el.dataset.mode = 'warn';
-  el.classList.add('visible');
-  el.querySelector('.vp-status-dest').textContent = '';
-  el.querySelector('.vp-trans').textContent = mensaje;
-  _reanchorPill();   // el texto del warn la ensancha: re-clampear si está movida
-  if (_warnTimer) clearTimeout(_warnTimer);
-  _warnTimer = setTimeout(() => {
-    _warnTimer = null;
-    // No escondas si ya se pasó a otro estado (rec/idle) o hay un popover abierto.
-    if (_voicePopAbierto() || el.dataset.mode !== 'warn') return;
-    el.classList.remove('visible');
-    el.dataset.mode = 'idle';
-  }, 2400);
-}
-
-// Marca todos los controls hold como inactivos y oculta el indicador.
-// Se usa cuando abortamos una grabación que no debería haber empezado
-// (ej. Jarvis oculto sin terminal activa).
-function _cancelarHoldsActivos() {
-  for (const c of CONTROLS) {
-    _controlActive[c.id] = false;
-  }
-  _pttFijado = false;
-  _cancelOnSound();
-  _ocultarPttIndicator();
-}
-
-// ─── Motor PTT (captura de teclas/mouse para bindings configurables) ──
-// El modal Controles legacy se eliminó (Task 69); la UI vive en JarvisSettings (Voz).
-// _refrescarControlesModal es un no-op que notifica a settings para refrescar su fila.
-
-function _refrescarControlesModal() { window.JarvisControls?.onCambio?.(); }
-
-// Selectores de la UI de captura: el botón que la abre y los controles que
-// tienen que seguir respondiendo al click izquierdo mientras esperamos el
-// binding. Cualquier OTRO botón del mouse se captura igual encima de ellos.
-const _SEL_BOTON_BIND = '.set-keybind, .control-keybind, .kb-k';
-const _SEL_UI_CAPTURA = '.set-keybind-reset, .control-clear, .settings-close, .gq-btn, .gq-mouse';
-
-// cleanup() de la captura en curso, para no apilar listeners si se reabre.
-let _capturaCleanup = null;
-
-function _iniciarCaptura(id) {
-  const ctrl = CONTROLS.find(c => c.id === id);
-  if (!ctrl) return;
-  // Reabrir la captura (segundo click en el botón) desarma la anterior: sin esto
-  // quedaban dos juegos de listeners escuchando el mismo apretón.
-  if (_capturaCleanup) _capturaCleanup();
-  // El botón puede vivir en JarvisSettings (sección Voz). Si no hay botón visible
-  // la captura igual procede: el binding se guarda y onCambio() repinta la fila.
-  const btn = document.querySelector(`.set-keybind[data-id="${id}"], .control-keybind[data-id="${id}"]`);
-
-  _capturando = true;
-  if (btn) {
-    const _t = window.JarvisI18n?.t || ((s) => s);
-    btn.classList.add('capturando');
-    btn.innerHTML = `<span class="settings-keybind-listening">${esc(_t('Apretá tecla o botón del mouse…'))}</span>`
-                  + `<span class="settings-keybind-hint">${esc(_t('Esc cancela'))}</span>`;
-  }
-
-  const onKey = (e) => {
-    if (e.key === 'Escape') { _cancelarCaptura(); cleanup(); return; }
-    e.preventDefault();
-    e.stopPropagation();
-    // Pure decision (shell/ptt-captura.js): the Ctrl of «Ctrl + Y» is not the
-    // key; a chord the workspace already uses or a key you type with is refused
-    // with the reason, and the capture keeps listening.
-    const d = window.PttCaptura?.decisionTecla?.({ code: e.code, modo: ctrl.mode })
-      ?? { accion: (!e.code || e.code === 'Unidentified') ? 'esperar' : 'bindear' };
-    if (d.accion === 'esperar') return;
-    if (d.accion === 'rechazar') {
-      const _t = window.JarvisI18n?.t || ((s) => s);
-      toast(d.motivo === 'ocupado'
-        ? _t('{k} ya se usa. Probá otra tecla.').replace('{k}', d.atajo)
-        : _t('Esa tecla se usa para escribir. Probá Alt, Ctrl o una tecla de función.'), 'warning', 4000);
-      return;
-    }
-    _controlBindings[id] = { type: 'key', value: e.code };
-    _guardarBinding(id, _controlBindings[id]);
-    _detenerCaptura();
-    cleanup();
-  };
-
-  // Para controles mode:'press' (ej. quick-terminal) solo capturamos teclado.
-  // El trigger exige type==='key', así que aceptar mouse guardaría un binding
-  // inútil que haría morir el atajo silenciosamente.
-  const aceptaMouse = ctrl.mode !== 'press';
-
-  // El apretón se toma DONDE SEA, también encima del botón de reasignar: quien
-  // quiere Mouse·adelante lo aprieta mirando el botón, que es lo natural. El
-  // criterio (y por qué el click izquierdo sobre esa UI no cuenta) vive en
-  // PttCaptura.decisionMouse.
-  let _tomado = false;
-
-  const onMouse = (e) => {
-    const d = window.PttCaptura?.decisionMouse({
-      button: e.button,
-      enBotonBind: !!e.target?.closest?.(_SEL_BOTON_BIND),
-      enUiCaptura: !!e.target?.closest?.(_SEL_UI_CAPTURA),
-    }) ?? 'bindear';
-    if (d !== 'bindear') return;
-    e.preventDefault();
-    e.stopPropagation();
-    _tomado = true;
-    _controlBindings[id] = { type: 'mouse', value: e.button };
-    _guardarBinding(id, _controlBindings[id]);
-    _detenerCaptura();
-    cleanup();
-  };
-
-  // Después del mousedown, el browser dispara mouseup + auxclick + click.
-  // Para mouse3/mouse4 esos eventos disparan back/forward; y el click del
-  // apretón que ACABAMOS de tomar volvería a pegarle al botón de reasignar,
-  // reabriendo la captura. Silenciarlos hasta que cleanup() los desinstale.
-  const silenciarPostMouse = (e) => {
-    if (window.PttCaptura?.debeTragar({ button: e.button, capturado: _tomado })
-        ?? _esBotonLateral(e.button)) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  };
-
-  const desarmarPostMouse = () => {
-    document.removeEventListener('mouseup',     silenciarPostMouse, true);
-    document.removeEventListener('auxclick',    silenciarPostMouse, true);
-    document.removeEventListener('click',       silenciarPostMouse, true);
-    document.removeEventListener('contextmenu', silenciarPostMouse, true);
-  };
-
-  const cleanup = () => {
-    if (_capturaCleanup === cleanup) _capturaCleanup = null;
-    document.removeEventListener('keydown',   onKey,   true);
-    if (aceptaMouse) {
-      document.removeEventListener('mousedown', onMouse, true);
-      // Si acabamos de tomar un botón, su mouseup/click siguen en camino:
-      // soltamos los silenciadores recién en el próximo tick, ya pasados.
-      if (_tomado) setTimeout(desarmarPostMouse, 0);
-      else desarmarPostMouse();
-    }
-  };
-  _capturaCleanup = cleanup;
-
-  document.addEventListener('keydown',   onKey,            true);
-  if (aceptaMouse) {
-    document.addEventListener('mousedown',  onMouse,           true);
-    document.addEventListener('mouseup',    silenciarPostMouse, true);
-    document.addEventListener('auxclick',   silenciarPostMouse, true);
-    document.addEventListener('click',      silenciarPostMouse, true);
-    document.addEventListener('contextmenu', silenciarPostMouse, true);
-  }
-
-  // Timeout de la captura. Solo aplica si ESTA sigue siendo la captura viva:
-  // si el usuario reabrió, la nueva tiene su propio reloj.
-  setTimeout(() => {
-    if (_capturaCleanup !== cleanup) return;
-    if (_capturando) { _detenerCaptura(); cleanup(); }
-  }, 15000);
-}
-
-function _cancelarCaptura() {
-  _capturando = false;
-  _refrescarControlesModal();
-}
-
-function _detenerCaptura() {
-  _capturando = false;
-  _refrescarControlesModal();
-}
-
-// Bridge para la pantalla de Configuración (sección Voz): editar/leer el PTT
-// sin abrir el modal Controles legacy. Reusa el motor de captura existente.
-window.JarvisControls = {
-  list:  () => CONTROLS.map(c => ({ id: c.id, label: c.label, desc: c.desc, icon: c.iconSVG, mode: c.mode })),
-  label: (id) => _renderBindingLabel(_controlBindings[id]),
-  binding: (id) => {
-    const b = _controlBindings[id];
-    return b ? { type: b.type, value: b.value } : null;
-  },
-  capturar: (id) => _iniciarCaptura(id),
-  setBinding: (id, binding) => {
-    if (!CONTROLS.find(x => x.id === id) || !binding || !binding.type) return;
-    if (binding.type === 'mouse' && !Number.isFinite(Number(binding.value))) return;
-    const next = binding.type === 'mouse'
-      ? { type: 'mouse', value: Number(binding.value) }
-      : { type: binding.type, value: binding.value };
-    _controlBindings[id] = next;
-    _guardarBinding(id, next);
-    // Un chip del picker elige el botón sin pasar por el mousedown de captura:
-    // hay que cortar la escucha para que el keycap deje de decir "Apretá…".
-    if (_capturaCleanup) { _capturando = false; _capturaCleanup(); }
-    _refrescarControlesModal();
-  },
-  cancelarCaptura: () => {
-    if (!_capturaCleanup) return;
-    _cancelarCaptura();
-    _capturaCleanup();
-  },
-  reset: (id) => { const c = CONTROLS.find(x => x.id === id); if (c) _resetBinding(c); },
-  onCambio: null,   // settings.js asigna un callback para re-renderizar la fila
-};
-

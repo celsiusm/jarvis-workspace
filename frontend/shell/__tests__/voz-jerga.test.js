@@ -1,11 +1,8 @@
-// Tests de JarvisSTT (stt-jerga.js): post-corrección determinista de jerga del
+// Voz (voz-pure.js): post-corrección determinista de jerga del
 // workspace en el texto dictado + diagnóstico de captura del mic.
-// (La decisión de fuente / re-rank / presupuesto del SR se removió 2026-07-17:
-// el dictado es 100% server —Groq con fallback local— sin SpeechRecognition.)
 'use strict';
 const assert = require('assert');
-require('../stt-jerga.js');
-const { corregirJerga, diagnosticoMic } = globalThis.JarvisSTT._pure;
+const { corregirJerga, diagnosticoMic } = require('../voz-pure.js');
 
 // ── corregirJerga: los errores REALES observados (benchmark 2026-07-09) ──
 assert.strictEqual(
@@ -94,15 +91,4 @@ assert.strictEqual(diagnosticoMic({ picoDb: null, clips: 0, etiqueta: '' }), nul
   'sin métricas (waveform apagado): sin aviso');
 assert.strictEqual(diagnosticoMic({}), null, 'objeto vacío: sin aviso');
 
-// ── API depurada (2026-07-17): el aparato del SR ya NO se expone ──
-// Con el dictado 100% server (Groq + fallback local) murieron la elección de
-// fuente, el re-rank de alternativas, la unión de fragmentos, el bias on-device
-// y el presupuesto SR-vs-server. Si reaparecen, alguien está reintroduciendo
-// el camino de Google — ver memoria stt-groq-motor.
-for (const muerta of ['decidirFuenteDictado', 'elegirAlternativa', 'unirFragmento',
-                      'frasesParaBias', 'elegirTextoDictado', 'presupuestoServidor']) {
-  assert.ok(!(muerta in globalThis.JarvisSTT), `API muerta expuesta: ${muerta}`);
-  assert.ok(!(muerta in globalThis.JarvisSTT._pure), `API muerta en _pure: ${muerta}`);
-}
-
-console.log('stt-jerga: OK');
+console.log('voz-jerga: OK');

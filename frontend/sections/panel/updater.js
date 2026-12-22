@@ -9,15 +9,12 @@
 // Autosuficiente: crea su propio DOM y se auto-inicia. Solo necesita el <script>.
 // API pública (window.JarvisUpdater): chequear(), info() → {version, hay_update,
 // proxima}, abrir() (= click del banner), mostrarVersion(el) (pinta y mantiene al
-// día «Jarvis vX.Y.Z · al día / Actualizar» en `el`), avisarPosibleCaida(),
+// día «Jarvis vX.Y.Z · Buscar actualizaciones / Actualizar» en `el`), avisarPosibleCaida(),
 // recargarCuandoListo(), recargando, _pure.
 (function (global) {
   'use strict';
 
   // ── Lógica pura (testeable en Node) ──
-  const CTA = 'Actualizar Jarvis';
-  function debeMostrar(info) { return !!(info && info.hay_update); }
-  function etiquetaBanner() { return CTA; }   // texto fijo y simple, no depende del nº de versión
   // Versión "linda" para MOSTRAR: una minor redonda (patch y hotfix en cero,
   // 1.7.00 o 1.7.00.0) se muestra como 1.7; apenas sube cualquier segmento
   // (1.7.01, 1.7.00.1, 1.6.97.3) se muestra completa como viene. Solo afecta lo
@@ -30,19 +27,7 @@
     const hotfix = seg.length >= 4 ? Number(seg[3]) : 0;
     return (patch === 0 && hotfix === 0) ? `${seg[0]}.${seg[1]}` : v;
   }
-  // Línea sutil bajo el CTA: el salto de versión "v1.5.0 → v1.5.1" cuando se
-  // conoce (el server bumpea VERSION al aplicar); si no, "Jarvis vX.Y.Z".
   const _detras = (info) => ((info && info.upstream && info.upstream.detras) | 0);
-  function lineaVersion(info) {
-    if (!info) return '';
-    if (!info.hay_update && _detras(info) && info.corriendo && info.upstream.disponible
-        && info.upstream.disponible !== info.corriendo)
-      return `v${mostrarVersion(info.corriendo)} → v${mostrarVersion(info.upstream.disponible)}`;
-    if (info.corriendo && info.proxima && info.proxima !== info.corriendo)
-      return `v${mostrarVersion(info.corriendo)} → v${mostrarVersion(info.proxima)}`;
-    const v = info.proxima || info.disponible;
-    return v ? `Jarvis v${mostrarVersion(v)}` : '';
-  }
   // Estado del banner: 'update' = burbuja con glow + CTA · 'aldia' = píldora
   // quieta con la versión corriente · 'oculto' = sin info (server viejo que no
   // manda 'corriendo'). El banner ya NO mira agentes_trabajando: el gate vive en
@@ -75,28 +60,20 @@
   function etiquetaFila(info) {
     return estadoBanner(info) === 'upstream' ? 'Actualización disponible' : 'Actualización lista';
   }
-  // "Jarvis v1.5.1" — la versión en la que estás (estado al día).
-  function lineaAlDia(info) {
-    return (info && info.corriendo) ? `Jarvis v${mostrarVersion(info.corriendo)}` : '';
-  }
   // La línea de versión de ⚙ (y de quien llame a mostrarVersion(el)): la versión
   // corriente + si hay update. null sin info (server viejo sin 'corriendo').
   function estadoVersion(info) {
     if (!info || !info.corriendo) return null;
     return { version: `v${mostrarVersion(info.corriendo)}`, update: !!info.hay_update || _detras(info) > 0 };
   }
-  // 4º segmento (1.5.1.1) = hotfix de esa versión; el badge del modal lo anuncia.
-  function esHotfix(v) { return ((v || '').split('.').length >= 4); }
-  function etiquetaVersionNueva(v) { return v ? (esHotfix(v) ? `v${mostrarVersion(v)} · hotfix` : `v${mostrarVersion(v)}`) : ''; }
-
   // Aviso de caída: el WS de eventos se cerró y /api/health no responde →
   // el server murió de verdad (reinicio del usuario u otro cliente).
   // Solo se avisa si no hay otro overlay encima (el flujo de Actualizar manda).
   function debeAvisarCaida(overlayVisible, healthOk) { return !overlayVisible && !healthOk; }
   function textosCaida() {
     return {
-      titulo: 'El servidor se está reiniciando',
-      sub:    'La página se recarga sola cuando vuelva.',
+      titulo: 'Jarvis se está reiniciando',
+      sub:    'Esta página se recarga sola cuando vuelva.',
     };
   }
 
@@ -187,8 +164,7 @@
     return { tiles, texto: `${hechos}/${total}` };
   }
 
-  const pure = { debeMostrar, etiquetaBanner, lineaVersion, esHotfix, etiquetaVersionNueva,
-                 mostrarVersion, debeAvisarCaida, textosCaida, estadoBanner, lineaAlDia,
+  const pure = { mostrarVersion, debeAvisarCaida, textosCaida, estadoBanner,
                  debeAvisarLoop, planAplicar, novedadesDe, etiquetaFila,
                  decidirRecargaReady, decidirOverlayPostReload, tilesOverlay,
                  estadoVersion };
@@ -199,7 +175,6 @@
 
   const _fetch = (url, opts) => (global.apiFetch ? global.apiFetch(url, opts) : fetch(url, opts));
   const _esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));   // incluye comillas
-  const _escAttr = _esc;
   // Idioma actual de la UI (lo maneja el i18n). El modal se crea por innerHTML y
   // el observer traduce el chrome fijo; los ítems dinámicos los traducimos acá.
   const _lang = () => { try { return (global.JarvisI18n && global.JarvisI18n.lang) ? global.JarvisI18n.lang() : 'es'; } catch (_) { return 'es'; } };
@@ -245,12 +220,12 @@
     _loopBanner.id = 'jw-loop-banner';
     _loopBanner.type = 'button';
     _loopBanner.hidden = true;
-    _loopBanner.setAttribute('data-tip', 'El motor del server (uvloop) corta el tipeo cada tanto — reiniciá para optimizar');
+    _loopBanner.setAttribute('data-tip', 'Escribir en las terminales se corta cada tanto: se arregla reiniciando');
     _loopBanner.setAttribute('data-tip-side', 'right');
-    _loopBanner.setAttribute('aria-label', 'Optimizar tipeo');
+    _loopBanner.setAttribute('aria-label', 'Reiniciar Jarvis');
     _loopBanner.innerHTML =
       `<span class="jw-up-ic" aria-hidden="true">${typeof global.icon === 'function' ? global.icon('zap', 16) : ''}</span>` +
-      `<span class="jw-up-lbl">Optimizar tipeo</span>`;
+      `<span class="jw-up-lbl">Reiniciar Jarvis</span>`;
     _loopBanner.addEventListener('click', _abrirModalLoop);
     _anclar(_loopBanner);
     return _loopBanner;
@@ -278,9 +253,9 @@
         const lbl = etiquetaFila(_info);
         if (b.dataset.lbl !== lbl) {
           b.dataset.lbl = lbl;
-          b.setAttribute('data-tip', CTA);
+          b.setAttribute('data-tip', lbl);
           b.setAttribute('data-tip-side', 'right');
-          b.setAttribute('aria-label', CTA);
+          b.setAttribute('aria-label', lbl);
           b.innerHTML =
             `<span class="jw-up-ic" aria-hidden="true">${_iconoDescarga()}</span>` +
             `<span class="jw-up-lbl">${_esc(lbl)}</span>` +
@@ -297,87 +272,63 @@
     } catch (_) { /* silencioso: el aviso es informativo */ }
   }
 
-  // Novedades agrupadas por área (auto-detectadas server-side). Si no hay, un
-  // mensaje genérico. Todo escapado (_esc) — el texto viene de commits y se
-  // muestra TAL CUAL (data-i18n-skip: el diccionario no lo toca; nada se manda
-  // a traducir). El nombre de área (jw-up-cat-name) SÍ lo cubre el diccionario.
+  // The news: commit subjects grouped by area (server-side), shown AS THEY ARE
+  // (data-i18n-skip); only the area's name goes through the dictionary.
   function _novedadesHTML() {
     const grupos = novedadesDe(_info);
-    if (!grupos.length) {
-      return `<p class="jw-up-empty">Mejoras y arreglos varios. El servidor se reinicia unos segundos y la página se recarga sola — los agentes siguen trabajando.</p>`;
-    }
-    return `<div class="jw-up-cats">` + grupos.map(g => {
-      const items = g.items || [];
-      return `<div class="jw-up-cat">` +
-        `<div class="jw-up-cat-ic" aria-hidden="true">${_esc(g.icon || '✨')}</div>` +
-        `<div>` +
-          `<div class="jw-up-cat-name">${_esc(g.area || '')}</div>` +
-          `<ul data-i18n-skip>` + items.map(it => `<li>${_esc(it)}</li>`).join('') + `</ul>` +
-        `</div>` +
-      `</div>`;
-    }).join('') + `</div>`;
+    if (!grupos.length) return '<p class="jw-up-nada">Mejoras y arreglos varios.</p>';
+    return grupos.map((g) => `<h3 class="jw-up-area">${_esc(g.area || '')}</h3>`
+      + `<ul class="jw-up-lista" data-i18n-skip>${(g.items || []).map((it) => `<li>${_esc(it)}</li>`).join('')}</ul>`).join('');
   }
 
-  async function _abrirModal() {
+  const _SIGUE = 'Jarvis se reinicia unos segundos y esta página se recarga sola. Tus agentes siguen trabajando.';
+  /** The updater's own dialog (same primitives as ui.dialogo; it stays while the
+   *  server is down and across the reload, so it owns its DOM). */
+  function _dialogo({ titulo, desc = '', cuerpo = '', botones = '', etiqueta = '' }) {
+    _overlay = document.createElement('div');
+    _overlay.className = 'dialog-scrim jw-up';
+    _overlay.innerHTML = `<div class="dialog jw-up-card" role="dialog" aria-modal="true" aria-labelledby="jw-up-t" tabindex="-1">
+      <div class="dialog__header"><h2 class="dialog__title" id="jw-up-t"><span>${_esc(titulo)}</span>${etiqueta}</h2>
+        ${desc ? `<p class="dialog__desc">${_esc(desc)}</p>` : ''}</div>
+      ${cuerpo ? `<div class="dialog__body">${cuerpo}</div>` : ''}
+      ${botones ? `<div class="dialog__footer">${botones}</div>` : ''}</div>`;
+    document.body.appendChild(_overlay);
+    const card = _overlay.querySelector('.jw-up-card');
+    _overlay.querySelector('[data-up="cerrar"]')?.addEventListener('click', _cerrar);
+    if (botones) {
+      _overlay.addEventListener('mousedown', (e) => { if (e.target === _overlay && !card.classList.contains('jw-up-esperando')) _cerrar(); });
+      card.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !card.classList.contains('jw-up-esperando')) { e.stopPropagation(); _cerrar(); } });
+    }
+    (_overlay.querySelector('[data-up="ir"]') || card).focus();
+    return card;
+  }
+  const _BOTONES = (no, si) => `<button class="btn btn--lg" type="button" data-up="cerrar">${no}</button>
+    <button class="btn btn--primary btn--lg" type="button" data-up="ir">${si}</button>`;
+
+  function _abrirModal() {
     if (!_info || _overlay) return;
     const plan = planAplicar(_info);
-    const badge = _esc(etiquetaVersionNueva(plan.upstream
-      ? (_info.upstream.disponible || '') : (_info.proxima || _info.disponible)));
-    const sub = plan.upstream
-      ? 'Se descarga la versión nueva (git pull) y el servidor se reinicia unos segundos; la página se recarga sola — los agentes siguen trabajando.'
-      : 'Vas a cambiar a la nueva versión. El servidor se reinicia unos segundos y la página se recarga sola — los agentes siguen trabajando.';
-    const go = plan.upstream ? 'Descargar y reiniciar' : 'Actualizar y reiniciar';
-    _overlay = document.createElement('div');
-    _overlay.className = 'jw-up-overlay';
-    _overlay.innerHTML =
-      `<div class="jw-up-card" role="dialog" aria-modal="true" aria-label="Novedades de la nueva versión">
-         <div class="jw-up-head-row">
-           <div class="jw-up-medal" aria-hidden="true">✨</div>
-           <div class="jw-up-meta">
-             <div class="jw-up-eyebrow">Actualización disponible</div>
-             <div class="jw-up-title">Novedades</div>
-           </div>
-           ${badge ? `<span class="jw-up-badge">${badge}</span>` : ``}
-         </div>
-         <p class="jw-up-sub">${_esc(sub)}</p>
-         ${_novedadesHTML()}
-         <div class="jw-up-actions">
-           <button class="jw-up-btn-ghost" id="jw-up-cancel" type="button">Cancelar</button>
-           <button class="jw-up-btn-go" id="jw-up-go" type="button">${_esc(go)}</button>
-         </div>
-       </div>`;
-    document.body.appendChild(_overlay);
-    _overlay.querySelector('#jw-up-cancel').addEventListener('click', _cerrar);
-    _overlay.querySelector('#jw-up-go').addEventListener('click', _aplicar);
-    _overlay.addEventListener('click', e => { if (e.target === _overlay) _cerrar(); });
+    const v = plan.upstream ? _info.upstream.disponible : (_info.proxima || _info.disponible);
+    _dialogo({
+      titulo: 'Novedades',
+      etiqueta: v ? `<span class="badge" data-i18n-skip>v${_esc(mostrarVersion(v))}</span>` : '',
+      desc: _SIGUE,
+      cuerpo: _novedadesHTML(),
+      botones: _BOTONES('Ahora no', 'Actualizar'),
+    });
+    _overlay.querySelector('[data-up="ir"]').addEventListener('click', _aplicar);
   }
 
-  // Modal del banner de rendimiento: explica el uvloop y ofrece reiniciar. Reusa
-  // _actualizar (POST /api/system/restart → re-exec con --loop asyncio → recarga):
-  // sin update pendiente el restart NO bumpea versión, solo cambia el loop.
+  // Server running on uvloop (typing hiccups): a plain restart moves it to asyncio.
   function _abrirModalLoop() {
     if (_overlay) return;
-    _overlay = document.createElement('div');
-    _overlay.className = 'jw-up-overlay';
-    _overlay.innerHTML =
-      `<div class="jw-up-card" role="dialog" aria-modal="true" aria-label="Optimizar el tipeo">
-         <div class="jw-up-head-row">
-           <div class="jw-up-medal" aria-hidden="true">⚡</div>
-           <div class="jw-up-meta">
-             <div class="jw-up-eyebrow">Rendimiento</div>
-             <div class="jw-up-title">Optimizá el tipeo de las terminales</div>
-           </div>
-         </div>
-         <p class="jw-up-sub">El servidor está usando <b>uvloop</b> como motor, que en este entorno traba el procesamiento cada tanto y hace que el tipeo se corte un instante en todas las terminales a la vez. Reiniciar lo cambia a <b>asyncio</b> (sin cortes). El servidor vuelve en unos segundos y la página se recarga sola — los agentes siguen trabajando.</p>
-         <div class="jw-up-actions">
-           <button class="jw-up-btn-ghost" id="jw-up-cancel" type="button">Ahora no</button>
-           <button class="jw-up-btn-go" id="jw-up-go" type="button">Reiniciar y optimizar</button>
-         </div>
-       </div>`;
-    document.body.appendChild(_overlay);
-    _overlay.querySelector('#jw-up-cancel').addEventListener('click', _cerrar);
-    _overlay.querySelector('#jw-up-go').addEventListener('click', _reiniciarMotorSolo);
-    _overlay.addEventListener('click', e => { if (e.target === _overlay) _cerrar(); });
+    _dialogo({
+      titulo: 'Reiniciar Jarvis',
+      desc: _t('Escribir en las terminales se corta cada tanto: se arregla reiniciando.', 'Typing in the terminals hiccups now and then: a restart fixes it.') + ' '
+        + (global.JarvisI18n?.t?.(_SIGUE) || _SIGUE),
+      botones: _BOTONES('Ahora no', 'Reiniciar'),
+    });
+    _overlay.querySelector('[data-up="ir"]').addEventListener('click', () => _reiniciarMotor(_overlay.querySelector('.jw-up-card')));
   }
 
   function _cerrar() { _overlay?.remove(); _overlay = null; }
@@ -395,8 +346,7 @@
   }
 
   // Aplica el update pendiente. Es lo que engancha el botón del modal de
-  // NOVEDADES. El modal de RENDIMIENTO (uvloop) usa _reiniciarMotor directo
-  // (siempre un restart pelado).
+  // NOVEDADES. El de reinicio (uvloop) usa _reiniciarMotor directo.
   async function _aplicar() {
     const card = _overlay.querySelector('.jw-up-card');
     const plan = planAplicar(_info);
@@ -409,15 +359,15 @@
     }
   }
 
+  const _esperaHTML = (titulo, sub, medio = '') => `<div class="spinner spinner--md" aria-hidden="true"></div>
+      <h2 class="dialog__title">${_esc(titulo)}</h2>${medio}<p class="dialog__desc" id="jw-up-status">${sub}</p>`;
+
   // POST /restart (or /upstream/aplicar) con el canary + espera-y-recarga.
   async function _reiniciarMotor(card, url = '/api/system/restart') {
-    card.classList.add('actualizando');
-    card.innerHTML =
-      `<div class="jw-up-spinner" aria-hidden="true"></div>
-       <div class="jw-up-head">Actualizando…</div>
-       <p class="jw-up-sub" id="jw-up-status">${url === '/api/system/restart'
-         ? 'Verificando que el código nuevo arranque…'
-         : 'Descargando la versión nueva y verificando que arranque…'}</p>`;
+    card.classList.add('jw-up-esperando');
+    card.innerHTML = _esperaHTML('Actualizando…', url === '/api/system/restart'
+      ? 'Comprobando que la versión nueva arranque…'
+      : 'Descargando la versión nueva y comprobando que arranque…');
     // Si el reinicio no cierra, el gate se resuelve solo: fail-open por salud
     // sostenida o 'rendirse' a los ~2 min (decidirRecargaReady) — sin botones.
     // El server corre un canary de arranque antes del re-exec: si el código
@@ -429,36 +379,21 @@
       const r = await _fetch(url, { method: 'POST' });
       if (!r.ok) {
         const d = await r.json().catch(() => null);
-        fallo = (d && d.error) ? d : { error: 'El servidor rechazó la actualización.' };
+        fallo = (d && d.error) ? d : { codigo: 'rechazo', error: '' };
       }
     } catch (_) { /* la conexión se corta cuando el re-exec mata el proceso: camino feliz */ }
     if (fallo) { _mostrarFalloCanary(card, fallo); return; }
     recargarCuandoListo();
   }
 
-  // Modal de rendimiento (uvloop): reinicio pelado del motor.
-  function _reiniciarMotorSolo() {
-    _reiniciarMotor(_overlay.querySelector('.jw-up-card'));
-  }
-
   function _mostrarFalloCanary(card, fallo) {
-    card.classList.remove('actualizando');
-    const titulo = (!fallo.codigo || fallo.codigo === 'canary')
-      ? 'La versión nueva no arranca' : 'No se pudo actualizar';
-    card.innerHTML =
-      `<div class="jw-up-head-row">
-         <div class="jw-up-medal" aria-hidden="true">🛡️</div>
-         <div class="jw-up-meta">
-           <div class="jw-up-eyebrow">No se aplicó</div>
-           <div class="jw-up-title">${_esc(titulo)}</div>
-         </div>
-       </div>
-       <p class="jw-up-sub">${_esc(fallo.error || '')} El servidor actual sigue corriendo normalmente.</p>
-       ${fallo.detalle ? `<pre class="jw-up-err">${_esc(fallo.detalle)}</pre>` : ``}
-       <div class="jw-up-actions">
-         <button class="jw-up-btn-ghost" id="jw-up-cerrar" type="button">Entendido</button>
-       </div>`;
-    card.querySelector('#jw-up-cerrar').addEventListener('click', _cerrar);
+    _cerrar();
+    _dialogo({
+      titulo: (!fallo.codigo || fallo.codigo === 'canary') ? 'La versión nueva no arranca' : 'No se pudo actualizar',
+      desc: [fallo.error, 'Jarvis sigue andando con la versión de siempre.'].filter(Boolean).map((x) => global.JarvisI18n?.t?.(x) || x).join(' '),
+      cuerpo: fallo.detalle ? `<pre class="jw-up-err" data-i18n-skip>${_esc(fallo.detalle)}</pre>` : '',
+      botones: '<button class="btn btn--primary btn--lg" type="button" data-up="cerrar">Entendido</button>',
+    });
   }
 
   // El server tarda unos segundos en volver Y en reconciliar las sesiones tmux.
@@ -511,8 +446,8 @@
         _esperandoReady = false;
         _soltarOverlay();
         try {
-          global.toast?.(_t('El servidor tardó en volver — si algo quedó raro, recargá la página.',
-                            'The server took too long — reload the page if anything looks off.'), 'warn', 7000);
+          global.toast?.(_t('Jarvis tardó en volver. Si algo quedó raro, recargá la página.',
+                            'Jarvis took a while to come back. If anything looks off, reload the page.'), 'warn', 7000);
         } catch (_) { /* sin toast: el overlay ya se fue, que es lo que importa */ }
         return;
       }
@@ -530,10 +465,8 @@
     if (!s || intentos < 5) return;   // los primeros segundos, el texto original
     const seg = intentos + 2;         // el primer tick sale a los 2s
     s.textContent = saludOk
-      ? _t(`El servidor volvió — terminando de acomodar las terminales… (${seg}s)`,
-           `Server is back — settling the terminals… (${seg}s)`)
-      : _t(`Esperando que el servidor vuelva… (${seg}s)`,
-           `Waiting for the server to come back… (${seg}s)`);
+      ? _t(`Ya volvió. Acomodando las terminales… (${seg} s)`, `It's back. Settling the terminals… (${seg} s)`)
+      : _t(`Esperando que vuelva… (${seg} s)`, `Waiting for it to come back… (${seg} s)`);
   }
 
   // ── Aviso de reinicio por agente ──
@@ -564,13 +497,9 @@
     // sin secuestro no hace falta salida.
     const t = textosCaida();
     _overlay = document.createElement('div');
-    _overlay.className = 'jw-up-overlay jw-up-caida';
-    _overlay.innerHTML =
-      `<div class="jw-up-card actualizando" role="alert" aria-label="${_esc(t.titulo)}">
-         <div class="jw-up-spinner" aria-hidden="true"></div>
-         <div class="jw-up-head">${_esc(t.titulo)}</div>
-         <p class="jw-up-sub" id="jw-up-status">${_esc(t.sub)}</p>
-       </div>`;
+    _overlay.className = 'jw-up-caida';
+    _overlay.innerHTML = `<div class="jw-up-aviso" role="alert"><span class="spinner" aria-hidden="true"></span>
+      <div><b>${_esc(t.titulo)}</b><p id="jw-up-status">${_esc(t.sub)}</p></div></div>`;
     document.body.appendChild(_overlay);
     recargarCuandoListo();
   }
@@ -596,19 +525,13 @@
     try { window.JarvisDiagUpdate?.arrancar?.('post-update'); } catch (_) {}
     if (_overlay) return;   // otro overlay del updater ya está en pantalla (p.ej. app pendiente)
     _overlay = document.createElement('div');
-    _overlay.className = 'jw-up-overlay';
+    _overlay.className = 'dialog-scrim jw-up';
     // Los mini-terminales (.jw-up-terms) se van ENCENDIENDO a medida que cada
     // attach entrega su seed (tilesOverlay + estado de la cola): pendiente
-    // (tenue) → conectando (pulso de acento) → lista (encendida). El contador
-    // es "n/N" en tabular-nums (numerales puros); la frase la traduce el
-    // observer del i18n vía diccionario (ES⇆EN).
-    _overlay.innerHTML =
-      `<div class="jw-up-card actualizando" role="alertdialog" aria-modal="true" aria-label="Actualizando">
-         <div class="jw-up-spinner" aria-hidden="true"></div>
-         <div class="jw-up-head">Actualizando…</div>
-         <div class="jw-up-terms" id="jw-up-terms" aria-hidden="true"></div>
-         <p class="jw-up-sub" id="jw-up-status"><span>Reconectando las terminales…</span><span class="jw-up-terms-n" id="jw-up-terms-n" data-i18n-skip></span></p>
-       </div>`;
+    // (tenue) → conectando → lista (encendida). El contador es "n/N".
+    _overlay.innerHTML = `<div class="dialog jw-up-card jw-up-esperando" role="alertdialog" aria-modal="true" aria-label="Actualizando">
+      ${_esperaHTML('Actualizando…', '<span>Reconectando las terminales…</span><span class="jw-up-terms-n" id="jw-up-terms-n" data-i18n-skip></span>',
+        '<div class="jw-up-terms" id="jw-up-terms" aria-hidden="true"></div>')}</div>`;
     document.body.appendChild(_overlay);
     // Sin botón de escape: el failsafe duro de 12s (decidirOverlayPostReload)
     // garantiza que este overlay jamás viva más que eso.
@@ -671,7 +594,7 @@
     setTimeout(tick, 250);
   }
 
-  // ── Versión para otros módulos (⚙ → rail: «Jarvis vX.Y.Z · al día / Actualizar») ──
+  // ── Versión para otros módulos (⚙ → rail: «Jarvis vX.Y.Z · Buscar actualizaciones / Actualizar») ──
   // mostrarVersion(el) pinta la línea en `el` y lo REGISTRA: cada chequeo
   // (polling de 2 min + los que dispara el WS) lo repinta; los nodos que salen
   // del DOM se sueltan solos. abrir() = el mismo flujo que el click del banner.
@@ -686,9 +609,14 @@
       `<span class="jw-ver-n" data-i18n-skip>Jarvis ${_esc(ev.version)}</span>` +
       `<span class="jw-ver-sep" aria-hidden="true">·</span>` +
       (ev.update
-        ? `<button type="button" class="jw-ver-act" title="Ver las novedades y actualizar">Actualizar</button>`
-        : `<span class="jw-ver-st">al día</span>`);
-    el.querySelector('.jw-ver-act')?.addEventListener('click', abrir);
+        ? `<button type="button" class="jw-ver-act" data-tip="Ver las novedades">Actualizar</button>`
+        : `<button type="button" class="jw-ver-act" data-buscar>Buscar actualizaciones</button>`);
+    el.querySelector('.jw-ver-act')?.addEventListener('click', (e) => {
+      if (!e.currentTarget.hasAttribute('data-buscar')) { abrir(); return; }
+      const b = e.currentTarget;
+      b.disabled = true;
+      buscarYAvisar().finally(() => { b.disabled = false; });
+    });
   }
   function _pintarVistasVersion() {
     _vistasVersion.forEach((el) => {
@@ -710,7 +638,7 @@
     };
   }
   function abrir() {
-    if (!_info || !_info.hay_update) return false;
+    if (!['update', 'upstream'].includes(estadoBanner(_info))) return false;
     _abrirModal();
     return true;
   }
@@ -744,6 +672,16 @@
     const est = estadoBanner(_info);
     return { hay: est === 'update' || est === 'upstream', error };
   }
+
+  // «Buscar actualizaciones» (palette, Settings' version line): look now; something new
+  // → the news dialog, nothing → say so.
+  async function buscarYAvisar() {
+    const r = await buscar();
+    if (r.hay) { abrir(); return; }
+    const sinRed = r.error === 'sin_red';
+    global.toast?.((global.JarvisI18n?.t || ((x) => x))(sinRed ? 'No se pudo buscar actualizaciones (¿sin conexión?)' : 'Jarvis está al día'), sinRed ? 'warning' : 'success');
+  }
+  global.JarvisUpdater.buscarYAvisar = buscarYAvisar;
 
   function _init() {
     window.addEventListener('jarvis:lang', _onLang);

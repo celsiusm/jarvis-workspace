@@ -2,7 +2,7 @@
 // (contract shell ⇄ agentes, spec ade-diseno §9 option A).
 //
 //   · Selecting a PROJECT row shows the terminal workspace (main column) and the
-//     project dock tabs (Navegador · Jarvis · Revisión · Archivos).
+//     project dock tabs (Navegador · Cambios · Archivos · Jarvis).
 //   · Selecting an AGENT row shows that agent's chat in the main column
 //     (#jw-agente-main) and its context in the dock (#jw-agente-dock). No
 //     full-screen takeover, no «Volver».

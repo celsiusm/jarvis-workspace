@@ -506,35 +506,3 @@ def conteo_uso_memorias(resultado: str = None, n: int = 2000,
     return conteo
 
 
-def metricas_memoria_uso(dias: int = 7) -> dict:
-    """El Altímetro de la memoria: ¿el recall rinde? Sobre los últimos `dias`:
-    cuántas memorias se INYECTARON a prompts, cuántas se LEYERON de verdad
-    (según el cierre de los agentes) y cuántas aparecieron en pasos done.
-    tasa_lectura = de las inyectadas, qué fracción alguien leyó."""
-    from datetime import timedelta
-    corte = (datetime.now() - timedelta(days=dias)).isoformat()
-    conn = get_db()
-    try:
-        filas = conn.execute(
-            'SELECT slug, resultado FROM memoria_uso WHERE timestamp >= ?',
-            (corte,)).fetchall()
-    finally:
-        conn.close()
-    iny, leidas, en_done = set(), set(), 0
-    n_iny = n_leidas = 0
-    for f in filas:
-        if f['resultado'] == 'inyectada':
-            iny.add(f['slug'])
-            n_iny += 1
-        else:
-            leidas.add(f['slug'])
-            n_leidas += 1
-            if f['resultado'] == 'done':
-                en_done += 1
-    return {
-        'dias': dias,
-        'inyecciones': n_iny,
-        'lecturas': n_leidas,
-        'lecturas_en_done': en_done,
-        'tasa_lectura': (round(len(iny & leidas) / len(iny), 2) if iny else None),
-    }

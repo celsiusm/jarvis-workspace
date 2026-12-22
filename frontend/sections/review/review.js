@@ -131,7 +131,7 @@
     l.innerHTML = _data.grupos.map((g) => {
       const pleg = _plegados.has(g.id);
       return `<section class="rv-g${_descartable(g) ? '' : ' rv-g--aparte'}" data-g="${esc(g.id)}"><div class="rv-gh"><button type="button" class="rv-gt" aria-expanded="${!pleg}" data-plegar>${g.terminal_id != null ? global.cliLogo(g.tipo_ia, 16) : ''}<b>${esc(_nombreGrupo(g))}</b><span>${g.archivos.length}</span></button>
-        ${_descartable(g) ? `<button type="button" class="btn btn--ghost btn--sm rv-dg" data-descartar-g>${esc(T('Descartar'))}</button>` : ''}</div>${pleg ? '' : g.archivos.map((f) => _filaHtml(g, f)).join('')}</section>`;
+        ${_descartable(g) ? `<button type="button" class="btn btn--ghost btn--sm rv-dg" data-descartar-g>${esc(T('Descartar cambios'))}</button>` : ''}</div>${pleg ? '' : g.archivos.map((f) => _filaHtml(g, f)).join('')}</section>`;
     }).join('');
     for (const p of _abiertos) {
       const sec = l.querySelector(`.rv-file[data-path="${CSS.escape(p)}"]`), viejo = hechos.get(p);
@@ -157,7 +157,7 @@
       <span class="rv-num">${nums}</span>
       <span class="rv-acc">${f.estado === 'D' || f.path.endsWith('/') ? '' : `<button type="button" class="btn-icon btn-icon--sm" data-editar data-tip="${esc(T('Abrir en el editor'))}" aria-label="${esc(T('Abrir en el editor'))}">${ico('edit', 14)}</button>`}
       ${f.secreto && f.estado === 'A' ? `<button type="button" class="btn-icon btn-icon--sm" data-ignorar data-tip="${esc(T('No publicarlo nunca'))}" aria-label="${esc(T('No publicarlo nunca'))}">${ico('eye-off', 14)}</button>` : ''}
-      ${_descartable(g) ? `<button type="button" class="btn-icon btn-icon--sm" data-descartar data-tip="${esc(T('Descartar'))}" aria-label="${esc(T('Descartar'))}">${ico('undo', 14)}</button>` : ''}</span></div>
+      ${_descartable(g) ? `<button type="button" class="btn-icon btn-icon--sm" data-descartar data-tip="${esc(T('Descartar cambios'))}" aria-label="${esc(T('Descartar cambios'))}">${ico('undo', 14)}</button>` : ''}</span></div>
       <div class="rv-diff" ${ab ? '' : 'hidden'}>${ab ? `<p class="rv-nada"><span class="spinner"></span></p>` : ''}</div></div>`;
   }
 
@@ -334,7 +334,7 @@
         : T('{n} archivos vuelven a como estaban en la última versión guardada; los nuevos se borran.', { n: archivos.length }))
         + (compartido ? ' ' + T('Otro agente también escribió ahí: sus cambios se van con estos.') : '') + ' ' + T('Vas a poder deshacerlo.'),
       { titulo: uno ? T('¿Descartar {f}?', { f: R.partirRuta(archivos[0].path).archivo }) : deAgente ? T('¿Descartar lo que hizo {n}?', { n: quien }) : T('¿Descartar estos cambios?'),
-        confirmText: T('Descartar'), cancelText: T('Cancelar'), peligro: true });
+        confirmText: T('Descartar cambios'), cancelText: T('Cancelar'), peligro: true });
     if (!ok) return;
     const paths = archivos.map((f) => (f.origen ? `${f.origen} -> ${f.path}` : f.path));
     try {

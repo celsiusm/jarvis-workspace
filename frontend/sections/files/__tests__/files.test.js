@@ -1,18 +1,20 @@
-// Pestaña «Archivos»: marcas de git, carpetas con cambios, borrados en «Cambios»
-// y las filas visibles (con y sin filtro).
+// «Archivos»: what changed, the folders that contain it and the visible rows.
 'use strict';
 const assert = require('assert');
 const F = require('../files.js');
 
-assert.deepStrictEqual(F.marcaDe('M'), { letra: 'M', cls: 'm' });
-assert.deepStrictEqual(F.marcaDe('U'), { letra: 'A', cls: 'a' }, 'sin seguimiento = nuevo');
-assert.deepStrictEqual(F.marcaDe('D'), { letra: 'D', cls: 'd' });
+assert.strictEqual(F.marcaDe('M').texto, 'Modificado');
+assert.strictEqual(F.marcaDe('U').texto, 'Nuevo', 'untracked = new');
 assert.strictEqual(F.marcaDe(undefined), null);
 
 const files = { 'src/app.py': 'M', 'src/ui/nuevo.js': 'U', 'docs/viejo.md': 'D', 'README.md': 'M' };
 assert.deepStrictEqual([...F.carpetasConCambios(files)].sort(), ['docs', 'src', 'src/ui']);
-assert.strictEqual(F.contarCambios(files), 4);
-assert.strictEqual(F.contarCambios(null), 0);
+
+// the tree on screen is re-read when files appear or go, not when one is edited
+assert.strictEqual(F.cambioElArbol({ a: 'M' }, { a: 'M', b: 'M' }), false);
+assert.strictEqual(F.cambioElArbol({ a: 'M' }, { a: 'M', b: 'U' }), true);
+assert.strictEqual(F.cambioElArbol({ b: 'U' }, {}), true, 'deleted (or committed) before we knew');
+assert.strictEqual(F.cambioElArbol({}, { c: 'D' }), true);
 
 const arbol = [
   { name: 'src', path: 'src', type: 'dir', children: [
@@ -28,7 +30,7 @@ let f = F.filas(arbol, { files });
 assert.deepStrictEqual(f.map((x) => x.path), ['src', 'tests', 'README.md']);
 assert.strictEqual(f[0].cambios, true);
 assert.strictEqual(f[1].cambios, false);
-assert.deepStrictEqual(f[2].marca, { letra: 'M', cls: 'm' });
+assert.strictEqual(f[2].marca.cls, 'm');
 
 // abriendo src: sus hijos con un nivel más de profundidad
 f = F.filas(arbol, { files, abiertas: new Set(['src']) });
@@ -39,18 +41,6 @@ f = F.filas(arbol, { files, filtro: 'util' });
 assert.deepStrictEqual(f.map((x) => x.path), ['src', 'src/util.py']);
 assert.ok(f[0].abierta);
 assert.deepStrictEqual(F.filas(arbol, { files, filtro: 'nada-así' }), []);
-
-// «Cambios»: solo lo modificado, incluidos los borrados (ya no están en disco)
-const conB = F.conBorrados(arbol, files);
-assert.ok(arbol.every((n) => n.path !== 'docs'), 'no toca el árbol original');
-f = F.filas(conB, { files, soloCambios: true });
-assert.deepStrictEqual(f.map((x) => x.path), ['docs', 'docs/viejo.md', 'src', 'src/ui', 'src/ui/nuevo.js', 'src/app.py', 'README.md']);
-assert.ok(f.find((x) => x.path === 'docs/viejo.md').borrado);
-assert.deepStrictEqual(f.find((x) => x.path === 'docs/viejo.md').marca, { letra: 'D', cls: 'd' });
-
-// filtro + cambios a la vez
-f = F.filas(conB, { files, soloCambios: true, filtro: 'app' });
-assert.deepStrictEqual(f.map((x) => x.path), ['src', 'src/app.py']);
 
 assert.deepStrictEqual(F.ancestros('src/ui/nuevo.js'), ['src', 'src/ui']);
 assert.deepStrictEqual(F.ancestros('README.md'), []);

@@ -2,9 +2,8 @@
    window.JarvisSlideEditor — el editor de código (rediseño 2026-12).
    Se acomoda a la DERECHA de las terminales, pegado a la pestaña «Archivos»
    del panel (sections/files/): una sola fila con las pestañas planas y las
-   acciones (ver cambios, copiar ruta, maximizar, cerrar), barras de cambios
-   de git en el margen de números y un pie mínimo (ruta · +N · Ln/Col ·
-   lenguaje · rama). Divisor arrastrable contra las terminales; el ancho se
+   acciones (ver cambios si los hay, maximizar, cerrar), barras de cambios
+   de git en el margen de números y un pie mínimo (ruta · +N · Ln/Col). Divisor arrastrable contra las terminales; el ancho se
    recuerda por proyecto. Contenido vía GET /files/read, guardado con Ctrl+S.
 
    DOM esperado (en workspace.html, dentro de .jw-content):
@@ -21,8 +20,6 @@
   // ── iconos ──
   const IC = {
     file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/></svg>',
-    diff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5V15a3 3 0 0 0 3 3h6.5M18 15.5V9a3 3 0 0 0-3-3H8.5"/></svg>',
-    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg>',
     max:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M20 9V5.5A1.5 1.5 0 0 0 18.5 4H15M4 15v3.5A1.5 1.5 0 0 0 5.5 20H9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15"/></svg>',
     close:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     x:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
@@ -32,7 +29,6 @@
     up:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 15l-6-6-6 6"/></svg>',
     down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
-    rama: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 7v10M18 10c0 4-6 3-11.5 6.5"/></svg>',
   };
   // Tono del ícono del archivo por extensión (mismo criterio que «Archivos»).
   const _TONO = { js: 85, mjs: 85, ts: 230, tsx: 230, jsx: 85, py: 240, md: 260, html: 30, htm: 30, css: 200, scss: 200, json: 60, sh: 140, yml: 330, yaml: 330 };
@@ -49,8 +45,6 @@
     markdown: 'md', plaintext: 'md', text: 'md', log: 'md',
     html: 'html', xml: 'html', svg: 'html', vue: 'html',
   };
-  const NOMBRE_LANG = { javascript: 'JavaScript', typescript: 'TypeScript', python: 'Python', json: 'JSON', markdown: 'Markdown', html: 'HTML',
-    css: 'CSS', scss: 'SCSS', shell: 'Shell', yaml: 'YAML', plaintext: 'Texto', go: 'Go', rust: 'Rust', java: 'Java' };
   const hlLang = (m) => LANGMAP[m] || 'js';
   function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   function isW(c) { return c && /[A-Za-z0-9_@$]/.test(c); }
@@ -94,6 +88,7 @@
     const w = Number.isFinite(guardado) ? guardado : Math.min(600, Math.round((contentW || 0) * 0.5));
     return Math.min(max, Math.max(320, Math.round(w)));
   }
+  const MIN_TERMINALES = 240;
   const pure = { marcasDeHunks, anchoInicial };
   if (typeof module !== 'undefined' && module.exports) { module.exports = pure; }
   if (typeof document === 'undefined') return;
@@ -187,7 +182,13 @@
     state.editorOpen = true;
     const c = contentEl(), ed = editorEl();
     if (!c || !ed) return;
-    if (!ya) state.w = anchoInicial(_anchoGuardado(), _espacioW());
+    if (!ya) {
+      const lugar = _espacioW();
+      state.w = anchoInicial(_anchoGuardado(), lugar);
+      // No room for both: the editor takes the terminals' place until it is closed
+      // (squeezing them to a sliver would re-wrap every agent's screen).
+      if (lugar - state.w < MIN_TERMINALES) c.classList.add('jw-ed-max');
+    }
     c.setAttribute('data-editor-open', '');
     if (!c.classList.contains('jw-ed-max')) ed.style.width = state.w + 'px';
     if (!ya) _animRefit();   // instant open; one xterm refit on the next frame
@@ -385,22 +386,19 @@
   }
 
   // ════════════════ pie ════════════════
-  // ruta · (sin guardar + Guardar) · +N · Ln/Col · lenguaje · rama
+  // ruta · (sin guardar + Guardar) · +N · Ln/Col
   function _renderStatus(data) {
     const st = $('jw-ed-status'); if (!st) return;
     const path = state.active || '';
     const dirs = path.split('/').filter(Boolean);
     const crumb = dirs.map((s, i) => `<span${i === dirs.length - 1 ? ' class="ult"' : ''}>${esc(s)}</span>`).join('<i>/</i>');
-    const rama = global.JarvisArchivos?.rama?.() || '';
-    const ramaHTML = rama ? `<span class="ed-rama">${IC.rama}${esc(rama)}</span>` : '';
-    if (!data || data.binary) { st.innerHTML = `<span class="ed-crumb" title="${esc(path)}">${crumb}</span><span class="sp"></span>${ramaHTML}`; return; }
+    if (!data || data.binary) { st.innerHTML = `<span class="ed-crumb" title="${esc(path)}">${crumb}</span>`; return; }
     const dirty = !!data.dirty;
     const { cambiadas } = marcasDeHunks(data.hunks);
-    const lang = NOMBRE_LANG[data.language] || (data.language ? data.language[0].toUpperCase() + data.language.slice(1) : '');
     st.innerHTML = `<span class="ed-crumb" title="${esc(path)}">${crumb}</span><span class="sp"></span>`
       + (dirty ? `<span class="dirty">${esc(_t('sin guardar'))}</span><button class="ed-save" type="button" title="${esc(_t('Guardar (Ctrl+S)'))}">${esc(_t('Guardar'))}</button>` : '')
       + (cambiadas ? `<span class="ed-chg" title="${esc(_t('Líneas cambiadas desde el último commit'))}">+${cambiadas}</span>` : '')
-      + `<span class="ed-pos"></span><span class="ed-lang">${esc(lang)}</span>${ramaHTML}`;
+      + `<span class="ed-pos"></span>`;
     if (dirty) st.querySelector('.ed-save')?.addEventListener('click', () => _guardar(state.active));
     data._pos?.();
   }
@@ -437,15 +435,14 @@
   function _marcaTab(path) {
     const code = global.JarvisArchivos?.estado?.(path);
     const m = global.JarvisArchivosPure?.marcaDe?.(code);
-    return m ? `<span class="ed-g ${m.cls}">${m.letra}</span>` : '';
+    return m ? `<span class="ed-g ${m.cls}" data-tip="${esc(_t(m.texto))}"></span>` : '';
   }
   function renderTabs(skipScroll) {
     const tabs = $('jw-ed-tabs'); if (!tabs) return;
     const accion = (id, ic, txt) => `<button class="ed-btn" id="${id}" type="button" title="${esc(_t(txt))}" aria-label="${esc(_t(txt))}">${ic}</button>`;
     tabs.innerHTML = `<div class="ed-tablist" id="jw-ed-tablist" data-i18n-skip>${state.open.map(t => `<button class="ed-tab ${t.path === state.active ? 'active' : ''} ${t.dirty ? 'dirty' : ''}" type="button" data-tab="${encodeURIComponent(t.path)}" title="${esc(t.path)}" style="--ed-h:${_tono(t.name)}">${IC.file}<span class="tn">${esc(t.name)}</span>${_marcaTab(t.path)}<span class="x" data-close="${encodeURIComponent(t.path)}" aria-label="${esc(_t('Cerrar'))} ${esc(t.name)}">${IC.x}</span></button>`).join('')}</div>
       <div class="ed-tools">
-        ${accion('jw-ed-diffbtn', IC.diff, 'Ver cambios (diff)')}
-        ${accion('jw-ed-copybtn', IC.copy, 'Copiar ruta')}
+        ${global.JarvisArchivos?.estado?.(state.active) ? `<button class="btn btn--ghost btn--sm" id="jw-ed-diffbtn" type="button">${esc(_t('Ver cambios'))}</button>` : ''}
         ${accion('jw-ed-maxbtn', IC.max, 'Maximizar')}
         ${accion('jw-ed-closebtn', IC.close, 'Cerrar editor')}
       </div>`;
@@ -463,17 +460,10 @@
       relayoutTerms();
     });
     $('jw-ed-closebtn').addEventListener('click', cerrar);
-    $('jw-ed-diffbtn').disabled = !state.active;
-    $('jw-ed-diffbtn').addEventListener('click', () => {
+    $('jw-ed-diffbtn')?.addEventListener('click', () => {
       if (!state.active) return;
       global.JarvisDock?.open?.('review');
       global.JarvisReview?.verArchivo?.(state.active);
-    });
-    $('jw-ed-copybtn').disabled = !state.active;
-    $('jw-ed-copybtn').addEventListener('click', async () => {
-      if (!state.active) return;
-      try { await navigator.clipboard.writeText(state.active); global.toast?.(_t('Ruta copiada'), 'ok'); }
-      catch (_) { global.toast?.(state.active, 'info'); }
     });
     wireTabReorder();
     if (!skipScroll) {
@@ -588,7 +578,7 @@
     });
   }
 
-  // La rama y las marcas M/A de las pestañas siguen al estado git de «Archivos».
+  // Las marcas de las pestañas siguen al estado git de «Archivos».
   global.addEventListener('jarvis:git-archivos', () => {
     if (!state.editorOpen) return;
     renderTabs(true);
