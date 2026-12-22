@@ -1766,6 +1766,7 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                                            reseed_seguro, resolver_modos,
                                            seed_degradado, sincronizar_modos)
 
+    from plotspace.core import agent_watch, estado_terminal
     session = f'jarvis_{terminal_id}'
     r_ini, c_ini = _winsize_inicial(cols, rows)
     decoder = _nuevo_decoder_utf8()
@@ -2108,6 +2109,8 @@ async def _sesion_control(websocket: WebSocket, terminal_id: int,
                 data = msg.get('data', '')
                 if data:
                     await cliente.enviar_bytes(data.encode('utf-8', errors='replace'))
+                    if agent_watch.registrar_tecleo(terminal_id, data) and estado_terminal.termino(terminal_id):
+                        _en_fondo(estado_terminal.visto(terminal_id))
 
             elif tipo == 'resize':
                 if observer:

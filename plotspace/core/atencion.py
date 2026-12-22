@@ -122,6 +122,17 @@ def olvidar(tid: int) -> bool:
     return hubo
 
 
+def de(tid: int):
+    """What is pending about one terminal: {motivo, detalle, …} or None."""
+    return next((por_tid[tid] for por_tid in _pend.values() if tid in por_tid), None)
+
+
+def resolver_pregunta(tid: int) -> None:
+    """Its question is no longer on screen: answered there, here or in another window."""
+    if (de(tid) or {}).get('motivo') == 'espera':
+        olvidar(tid)
+
+
 def pendientes(activas=None) -> dict:
     """{str(pid): [{terminal_id, terminal_nombre, motivo, detalle, ts}]} — solo
     terminales que siguen activas (`activas`: set de tids; None = consultar la DB)."""

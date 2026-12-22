@@ -446,12 +446,12 @@ def test_estado_sin_email_con_perfil_activo_no_avisa(monkeypatch):
     assert len(oc2["cuentas"]) == 1               # no duplica
 
 
-# ── auto-rotación: el switch que usa agent_watch al pegar el rate-limit ──────
-# Verifica que la capa impura de la rotación (agent_watch._rotar_cuenta_sync)
+# ── auto-rotación: el switch que usa rotacion_cuentas al pegar el rate-limit ──────
+# Verifica que la capa impura de la rotación (rotacion_cuentas._rotar_cuenta_sync)
 # reusa el switch EXISTENTE (cli_accounts.usar) y devuelve el shape del WS.
 
 def test_rotar_cuenta_sync_switchea_a_la_proxima(monkeypatch):
-    import plotspace.core.agent_watch as aw
+    import plotspace.core.rotacion_cuentas as aw
     home, _ = _entorno(monkeypatch)
     aw._limite_cuenta.clear()
     aw._rotacion_terminal.clear()
@@ -476,7 +476,7 @@ def test_rotar_cuenta_sync_switchea_a_la_proxima(monkeypatch):
 
 
 def test_rotar_cuenta_sync_una_sola_cuenta_sin_candidata(monkeypatch):
-    import plotspace.core.agent_watch as aw
+    import plotspace.core.rotacion_cuentas as aw
     home, _ = _entorno(monkeypatch)
     aw._limite_cuenta.clear()
     aw._rotacion_terminal.clear()

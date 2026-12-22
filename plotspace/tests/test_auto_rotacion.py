@@ -1,6 +1,6 @@
 """Tests de la AUTO-ROTACIÓN de cuentas de CLI al pegar contra el rate-limit.
 
-Lógica PURA de plotspace/core/agent_watch.py (nada de tmux ni asyncio):
+Lógica PURA de plotspace/core/rotacion_cuentas.py (nada de tmux ni asyncio):
   - detectar_limite(texto, tipo_ia): firma estricta de rate/usage limit en el pane
   - proxima_cuenta_sana(cuentas, activa_id, excluidas): selección round-robin
   - cooldown_rotacion_vencido / registrar_rotacion: anti-flap por terminal
@@ -15,7 +15,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from plotspace.core.agent_watch import (
+from plotspace.core.rotacion_cuentas import (
     COOLDOWN_ROTACION_S,
     LIMITE_CUENTA_TTL_S,
     _rotacion_terminal,
@@ -197,7 +197,7 @@ def test_sin_cuentas_limitadas_es_set_vacio():
 # (una CLI limitada de verdad se frena); las FUERTES (jerga inequívoca del
 # proveedor) rotan en cualquier fase.
 
-from plotspace.core.agent_watch import linea_limite, debe_rotar
+from plotspace.core.rotacion_cuentas import linea_limite, debe_rotar
 
 
 def test_linea_limite_clasifica_fuerte():
@@ -255,7 +255,7 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 
-from plotspace.core import agent_watch as _aw
+from plotspace.core import rotacion_cuentas as _aw
 
 
 @contextmanager

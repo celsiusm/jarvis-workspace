@@ -287,11 +287,9 @@ def _aislado(tmp_path, monkeypatch):
     monkeypatch.setattr(actividad, '_ruta', lambda: str(tmp_path / 'actividad.jsonl'))
     actividad.reset()
     atencion.reset()
-    tasks._terminados.clear()
     yield
     actividad.reset()
     atencion.reset()
-    tasks._terminados.clear()
 
 
 def _proyecto(nombre='demo', ruta='/tmp'):
@@ -468,62 +466,49 @@ def motor(monkeypatch):
 
 
 def test_agentes_de_todos_los_proyectos(monkeypatch):
+    from plotspace.core import bandeja, estado_terminal as et
     p1, p2 = _proyecto('jarvis'), _proyecto('web')
     back = _terminal(p1, 'Backend')
     front = _terminal(p1, 'Front', 'codex')
-    shell = _terminal(p1, 'Consola', 'shell')
+    shell = _terminal(p1, 'Consola', 'manual')
     docs = _terminal(p2, 'Docs')
     _terminal(p2, 'Vieja', activa=0)
-
-    infos = {back: {'fase': 'idle', 'esperando': True, 'fase_hace_s': 5},
-             front: {'fase': 'trabajando', 'fase_hace_s': 40},
-             shell: {'fase': 'idle'},
-             docs: {'fase': 'arrancando'}}
-    monkeypatch.setattr(tasks, '_infos', lambda pid, ts: {t['id']: infos[t['id']] for t in ts})
+    monkeypatch.setattr(tasks, '_infos', lambda pid, ts: {})
     monkeypatch.setattr(tasks, '_titulos', lambda: {front: 'Refactor del login'})
-    pantallas = {back: CLAUDE_BASH, docs: CLAUDE_TRUST, front: CODEX, shell: APT_YN}
-    capturadas = []
 
-    async def _captura(tid, ttl=1.2):
-        capturadas.append(tid)
-        return pantallas[tid]
-    monkeypatch.setattr(pane_capture, 'capturar', _captura)
-    atencion.aplicar({'type': 'agente_espera', 'terminal_id': back},
-                     {'pid': p1, 'nombre': 'Backend', 'activa': True})
-    atencion.aplicar({'type': 'task_event', 'event': 'TASK_BLOCKED', 'terminal_id': front,
-                      'motivo': 'falta la API key'}, {'pid': p1, 'nombre': 'Front', 'activa': True})
+    async def no_capturar(*a, **k):
+        raise AssertionError('the list reads no screens: the poller already did')
+    monkeypatch.setattr(pane_capture, 'capturar', no_capturar)
+    et.reiniciar()
+    nada = dict(pregunta=None, murio=False, aviso=None, trabajando=False, cerrada=False)
 
-    r = _client().get('/api/agentes')
-    assert r.status_code == 200
-    data = r.json()
+    async def publicar():
+        await et.publicar(back, p1, 'Backend', **{**nada, 'pregunta': bandeja.extraer_pregunta(CLAUDE_BASH)})
+        await et.publicar(front, p1, 'Front', **{**nada, 'aviso': {'motivo': 'bloqueado', 'detalle': 'falta la API key'}})
+        await et.marcar_fin(docs, True)
+        await et.publicar(docs, p2, 'Docs', **{**nada, 'cerrada': True})
+    asyncio.run(publicar())
+
+    data = _client().get('/api/agentes').json()
     por_id = {a['id']: a for a in data['agentes']}
-    assert [a['id'] for a in data['agentes']] == [back, front, shell, docs]   # la inactiva no
-    # Solo se miró la pantalla de los que pueden necesitarte (ni el que trabaja ni la shell quieta).
-    assert sorted(capturadas) == sorted([back, docs])
-
-    b = por_id[back]
-    assert b['project_id'] == p1 and b['proyecto'] == 'jarvis' and b['nombre'] == 'Backend'
-    assert b['estado'] == 'esperando' and b['atencion']['motivo'] == 'espera'
-    assert b['pregunta']['pregunta'] == 'Do you want to proceed?'
+    assert [a['id'] for a in data['agentes']] == [back, front, shell, docs]   # not the closed one
+    b, f, d = por_id[back], por_id[front], por_id[docs]
+    assert (b['project_id'], b['proyecto'], b['nombre']) == (p1, 'jarvis', 'Backend')
+    assert (b['marca'], b['porque']) == ('espera', 'Do you want to proceed?')
     assert b['pregunta']['opciones'][0] == {'tecla': '1', 'texto': 'Yes'}
+    assert (f['marca'], f['porque'], f['titulo'], f['pregunta']) == ('error', 'falta la API key', 'Refactor del login', None)
+    assert (d['marca'], d['cerrada'], d['proyecto']) == ('fin', True, 'web')
+    assert (por_id[shell]['marca'], por_id[shell]['servicio']) == ('', False)
 
-    f = por_id[front]
-    assert f['estado'] == 'trabajando' and f['titulo'] == 'Refactor del login'
-    assert f['atencion'] == {'motivo': 'bloqueado', 'detalle': 'falta la API key', 'ts': f['atencion']['ts']}
-    assert f['pregunta'] is None
-
-    assert por_id[shell]['atencion'] is None and por_id[shell]['pregunta'] is None
-
-    d = por_id[docs]                       # trust prompt del boot que agent_watch no marcó
-    assert d['proyecto'] == 'web' and d['estado'] == 'esperando'
-    assert d['atencion']['motivo'] == 'espera'
-    assert d['pregunta']['pregunta'] == 'Do you trust the files in this folder?'
-    assert data['resumen'] == {'esperando': 2, 'trabajando': 1, 'quieto': 1}
+    assert _client().post(f'/api/agentes/{docs}/visto').json() == {'ok': True, 'era': True}
+    assert _client().post(f'/api/agentes/{docs}/visto').json() == {'ok': True, 'era': False}
+    assert [a['marca'] for a in _client().get('/api/agentes').json()['agentes'] if a['id'] == docs] == ['']
+    et.reiniciar()
 
 
 def test_agentes_sin_terminales():
     r = _client().get('/api/agentes')
-    assert r.status_code == 200 and r.json() == {'agentes': [], 'resumen': {}}
+    assert r.status_code == 200 and r.json() == {'agentes': []}
 
 
 def test_responder_digito_va_solo(motor):

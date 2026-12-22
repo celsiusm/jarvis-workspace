@@ -244,22 +244,7 @@ def test_esperar_listo_acepta_el_trust_y_espera_el_prompt(monkeypatch):
     assert motor.teclas == [(4, 'tecla', 'Down'), (4, 'tecla', 'Enter')]
 
 
-# ─── agent_watch: st['pantalla'] ─────────────────────────────────────────────
-
-def test_con_pantalla_se_recalcula_solo_si_el_pane_cambio(monkeypatch):
-    st = agent_watch.con_pantalla({'fase': 'idle', 'hash': 1}, {}, THEME)
-    assert st['pantalla']['tipo'] == 'setup'
-    llamadas = []
-    monkeypatch.setattr(bandeja, 'pantalla_bloqueante', lambda t: llamadas.append(t))
-    igual = agent_watch.con_pantalla({'fase': 'idle', 'hash': 1}, st, THEME)
-    assert igual['pantalla'] == st['pantalla'] and llamadas == []
-    agent_watch.con_pantalla({'fase': 'idle', 'hash': 2}, st, READY)
-    assert llamadas == [READY]
-
-
 def test_hay_pregunta_ve_las_pantallas_sin_numero():
-    """La Bandeja marca «esperando» un CLI quieto en su arranque (tasks.py
-    usa agent_watch.hay_pregunta) y ahora trae el texto de la pregunta."""
     assert agent_watch.hay_pregunta(THEME) is True
     assert agent_watch.hay_pregunta(TRUST) is True
     assert agent_watch.hay_pregunta(READY) is False

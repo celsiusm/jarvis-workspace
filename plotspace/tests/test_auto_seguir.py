@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
-from plotspace.core import agent_watch as _aw
+from plotspace.core import agent_watch, rotacion_cuentas as _aw
 
 
 @contextmanager
@@ -167,22 +167,22 @@ def _seguir_rapido(enviar):
     finally:
         (_aw.SEGUIR_ESPERA_S, _aw.SEGUIR_VENTANA_S, _aw.SEGUIR_PASO_S, _aw._enviar_texto,
          _aw.broadcaster.broadcast) = orig
-        _aw._estados.pop(9, None)
+        agent_watch._estados.pop(9, None)
 
 
 def test_espera_a_que_el_agente_deje_de_trabajar_y_escribe_una_sola_vez():
     enviados = []
 
     async def enviar(tid, texto):
-        enviados.append((tid, texto, _aw._estados.get(9, {}).get('fase')))
+        enviados.append((tid, texto, agent_watch._estados.get(9, {}).get('fase')))
         return True, ''
 
     async def correr():
-        _aw._estados[9] = {'fase': 'trabajando'}
+        agent_watch._estados[9] = {'fase': 'trabajando'}
         t = asyncio.create_task(_aw._seguir_tras_rotar({'tid': 9, 'pid': 1, 'tnombre': 'Claude'}))
         await asyncio.sleep(0.05)
         assert enviados == []                       # trabajando: no se le escribe encima
-        _aw._estados[9] = {'fase': 'idle'}
+        agent_watch._estados[9] = {'fase': 'idle'}
         return await t
 
     with _seguir_rapido(enviar) as eventos:
@@ -202,7 +202,7 @@ def test_nunca_le_escribe_a_un_menu_y_avisa_por_que():
         return True, ''
 
     async def correr():
-        _aw._estados[9] = {'fase': 'idle', 'pantalla': {'tipo': 'seleccion',
+        agent_watch._estados[9] = {'fase': 'idle', 'pantalla': {'tipo': 'seleccion',
                                                         'pregunta': 'What do you want to do?',
                                                         'opciones': []}}
         return await _aw._seguir_tras_rotar({'tid': 9, 'pid': 1, 'tnombre': 'Claude'})
@@ -222,7 +222,7 @@ def test_si_el_envio_se_niega_reintenta_y_al_final_avisa_el_motivo():
         return False, 'Claude está en su pantalla de configuración'
 
     async def correr():
-        _aw._estados[9] = {'fase': 'idle'}
+        agent_watch._estados[9] = {'fase': 'idle'}
         return await _aw._seguir_tras_rotar({'tid': 9, 'pid': 1, 'tnombre': 'Claude'})
 
     with _seguir_rapido(enviar) as eventos:

@@ -97,6 +97,9 @@ def init_db():
     for col in ('comando', 'carpeta'):
         if col not in cols_t:
             cursor.execute(f"ALTER TABLE terminals ADD COLUMN {col} TEXT")
+    # It finished and the person hasn't looked at it yet (core/estado_terminal.py).
+    if 'fin_sin_ver' not in cols_t:
+        cursor.execute("ALTER TABLE terminals ADD COLUMN fin_sin_ver INTEGER NOT NULL DEFAULT 0")
 
     cursor.execute('''
         CREATE TABLE IF NOT EXISTS task_events (

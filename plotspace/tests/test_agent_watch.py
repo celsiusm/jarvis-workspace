@@ -6,7 +6,6 @@ Nada de tmux ni asyncio.
 
 from plotspace.core.agent_watch import (
     _ultimo_keyword,
-    actualizar_esperando,
     edad_desde_creacion,
     en_gracia,
     estado_inicial,
@@ -201,46 +200,6 @@ def test_estado_sin_nacimiento_no_tiene_gracia():
 # ─── esperando + hay_agentes_ocupados (gate del banner "Actualizar ahora") ────
 # El banner del updater solo puede salir cuando los agentes terminaron POR
 # COMPLETO: ni trabajando, ni frenados esperando una respuesta del usuario.
-
-_PANE_PREGUNTA = (
-    'Do you want to proceed?\n'
-    '❯ 1. Yes\n'
-    '  2. No, and tell Claude what to do differently (esc)\n'
-)
-_PANE_NORMAL = 'Build OK in 3.2s\nAll 14 tests passed\n'
-
-
-def test_evaluar_con_pregunta_marca_esperando():
-    st = actualizar_esperando(estado_inicial(), 'evaluar', _PANE_PREGUNTA)
-    assert st['esperando'] is True
-
-
-def test_evaluar_sin_pregunta_no_marca_esperando():
-    # Terminó de verdad (sin prompt a la vista): no queda ocupado
-    st = actualizar_esperando(estado_inicial(), 'evaluar', _PANE_NORMAL)
-    assert st['esperando'] is False
-
-
-def test_esperando_se_limpia_al_volver_a_trabajar():
-    st = actualizar_esperando(estado_inicial(), 'evaluar', _PANE_PREGUNTA)
-    st = actualizar_esperando(st, 'trabajando', _PANE_PREGUNTA)
-    assert st['esperando'] is False
-
-
-def test_esperando_se_limpia_cuando_la_pregunta_desaparece():
-    # El usuario respondió y el agente terminó sin llegar a armar 'trabajando'
-    # (respuesta corta): el prompt ya no está en la cola → libre. Sin esto el
-    # flag quedaba clavado en True y el banner no salía nunca.
-    st = actualizar_esperando(estado_inicial(), 'evaluar', _PANE_PREGUNTA)
-    st = actualizar_esperando(st, None, _PANE_NORMAL)
-    assert st['esperando'] is False
-
-
-def test_esperando_persiste_mientras_la_pregunta_siga():
-    st = actualizar_esperando(estado_inicial(), 'evaluar', _PANE_PREGUNTA)
-    st = actualizar_esperando(st, None, _PANE_PREGUNTA)
-    assert st['esperando'] is True
-
 
 def test_ocupado_con_terminal_trabajando():
     assert hay_agentes_ocupados({1: {'fase': 'trabajando', 'esperando': False}}) is True
@@ -458,7 +417,7 @@ def _mock_ciclo(monkeypatch, aw, pane, emitidos, confirmar_ret=None):
                         lambda: [{'tid': 1, 'tnombre': 'A', 'pid': 9, 'tipo_ia': 'claude', 'creada': None}])
     monkeypatch.setattr(pane_capture, 'capturar', cap)
     monkeypatch.setattr(aw.broadcaster, 'broadcast', broadcast)
-    monkeypatch.setattr(aw, '_quizas_rotar', norotar)
+    monkeypatch.setattr(aw.rotacion_cuentas, '_quizas_rotar', norotar)
     if confirmar_ret is not None:
         monkeypatch.setattr(aw, 'confirmar_fin', lambda *a, **k: confirmar_ret)
 
@@ -525,11 +484,9 @@ def test_terminales_trabajando_incluye_las_que_confirman_fin():
     assert terminales_trabajando(estados, {}) == [1]
 
 
-def test_terminales_trabajando_incluye_las_que_rearman_desde_idle():
-    # Idle con cambios>0 = volvió a producir output (retomó): el brillo se
-    # enciende YA, sin esperar los 4 polls de re-armado → no parpadea.
-    estados = {1: {'fase': 'idle', 'cambios': 2}, 2: {'fase': 'idle', 'cambios': 0}}
-    assert terminales_trabajando(estados, {}) == [1]
+def test_an_idle_terminal_whose_screen_moves_is_not_working():
+    """A redrawn prompt or a key used to light the whole project up."""
+    assert terminales_trabajando({1: {'fase': 'idle', 'cambios': 2}, 2: {'fase': 'idle', 'cambios': 0}}, {}) == []
 
 
 # ─── Stop del hook: el sonido sale al instante y el heurístico no lo repite ───
@@ -572,7 +529,7 @@ def test_ciclo_el_redibujo_de_un_resize_no_cuenta_como_trabajo(monkeypatch):
     aw._ultimo_resize[1] = _t.monotonic() - aw.RESIZE_GRACIA_S - 1
     _mock_ciclo(monkeypatch, aw, '$ ls\nsalida', emitidos)
     asyncio.run(aw._ciclo())
-    assert aw.terminales_trabajando() == [1]
+    assert aw._estados[1]['cambios'] == 1
     aw._estados.clear(); aw._fin_pendiente.clear(); aw._ultimo_resize.clear()
 
 
@@ -649,8 +606,8 @@ def _ciclos_de_shell(monkeypatch, aw, comando, con_server, polls=8, tipo='manual
     monkeypatch.setattr(pane_capture, 'capturar', cap)
     monkeypatch.setattr(aw.broadcaster, 'broadcast', broadcast)
     monkeypatch.setattr(aw.broadcaster, 'broadcast_global', broadcast_global)
-    monkeypatch.setattr(aw, '_quizas_rotar', norotar)
-    monkeypatch.setattr(aw, '_contexto_shells', contexto)
+    monkeypatch.setattr(aw.rotacion_cuentas, '_quizas_rotar', norotar)
+    monkeypatch.setattr(aw, '_contexto', contexto)
     aw._proyecto_trabajo_last.clear()
     for _ in range(polls):
         asyncio.run(aw._ciclo())
@@ -675,12 +632,6 @@ def test_shell_con_un_build_largo_si_trabaja(monkeypatch):
 
 def test_un_agente_de_ia_con_pane_que_cambia_trabaja_igual(monkeypatch):
     from plotspace.core import agent_watch as aw
-    emitidos = _ciclos_de_shell(monkeypatch, aw, 'bash', con_server=True, tipo='claude')
+    emitidos = _ciclos_de_shell(monkeypatch, aw, 'claude', con_server=True, tipo='claude')
     assert 'agente_trabajando' in emitidos
     aw._estados.clear()
-
-
-def test_contexto_shells_no_lee_tmux_sin_shells():
-    import asyncio
-    from plotspace.core import agent_watch as aw
-    assert asyncio.run(aw._contexto_shells([{'tid': 1, 'tipo_ia': 'claude'}])) == ({}, set())

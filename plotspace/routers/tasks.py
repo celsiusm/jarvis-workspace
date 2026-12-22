@@ -1,114 +1,31 @@
-# JARVIS — Estado en vivo de los agentes para la barra lateral global.
-#
-# GET /api/agentes devuelve TODAS las terminales activas de TODOS los proyectos
-# — las que abrió el usuario y las que lanzó Jarvis — con UN estado derivado
-# por agente y lo que está haciendo. (La pestaña «Tareas» del dock, que tenía
-# su propio GET /api/projects/{id}/agentes, se eliminó en 2026-12: el estado ya
-# se ve en el halo de la card, «Recientes» y «Bandeja».) Todo sale de fuentes
-# que YA existen, en modo solo-lectura:
-#   · tabla terminals (id, nombre, tipo_ia, fecha_creacion + origen/tarea/
-#     orquestacion/orquestacion_ts cuando existen — se leen defensivamente)
-#   · orq_contexto.infos_terminales → fase/esperando de agent_watch, liveness
-#     (caído), archivos escritos, tarea enviada, último TASK_*, dev servers
-#   · títulos vivos del pane (el mismo helper que alimenta las cards)
-#   · «terminó»: agent_watch no lo guarda como nivel (solo emite el WS
-#     agente_termino), así que acá se lleva un mapa chico alimentado por
-#     broadcaster.escuchar (agente_termino / TASK_* → terminó; agente_trabajando /
-#     agente_espera → lo limpia).
+"""Every terminal of every project, for the list on the left and the terminals' headers.
 
+  GET  /api/agentes                  one row per live terminal: name, title, task and how it is
+                                     (`marca`, `porque`, `cerrada`, `pregunta`: core/estado_terminal.py)
+  POST /api/agentes/{id}/responder   answers the question on its screen, typing in the terminal
+  POST /api/agentes/{id}/visto       the person looked at it: «finished» stops being news
+  GET  /api/actividad                what finished in every project (core/actividad.py)
+"""
 import asyncio
 import re
-import time
 from typing import Optional
 
 from fastapi import APIRouter, Body, HTTPException
 
 from plotspace.core import actividad as _actividad
-from plotspace.core import bandeja
+from plotspace.core import bandeja, estado_terminal
 from plotspace.core.database import get_db
 from plotspace.core.idioma_ui import L
 
 router = APIRouter(prefix="/api", tags=["tasks"])
 
-# Prioridad (índice menor gana): un agente caído no puede estar esperando; uno
-# que espera respuesta importa más que uno que trabaja; etc.
-ESTADOS = ('caido', 'esperando', 'trabajando', 'arrancando', 'termino', 'quieto')
-
-_TIPOS_SHELL = {'shell', 'manual', 'bash', 'zsh', ''}
 _TOPE_TAREA = 600
 _TOPE_ARCHIVOS = 8
 
-# ─── «Terminó» (nivel) desde los eventos del broadcaster ─────────────────────
-# tid → {'ts': monotonic, 'via': 'agente_termino'|'TASK_DONE'|..., 'motivo': str}
-_terminados: dict = {}
-_listener_registrado = False
 
+# ─── Pure logic ───────────────────────────────────────────────────────────────
 
-def marcar_evento(data: dict, ahora: float = None) -> None:
-    """Aplica un evento del broadcaster al mapa de «terminó». Puro salvo el
-    dict del módulo (testeable llamándolo directo)."""
-    tipo = data.get('type')
-    tid = data.get('terminal_id')
-    if tid is None:
-        return
-    try:
-        tid = int(tid)
-    except (TypeError, ValueError):
-        return
-    ahora = time.monotonic() if ahora is None else ahora
-    if tipo == 'agente_termino':
-        _terminados[tid] = {'ts': ahora, 'via': 'agente_termino', 'motivo': ''}
-    elif tipo == 'task_event' and data.get('event') in ('TASK_DONE', 'TASK_BLOCKED', 'TASK_ERROR'):
-        _terminados[tid] = {'ts': ahora, 'via': data.get('event'),
-                            'motivo': data.get('motivo') or ''}
-    elif tipo in ('agente_trabajando', 'agente_espera'):
-        _terminados.pop(tid, None)
-    if len(_terminados) > 512:
-        for k in sorted(_terminados, key=lambda k: _terminados[k]['ts'])[:len(_terminados) - 512]:
-            _terminados.pop(k, None)
-
-
-async def _on_evento(data: dict):
-    marcar_evento(data)
-
-
-def registrar_listener() -> None:
-    global _listener_registrado
-    if _listener_registrado:
-        return
-    try:
-        from plotspace.core.events import broadcaster
-        broadcaster.escuchar(_on_evento)
-        _listener_registrado = True
-    except Exception as e:           # nunca romper el import del router
-        print(f'[tasks] no se pudo registrar el listener: {e}')
-
-
-registrar_listener()
-
-
-# ─── Lógica pura ──────────────────────────────────────────────────────────────
-
-def derivar_estado(info: dict, termino: bool = False) -> str:
-    """UN estado por agente, con prioridad
-    caido > esperando > trabajando > arrancando > termino > quieto."""
-    info = info or {}
-    if info.get('estado') in ('caido', 'sin_sesion'):
-        return 'caido'
-    if info.get('esperando'):
-        return 'esperando'
-    fase = info.get('fase') or ''
-    if fase == 'trabajando':
-        return 'trabajando'
-    if fase == 'arrancando':
-        return 'arrancando'
-    if termino:
-        return 'termino'
-    return 'quieto'
-
-
-# El texto que Jarvis/el orquestador le pega a un agente trae la tarea + el
-# protocolo (memoria, TASK_DONE, sentinel…). Al monitor le interesa la tarea.
+# What Jarvis writes to a terminal is the task plus the protocol: people care about the task.
 _CORTES_TAREA = re.compile(
     r'(\n\s*\n\s*(antes de empezar|cuando termines|al terminar|when you finish|'
     r'before starting|protocolo|cierre de tarea|task closure)|'
@@ -134,76 +51,59 @@ def _num(v):
         return None
 
 
-def armar_agente(row: dict, info: dict, titulo: Optional[str], term: Optional[dict],
-                 pregunta_en_pantalla: bool = False, ahora: float = None) -> dict:
-    """Arma el dict público de un agente. Puro."""
-    ahora = time.monotonic() if ahora is None else ahora
-    info = dict(info or {})
-    tipo = (row.get('tipo_ia') or 'manual').strip().lower()
-    # Prompt a la vista (p.ej. «¿confiás en esta carpeta?» del boot) que la
-    # máquina de agent_watch no marcó porque no venía de un ciclo de trabajo.
-    if (pregunta_en_pantalla and not info.get('esperando') and tipo not in _TIPOS_SHELL
-            and info.get('fase') in ('arrancando', 'idle', '') and not term):
-        info['esperando'] = True
-    estado = derivar_estado(info, termino=bool(term))
-
-    if estado == 'termino' and term:
-        hace = ahora - term['ts']
-    elif estado == 'caido':
-        hace = None
-    else:
-        hace = info.get('fase_hace_s')
-
-    # Tarea: la columna de la terminal (la escribe quien la lanzó) o la última
-    # que se le pegó (orq_contexto.registrar_envio).
+def armar_agente(row: dict, info: dict, titulo: Optional[str], estado: Optional[dict] = None) -> dict:
+    """The public row of a terminal. Pure. `estado` = estado_terminal.de(id)."""
+    info, estado = info or {}, estado or estado_terminal.NADA
+    # The task: what whoever launched it wrote down, or the last one Jarvis sent.
     tarea = None
     if row.get('tarea'):
         tarea = {'texto': limpiar_tarea(row['tarea']), 'hace_s': None}
     elif isinstance(info.get('tarea'), dict) and info['tarea'].get('texto'):
-        tarea = {'texto': limpiar_tarea(info['tarea']['texto']),
-                 'hace_s': _num(info['tarea'].get('hace_s'))}
+        tarea = {'texto': limpiar_tarea(info['tarea']['texto']), 'hace_s': _num(info['tarea'].get('hace_s'))}
     if tarea and not tarea['texto']:
         tarea = None
-
-    ev = info.get('ultimo_evento') or None
-    ultimo = None
-    if ev:
-        ultimo = {'event': ev.get('event'), 'motivo': ev.get('motivo') or '',
-                  'hace_s': _num(ev.get('hace_s'))}
-    elif term and term.get('via', '').startswith('TASK_'):
-        ultimo = {'event': term['via'], 'motivo': term.get('motivo') or '',
-                  'hace_s': _num(ahora - term['ts'])}
-
-    origen = (row.get('origen') or '').strip().lower()
+    ev = info.get('ultimo_evento')
+    fondo = bool(row.get('segundo_plano'))
     return {
         'id': row['id'],
+        'project_id': row.get('project_id'),
+        'proyecto': row.get('proyecto_nombre') or '',
         'nombre': row.get('nombre') or f"T{row['id']}",
-        'tipo_ia': tipo,
-        'origen': 'jarvis' if origen == 'jarvis' else 'usuario',
+        'tipo_ia': (row.get('tipo_ia') or 'manual').strip().lower(),
+        'marca': estado['marca'],
+        'porque': estado['porque'],
+        'cerrada': estado['cerrada'],
+        'pregunta': estado['pregunta'],
+        'titulo': titulo or None,
+        'tarea': tarea,
+        'segundo_plano': fondo,                          # hidden: not in the grid
+        'servicio': fondo and bool(row.get('comando')),  # a command run by «Ejecutar», not a terminal of the list
+        'origen': 'jarvis' if (row.get('origen') or '').strip().lower() == 'jarvis' else 'usuario',
         'orquestacion': (row.get('orquestacion') or '').strip() or None,
         'orquestacion_ts': row.get('orquestacion_ts') or None,
         'creado': row.get('fecha_creacion'),
-        'estado': estado,
-        'estado_hace_s': _num(hace),
-        'fase': info.get('fase') or '',
-        'titulo': titulo or None,
-        'tarea': tarea,
         'archivos': [{'path': f.get('path'), 'writes': f.get('writes', 0)}
                      for f in (info.get('archivos') or [])[:_TOPE_ARCHIVOS] if f.get('path')],
-        'ultimo_evento': ultimo,
+        'ultimo_evento': {'event': ev.get('event'), 'motivo': ev.get('motivo') or '',
+                          'hace_s': _num(ev.get('hace_s'))} if ev else None,
         'dev_servers': list(info.get('dev_servers') or []),
-        'segundo_plano': bool(row.get('segundo_plano')),     # not in the grid nor in the sidebar's list
+        **_nombres_viejos(estado, info),
     }
 
 
-def resumir(agentes: list) -> dict:
-    out = {}
-    for a in agentes:
-        out[a['estado']] = out.get(a['estado'], 0) + 1
-    return out
+def _nombres_viejos(estado: dict, info: dict) -> dict:
+    """The names of before `marca`, for the parts of the page that still read them."""
+    m = estado['marca']
+    return {
+        'estado': {'espera': 'esperando', 'trabajando': 'trabajando', 'fin': 'termino'}.get(m)
+                  or ('caido' if estado['cerrada'] else 'quieto'),
+        'fase': info.get('fase') or '',
+        'atencion': {'motivo': 'espera' if m == 'espera' else 'error', 'detalle': estado['porque'],
+                     'ts': None} if m in ('espera', 'error') else None,
+    }
 
 
-# ─── Fuentes (impuras, cada una degrada a vacío) ─────────────────────────────
+# ─── Sources (each one degrades to nothing) ───────────────────────────────────
 
 def _infos(project_id: int, terminales: list) -> dict:
     try:
@@ -222,22 +122,11 @@ def _titulos() -> dict:
         return {}
 
 
-# ═══ Barra lateral global: las terminales y la Bandeja de TODOS los proyectos ═══
-#   GET  /api/agentes                    cada terminal activa de cada proyecto, con
-#                                        su atención pendiente (core/atencion.py) y,
-#                                        si espera, la pregunta en pantalla
-#                                        (core/bandeja.py) — sin abrir su workspace.
-#   POST /api/agentes/{id}/responder     contesta esa pregunta tipeando en el pane.
-#   GET  /api/actividad                  lo que terminó (core/actividad.py): la
-#                                        historia de la Bandeja, debajo de «Para vos».
-
-_LINEAS_PREGUNTA = 40           # cola del pane que se le pasa al extractor
-PAUSA_ENTRE_TECLAS_S = 0.15     # entre el texto y su Enter: que la CLI no tome
-                                # el Enter como parte de un pegado
+PAUSA_ENTRE_TECLAS_S = 0.15     # between a text and its Enter, or the CLI takes the Enter as part of a paste
 
 
 def _terminales_todas() -> list:
-    """Terminales activas de todos los proyectos, en el orden de la franja."""
+    """Live terminals of every project, in the order of the list."""
     conn = get_db()
     try:
         filas = conn.execute(
@@ -245,117 +134,32 @@ def _terminales_todas() -> list:
             "JOIN projects p ON p.id = t.project_id WHERE t.activa = 1 "
             "ORDER BY CASE p.seccion WHEN 'pinned' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, "
             "p.orden, p.id, t.id").fetchall()
+        return [dict(f) for f in filas]
     finally:
         conn.close()
-    campos = ('id', 'project_id', 'nombre', 'tipo_ia', 'fecha_creacion', 'origen', 'tarea',
-              'orquestacion', 'orquestacion_ts', 'segundo_plano', 'proyecto_nombre')
-    out = []
-    for f in filas:
-        keys = set(f.keys())
-        out.append({k: (f[k] if k in keys else None) for k in campos})
-    return out
-
-
-def _atenciones(tids: set) -> dict:
-    """tid → {motivo, detalle, ts} de lo que core/atencion tiene pendiente."""
-    try:
-        from plotspace.core import atencion
-        pend = atencion.pendientes(activas=tids)
-    except Exception:
-        return {}
-    out = {}
-    for filas in pend.values():
-        for f in filas:
-            out[f['terminal_id']] = {'motivo': f.get('motivo'), 'detalle': f.get('detalle') or '',
-                                     'ts': f.get('ts')}
-    return out
-
-
-async def _capturas(tids: list) -> dict:
-    """{tid: texto del pane} con la captura compartida (cache TTL de pane_capture:
-    agent_watch la refresca cada segundo, así que casi nunca forkea)."""
-    if not tids:
-        return {}
-    try:
-        from plotspace.core import pane_capture
-    except Exception:
-        return {}
-
-    async def una(tid):
-        try:
-            return tid, await asyncio.wait_for(pane_capture.capturar(tid, ttl=2.0), 2.5)
-        except Exception:
-            return tid, ''
-    return dict(await asyncio.gather(*[una(t) for t in tids]))
-
-
-def _cola(texto: str) -> str:
-    return '\n'.join((texto or '').rstrip().splitlines()[-_LINEAS_PREGUNTA:])
-
-
-def _hay_pregunta(texto: str) -> bool:
-    try:
-        from plotspace.core.agent_watch import hay_pregunta
-        return hay_pregunta(texto)
-    except Exception:
-        return False
 
 
 @router.get("/agentes")
 async def agentes_todos():
-    """Todos los agentes de todos los proyectos: {agentes, resumen}. Cada agente
-    es el de armar_agente + project_id, proyecto, atencion y pregunta."""
+    """{agentes: [armar_agente…]}. How each one is was already decided by the poller of
+    core/agent_watch.py: this reads no screen."""
     terminales = await asyncio.to_thread(_terminales_todas)
     if not terminales:
-        return {'agentes': [], 'resumen': {}}
+        return {'agentes': []}
     por_proyecto: dict = {}
     for t in terminales:
         por_proyecto.setdefault(t['project_id'], []).append(t)
-    pids = list(por_proyecto)
-    resultados = await asyncio.gather(
-        *[asyncio.to_thread(_infos, pid, por_proyecto[pid]) for pid in pids],
-        asyncio.to_thread(_titulos),
-        asyncio.to_thread(_atenciones, {t['id'] for t in terminales}),
-    )
-    infos = {}
-    for r in resultados[:len(pids)]:
-        infos.update(r or {})
-    titulos, atenciones = resultados[len(pids)], resultados[len(pids) + 1]
+    *por_pid, titulos = await asyncio.gather(
+        *[asyncio.to_thread(_infos, pid, ts) for pid, ts in por_proyecto.items()],
+        asyncio.to_thread(_titulos))
+    infos = {tid: i for r in por_pid for tid, i in (r or {}).items()}
+    return {'agentes': [armar_agente(t, infos.get(t['id']), titulos.get(t['id']), estado_terminal.de(t['id']))
+                        for t in terminales]}
 
-    # Pantallas a mirar (barato: solo las que pueden necesitarte): las que
-    # esperan según agent_watch/atencion — para leer la pregunta — y las CLIs
-    # de IA quietas/arrancando, por un prompt que la máquina no marcó (el
-    # «¿confiás en esta carpeta?» del boot).
-    heuristica, mirar = set(), set()
-    for t in terminales:
-        tid = t['id']
-        info = infos.get(tid) or {}
-        if info.get('esperando') or (atenciones.get(tid) or {}).get('motivo') == 'espera':
-            mirar.add(tid)
-        elif ((t.get('tipo_ia') or '').lower() not in _TIPOS_SHELL
-              and info.get('fase') in ('arrancando', 'idle', '') and tid not in _terminados):
-            heuristica.add(tid)
-            mirar.add(tid)
-    capturas = await _capturas(sorted(mirar))
 
-    ahora = time.monotonic()
-    agentes = []
-    for t in terminales:
-        tid = t['id']
-        texto = capturas.get(tid) or ''
-        en_pantalla = tid in heuristica and bool(texto) and _hay_pregunta(texto)
-        a = armar_agente(t, infos.get(tid) or {}, titulos.get(tid), _terminados.get(tid),
-                         en_pantalla, ahora)
-        aten = atenciones.get(tid)
-        if not aten and a['estado'] == 'esperando':
-            aten = {'motivo': 'espera', 'detalle': '', 'ts': None}
-        pregunta = None
-        if texto and (a['estado'] == 'esperando' or (aten or {}).get('motivo') == 'espera'):
-            pregunta = bandeja.extraer_pregunta(_cola(texto))
-        a.update({'project_id': t['project_id'], 'proyecto': t.get('proyecto_nombre') or '',
-                  'atencion': aten, 'pregunta': pregunta})
-        agentes.append(a)
-    return {'agentes': agentes, 'resumen': resumir(agentes)}
+@router.post("/agentes/{terminal_id}/visto")
+async def visto(terminal_id: int):
+    return {'ok': True, 'era': await estado_terminal.visto(terminal_id)}
 
 
 def _terminal_activa(terminal_id: int):
