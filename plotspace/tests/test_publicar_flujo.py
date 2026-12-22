@@ -479,3 +479,15 @@ def test_url_de_pr_por_host():
     assert github.url_nuevo_pr(r, 'main', 'x', 't') == ('https://gitlab.com/g/b/-/merge_requests/new?merge_request%5Bsource_branch%5D=x'
                                                        '&merge_request%5Btarget_branch%5D=main&merge_request%5Btitle%5D=t')
     assert github.url_nuevo_pr(github.analizar_remoto('git@git.empresa.com:a/b.git'), 'main', 'x') == ''
+
+
+def test_lo_que_se_le_pide_a_un_agente_no_se_salta_la_revision():
+    """The person reviews in Changes and publishes: a comment or a failing check don't
+    end in a commit of the agent's. A merge does: the person asked for it."""
+    from plotspace.core import pedir_agente as A
+    t = A.prompt_comentarios([{'path': 'a.js', 'linea': 3, 'texto': 'x', 'comentario': 'Renombralo'}])
+    assert 'uncommitted' in t and 'then commit' not in t
+    pr = {'numero': 3, 'rama': 'r', 'base': 'main'}
+    for en_base in (True, False):
+        assert 'Do not commit, push or switch branches' in A.prompt_check(pr, {'nombre': 'test'}, '', en_base)
+    assert 'the merge is committed' in A.prompt_conflicto('origin/main', ['a.js'])
