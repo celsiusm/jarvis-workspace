@@ -2448,13 +2448,9 @@ window.JarvisI18n && window.JarvisI18n.agregar && window.JarvisI18n.agregar({
   // Shortcuts
   "Las que podés cambiar": "The ones you can change",
   "Mantenela apretada mientras hablás. Dos toques la dejan fija y Esc cancela.": "Hold it while you speak. Two taps keep it on, Esc cancels.",
-  "Mientras esté prendido en Avisos y voz.": "While it's on in Alerts and voice.",
-  "Ventana": "Window",
-  "Mostrar u ocultar la lista": "Show or hide the list",
-  "Mostrar u ocultar el panel": "Show or hide the panel",
-  "Ver todas o una sola": "See all of them or just one",
-  "Buscar en la terminal": "Search in the terminal",
-  "Copiar lo seleccionado": "Copy the selection",
+  "Se prende en Avisos y voz.": "Turn it on in Alerts and voice.",
+  "Las demás": "The rest",
+  "Copiar lo seleccionado en la terminal": "Copy the terminal's selection",
   // Accounts
   "Tus cuentas": "Your accounts",
   "Con tu plan de Claude": "With your Claude plan",

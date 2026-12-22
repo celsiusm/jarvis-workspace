@@ -1,15 +1,8 @@
-/* ⚙ → Agentes (computadora.js). Same recipe as the rest of Settings: titled
-   .group lists, the dot carries the state. Only shared primitives + tokens. */
-.cmp { display: flex; flex-direction: column; }
-.cmp > .spinner { align-self: center; margin: var(--sp-8); }
-.cmp .group-title { margin: 28px 2px 8px; }
-.cmp .group-title:first-child { margin-top: 0; }
-.cmp-p { flex: none; align-self: flex-start; display: grid; place-items: center; width: 20px; height: 20px; }
-.cmp-cmd { display: flex; align-items: center; gap: 6px; margin-top: 6px; min-width: 0; }
+/* Ajustes → Agentes (computadora.js): the command that installs what is missing. */
+.cmp-cmd { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-1_5); min-width: 0; }
 .cmp-cmd code {
   min-width: 0; overflow-x: auto; white-space: nowrap; user-select: all;
-  padding: 2px 6px; border-radius: var(--radius-xs);
-  background: var(--hover); color: var(--text);
-  font: 400 var(--text-sm)/18px var(--font-mono);
+  padding: var(--sp-0_5) var(--sp-1_5); border-radius: var(--radius-xs);
+  background: var(--hover); font: 400 var(--text-sm)/var(--leading-sm) var(--font-mono);
 }
-.cmp-nota { margin: 10px 2px 0; font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--muted); }
+.cmp-pie { padding-top: var(--sp-3); }
