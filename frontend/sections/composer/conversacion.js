@@ -22,6 +22,7 @@
   const ABAJO = svg('<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>');
   const crearEl = (html) => { const d = document.createElement('template'); d.innerHTML = html.trim(); return d.content.firstElementChild; };
   const LARGO = 12;                      // lines of a message of yours before «Ver todo»
+  const ARRANCA_MS = 15_000;             // what a CLI takes to open, at most
   const NACE_MS = 180_000;               // a terminal this young may still be on its way to its task
 
   // ── Pieces ────────────────────────────────────────────────────
@@ -293,7 +294,7 @@
     function _trabajo(b) {
       const abierto = abiertos.has(b.id), hay = b.items.length > 0, espera = b.vivo && act.fase === 'esperando';
       if (espera && !hay) return vivo ? [ia({ md: vivo })] : [];             // the box below is asking
-      const texto = b.abre ? t('Abriendo') : espera ? t('Espera tu respuesta') : (b.vivo ? (act.texto || (vivo ? t('Escribiendo') : P.ahora(b.items, t))) : P.resumen(b.items, t));
+      const texto = b.abre && !vivo && act.fase !== 'trabajando' ? t('Abriendo') : espera ? t('Espera tu respuesta') : (b.vivo ? (act.texto || (vivo ? t('Escribiendo') : P.ahora(b.items, t))) : P.resumen(b.items, t));
       const linea = crearEl(`<${hay ? 'button type="button"' : 'div'} class="cnv-trabajo" ${hay ? `aria-expanded="${abierto}"` : ''} data-i18n-skip>${b.vivo && !espera ? '<span class="spinner"></span>' : (hay ? CHEV : '')}<span>${esc(texto)}</span><span class="cnv-ms"${b.vivo && !espera ? ' data-reloj' : ''}>${esc(espera ? '' : (b.vivo ? _corre() : P.tiempo(b.ms)))}</span></${hay ? 'button' : 'div'}>`);
       const out = b.vivo && vivo ? [ia({ md: vivo }), linea] : [linea];
       if (hay) linea.addEventListener('click', () => { if (abierto) abiertos.delete(b.id); else abiertos.add(b.id); abajo = false; m.sucios.add(m.de.get(b.items[0].id)?.id); _pintarYa(); });
@@ -426,9 +427,12 @@
       if (e?.modelo) est.dicho = '';                    // it answered with one: that is the one
       if (e?.turno && !e.turno.activo) vivo = '';
     }
+    // Just born: its AI isn't running yet, which is not the same as closed.
+    const _abriendo = () => !!local?.nace || Math.abs(Date.now() - Date.parse(creada)) < ARRANCA_MS;
+    const tNace = _abriendo() ? setTimeout(() => _alBox(), ARRANCA_MS + 500) : 0;
     let _avisado = false;
     function _alBox() {
-      const cerrado = act.fase === 'cerrado', espera = completo && act.fase === 'esperando' && !pend;
+      const cerrado = act.fase === 'cerrado' && !_abriendo(), espera = completo && act.fase === 'esperando' && !pend;
       _pintarControles(); _pintarTareas();
       c.estado({ trabajando: activo(), bloqueado: cerrado, motivo: cerrado ? t('La IA se cerró en esta terminal.') : '', accion: enlace('Ir a la terminal') });
       // It asks something nobody could read: say where to answer.
@@ -510,7 +514,7 @@
       },
       destruir() {
         if (destruido) return;
-        visible = false; _desconectar(); _reloj();
+        visible = false; _desconectar(); _reloj(); clearTimeout(tNace);
         destruido = true; ro?.disconnect(); cancelAnimationFrame(cuadro);
         global.removeEventListener('jarvis:lang', _idioma); global.removeEventListener('jw-terminal-tarea', _tarea);
         c.destruir(); el.remove();
