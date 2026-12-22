@@ -1,0 +1,40 @@
+ ▝▝   ▝▝   ~/demo
+
+
+❯ ESC:herramientas                                                                                            
+
+● Voy a leer el archivo.
+
+  Read 1 file
+
+● Lo cambio.
+
+● Update(app.js)
+  ⎿  Added 2 lines, removed 1 line
+      1 -const A = 1;                                                                                  
+      1 +const A = 2;                                                                                  
+      2 +const B = 3;                                                                                  
+      3  console.log(A);                                                                               
+
+● Write(nuevo.js)                                                                                      
+  ⎿  Wrote 1 line to nuevo.js
+      1 export const x = 1;
+
+  Running 1 shell command…   
+  ⎿  $ node -e "console.log(6*7)"
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command                    
+ Correr una prueba
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ node -e "console.log(6*7)"
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes                                                     
+   2. Yes, and don’t ask again for: node *                                                                  
+   3. Yes, and switch to auto mode · auto mode handles these prompts for you                                  
+   4. No           
+
+ tab to amend · esc to cancel                       

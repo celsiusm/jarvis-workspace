@@ -1,0 +1,40 @@
+
+❯ /model opus                                                                                                 
+  ⎿  Set model to Opus 5.6 and saved as your default for new sessions
+
+❯ /effort high                                                                                                
+  ⎿  Set effort level to high (saved as your default for new sessions): Comprehensive implementation with
+     extensive testing and documentation                                                                      
+
+❯ /model haiku                                                                                                
+  ⎿  Set model to Haiku 5.5 and saved as your default for new sessions                                        
+
+❯ 1ESC:lento                                                                                                  
+
+● Corro algo lento.                                                                                           
+
+● Algo lento
+  ⎿  $ for i in 1 2 3 4 5 6 7 8; do echo paso $i; sleep 1; done                                               
+
+∷ Auto mode can't check actions in this session. Its safety check runs on the server, and your                
+  requests go through 127.0.0.1:8824, which doesn't pass it through. Actions that need the check now 
+  ask for your approval. To work without these prompts, use another permission mode (shift+tab to             
+  switch). To use auto mode, use a Claude model and ask whoever runs 127.0.0.1:8824 to pass Claude 
+  Code's server-side safety check through: 
+  https://code.claude.com/docs/en/llm-gateway-protocol#feature-pass-through                                   
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Bash command                                                                                      
+ Algo lento                                
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ for i in 1 2 3 4 5 6 7 8; do echo paso $i; sleep 1; done                                                   
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Auto mode can't check actions in this session, so this one needs your approval                         
+
+ Do you want to proceed?
+ ❯ No                                                                                                         
+   Yes                                                                                                     
+
+ tab to amend · esc to cancel                                                                                 

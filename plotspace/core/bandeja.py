@@ -62,6 +62,8 @@ _PISTA_RE = re.compile(r'\besc\b|\benter\b|↑|↓|\btab\b|ctrl\+|to cancel|to c
 # El prompt de entrada de la CLI (Claude «>»/«❯», Codex «›»): no es pregunta ni pista.
 _ENTRADA_RE = re.compile(r'^[>›❯](\s|$)')
 _TERMINA_EN_PREGUNTA_RE = re.compile(r'\?\s*["\')\]:]*\s*$')
+# Codex explains the command under its question («Reason: ¿Puedo…?»): not the question.
+_ETIQUETA_RE = re.compile(r'(?:reason|environment|command):\s', re.I)
 # Viñetas/glifos al principio de una línea de prosa («● ¿Sigo?», «?  Shell npm test»).
 _VINETA_RE = re.compile(r'^[\s●⏺•◆◇☐☑✔✓✗✻*?›>▶❯\-]+')
 
@@ -188,24 +190,39 @@ def _contexto_menu(lineas: list, i_inicio: int, i_fin: int, i_primera: int) -> s
     return _contexto(lineas, i_inicio)
 
 
-def _pregunta_arriba(lineas: list, desde: int):
-    """Busca hacia arriba de `desde` la línea que termina en «?».
+def _piso_dialogo(lineas: list, crudas: list, desde: int) -> int:
+    """First line of the dialog a menu belongs to. These CLIs open every dialog
+    under a full-width rule: what is above it is the chat, never its title.
+    0 when there is no rule (or nothing between it and the menu)."""
+    for j in range(desde - 1, -1, -1):
+        if _REGLA_PLENA_RE.match(crudas[j]):
+            return j + 1 if any(_es_contenido(l) for l in lineas[j + 1:desde]) else 0
+    return 0
+
+
+def _pregunta_arriba(lineas: list, desde: int, piso: int = 0):
+    """Busca hacia arriba de `desde` (sin pasar de `piso`) la línea que termina en «?».
     (texto, índice de su primera línea, índice de la última) o (None, None, None)."""
     vistas = 0
     j = desde - 1
-    while j >= 0 and vistas < _VENTANA_ARRIBA:
+    while j >= piso and vistas < _VENTANA_ARRIBA:
         l = lineas[j]
         if l:
             vistas += 1
-            if _es_contenido(l) and not _OPCION_RE.match(l) and _TERMINA_EN_PREGUNTA_RE.search(l):
+            if (_es_contenido(l) and not _OPCION_RE.match(l) and _TERMINA_EN_PREGUNTA_RE.search(l)
+                    and not _ETIQUETA_RE.match(l)):
                 texto, inicio = _pregunta_en(lineas, j)
                 return texto, inicio, j
         j -= 1
     return None, None, None
 
 
-def _titulo_arriba(lineas: list, desde: int):
-    """Sin «?»: la primera línea con contenido encima del menú («Select model»)."""
+def _titulo_arriba(lineas: list, desde: int, piso: int = 0):
+    """Sin «?»: el título del diálogo («Select model») o, si no se ve dónde
+    empieza, la primera línea con contenido encima del menú."""
+    if piso:
+        j = next(k for k in range(piso, desde) if _es_contenido(lineas[k]))
+        return _sin_vineta(lineas[j])[:_TOPE_PREGUNTA], j, j
     for j in range(desde - 1, max(-1, desde - 1 - _VENTANA_ARRIBA), -1):
         if _es_contenido(lineas[j]) and not _OPCION_RE.match(lineas[j]):
             return _sin_vineta(lineas[j])[:_TOPE_PREGUNTA], j, j
@@ -244,6 +261,14 @@ _CURSOR_SEL_RE = re.compile(r'^(?P<sang>\s*)(?P<cur>[❯›▶►→>])\s+(?:(?P
 _MARCA_RE = re.compile(r'^[✔✓]\s+')
 # Una regla horizontal (el borde de la caja del prompt de entrada).
 _REGLA_RE = re.compile(r'^\s*[╭╰┌└]?[─━═╌╍┄┅┈┉]{6,}[╮╯┐┘]?\s*$')
+# The rule that opens a dialog (solid, the whole width; the dashed ones frame a command).
+_REGLA_PLENA_RE = re.compile(r'^\s{0,3}[─━▔]{20,}\s*$')
+_TECLA_RE = re.compile(r'(?:ctrl|alt|shift|esc|tab|enter)\b', re.I)
+_CERRAR_RE = re.compile(r'\besc to (?:go back|close|exit|cancel|dismiss)\s*$', re.I)
+# The CLI's own status line while it works: Claude Code and Codex «esc to interrupt»,
+# OpenCode «esc interrupt», Qwen «(esc to cancel, 3s)», Cursor «ctrl+c to stop».
+_INTERRUMPIR_RE = re.compile(r'\besc(?: to)? interrupt\b|\(esc to cancel, \d|\bctrl\+c to stop\b', re.I)
+_INTERRUMPIR_COLA = 6
 _SEL_MAX_OPCIONES = 12
 _TOPE_SEL_LINEA = 120
 
@@ -266,6 +291,7 @@ _SETUP_SOLO = re.compile(r'paste code here if prompted', re.I)
 _PRESS_ENTER_RE = re.compile(r'press enter to (continue|confirm|proceed)', re.I)
 _TRUST_SI_RE = re.compile(r'\b(yes,? i trust|yes, proceed)\b', re.I)
 _SETUP_COLA = 26           # la marca, entre las últimas N líneas con contenido
+_LADO_RE = re.compile(r'^lado:([0-9])$')
 _MOVER_RE = re.compile(r'^mover:([+-]?(?:1[0-9]|[0-9]))$')   # |n| ≤ 19
 
 
@@ -342,6 +368,48 @@ def _seleccion(lineas: list, crudas: list):
     return None
 
 
+def _barra(lineas: list):
+    """(index, options) of a horizontal choice bar («Allow once   Allow always   Reject
+    …  ⇆ select  enter confirm», OpenCode) near the end, or None. The first option is the
+    highlighted one when the bar opens."""
+    no_vacias = [k for k, l in enumerate(lineas) if l]
+    for i in reversed(no_vacias[-_YN_COLA:]):
+        izq, flechas, der = lineas[i].partition('⇆')
+        if not flechas or not re.search(r'\benter\b', der, re.I):
+            continue
+        textos = [t for t in re.split(r'\s{2,}', izq.strip()) if t and not _TECLA_RE.match(t)]
+        if len(textos) >= 2:
+            return i, [{'tecla': f'lado:{n}', 'texto': t[:_TOPE_OPCION]} for n, t in enumerate(textos)]
+    return None
+
+
+def _pregunta_barra(lineas: list, barra) -> dict:
+    i_barra, opciones = barra
+    titulo, detalle = '', ''
+    for j in range(i_barra - 1, -1, -1):
+        if lineas[j].startswith('△'):
+            titulo = lineas[j].lstrip('△ ').strip()
+            detalle = next((l.lstrip('→← ').strip() for l in lineas[j + 1:i_barra] if l), '')
+            break
+    if not titulo:
+        titulo = _titulo_arriba(lineas, i_barra)[0] or L('Elegí una opción', 'Choose an option')
+    return {'pregunta': (f'{titulo}: {detalle}' if detalle else titulo)[:_TOPE_PREGUNTA],
+            'opciones': opciones, 'yn': False, 'contexto': ''}
+
+
+def _panel(lineas: list, crudas: list):
+    """Title of a settings screen («/config», «/resume»: no menu, no prompt box, «esc to
+    close» at the bottom), or None."""
+    ultima = next((l for l in reversed(lineas) if l), '')
+    if not _CERRAR_RE.search(ultima):
+        return None
+    for j in range(len(crudas) - 1, -1, -1):
+        if _REGLA_PLENA_RE.match(crudas[j]):
+            lineas = lineas[j + 1:]
+            break
+    return next((_sin_vineta(l)[:_TOPE_PREGUNTA] for l in lineas if _es_contenido(l)), None)
+
+
 def _marcador_setup(lineas: list, excluir=()):
     """(índice, texto) del TÍTULO de una pantalla de primer arranque entre las
     últimas líneas con contenido, o None: la marca de más arriba (la de
@@ -381,6 +449,7 @@ def pantalla_bloqueante(texto):
 
     → None (está en su prompt, o no hay nada modal a la vista) o
       {'tipo', 'pregunta', 'opciones', 'yn', 'contexto', 'trust'} donde tipo es:
+        'panel'     ajustes u otra pantalla sin nada que contestar (se cierra con Esc);
         'setup'     pantalla de primer arranque/configuración (tema, login,
                     trust, bypass, notas de seguridad) — la termina la persona;
         'seleccion' menú sin número (flechas + Enter);
@@ -399,6 +468,9 @@ def pantalla_bloqueante(texto):
             return None
     menu = _menu(lineas)
     yn = _yn(lineas)
+    barra = None if menu else _barra(lineas)
+    if barra:
+        return dict(_pregunta_barra(lineas, barra), tipo='menu', trust=False)
     sel = _seleccion(lineas, crudas)
     enter = _press_enter(lineas)
     opciones_menu = set()
@@ -431,25 +503,42 @@ def pantalla_bloqueante(texto):
         if p:
             return dict(p, tipo='menu', trust=False)
     if sel:
-        p = _pregunta_seleccion(lineas, sel)
+        p = _pregunta_seleccion(lineas, crudas, sel)
         return dict(p, tipo='seleccion', trust=False)
     if enter is not None:
         return {'tipo': 'continuar',
                 'pregunta': _pregunta_continuar(lineas, enter),
                 'opciones': [{'tecla': 'mover:0', 'texto': L('Continuar', 'Continue')}],
                 'yn': False, 'contexto': '', 'trust': False}
+    titulo = _panel(lineas, crudas) if i_prompt is None else None
+    if titulo:
+        return {'tipo': 'panel', 'pregunta': titulo, 'opciones': [], 'yn': False,
+                'contexto': '', 'trust': False}
     return None
 
 
-def _pregunta_seleccion(lineas: list, sel) -> dict:
+def en_su_prompt(texto) -> bool:
+    """Is the CLI's prompt box on screen, with nothing on top of it?"""
+    lineas, crudas = _limpiar_par(texto)
+    return _indice_prompt_entrada(lineas, crudas) is not None and pantalla_bloqueante(texto) is None
+
+
+def se_puede_interrumpir(texto) -> bool:
+    """Does the CLI itself say it is working (its «esc to interrupt» status line)?"""
+    lineas = [l for l in _limpiar(texto) if l]
+    return any(_INTERRUMPIR_RE.search(l) for l in lineas[-_INTERRUMPIR_COLA:])
+
+
+def _pregunta_seleccion(lineas: list, crudas: list, sel) -> dict:
     i_primera, _, opciones, _ = sel
+    piso = _piso_dialogo(lineas, crudas, i_primera)
     marca = _marcador_setup(lineas[:i_primera])
     if marca:
         pregunta, i_preg, i_fin = _pregunta_de_marca(marca[1]), marca[0], marca[0]
     else:
-        pregunta, i_preg, i_fin = _pregunta_arriba(lineas, i_primera)
+        pregunta, i_preg, i_fin = _pregunta_arriba(lineas, i_primera, piso)
         if not pregunta:
-            pregunta, i_preg, i_fin = _titulo_arriba(lineas, i_primera)
+            pregunta, i_preg, i_fin = _titulo_arriba(lineas, i_primera, piso)
     return {
         'pregunta': pregunta or L('Elegí una opción', 'Choose an option'),
         'opciones': opciones,
@@ -479,6 +568,9 @@ def motivo_bloqueo(pantalla, nombre: str = '') -> str:
     if tipo == 'setup':
         return L(f'{quien} está en su pantalla de configuración{cita} — terminala ahí primero',
                  f'{quien} is on its setup screen{cita} — finish it there first')
+    if tipo == 'panel':
+        return L(f'{quien} tiene una pantalla abierta{cita} — cerrala ahí primero (Esc)',
+                 f'{quien} has a screen open{cita} — close it there first (Esc)')
     if tipo == 'continuar':
         return L(f'{quien} espera un Enter{cita} — seguí en esa terminal primero',
                  f'{quien} is waiting for Enter{cita} — continue in that terminal first')
@@ -496,7 +588,7 @@ def extraer_pregunta(texto):
     `opciones` solo trae algo para menús interactivos (el dígito los contesta;
     en los menús sin número, `mover:<n>`), prompts y/n y pantallas «Press
     Enter»; una pregunta suelta se contesta con texto libre."""
-    lineas = _limpiar(texto)
+    lineas, crudas = _limpiar_par(texto)
     if not lineas:
         return None
     menu = _menu(lineas)
@@ -514,9 +606,10 @@ def extraer_pregunta(texto):
 
     if menu:
         i_primera, _, opciones = menu
-        pregunta, i_preg, i_fin = _pregunta_arriba(lineas, i_primera)
+        piso = _piso_dialogo(lineas, crudas, i_primera)
+        pregunta, i_preg, i_fin = _pregunta_arriba(lineas, i_primera, piso)
         if not pregunta:
-            pregunta, i_preg, i_fin = _titulo_arriba(lineas, i_primera)
+            pregunta, i_preg, i_fin = _titulo_arriba(lineas, i_primera, piso)
         return {
             'pregunta': pregunta or L('Elegí una opción', 'Choose an option'),
             'opciones': opciones,
@@ -529,7 +622,7 @@ def extraer_pregunta(texto):
     # quedaban como «Esperando tu respuesta» sin texto, y un «Responder…»
     # + Enter elegía la opción marcada (el «No, exit» del trust).
     pant = pantalla_bloqueante(texto)
-    if pant and pant['tipo'] in ('seleccion', 'setup', 'continuar'):
+    if pant and (pant['tipo'] in ('seleccion', 'setup', 'continuar') or pant['opciones']):
         return {k: pant[k] for k in ('pregunta', 'opciones', 'yn', 'contexto')}
 
     # Pregunta suelta al final («¿Actualizo también el README?» + el prompt).
@@ -548,6 +641,7 @@ def plan_respuesta(tecla=None, texto=None):
 
     · dígito 1-9 → [('texto', '2')]  (el menú elige con el dígito, SIN Enter)
     · y / n      → [('texto', 'y'), ('tecla', 'Enter')]
+    · lado:<n>   → n × Right + Enter: the n-th option of a horizontal bar
     · mover:<n>  → n × Down (o Up si n < 0) + Enter: la opción n-ésima de un
                    menú sin número, contada desde el cursor (mover:0 = Enter)
     · texto      → saneado (sin caracteres de control, saltos → espacio,
@@ -563,6 +657,9 @@ def plan_respuesta(tecla=None, texto=None):
         if m:
             n = int(m.group(1))
             return [('tecla', 'Down' if n > 0 else 'Up')] * abs(n) + [('tecla', 'Enter')]
+        m = _LADO_RE.match(t)
+        if m:
+            return [('tecla', 'Right')] * int(m.group(1)) + [('tecla', 'Enter')]
         return None
     if texto is None:
         return None

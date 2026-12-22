@@ -1,0 +1,34 @@
+
+  Paso 51 listo.
+
+  Paso 52 listo.
+
+  Paso 53 listo.
+
+  Paso 54 listo.
+
+  Paso 55 listo.
+
+  Paso 56 listo.
+
+  Paso 57 listo.
+
+  Paso 58 listo.
+
+  Paso 59 listo.
+
+✻ Crunched for 15s · done 3:01 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the default for new sessions. For other models, use --model.
+
+    1. Default (recommended)  Sonnet 5.6 · Most efficient for simpler tasks
+    2. Sonnet                 Sonnet 5.6 · Most efficient for simpler tasks
+    3. Fable                  Fable 5.2 · For your toughest challenges
+    4. Opus                   Opus 5.6 · For complex work and everyday tasks
+    5. Haiku                  Haiku 5.5 · Fastest for quick answers                       
+  ❯ 6. Sonnet 5.5 ✔           Newer version available · select Sonnet for Sonnet 5.6
+
+  ◐ Medium effort (default) ←/→ to adjust
+
+  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel

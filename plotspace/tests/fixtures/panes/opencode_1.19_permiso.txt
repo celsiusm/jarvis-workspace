@@ -1,0 +1,40 @@
+                                                                                                              
+  ┃                                                                                                           
+  ┃  ESC:hola                                                                                                 
+  ┃  segunda linea                                                                                            
+  ┃                                                                                                           
+                                                                                                              
+     Hola. ¿En qué te ayudo?                                                                                  
+                                                                                                              
+     ▣  Build · M1 · 2.7s                                                                                     
+                                                                                                              
+  ┃                                                                                                           
+  ┃  ESC:herramientas                                                                                         
+  ┃                                                                                                           
+                                                                                                              
+     Voy a leer el archivo.                                                                                   
+                                                                                                              
+     → Read app.js                                                                                            
+     ← Edit app.js                                                                                            
+                                                                                                              
+     ▣  Build · M1                                                                                            
+                                                                                                              
+                                                                                                              
+                                                                                                              
+                                                                                                              
+  ┃                                                                                                           
+  ┃  △ Permission required                                                                                    
+  ┃    → Edit app.js                                                                                          
+  ┃                                                                                                           
+  ┃  1 - const A = 1;                                                                                         
+  ┃  1 + const A = 2;                                                                                         
+  ┃  2   console.log(A);                                                                                      
+  ┃                                                                                                           
+  ┃                                                                                                           
+  ┃                                                                                                           
+  ┃                                                                                                           
+  ┃                                                                                                           
+  ┃                                                                                                           
+  ┃   Allow once   Allow always   Reject                       ctrl+f fullscreen  ⇆ select  enter confirm     
+  ┃                                                                                                           
+                                                                                                              

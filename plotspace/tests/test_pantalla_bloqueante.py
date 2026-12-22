@@ -262,3 +262,58 @@ def test_motivo_bloqueo():
 
 if __name__ == '__main__':
     sys.exit(pytest.main([__file__, '-q']))
+
+
+# ─── Real screens of Claude Code 2.1.355, Codex 0.179 and OpenCode 1.19 ───────
+
+def test_the_title_of_a_dialog_never_comes_from_the_chat_above_its_rule():
+    pane = _pane('claude_2.1.355_model.txt').replace('  Paso 59 listo.', '● Hola. ¿En qué te ayudo?')
+    p = bandeja.pantalla_bloqueante(pane)
+    assert p['tipo'] == 'menu' and p['pregunta'] == 'Select model'
+    assert [o['tecla'] for o in p['opciones']] == ['1', '2', '3', '4', '5', '6']
+
+
+def test_plan_approval_and_permissions():
+    p = bandeja.pantalla_bloqueante(_pane('claude_2.1.355_plan.txt'))
+    assert p['pregunta'] == 'Would you like to proceed?' and len(p['opciones']) == 3
+    p = bandeja.pantalla_bloqueante(_pane('claude_2.1.355_permiso.txt'))
+    assert p['pregunta'] == 'Do you want to proceed?' and len(p['opciones']) == 4
+    p = bandeja.pantalla_bloqueante(_pane('claude_2.1.355_permiso_sin_numero.txt'))
+    assert p['tipo'] == 'seleccion' and [o['tecla'] for o in p['opciones']] == ['mover:0', 'mover:1']
+    p = bandeja.pantalla_bloqueante(_pane('claude_2.1.355_pregunta.txt'))
+    assert p['pregunta'] == '¿Qué base de datos usamos?'
+    p = bandeja.pantalla_bloqueante(_pane('codex_0.179_permiso.txt'))
+    assert p['pregunta'] == 'Would you like to run the following command?' and len(p['opciones']) == 3
+
+
+def test_opencode_permission_bar_is_a_question_answered_sideways():
+    p = bandeja.pantalla_bloqueante(_pane('opencode_1.19_permiso.txt'))
+    assert p['pregunta'] == 'Permission required: Edit app.js'
+    assert p['opciones'] == [{'tecla': 'lado:0', 'texto': 'Allow once'},
+                             {'tecla': 'lado:1', 'texto': 'Allow always'},
+                             {'tecla': 'lado:2', 'texto': 'Reject'}]
+    assert bandeja.extraer_pregunta(_pane('opencode_1.19_permiso.txt'))['pregunta'] == p['pregunta']
+    assert bandeja.plan_respuesta('lado:2') == [('tecla', 'Right'), ('tecla', 'Right'), ('tecla', 'Enter')]
+    assert bandeja.plan_respuesta('lado:0') == [('tecla', 'Enter')]
+
+
+def test_a_settings_panel_is_not_the_prompt():
+    """Nothing to answer, but whatever is typed there doesn't reach the CLI."""
+    p = bandeja.pantalla_bloqueante(_pane('claude_2.1.355_config.txt'))
+    assert p['tipo'] == 'panel' and p['opciones'] == []
+    assert 'Tests' in bandeja.motivo_bloqueo(p, 'Tests')
+
+
+@pytest.mark.parametrize('nombre', ['borrador', 'trabajando', 'terminado'])
+def test_the_prompt_box_is_not_a_dialog(nombre):
+    assert bandeja.pantalla_bloqueante(_pane(f'claude_2.1.355_{nombre}.txt')) is None
+    assert bandeja.en_su_prompt(_pane(f'claude_2.1.355_{nombre}.txt')) is True
+
+
+def test_se_puede_interrumpir_is_the_cli_saying_it_works():
+    assert bandeja.se_puede_interrumpir(_pane('claude_2.1.355_trabajando.txt')) is True
+    for n in ('terminado', 'borrador', 'pregunta', 'model'):
+        assert bandeja.se_puede_interrumpir(_pane(f'claude_2.1.355_{n}.txt')) is False, n
+    assert bandeja.se_puede_interrumpir('• Working (3s • esc to interrupt)\n\n› Write tests\n') is True
+    # the words in the answer of an agent are not the status line
+    assert bandeja.se_puede_interrumpir('Press esc to interrupt the run.\n' + 'línea\n' * 12) is False
