@@ -31,41 +31,10 @@ if (!projectId && !_bootstrapNuevo && !_qAgenteInicial) location.href = '/';
 // ─── Referencias DOM ──────────────────────────────────────────────
 const elTitulo         = document.getElementById('project-title');
 const elGrid           = document.getElementById('terminals-grid');
-const elVacio          = document.getElementById('terminals-empty');
 const elSidebarNav     = document.getElementById('sidebar-nav');
 
-// CTA del empty state de terminales ("+ Nueva terminal") → abre el PICKER de
-// terminal rápida (crear una terminal EN el proyecto actual), NO el launcher de
-// Nuevo proyecto (ese pide carpeta/ubicación = flujo de "workspaces"). Pedido del
-// usuario 2026-07-06: estando en un proyecto sin terminales, el botón tiene que
-// dejarte crear una terminal, no mandarte a crear otro proyecto.
-// _abrirQuickPicker es function declaration (hoisted) → disponible al click.
-document.getElementById('terminals-empty-cta')?.addEventListener('click', () => {
-  _abrirQuickPicker();
-});
-// Las otras cards del "Arranque" (rediseño 2026-07-10): Jarvis / Editor.
-document.getElementById('tea-card-jarvis')?.addEventListener('click', () => window.JarvisDock?.setTab?.('jarvis'));
-document.getElementById('tea-card-editor')?.addEventListener('click', () => _abrirEditorWorkspace());
 // Welcome without projects: «Pegar link de GitHub» opens «Nuevo proyecto» on the link field.
 document.getElementById('jw-welcome-git')?.addEventListener('click', () => window.JarvisProyectoNuevo?.abrir?.({ modo: 'git' }));
-// Keycaps vivas del Arranque: reflejan la tecla CONFIGURADA (no la de fábrica).
-// _prettyKeyLabel es function declaration (hoisted). Bindings en localStorage
-// jarvis.control.<id> con shape {type:'key'|'mouse', value}.
-(function _teaKeycaps() {
-  const label = (id, fallback) => {
-    try {
-      const b = JSON.parse(localStorage.getItem(`jarvis.control.${id}`) || 'null');
-      // #tea-ptt-key/#tea-kbd-term son zona i18n-skip → t() acá ('Espacio', 'Alt der'…)
-      if (b?.type === 'key' && b.value) return window.JarvisI18n?.t?.(_prettyKeyLabel(b.value)) ?? _prettyKeyLabel(b.value);
-      if (b?.type === 'mouse') return `Mouse ${b.value}`;
-    } catch { /* binding corrupto → fábrica */ }
-    return fallback;
-  };
-  const kt = document.getElementById('tea-kbd-term');
-  if (kt) kt.textContent = `Ctrl ${label('quick-terminal', '\\')}`;
-  const pk = document.getElementById('tea-ptt-key');
-  if (pk) pk.textContent = label('mic-ptt', 'Alt');
-})();
 // "Editor" tiene que MOSTRAR el editor del workspace actual, siempre. toggle()
 // sin pestañas abiertas era un no-op (el deslizante solo abría al clickear un
 // archivo del árbol) → acá: abierto = cerrar (toggle de siempre); con pestañas
@@ -442,13 +411,6 @@ function _renderMensaje(rol, texto, extras) {
 
 let _wsIntentos    = 0;      // # de reintentos (backoff exponencial del WS)
 let _bootIdServer = null;    // boot_id del server al cargar la página (FE Watch)
-// Última fase conocida de cada terminal según agent_watch (WS agente_*): el ✕
-// de la card la consulta para pedir confirmación SOLO si el agente está
-// trabajando (auditoría 2026-07-02: un misclick sobre una terminal ocupada
-// mataba horas de trabajo sin preguntar; en idle sigue sin fricción). Best
-// effort: si la página cargó después del último evento, no hay fase → sin confirm.
-const _faseTerminales = {};
-
 let _wsAvisoTope = false;   // ya avisamos del tope global (1013) en esta ráfaga
 // Eventos WS que cambian el estado de algún agente → la barra lateral
 // (Bandeja / Recientes / Agentes) se refresca al instante.
@@ -544,17 +506,9 @@ function conectarEventosWs() {
       // Sonido de notificación: el agente avisa que terminó (o que necesita atención).
       if (data.event === 'TASK_DONE') _sonarFinDedup(data.terminal_id);
       else sonarEventoTarea(data.event);
-      // Pip de estado de la card: keyword real del agente
       if (data.terminal_id != null) {
-        if (data.event === 'TASK_DONE') {
-          setTerminalStatus(data.terminal_id, 'watching');
-          window.JarvisDock?.notify?.('review', 1);
-        } else if (data.event === 'TASK_BLOCKED' || data.event === 'TASK_ERROR') {
-          setTerminalStatus(data.terminal_id, 'error');
-        }
-        // Aura de notificación (si la card no es la activa)
-        _marcarAviso(data.terminal_id, data.event === 'TASK_DONE' ? 'fin' : data.event === 'TASK_ERROR' ? 'error' : 'espera');
-        window.TerminalAura?.notificar?.(data.event, data.terminal_id);
+        if (data.event === 'TASK_DONE') window.JarvisDock?.notify?.('review', 1);
+        _marcarAviso(data.terminal_id, data.event === 'TASK_DONE' ? 'fin' : 'error', data.event);
       }
     } else if (data.type === 'terminal_creada') {
       // Una terminal nacida fuera del chat de Jarvis (un Agente le pasó una
@@ -573,41 +527,25 @@ function conectarEventosWs() {
       // Mensajes intermedios del orquestador — solo chat, sin TTS
       agregarMensajeChat('jarvis', data.message);
       window.JarvisDock?.notify?.('jarvis', 1);
-    } else if (data.type === 'dev_server_detectado') {
-      // "Menú-primero" (pedido del usuario 2026-07-12): un dev server / demo
-      // detectado NO abre NUNCA una pestaña sola. Antes cada detección (este
-      // "callback") amontonaba pestañas de puertos sin sentido — el http.server
-      // de unos backups, cada mockup que un agente imprimía, el MISMO server por
-      // 127.0.0.1 y por localhost — y con 8 iframes compitiendo algunos daban
-      // error. Ahora el localhost vive en el menú #jw-localhosts-btn (con
-      // contador) y lo abre el usuario desde ahí, o maximizando/seleccionando la
-      // card del agente (_saltarLocalhostDeTerminal). Acá solo:
-      //   1) si el usuario YA tenía abierta la pestaña de ese server, la
-      //      recargamos (un reinicio por un cambio de diseño muestra lo fresco);
-      //   2) si no, un badge discreto en la pestaña Preview del dock (sin
-      //      abrirlo) — señal de que hay algo nuevo en el menú;
-      //   3) refrescar el menú de localhost.
-      window.WebPreview?.init?.(document.getElementById('jw-pane-preview'));
-      const refrescada = window.WebPreview?.refrescarSiExiste?.(data.url);
-      if (!refrescada) window.JarvisDock?.notify?.('preview', 1);
-      window.JarvisDevServers?.refrescar?.();
-    } else if (data.type === 'dev_server_caido') {
-      // El server murió (o lo reinició para un cambio): resincronizar el menú.
-      // La pestaña, si el usuario la tenía abierta, queda como esté (la recarga
-      // la trae de vuelta al reconectarse).
-      window.JarvisDevServers?.refrescar?.();
+    } else if (data.type === 'dev_server_detectado' || data.type === 'dev_server_caido' || data.type === 'servicios_cambio') {
+      // Un server apareció, cayó o cambió de estado. Nunca abre nada solo: lo
+      // cuenta el chip de Servicios. Si su página ya estaba abierta en el
+      // navegador, se recarga (el agente lo reinició para mostrar un cambio).
+      if (data.type === 'dev_server_detectado') window.WebPreview?.refrescarSiExiste?.(data.url);
+      window.JarvisServicios?.refrescar?.();
+    } else if (data.type === 'terminal_renombrada') {
+      window.JarvisTarjetas?.renombrada?.(data.terminal_id, data.nombre);
+    } else if (data.type === 'terminal_tarea') {
+      window.QuickPicker?.avisoTarea?.(data);     // la tarea con la que nació una terminal
     } else if (data.type === 'agente_termino') {
       // agent_watch (heurística server-side, ~4s): el agente terminó DE VERDAD su
       // trabajo — venía cambiando el pane y quedó quieto, sin prompt de pregunta
       // (mientras trabaja el spinner del CLI redibuja cada ~1s, así que esto NO
       // salta entre commits ni en pausas de pensamiento). Esta es LA señal de
       // "terminó todo", no el commit. Acorde ascendente.
-      _faseTerminales[data.terminal_id] = 'quieto';
       _trabWs.delete(String(data.terminal_id));
-      document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.remove('t-trabajando');
       _sonarFinDedup(data.terminal_id);
-      _marcarAviso(data.terminal_id, 'fin');
-      window.TerminalAura?.notificar?.('agente_termino', data.terminal_id);
+      _marcarAviso(data.terminal_id, 'fin', 'agente_termino');
       window.JarvisNotify?.avisar?.({ tipo: 'termino', nombre: _nombreTerm(data.terminal_id), sonidoOn: sonidoTareas });
       // ¿Era el último agente ocupado? El banner del updater puede aparecer.
       window.JarvisUpdater?.chequear?.();
@@ -615,12 +553,9 @@ function conectarEventosWs() {
     } else if (data.type === 'agente_espera') {
       // El agente quedó esperando una respuesta del usuario (prompt y/n,
       // permiso) — mismas notas graves de atención que TASK_BLOCKED.
-      _faseTerminales[data.terminal_id] = 'quieto';
       _trabWs.delete(String(data.terminal_id));
-      document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.remove('t-trabajando');
       sonarEventoTarea('TASK_BLOCKED');
-      _marcarAviso(data.terminal_id, 'espera');
-      window.TerminalAura?.notificar?.('agente_espera', data.terminal_id);
+      _marcarAviso(data.terminal_id, 'espera', 'agente_espera');
       window.JarvisNotify?.avisar?.({ tipo: 'espera', nombre: _nombreTerm(data.terminal_id), sonidoOn: sonidoTareas });
       _pingTitulos();
     } else if (data.type === 'limite_sin_cuenta') {
@@ -629,8 +564,7 @@ function conectarEventosWs() {
       // algo (esperar el reset o sumar una cuenta en ⚙→Cuentas). Antes nadie
       // escuchaba este evento y el agente quedaba mudo.
       sonarEventoTarea('TASK_BLOCKED');
-      _marcarAviso(data.terminal_id, 'espera');
-      window.TerminalAura?.notificar?.('agente_espera', data.terminal_id);
+      _marcarAviso(data.terminal_id, 'espera', 'agente_espera');
       toast(_sbT('{n} llegó al límite de uso y no hay otra cuenta de {cli} para rotar. Sumá una en Ajustes → Cuentas o esperá el reset.')
         .replace('{n}', _nombreTerm(data.terminal_id) || `Terminal ${data.terminal_id}`)
         .replace('{cli}', data.tipo_ia || 'CLI'), 'warning', 9000);
@@ -644,18 +578,15 @@ function conectarEventosWs() {
         .replace('{de}', data.de_label || '?').replace('{a}', data.a_label || '?'), 'info', 6000);
     } else if (data.type === 'agente_no_siguio') {
       // «Seguir solo» no pudo escribirle (un menú en pantalla, el CLI caído…).
-      _marcarAviso(data.terminal_id, 'espera');
+      _marcarAviso(data.terminal_id, 'espera', 'agente_espera');
       toast(_sbT('{n} cambió de cuenta pero no pudo seguir solo: {m}. Escribile vos.')
         .replace('{n}', _nombreTerm(data.terminal_id) || `Terminal ${data.terminal_id}`)
         .replace('{m}', data.motivo || '?'), 'warning', 9000);
     } else if (data.type === 'agente_trabajando') {
       // El agente retomó actividad: el aura vieja ya no informa nada.
-      _faseTerminales[data.terminal_id] = 'trabajando';
       _trabWs.set(String(data.terminal_id), { noDesde: 0 });
-      // Marca la card como "trabajando" (spinner del logo) SOLO mientras el
-      // agente trabaja; el poll de /api/agentes la reconcilia por nivel.
-      document.getElementById(`terminal-card-${data.terminal_id}`)?.classList.add('t-trabajando');
       window.TerminalAura?.apagar?.(data.terminal_id);
+      window.JarvisTarjetas?.evento?.(data.terminal_id, '');   // el poll de /api/agentes la reconcilia por nivel
       // Y si el banner de update estaba visible, se esconde al toque.
       window.JarvisUpdater?.chequear?.();
       _pingTitulos();
@@ -683,8 +614,7 @@ function conectarEventosWs() {
     } else if (data.type === 'mailbox_aviso') {
       // Otro agente le dejó un mensaje a ESTA terminal (mailbox 1-a-1) → aura
       // sutil en su card, sin sonido (es un "tenés mensaje", no una alarma).
-      _marcarAviso(data.terminal_id, 'fin');
-      window.TerminalAura?.notificar?.('mailbox_aviso', data.terminal_id);
+      _marcarAviso(data.terminal_id, 'mensaje', 'mailbox_aviso');
     } else if (data.type === 'live_update' || data.type === 'permiso_pedido'
                || data.type === 'permiso_resuelto' || data.type === 'conflicto_archivo') {
       // Agents Live → pestaña Live del modal de Memoria (si está abierto)
@@ -735,11 +665,12 @@ function conectarEventosWs() {
   };
 }
 
-// The card's quiet status shows WHY its aura is on: 'espera' (needs you, a
-// static --ob-work bar), 'fin' (finished, not seen: accent dot) or 'error'.
-function _marcarAviso(tid, tipo) {
-  const card = document.getElementById(`terminal-card-${tid}`);
-  if (card) card.dataset.aviso = tipo;
+// Something happened in a terminal you may not be looking at: the mark stays until
+// you go there (TerminalAura) and the header says WHAT, in words (JarvisTarjetas):
+// 'espera' (needs you) · 'fin' · 'mensaje' (from another agent) · 'error'.
+function _marcarAviso(tid, tipo, evento) {
+  window.TerminalAura?.notificar?.(evento, tid);
+  window.JarvisTarjetas?.evento?.(tid, tipo);
 }
 
 // Al VOLVER a visible: si el WS de eventos quedó CERRADO durante el idle, se
@@ -963,7 +894,7 @@ async function inicializar() {
     window.TerminalLayout?.setContainer(elGrid);
     window.TerminalLayout?.init(projectId, elGrid);
     window.TerminalLayout?.enableInteractions();
-    document.getElementById('jw-layout-btn')?.addEventListener('click', (e) => _menuDisposicion(e.currentTarget, e.detail === 0));
+    window.JarvisVista?.init?.(projectId);
 
     // JarvisShell (one sidebar, two kinds of rows): plug project navigation in.
     window.JarvisShell?.conectar?.({
@@ -1022,8 +953,7 @@ async function inicializar() {
     // project, not the «Nuevo proyecto» flow (B9).
     const _urlProyecto = () => window.JarvisShell?.url?.('proyecto', projectId) ?? `/workspace?id=${projectId}`;
     if (new URLSearchParams(location.search).get('agentes') === '1') {
-      history.replaceState({ projectId }, '', _urlProyecto());
-      if (terminales.size === 0) setTimeout(_abrirQuickPicker, 300);
+      history.replaceState({ projectId }, '', _urlProyecto());   // the empty project asks «¿Qué querés hacer?»
     }
     // ?launcher=nuevo (desde la home): abrir «Nuevo proyecto»
     if (new URLSearchParams(location.search).get('launcher') === 'nuevo') {
@@ -1131,11 +1061,9 @@ async function inicializar() {
     // "Falta instalar" al instante cuando se abra (sin el "1 segundo de nada").
     _cargarEstadoClis();
 
-    // Menú de localhost activos (botón #jw-localhosts-btn con contador + popover
-    // para ver los dev servers vivos del proyecto, abrirlos en el preview y
-    // cerrarlos). Se nutre de GET /api/orchestrator/preview/{id}/servers.
-    window.JarvisDevServers?.init();
-    window.JarvisDevServers?.cargar?.(projectId);
+    // Servicios (barra de arriba): ejecutar el proyecto y ver lo que corre.
+    window.JarvisServicios?.init?.();
+    window.JarvisServicios?.cargar?.(projectId);
 
     // Bridge: OrchestratorPanel llama esto para buscar archivos del proyecto por @query
     window._orchGetFiles = async (query) => {
@@ -2193,6 +2121,8 @@ async function cambiarProyecto(nuevoId) {
 
   window.JarvisSlideEditor?.onProjectChanged?.(projectId);
   window.TerminalLayout?.onProjectChanged(projectId);
+  window.JarvisVista?.onProjectChanged?.(projectId);
+  window.JarvisServicios?.cargar?.(projectId);
   window.JarvisMemory?.onProjectChanged(projectId);
   window.JarvisReview?.onProjectChanged(projectId);
   window.JarvisSettings?.onProjectChanged(projectId);
@@ -2201,13 +2131,6 @@ async function cambiarProyecto(nuevoId) {
   window.WebPreview?.onProjectChanged?.(projectId);
   window.JarvisDock?.onProjectChanged(projectId);
   window.TerminalAura?.reset?.();  // las auras son del proyecto que dejamos
-  window.AgentSemaphore?.reset?.();   // el semáforo también es del proyecto viejo
-
-  // Re-detectar el preview del proyecto recién cargado si la pestaña está visible.
-  if (window.JarvisDock && window.JarvisDock.isOpen?.() && window.JarvisDock.activeTab?.() === 'preview') {
-    window.WebPreview?.init?.(document.getElementById('jw-pane-preview'));
-    window.WebPreview?.detectar?.(projectId);
-  }
 
   // 3. Restaurar historial de chat del nuevo proyecto
   _restaurarChat();
@@ -2223,10 +2146,9 @@ async function cambiarProyecto(nuevoId) {
     agregarMensajeChat('jarvis', _sbT('No pude cargar el proyecto ({m})').replace('{m}', _sbT(err.message)));
   }
 
-  // 5. Resaltar el nuevo activo en el sidebar y refrescar el menú de localhost
+  // 5. Resaltar el nuevo activo en el sidebar
   actualizarSidebarActivo();
   actualizarSidebarBadge(terminales.size);
-  window.JarvisDevServers?.cargar?.(projectId);
 
   } finally {
     _cambioEnCurso = false;
@@ -2236,20 +2158,18 @@ async function cambiarProyecto(nuevoId) {
 }
 
 // ─── Saltos desde el sidebar (Bandeja · Recientes · Agentes · Nuevo proyecto) ──
-// Ir a un proyecto. Con {nuevo: true} (recién agregado): si todavía no tiene
-// terminales, abre «Nueva terminal» para ponerlas.
+// Ir a un proyecto (uno recién agregado, {nuevo: true}, recibe con «¿Qué querés hacer?»).
 window.JarvisIrAProyecto = async (id, opts = {}) => {
   if (id == null) return;
   if (!projectId) {   // bienvenida sin workspace: no hay shell cargado, se navega
     // (keeps ?qa=1: a QA browser that creates the first project must stay an observer)
     const qa = new URLSearchParams(location.search).has('qa') ? '&qa=1' : '';
-    location.href = `/workspace?id=${encodeURIComponent(id)}${opts.nuevo ? '&agentes=1' : ''}${qa}`;
+    location.href = `/workspace?id=${encodeURIComponent(id)}${qa}`;
     return;
   }
   await cargarSidebar();   // el proyecto recién agregado tiene que estar en la lista
   if (window.JarvisShell?.modo?.() === 'agente') await window.JarvisShell.abrirProyecto(id);
   else if (String(id) !== String(projectId)) await cambiarProyecto(id);
-  if (opts.nuevo && String(id) === String(projectId) && terminales.size === 0) setTimeout(_abrirQuickPicker, 150);
 };
 // Ir a la terminal `tid` del proyecto `pid`: cambia de proyecto si hace falta,
 // espera a que su card exista, la destella y le da el foco.
@@ -2259,10 +2179,14 @@ window.JarvisIrATerminal = async (pid, tid) => {
   for (let i = 0; i < 30; i++) {
     const card = document.getElementById(`terminal-card-${tid}`);
     if (card) {
-      if (terminalMaximizadaId != null && String(terminalMaximizadaId) !== String(tid)) toggleMaximizarTerminal(terminalMaximizadaId);
-      card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (window.JarvisVista?.enFoco?.()) { window.JarvisVista.ver(tid); return; }
       card.classList.remove('t-destello'); void card.offsetWidth; card.classList.add('t-destello');
-      (terminales.get(Number(tid)) || terminales.get(String(tid)))?.term?.focus();
+      window.JarvisTarjetas?.activar?.(tid);
+      return;
+    }
+    // Corre en segundo plano: no tiene card, está en Servicios.
+    if (window.JarvisServicios?.lista?.().some((s) => s.segundo_plano && String(s.terminal_id) === String(tid))) {
+      window.JarvisServicios.abrir({ registro: tid });
       return;
     }
     await new Promise(r => setTimeout(r, 100));
@@ -2296,6 +2220,8 @@ window.addEventListener('popstate', async e => {
     projectId = id;
     window.JarvisSlideEditor?.onProjectChanged?.(projectId);
     window.TerminalLayout?.onProjectChanged(projectId);
+    window.JarvisVista?.onProjectChanged?.(projectId);
+    window.JarvisServicios?.cargar?.(projectId);
     window.JarvisMemory?.onProjectChanged(projectId);
     window.JarvisReview?.onProjectChanged(projectId);
     window.JarvisSettings?.onProjectChanged(projectId);
@@ -2303,8 +2229,7 @@ window.addEventListener('popstate', async e => {
     window.JarvisArchivos?.onProjectChanged?.(projectId);
     window.WebPreview?.onProjectChanged?.(projectId);
     window.JarvisDock?.onProjectChanged(projectId);
-    window.TerminalAura?.reset?.();                   // auras/semáforo eran del proyecto viejo
-    window.AgentSemaphore?.reset?.();
+    window.TerminalAura?.reset?.();                   // las auras eran del proyecto viejo
     _restaurarChat();
     // El canal /ws/events es POR proyecto: sin re-suscribir, tras Atrás/Adelante
     // seguían llegando los eventos del proyecto anterior (chat, sonidos, links).
@@ -3104,312 +3029,11 @@ function _accionErrorChat(codigo) {
   }
 }
 
-// ─── Grid de terminales ───────────────────────────────────────────
+// (Las terminales: su card en sections/terminals/terminal-tarjeta.js, Mosaico y
+//  Foco en terminal-vista.js, la grilla en terminal-layout.js.)
 
-function actualizarLayoutGrid() {
-  // El template del grid lo controla el motor (window.TerminalLayout); este
-  // helper queda como puente que pide un relayout/refit al motor.
-  window.TerminalLayout?.relayoutAll();
-}
-
-function actualizarVista() {
-  const n = terminales.size;
-  if (n === 0) {
-    elVacio?.classList.remove('oculto');
-    elGrid?.classList.add('oculto');
-  } else {
-    elVacio?.classList.add('oculto');
-    elGrid?.classList.remove('oculto');
-  }
-  actualizarLayoutGrid();
-  actualizarSidebarBadge(n);
-  window.JarvisSidebar?.pintarTerminales?.();
-  // rAF en vez de setTimeout(50): el refit corre tras el layout real (el grid recién
-  // mostrado ya está medido) ~16ms en vez de 50ms → más snappy y igual de correcto.
-  requestAnimationFrame(() => terminales.forEach((_, id) => refitTerminal(id)));
-}
-
-// ─── Tarjeta de terminal ──────────────────────────────────────────
-
-function agregarTarjetaTerminal(terminal) {
-  const { id, nombre, tipo_ia } = terminal;
-
-  const card = document.createElement('div');
-  card.className = 'terminal-card';
-  card.id        = `terminal-card-${id}`;
-  card.innerHTML = `
-    <div class="terminal-chrome">
-      <span class="t-logo" id="ia-logo-${id}" data-tipo="${esc(tipo_ia)}" title="${esc(nombre)}" data-i18n-skip>
-        ${window.cliLogo ? cliLogo(tipo_ia, 14) : ''}<span class="t-estado" aria-hidden="true"></span>
-      </span>
-      <span class="t-name" id="name-${id}" data-nombre="${esc(nombre)}" title="${esc(nombre)}" data-i18n-skip>${esc(nombre)}</span>
-      <span class="t-drag" aria-hidden="true"></span>
-      <span class="t-status t-status-idle" id="status-${id}" aria-hidden="true"></span>
-      <span class="t-acciones">
-        <button class="btn-icon btn-icon--sm t-btn t-btn-more" type="button" data-id="${id}" aria-label="Más acciones" data-tip="Más acciones">${icon('dots-h', 14)}</button>
-        <button class="btn-icon btn-icon--sm t-btn t-btn-max" type="button" data-id="${id}" aria-label="Maximizar" data-tip="Maximizar">
-          <svg class="t-icon-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-          <svg class="t-icon-restore" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
-        </button>
-        <button class="btn-icon btn-icon--sm t-btn t-btn-close" type="button" data-id="${id}" aria-label="Cerrar terminal" data-tip="Cerrar terminal (mata el agente)">${icon('x', 14)}</button>
-      </span>
-    </div>
-    <div class="terminal-body" id="term-body-${id}"></div>
-  `;
-
-  if (!elGrid) return;
-  elGrid.appendChild(card);
-  crearTerminal(`term-body-${id}`, id, tipo_ia);
-  window.TerminalLayout?.add(id);
-
-  // El nombre de la card es de SOLO LECTURA: al hacer hover, el atributo `title`
-  // muestra el nombre completo (útil cuando la card angosta lo trunca con "…").
-  // Se quitó la edición inline a pedido del usuario — antes el hover mostraba
-  // "Click para editar nombre" en vez del nombre real. Además, los nombres de
-  // terminal son la identidad de coordinación del swarm (mailbox / Agents Live),
-  // así que renombrarlos al vuelo era riesgoso.
-
-  // Botones del chrome: max → toggle; close → eliminar. (El botón Historial se
-  // removió el 2026-07-05: se copia y scrollea directo en la terminal. El menú
-  // ⋯ de ajustes se fue con el subsistema de shells de la era Windows: con
-  // tmux el shell es el del login y no había nada que configurar.)
-  card.querySelector('.t-btn-max')?.addEventListener('click', () => toggleMaximizarTerminal(id));
-  card.querySelector('.t-btn-more')?.addEventListener('click', (e) => _menuTerminal(e.currentTarget, id, e.detail === 0));
-  card.querySelector('.t-btn-close')?.addEventListener('click', async () => {
-    // ✕ = ELIMINAR de verdad: DELETE → mata la sesión tmux/agente, marca activa=0
-    // en la DB y libera el cupo. Antes solo DESCONECTABA (la card desaparecía pero
-    // la terminal seguía activa=1) → seguía contando para el máximo y reaparecía
-    // en F5: el usuario "sacaba" terminales que volvían solas. eliminarTerminal()
-    // ya hace desconectar + DELETE + quitar card + relayout + actualizarVista.
-    // Guard anti-misclick (2026-07-02): SOLO si agent_watch la vio trabajando
-    // hace un momento se pide confirmación — un click errado sobre un agente a
-    // mitad de tarea perdía todo sin preguntar. En idle: cero fricción, como siempre.
-    if (_faseTerminales[id] === 'trabajando') {
-      const nom = document.getElementById(`name-${id}`)?.dataset.nombre || `Terminal ${id}`;
-      const ok = await confirmar(
-        _sbT('{nombre} está trabajando ahora mismo. Eliminarla mata al agente y su trabajo sin commitear.').replace('{nombre}', nom),
-        { titulo: _sbT('¿Eliminar la terminal?'), confirmText: 'Eliminar', peligro: true },
-      );
-      if (!ok) return;
-    }
-    eliminarTerminal(id);
-  });
-}
-
-// «⋯» of a terminal card: the actions that don't deserve a permanent button.
-function _menuTerminal(anchor, id, teclado) {
-  if (!window.ui?.menu) return;
-  const nombre = document.getElementById(`name-${id}`)?.dataset.nombre || `Terminal ${id}`;
-  const max = terminalMaximizadaId === id;
-  const otras = [...terminales.keys()].filter((k) => String(k) !== String(id));
-  window.ui.menu(anchor, [
-    { group: nombre },
-    { label: max ? _sbT('Restaurar tamaño') : _sbT('Maximizar'), icon: max ? 'minimize' : 'maximize', onSelect: () => toggleMaximizarTerminal(id) },
-    { label: _sbT('Copiar ruta del proyecto'), icon: 'copy', onSelect: async () => {
-      const p = _sbProyectos.find((x) => String(x.id) === String(projectId));
-      try { await navigator.clipboard.writeText(p?.ruta || ''); toast(_sbT('Ruta copiada al portapapeles'), 'success'); }
-      catch { toast(p?.ruta || '', 'info'); }
-    } },
-    { label: _sbT('Reconectar'), icon: 'refresh', onSelect: () => window.sanearTerminales?.() },
-    { label: _sbT('Nueva terminal'), icon: 'plus', kbd: 'Ctrl \\', onSelect: () => _abrirQuickPicker() },
-    '-',
-    { label: _sbT('Cerrar las demás'), icon: 'x', disabled: !otras.length, onSelect: async () => {
-      if (!(await confirmar(_sbT('Se cierran {n} terminales y sus agentes.').replace('{n}', otras.length),
-        { titulo: _sbT('¿Cerrar las demás terminales?'), confirmText: _sbT('Cerrar'), peligro: true }))) return;
-      otras.forEach((k) => eliminarTerminal(k));
-    } },
-    { label: _sbT('Cerrar terminal'), icon: 'x', danger: true, onSelect: () => document.querySelector(`#terminal-card-${id} .t-btn-close`)?.click() },
-  ], { lado: 'bottom', alinear: 'end', teclado });
-}
-
-// (El modal de Historial de terminal —abrirHistorialTerminal, capturaba el pane
-//  vía GET /api/terminals/{id}/history y lo mostraba en un textarea seleccionable—
-//  se removió el 2026-07-05. Junto con él ya se había ido el overlay de
-//  conversación de claude (abrirConversacionSeleccionable, 2026-07-03).)
-
-// Maximización de una terminal: oculta las demás y la card elegida ocupa todo el grid.
-// Estado a nivel módulo: solo una terminal puede estar maximizada a la vez.
-let terminalMaximizadaId = null;
-
-// ─── «Disposición» (top bar ▦): layout picker, re-tile, focus, light terminal ──
-// Re-tile = the REAL reset (audit 2026-07-02): besides re-laying out, it heals
-// every live terminal (term.reset() + refresh → the backend re-captures the pane
-// and re-seeds screen + scrollback). The delay lets the re-tile resizes settle.
-function _redistribuir() {
-  window.TerminalLayout?.reset();
-  setTimeout(() => window.sanearTerminales?.(), 200);
-}
-window.JarvisDisposicion = { redistribuir: _redistribuir };
-
-const _TERM_CLARA_LS = 'jarvis.terminal.clara';
-function _terminalClara() { return document.documentElement.getAttribute('data-terminal') === 'clara'; }
-function _ponerTerminalClara(on) {
-  if (on) document.documentElement.setAttribute('data-terminal', 'clara');
-  else document.documentElement.removeAttribute('data-terminal');
-  try { localStorage.setItem(_TERM_CLARA_LS, on ? '1' : '0'); } catch { /* sin storage */ }
-  // terminal.js re-reads --ob-term-* on theme-changed
-  window.dispatchEvent(new CustomEvent('theme-changed', { detail: window.JarvisThemes?.actual?.() || {} }));
-}
-
-function _menuDisposicion(anchor, teclado) {
-  if (!window.ui?.menu) return;
-  const activa = _idCardActiva();
-  const claro = window.JarvisThemes?.modoEfectivo?.() === 'light';
-  window.ui.menu(anchor, [
-    { label: _sbT('Elegir disposición…'), icon: 'list-checks', disabled: !terminales.size,
-      onSelect: () => window.TerminalLayout?.abrirDisposicion?.(anchor) },
-    { label: _sbT('Redistribuir terminales'), icon: 'refresh', disabled: !terminales.size, onSelect: _redistribuir },
-    { label: terminalMaximizadaId != null ? _sbT('Restaurar tamaño') : _sbT('Maximizar la terminal activa'),
-      icon: terminalMaximizadaId != null ? 'minimize' : 'maximize', disabled: activa == null && terminalMaximizadaId == null,
-      onSelect: () => toggleMaximizarTerminal(terminalMaximizadaId != null ? terminalMaximizadaId : activa) },
-    '-',
-    { label: _sbT('Terminal clara'), checked: _terminalClara(), disabled: !claro,
-      hint: claro ? '' : _sbT('en modo claro'),
-      tip: _sbT('Para CLIs con tema claro. Con tema oscuro, el texto blanco no se vería.'),
-      onSelect: () => _ponerTerminalClara(!_terminalClara()) },
-  ], { lado: 'bottom', alinear: 'end', teclado });
-}
-
-function toggleMaximizarTerminal(id) {
-  const card = document.getElementById(`terminal-card-${id}`);
-  if (!card) return;
-
-  if (terminalMaximizadaId === id) {
-    window.TerminalLayout?.restore(id);
-    terminalMaximizadaId = null;
-    // Salir de pantalla completa: el dock vuelve a su ancho normal de antes.
-    window.JarvisDock?.exitAgentFullscreen?.();
-  } else {
-    window.TerminalLayout?.maximize(id);
-    terminalMaximizadaId = id;
-    // Pantalla completa de este agente: el dock toma el ancho que dejaste la
-    // última vez para ÉL (si lo ensanchaste ahí), o queda como estaba.
-    window.JarvisDock?.enterAgentFullscreen?.(id);
-    // Si ESTE agente tiene un localhost vivo (dev server o demo/mockup), salta
-    // al Web Preview con esa URL — contraparte del "panel cerrado se queda
-    // cerrado" ante dev_server_detectado (pedido 2026-07-11). Al restaurar la
-    // card, exitAgentFullscreen devuelve el dock a como estaba.
-    _saltarLocalhostDeTerminal(id, () => terminalMaximizadaId === id);
-  }
-
-  _sincronizarBotonesMax();
-  // El fit lo hace el motor (maximize/restore → _refit forzado e inmediato).
-  // No agregamos otro setTimeout acá: evitar fits compitiendo = sin glitch.
-}
-
-// El preview SIGUE al agente: si ESA terminal tiene un localhost vivo (el más
-// reciente que levantó — dev server o demo/mockup), abrir el Web Preview sobre
-// esa URL. Lo llaman maximizar la card Y seleccionarla en la vista global con
-// el panel abierto. La fuente es el endpoint POR TERMINAL (busca en el
-// snapshot vivo y, si no está — reinicio del server o URL que scrolleó —, en
-// el scrollback completo del pane con chequeo de liveness). revealTab abre el
-// dock SIN crear override por-agente ni tocar la base (salto programático, no
-// gesto del usuario); abrirLink reusa la pestaña de esa dirección y la
-// RECARGA (pedido 2026-07-11: redirigir + refresh para ver los cambios del
-// agente). `vigente` deja al llamador invalidar el salto si su condición
-// caducó durante el fetch.
-async function _saltarLocalhostDeTerminal(id, vigente) {
-  try {
-    const r = await fetch(`/api/orchestrator/preview/${projectId}/terminal/${id}/localhost`);
-    if (!r.ok) return;
-    const s = await r.json();
-    if (!s?.url || (vigente && !vigente())) return;
-    window.JarvisDock?.revealTab?.('preview');
-    const pane = document.getElementById('jw-pane-preview');
-    window.WebPreview?.init?.(pane);
-    window.WebPreview?.abrirLink?.(s.url);
-  } catch { /* server reiniciando: la selección/maximizar sigue sin el salto */ }
-}
-
-// Selección de terminal en la vista global (mosaico): con el panel ABIERTO, el
-// preview sigue al agente seleccionado — clickear la terminal de un agente que
-// tiene localhost vivo lo muestra en el panel (pedido 2026-07-11). Con el
-// panel CERRADO no se abre nada (regla "cerrado se queda cerrado"); en
-// pantalla completa el salto ya lo hace toggleMaximizarTerminal. Listener en
-// document: corre DESPUÉS del click-handler de terminal.js (que marca la card
-// `.activa`), así la selección ya está aplicada al decidir.
-document.addEventListener('click', (e) => {
-  if (e.target.closest?.('.t-btn, button, a')) return;  // botones de la card no son "selección"
-  const card = e.target.closest?.('.terminal-card');
-  if (!card || !card.classList.contains('activa')) return;
-  if (terminalMaximizadaId != null) return;
-  if (!window.JarvisDock?.isOpen?.()) return;
-  const id = parseInt(card.id.replace('terminal-card-', ''), 10);
-  if (!Number.isFinite(id)) return;
-  _saltarLocalhostDeTerminal(id, () =>
-    terminalMaximizadaId == null
-    && window.JarvisDock?.isOpen?.()
-    && document.querySelector('.terminal-card.activa')?.id === `terminal-card-${id}`);
-});
-
-// Sincroniza tooltip/aria/clase de todos los botones de maximizar con
-// terminalMaximizadaId. Se llama desde toggle y también al eliminar/desconectar
-// terminales, para que un botón no quede con aria-label='Restaurar tamaño'
-// sobre una card que ya no está maximizada.
-function _sincronizarBotonesMax() {
-  document.querySelectorAll('.t-btn-max').forEach(btn => {
-    const btnId = parseInt(btn.dataset.id, 10);
-    const activa = btnId === terminalMaximizadaId;
-    btn.classList.toggle('activa', activa);
-    btn.setAttribute('aria-pressed', String(activa));
-    btn.setAttribute('data-tip', activa ? 'Restaurar tamaño' : 'Maximizar');
-    btn.setAttribute('aria-label', activa ? 'Restaurar tamaño' : 'Maximizar');
-  });
-}
-
-// ─── Gestión de terminales ────────────────────────────────────────
-
-// Mata tmux completamente (los archivos del proyecto en main se mantienen)
-// Pip de estado de la card de terminal (CSS en base.css: .t-status-*).
-// Estados: 'idle' | 'thinking' (violeta respira) | 'watching' (verde) | 'error' (rojo)
-// Nombre visible de una terminal (para notificaciones del SO).
-function _nombreTerm(id) {
-  return document.getElementById(`name-${id}`)?.textContent?.trim() || `Terminal ${id}`;
-}
-
-function setTerminalStatus(terminalId, estado) {
-  window.AgentSemaphore?.set?.(terminalId, estado);   // semáforo de la barra
-  const wrap = document.getElementById(`status-${terminalId}`);
-  if (!wrap) return;
-  wrap.classList.remove('t-status-idle', 't-status-thinking', 't-status-watching', 't-status-error');
-  wrap.classList.add(`t-status-${estado}`);
-  wrap.setAttribute('aria-label', estado);
-}
-window.setTerminalStatus = setTerminalStatus;
-
-async function eliminarTerminal(id) {
-  if (terminalMaximizadaId === id) { terminalMaximizadaId = null; _sincronizarBotonesMax(); }
-  // Olvidar el ancho de dock recordado para este agente (y salir de su contexto
-  // de pantalla completa si estaba activo).
-  window.JarvisDock?.forgetAgentFullscreen?.(id);
-  window.TerminalAura?.apagar?.(id);
-  window.AgentSemaphore?.quitar?.(id);
-  desconectarTerminal(id);
-  try { await fetch(`/api/terminals/${id}`, { method: 'DELETE' }); }
-  catch (err) { console.error('Error eliminando terminal:', err); }
-  document.getElementById(`terminal-card-${id}`)?.remove();
-  window.TerminalLayout?.remove(id);
-  actualizarVista();
-}
-
-// Desconecta todos los WS sin matar tmux — para cambio de proyecto
-function desconectarTodasLasTerminales() {
-  terminalMaximizadaId = null;
-  // Salir del contexto de pantalla completa (sin olvidar los anchos: las
-  // terminales siguen vivas al cambiar de proyecto y podés volver a maximizarlas).
-  window.JarvisDock?.exitAgentFullscreen?.();
-  _sincronizarBotonesMax();  // botones que quedaran 'activa' antes del remove
-  [...terminales.keys()].forEach(id => {
-    desconectarTerminal(id);
-    document.getElementById(`terminal-card-${id}`)?.remove();
-  });
-  actualizarVista();
-}
-
-// Elimina todas las terminales (kill tmux) — para "cerrar todo" del orquestador
-function cerrarTodasLasTerminales() {
-  [...terminales.keys()].forEach(id => eliminarTerminal(id));
-}
+// Nombre visible de una terminal (para los avisos del sistema).
+const _nombreTerm = (id) => window.JarvisTarjetas?.nombre?.(id) || `Terminal ${id}`;
 
 // ─── Live levels: titles, working state, rings, counts — ONE poll ──────
 // Claude Code (y toda CLI que publique OSC title) escribe en el título del
@@ -3419,10 +3043,7 @@ function cerrarTodasLasTerminales() {
 // cada evento WS de agente) y publica como `jw-agentes-vivos`. Antes el shell
 // polleaba además /terminal-titles y /projects/working cada 3 s cada uno para
 // la MISMA respuesta (40 pedidos/min con la pestaña quieta).
-// Mientras hay título, .t-name lo muestra tal cual; cuando la CLI no publica
-// nada (shell pelado) vuelve el nombre de la DB. SOLO lectura; el hover
-// (title) muestra el texto completo. El título va TAL CUAL lo escribe el
-// agente (no se manda a traducir).
+// Qué dice cada card con eso: JarvisTarjetas (terminal-tarjeta.js).
 // Working state per card = the poll OR the WS edge (agente_trabajando not yet
 // closed by agente_termino/espera): agent_watch keeps a terminal working while
 // it CONFIRMS the end, but its phase already reads idle — the edge bridges
@@ -3434,33 +3055,16 @@ function _aplicarNivelesVivos(agentes) {
   const P = window.JarvisSidebarPure;
   if (!P?.nivelesVivos) return;
   const v = P.nivelesVivos(agentes, projectId);
-  // 1 · titles of the open project's cards
+  // 1 · the open project's cards: name, what it does, how it is (self-healing level)
   if (projectId) {
-    for (const [tid, titulo] of Object.entries(v.titulos)) {
-      const el = document.getElementById(`name-${tid}`);
-      if (!el || document.activeElement === el) continue;  // no pisar edición en curso
-      if (titulo) {
-        if (el.textContent !== titulo) el.textContent = titulo;
-        el.title = titulo;                 // hover = título vivo completo
-        el.classList.add('t-name-live');
-      } else if (el.classList.contains('t-name-live')) {
-        // El agente dejó de publicar título → restaurar el nombre real de la DB.
-        el.classList.remove('t-name-live');
-        el.textContent = el.dataset.nombre || el.textContent;
-        el.title = el.textContent;         // hover = nombre completo
-      }
-    }
-    // 2 · working state of the cards (level, self-healing after a reload)
-    const on = P.fusionarTrabajo(_trabWs, v.trabajando, Date.now(), _TRAB_GRACIA_MS);
-    for (const tid of terminales.keys()) {
-      document.getElementById(`terminal-card-${tid}`)?.classList.toggle('t-trabajando', on.has(String(tid)));
-    }
+    window.JarvisTarjetas?.niveles?.(agentes, projectId,
+      P.fusionarTrabajo(_trabWs, v.trabajando, Date.now(), _TRAB_GRACIA_MS));
   }
-  // 3 · project rings (the 60 s fold-back grace lives in _sbAplicarTrabajo)
+  // 2 · project rings (the 60 s fold-back grace lives in _sbAplicarTrabajo)
   for (const p of _sbProyectos) _sbAplicarTrabajo(p.id, v.proyectos.has(String(p.id)));
-  // 4 · attention of every project
+  // 3 · attention of every project
   _sbAtencionRaw = v.atencion; _sbAplicarAtencion();
-  // 5 · terminal count of the OTHER projects (the open one: terminales.size)
+  // 4 · terminal count of the OTHER projects (the open one: terminales.size)
   for (const p of _sbProyectos) {
     if (String(p.id) === String(projectId)) continue;
     p.terminales_activas = v.counts[String(p.id)] || 0;
@@ -3514,20 +3118,44 @@ function _cargarEstadoClis() {
     .catch(() => {});
 }
 
-function _quickCrearTerminal(counts) {
-  const lote = window.JarvisLauncherState.loteDesdeContadores(counts || {}, terminales.size);
-  if (!lote.length) return;
-  _crearTerminalesEnLote(lote, null)
-    .catch(err => toast(_sbT('No se pudo crear la terminal: {m}').replace('{m}', _sbT(err.message)), 'error'));
+// Opens a terminal in THIS project: the CLI `tipo` and, if there is one, the task it
+// is born with (the server hands it over when the CLI is ready; WS `terminal_tarea`).
+async function _quickCrearTerminal(tipo, tarea) {
+  if (!projectId) { abrirLauncher(); return; }
+  if (_topeTerminales()) return;
+  try {
+    const res = await fetch(`/api/projects/${projectId}/terminals/batch`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ terminales: [{ nombre: window.QuickPicker.nombreInicial(tipo, tarea), tipo_ia: tipo, tarea: tarea || null }] }),
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(typeof d.detail === 'string' ? d.detail : `HTTP ${res.status}`);
+    d.forEach(agregarTarjetaTerminal);
+    actualizarVista();
+    const id = d[0]?.id;                       // you just asked for it: you are in it
+    if (window.JarvisVista?.enFoco?.()) window.JarvisVista.ver(id); else window.JarvisTarjetas?.activar?.(id);
+    window.JarvisSidebar?.refrescar?.();
+  } catch (err) {
+    toast(_sbT('No se pudo crear la terminal: {m}').replace('{m}', () => _sbT(err.message)), 'error');
+  }
+}
+window.JarvisCrearTerminal = _quickCrearTerminal;
+
+// The server enforces it too (background services don't count).
+function _topeTerminales() {
+  const max = window.JarvisLauncherState?.MAX_TERMINALES ?? 12;
+  if (terminales.size < max) return false;
+  toast(_sbT('Máximo {n} terminales').replace('{n}', max), 'warning');
+  return true;
 }
 
-function _abrirQuickPicker() {
+function _abrirQuickPicker(opts) {
   if (!projectId) { abrirLauncher(); return; }
-  const max = window.JarvisLauncherState?.MAX_TERMINALES ?? 12;
-  // El tope de aquí es solo UX; el backend reimpone MAX_TERMINALES en el batch.
-  if (terminales.size >= max) { toast(_sbT('Máximo {n} terminales').replace('{n}', max), 'warning'); return; }
+  if (_topeTerminales()) return;
   window.QuickPicker?.abrir({
     proyecto: document.getElementById('project-title')?.textContent || '',
+    tarea: opts?.tarea,
     onPick: _quickCrearTerminal,
   });
 }
@@ -3549,20 +3177,6 @@ document.addEventListener('keydown', (e) => {
   const ctrl = CONTROLS.find(c => c.id === 'quick-terminal');
   ctrl?.onPress?.();
 }, true);
-
-// Crea el lote en el proyecto ACTUAL y agrega las cards.
-async function _crearTerminalesEnLote(lote, carpeta) {
-  const res = await fetch(`/api/projects/${projectId}/terminals/batch`, {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ terminales: lote, carpeta: carpeta || null, comando: null }),
-  });
-  if (!res.ok) { const e = await res.json(); throw new Error(e.detail || `HTTP ${res.status}`); }
-  const creadas = await res.json();
-  for (const t of creadas) agregarTarjetaTerminal(t);
-  actualizarVista();
-  window.JarvisSidebar?.refrescar?.();
-}
 
 // ─── Franja de proyectos: ocultar/mostrar (Ctrl+B) ───────────────
 const _STRIP_KEY = 'jarvis.strip.hidden';   // valores: '1' (oculta) / '0' (visible)
@@ -3693,7 +3307,6 @@ function _onDockTabShown(tab) {
       // luego autollena con el localhost del proyecto si lo hay.
       const panePreview = document.getElementById('jw-pane-preview');
       window.WebPreview?.init?.(panePreview);
-      window.WebPreview?.detectar?.(projectId);  // Fase 3
       break;
     }
   }
@@ -3717,12 +3330,6 @@ function nuevaConversacion() {
   _guardarChat(projectId);
   agregarMensajeChat('jarvis', '¿Qué hacemos, señor?');
 }
-
-// El viejo "preview badge/pill" de la barra (● preview · :PUERTO) se eliminó:
-// los localhost vivos se ven y se cierran desde el menú #jw-localhosts-btn
-// (sections/preview/dev-servers.js). El endpoint GET /preview/{id} sigue vivo
-// porque lo usa el Web Preview para autodetectar (WebPreview.detectar).
-
 
 // ═══════════════════════════════════════════════════════════════════
 //  CONTROLES (atajos globales) + SETTINGS MODAL
@@ -3822,7 +3429,7 @@ const CONTROLS = [
   {
     id: 'quick-terminal',
     label: 'Nueva terminal rápida',
-    desc: 'Con Ctrl + esta tecla se abre el picker y cada toque crea una terminal.',
+    desc: 'Con Ctrl + esta tecla elegís con qué agente abrir una terminal y qué tiene que hacer.',
     iconSVG: icon('terminal', 15),
     default: { type: 'key', value: 'Backslash' },
     mode: 'press',

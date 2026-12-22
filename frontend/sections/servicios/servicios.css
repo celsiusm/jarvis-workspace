@@ -1,0 +1,60 @@
+/* JARVIS — «Servicios»: the chip of the top bar and its popover (run · open ·
+   log · restart · stop). Tokens and primitives only. */
+
+body.jw-modo-agente #jw-servicios { display: none; }
+
+.sv-chip { max-width: 220px; }
+.sv-chip__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sv-chip--err, .sv-chip--err:hover { color: var(--ob-err); }
+.sv-chip[aria-expanded="true"] { background: var(--ob-active); }
+
+.popover.sv-pop { width: min(460px, calc(var(--jw-vw, 100vw) - 16px)); max-width: none; overflow: hidden; display: flex; }
+.sv { flex: 1; min-width: 0; display: flex; flex-direction: column; max-height: min(620px, calc(var(--jw-vh, 100vh) - 72px)); }
+.sv-lista { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2); }
+.sv-h { margin: 0; padding: var(--sp-1_5) var(--sp-2) var(--sp-1); font: 500 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); }
+.sv-item + .sv-h, .sv-cmd + .sv-h { margin-top: var(--sp-1_5); }
+.sv-cargando, .sv-nada { padding: var(--sp-4) var(--sp-2); margin: 0; color: var(--ob-fg-2); }
+.sv-cargando { display: grid; place-items: center; }
+
+/* One thing running: state · name + what it is · actions */
+.sv-item { border-radius: var(--radius-sm); }
+.sv-fila { display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); }
+.sv-punto, .sv-logo { flex: none; width: 16px; display: grid; place-items: center; }
+.sv-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
+.sv-tx b { font: 500 var(--text-base)/var(--leading-base) var(--font-ui); color: var(--ob-fg-0); }
+.sv-tx small { font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-3); font-variant-numeric: tabular-nums; }
+.sv-tx b, .sv-tx small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-tx code { font: 400 var(--text-xs)/var(--leading-sm) var(--font-mono); color: var(--ob-fg-3); }
+.sv-acts { flex: none; display: flex; align-items: center; gap: 1px; }
+.sv-acts .btn { margin-right: var(--sp-1); }
+.sv-error { margin: 0 var(--sp-2) var(--sp-2) 32px; font: 400 var(--text-xs)/var(--leading-sm) var(--font-mono); color: var(--ob-err);
+  overflow-wrap: anywhere; user-select: text; }
+
+/* Its log is a screen: same surface and colors as a terminal, in both modes. */
+.sv-log { margin: 0 var(--sp-2) var(--sp-2); height: 220px; padding: var(--sp-2) var(--sp-3); overflow: auto; overscroll-behavior: contain;
+  border-radius: var(--radius-sm); background: var(--ob-bg-terminal); color: var(--ob-term-fg);
+  font: 400 var(--text-xs)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; cursor: text; outline: none; }
+.sv-log .an-bold { font-weight: 600; }
+.sv-log .an-dim { opacity: .7; }
+.an-black { color: var(--ob-term-black-b); } .an-black-b { color: var(--ob-term-black-b); }
+.an-red { color: var(--ob-term-red); } .an-red-b { color: var(--ob-term-red-b); }
+.an-green { color: var(--ob-term-green); } .an-green-b { color: var(--ob-term-green-b); }
+.an-yellow { color: var(--ob-term-yellow); } .an-yellow-b { color: var(--ob-term-yellow-b); }
+.an-blue { color: var(--ob-term-blue); } .an-blue-b { color: var(--ob-term-blue-b); }
+.an-magenta { color: var(--ob-term-magenta); } .an-magenta-b { color: var(--ob-term-magenta-b); }
+.an-cyan { color: var(--ob-term-cyan); } .an-cyan-b { color: var(--ob-term-cyan-b); }
+.an-white { color: var(--ob-term-white); } .an-white-b { color: var(--ob-term-white-b); }
+
+/* What can be run: the whole row is the button */
+.sv-cmd { display: flex; align-items: center; border-radius: var(--radius-sm); }
+.sv-cmd:hover { background: var(--ob-hover); }
+.sv-cmd__b { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: var(--sp-1) var(--sp-2);
+  border: 0; border-radius: inherit; background: none; color: var(--ob-fg-2); cursor: default; }
+.sv-cmd__b > svg, .sv-cmd__b > .spinner { flex: none; margin: 0 1px; }
+.sv-cmd:hover .sv-cmd__b > svg { color: var(--ob-fg-0); }
+.sv-cmd > .btn-icon { margin-right: var(--sp-1); opacity: 0; }
+.sv-cmd:hover > .btn-icon, .sv-cmd:focus-within > .btn-icon { opacity: 1; }
+
+.sv-otro { flex: none; display: flex; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-3); border-top: 1px solid var(--ob-line-1); }
+.sv-otro .input { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--text-sm); }
+.sv-otro .input::placeholder { font-family: var(--font-ui); }
