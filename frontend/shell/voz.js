@@ -69,7 +69,7 @@
   // Capture: antes de que xterm o un modal se coman el evento.
   document.addEventListener('keydown', (e) => {
     if (C.capturando()) return;       // Configuración está esperando una tecla
-    if (e.code === 'Escape' && tecla.fija()) {
+    if (e.code === 'Escape' && tecla.activa()) {
       // Que este Esc no des-maximice una card, cierre algo ni llegue al PTY.
       e.preventDefault(); e.stopImmediatePropagation();
       _bip('fin');
@@ -96,8 +96,10 @@
   document.addEventListener('mousedown', (e) => {
     if (C.capturando() || !C.esAtajo('mic-ptt', e)) return;
     // Izquierdo/medio/derecho: respetar lo que se puede clickear. Atrás/adelante
-    // no los usa nadie para otra cosa.
-    if (!tecla.activa() && e.button < 3 && e.target.closest?.('button, a, input, textarea, select, .dialog-scrim')) return;
+    // no los usa nadie para otra cosa. (El textarea de xterm no cuenta: xterm lo pone
+    // debajo del cursor en cada click del medio o derecho.)
+    const clickeable = e.target.closest?.('button, a, input, textarea:not(.xterm-helper-textarea), select, .dialog-scrim');
+    if (!tecla.activa() && e.button < 3 && clickeable) return;
     e.preventDefault();
     tecla.apretar();
   }, true);
@@ -554,7 +556,19 @@
       el.querySelector('.voz-txt').textContent = texto;
       el.querySelector('.voz-pista').textContent = pista || '';
       if (lugar !== undefined) this.ubicar(lugar);
+      this.encajar();
       el.classList.add('visible');
+    },
+    // En una card angosta nada se corta a la mitad: primero se van las ondas, después
+    // el nombre (la píldora ya está encima de quien escucha) y recién al final cómo
+    // se termina.
+    encajar() {
+      const el = this.el, pista = el.querySelector('.voz-pista');
+      el.dataset.sin = '';
+      for (const sin of ['ondas', 'ondas txt', 'pista']) {
+        if (pista.scrollWidth <= pista.clientWidth) return;
+        el.dataset.sin = sin;
+      }
     },
     // Centrada arriba de la card (o el chat) del destino; sin destino a la vista, abajo
     // al centro de la ventana.
@@ -573,6 +587,7 @@
     fijado() {
       if (!this.el || !actual) return;
       this.el.querySelector('.voz-pista').textContent = T('{k} termina · Esc cancela').replace('{k}', () => C.label('mic-ptt'));
+      this.encajar();
     },
     pensar(yo) { this.mostrar('piensa', T(yo.frio ? 'Preparando el motor de voz…' : 'Transcribiendo…')); },
     decir(texto, modo, d) {

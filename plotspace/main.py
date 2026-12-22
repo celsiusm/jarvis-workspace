@@ -112,36 +112,22 @@ async def _startup():
     except Exception as e:
         print(f'[startup] provenance/territorio: snapshot no recuperado ({e})')
 
-    # 1. Pre-cargar modelo Whisper en su hilo dedicado (el mismo donde se
-    #    ejecutarán las transcripciones; el modelo no es thread-safe). NO se
-    #    espera (antes bloqueaba el startup ~30-40s sin servir ni un request):
-    #    el executor es de un solo hilo, así que la primera transcripción se
-    #    encola DETRÁS del preload igual → la thread-safety se mantiene.
-    #    DIFERIDA: la precarga (464MB, ~1 core, sube el RSS a ~3GB) competía por
-    #    CPU/RAM con el arranque simultáneo de los CLIs justo al abrir el
-    #    workspace. Ahora espera a que reconciliar termine el trickle de CLIs
-    #    (o un tope de 90s), así el pico de las terminales tiene la CPU libre.
-    #    Si dictás voz antes, transcribir() la carga on-demand igual.
-    async def _precargar_whisper():
+    # 1. Voz: el modelo local NO se carga al arrancar (~1 GB residente para algo que
+    #    quizás no se use): lo pide la tecla de voz (/api/voice/prewarm) y el
+    #    vigilante lo descarga tras WHISPER_IDLE_UNLOAD s de ocio. Con
+    #    WHISPER_PRELOAD=on se carga igual, después de que arranquen los CLIs (o a
+    #    los 90 s) para no pelearles la CPU, y en su proceso, nunca en éste.
+    async def _precargar_voz():
         try:
             await asyncio.wait_for(terminals.reconcile_listo.wait(), timeout=90)
-        except (asyncio.TimeoutError, Exception):
+        except asyncio.TimeoutError:
             pass
         try:
-            loop = asyncio.get_event_loop()
-            await loop.run_in_executor(voice._whisper_executor, voice._cargar_whisper)
+            await voice.prewarm()
         except Exception as e:
-            print(f'[startup] Whisper preload falló: {e}')
-    # Default SIN precarga: el modelo es RSS anónimo del uvicorn (small ≈ 1 GB,
-    # turbo ≈ 3,2 GB) y Whisper es solo el FALLBACK del SR del browser — tenerlo
-    # residente desde el boot era el 50% del "VmmemWSL gigante con cero
-    # terminales". Carga on-demand (el PTT manda /prewarm al apretar) y el
-    # vigilante lo descarga tras WHISPER_IDLE_UNLOAD s de ocio.
+            print(f'[startup] voz: no se pudo precargar el modelo: {e}')
     if os.getenv('WHISPER_PRELOAD', 'off').strip().lower() in ('on', '1', 'true', 'yes'):
-        _bg_tasks.append(asyncio.create_task(_precargar_whisper()))
-    else:
-        print('[startup] Whisper on-demand (WHISPER_PRELOAD=off): carga al primer '
-              'dictado y se descarga tras ocio')
+        _bg_tasks.append(asyncio.create_task(_precargar_voz()))
     _bg_tasks.append(asyncio.create_task(voice.vigilar_ocio_whisper()))
 
     # 1b. UI files read, hashed and gzipped in a thread: the first page load

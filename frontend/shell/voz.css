@@ -25,7 +25,8 @@
   font: 400 var(--text-sm)/var(--leading-sm) var(--font-ui); color: var(--ob-fg-2); }
 .voz-pista:empty { display: none; }
 
-.voz:not([data-modo="graba"]) .voz-ondas { display: none; }
+.voz:not([data-modo="graba"]) .voz-ondas,
+.voz[data-sin~="ondas"] .voz-ondas, .voz[data-sin~="txt"] .voz-txt, .voz[data-sin~="pista"] .voz-pista { display: none; }
 .voz[data-modo="piensa"] .voz-orbe svg { display: none; }
 .voz[data-modo="piensa"] .voz-orbe { background: none; }
 .voz[data-modo="piensa"] .voz-orbe::after { content: ""; width: 14px; height: 14px; border-radius: 50%;
